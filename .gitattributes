@@ -1,0 +1,24 @@
+# .gitattributes — chuẩn hóa line ending cho repo cinema_booking.
+# Repo gốc dùng LF (Unix) cho tất cả file text. Windows checkout sẽ giữ nguyên
+# (không đổi sang CRLF) để tránh diff noise. File binary giữ nguyên.
+
+# Mặc định: text=auto với eol=lf
+*               text=auto eol=lf
+
+# Markdown, PHP, shell, YAML, JSON, .env*, Dockerfile, .htaccess, .gitignore,
+# .gitattributes, .dockerignore — tất cả là text, chuẩn hóa về LF.
+*.md            text eol=lf
+*.php           text eol=lf
+*.sh            text eol=lf
+*.yaml          text eol=lf
+*.yml           text eol=lf
+*.json          text eol=lf
+*.conf          text eol=lf
+Dockerfile      text eol=lf
+.dockerignore   text eol=lf
+.gitignore      text eol=lf
+.gitattributes  text eol=lf
+.htaccess       text eol=lf
+.env*           text eol=lf
+
+# Composer (khi có vendor/) — JSON, đã cover ở trên.
