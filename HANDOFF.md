@@ -6,9 +6,9 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 
 ## Công việc hiện tại (snapshot)
 
-**Phiên đang thực hiện:** Phiên 6 — Đối chiếu mã nguồn thực tế với 3 mục yêu cầu bổ sung cho giai đoạn 2 (Router hook before + Response short-circuit; Model base PDO + helper prepared; `GET /health` Router→HealthController→HealthModel→View với `SELECT NOW()`), test cô lập DB fail trả 503 không leak password/DSN/stack trace, cập nhật tài liệu.
+**Phiên đang thực hiện:** Phiên 7 — Đối chiếu tài liệu giai đoạn 3 (Database) theo 8 điểm người dùng chỉnh: giữ thứ tự `TASKS.md` (gđ 3 = Database, Identity ở 4.6), chia gđ 3 thành 4 đợt migration theo phụ thuộc, lập bảng ánh xạ tên bảng `TASKS.md` ↔ `database-design.md` (chuẩn hoá `booking_seats` → `booking_items` + bổ sung `booking_concessions`; tách dòng "3 bảng payment_*" và "1 bảng `refunds`"), ghi rõ tổng 28 bảng nghiệp vụ + 1 `schema_migrations` = 29 bảng vật lý (test `SHOW TABLES` phải tính đúng), tách seed khỏi migration + cấm mật khẩu seed trong log/tài liệu, bắt buộc DB test `cinema_booking_test` + guardrail chống trỏ nhầm + ghi nhận MySQL DDL implicit commit, test MySQL thật thuộc group `integration` với tiêu chí hành vi dữ liệu, và làm rõ session rotation theo **4 tình huống** (guest bình thường, guest→auth lúc login giữ `user_sessions.id` + rotate secret/sid_hash, logout/revoke, đăng nhập độc lập sau revoke tạo `user_sessions.id` mới) — **không** viết chung "giữ `user_sessions.id` kể cả khi đăng nhập lại". Đồng bộ `TASKS.md` + `docs/integration-plan.md` + `HANDOFF.md`. **Chưa viết code, chưa commit, chưa push.**
 
-**Trạng thái:** ✅ Hoàn tất 3 mục yêu cầu. Tổng PHPUnit 31/31 pass, 83 assertion. HTTP test thật qua Apache: `GET /` 200, `GET /health` 200 (body chứa "OK" + `SELECT NOW()` thời gian DB), `POST /` 405, `GET /khong-ton-tai` 404, `GET /.env` 403, `GET /docker/` 404. Test fail end-to-end: HTTP 503 + body sạch (không chứa password, DSN, SQLSTATE, stack trace), MySQL container KHÔNG bị dừng/xóa xuyên suốt. **`git diff --check` PASS**. 16 file untracked đã rà soát. **Chưa commit, chưa push.**
+**Trạng thái:** Tài liệu đã đồng bộ. Tổng PHPUnit giai đoạn 2 vẫn 31/31 pass, 83 assertion (không thay đổi vì phiên 7 chỉ sửa doc). HTTP test thật qua Apache giai đoạn 2 vẫn đạt (xem mục "HTTP test — giai đoạn 2" bên dưới). MySQL container `Up (healthy)`, không bị động.
 
 ---
 
@@ -230,15 +230,18 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 
 3. **Phiên 6 (HOÀN TẤT — 2026-10-16 22:36):** Đối chiếu code với 3 mục bổ sung của giai đoạn 2 (Router hook before + Response, Model base PDO, GET /health). Cụ thể xem "Lịch sử phiên" mục Phiên 6.
 
-4. **Phiên 7 (dự kiến):**
+4. **Phiên 7 (HOÀN TẤT — 2026-10-16 23:10, đồng bộ tài liệu, không code):** Đối chiếu tài liệu giai đoạn 3 theo 8 điểm người dùng chỉnh. Sửa `TASKS.md` (chia gđ 3 thành 4 đợt theo phụ thuộc, lập bảng ánh xạ `TASKS.md` ↔ `database-design.md`, chuẩn hoá `booking_seats` → `booking_items` + bổ sung `booking_concessions`, ghi rõ MySQL DDL implicit commit + DB test `cinema_booking_test` + guardrail + chính sách mật khẩu seed + group `integration`); sửa `docs/integration-plan.md` (đổi bước 2 cũ "Identity và quyền nền" → "Database foundation (migration waves)"; bước "Identity + quyền nền" đẩy xuống sau, tham chiếu `TASKS.md` 4.6; bổ sung mục 1 nguyên tắc mới về phạm vi database/migration, session rotation chuẩn xác); cập nhật `HANDOFF.md` (snapshot phiên 7 + bước tiếp theo). Cụ thể xem "Lịch sử phiên" mục Phiên 7.
+
+5. **Phiên 8 (dự kiến, sau khi người dùng duyệt phạm vi 4 đợt):**
    - **Chốt giai đoạn 2:** commit + push lên nhánh (chưa merge `main`? — hỏi người dùng).
    - **Dọn script tạm:** xác minh tham chiếu rồi đề xuất xóa `scripts/create_phase2.php` (33KB, draft không dùng từ phiên 5). Có thể giữ `scripts/db_check.php`, `scripts/health_fail_check.php`, `scripts/serve_health_fail.php` (test cô lập), `scripts/check_composer.php`, `scripts/strip_bom.php`, `scripts/setup_composer.php`, `scripts/verify_phase2.php`, `scripts/write_file.ps1` (helper PowerShell).
-   - **Giai đoạn 3 — Database:** theo `docs/database-design.md` + `docs/integration-plan.md` mục 2 bước 3:
-     - Tạo `app/Database/Migrations/` + tool chạy migration từ CLI.
-     - Tạo schema: users, cinemas, rooms, seats, movies, showtimes, seat_holds, bookings, booking_seats, payments, outbox_messages.
-     - Seed tối thiểu (admin user, 1 rạp/phòng/ghế, 1 phim, 1 suất chiếu).
-     - `App\Core\Database` + `App\Core\Model` đã có sẵn (tạo phiên 6). Tạo các Model cụ thể: `UserModel`, `MovieModel`, `ShowtimeModel`, `SeatModel`, `HoldModel`, `BookingModel`, `PaymentModel`…
-   - **Giai đoạn 4 — User feature:** danh sách phim, chọn suất, sơ đồ ghế, đặt vé, "vé của tôi", đăng ký/đăng nhập (session). Sẽ sử dụng hook `before()` trên Router (đã có từ phiên 6) cho middleware session/auth.
+   - **Giai đoạn 3 — Đợt 1 (Identity + Catalog):** theo `TASKS.md` 3.1.x:
+     - Tạo `bin/migrate.php` + `bin/seed.php` (CLI trong container `app`), có guardrail chống trỏ nhầm DB.
+     - Migration `database/migrations/2026_10_16_001_init_identity_catalog.sql` cho 11 bảng: roles, users, user_roles, user_sessions, cinemas, rooms, seat_types, seats, movies, genres, movie_genres. Có `up` + `down` viết tay (MySQL DDL implicit commit).
+     - Seed dev cho 11 bảng: 3 role, 1 rạp, 2 phòng (1 phòng layout không đều + 1 ghế blocked), 2 seat_type, 3 phim fixture. Mật khẩu seed (nếu có user) đọc từ env + `password_hash`, **không log**.
+     - Integration test trên `cinema_booking_test`: FK/UQ bị vi phạm → `PDOException`; `down` xoá sạch; `up` idempotent.
+   - **Giai đoạn 3 — Đợt 2/3/4 (lần lượt, theo `TASKS.md` 3.2.x → 3.4.x):** chỉ chuyển đợt khi đợt trước đã xong và đã cập nhật trạng thái task. **Không đánh dấu cả giai đoạn 3 xong** khi mới chỉ xong đợt 1.
+   - **Giai đoạn 4 — User feature:** danh sách phim, chọn suất, sơ đồ ghế, đặt vé, "vé của tôi", đăng ký/đăng nhập (session — tương ứng 4.6 + bước 3 "Identity + quyền nền" trong `integration-plan.md`). Sử dụng hook `before()` trên Router (đã có từ phiên 6) cho middleware session/auth.
    - **Giai đoạn 5 — Admin feature:** dashboard, CRUD phim/phòng/suất, danh sách đặt vé.
 
 ---
@@ -511,3 +514,77 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 | Model | `App\Core\Model` (abstract) nhận `Database`; helper `query` / `fetchOne` / `fetchAll` / `execute` / `lastInsertId` — tất cả prepared statement |
 | Health endpoint | `GET /health` = `Router → HealthController → HealthModel → View`; `SELECT NOW()` chỉ trong Model; controller bắt `PDOException`/`Throwable` → `error_log` nội bộ + trả 503 với body tối thiểu (không leak password/DSN/SQLSTATE/stack trace) |
 | Test cô lập | MySQL container KHÔNG bị dừng/xóa khi test fail; dùng PDO inject (SQLite in-memory cho success) + PDO cổng đóng (127.0.0.1:1) cho failure |
+
+### Phiên 7 (23:10, ngày 16/10/2026) — Đồng bộ tài liệu giai đoạn 3 (Database), không code
+
+**Phạm vi yêu cầu (người dùng, 8 điểm chỉnh):**
+
+1. Giữ thứ tự `TASKS.md` (gđ 3 = Database, Identity ở 4.6). Không tự thu hẹp gđ 3 thành 11 bảng.
+2. Chia gđ 3 thành các đợt migration theo phụ thuộc; chỉ hoàn thành đợt đầu thì chưa đánh dấu toàn bộ gđ 3 hoàn tất.
+3. Lập bảng ánh xạ tên bảng `TASKS.md` ↔ `database-design.md`; làm rõ `booking_seats` vs `booking_items` (không tạo 2 bảng trùng chức năng); nếu sửa tên, ghi rõ lý do.
+4. Seed chỉ tham chiếu bảng đã được tạo ở đợt hiện tại hoặc trước đó; fixture suất chiếu chuyển sang đợt tương ứng.
+5. Tách seed (DML) khỏi migration (DDL). Không tự tạo tài khoản mẫu trong production. Mật khẩu kiểm bằng `password_verify()`, **không** ghi/log/in vào tài liệu.
+6. Toàn bộ thử nghiệm up/down, FK, UNIQUE, CHECK, seed chạy trên `cinema_booking_test`; có guardrail chống trỏ nhầm DB. **Không** dùng `docker compose down -v`, **không** rollback dev DB đang chạy. **Không** giả định MySQL DDL rollback được bằng transaction.
+7. Test MySQL thật thuộc nhóm `integration`; tiêu chí nghiệm thu dựa trên hành vi dữ liệu + ràng buộc, **không** đặt số lượng test tùy ý.
+8. Giữ kiến trúc session database; đối chiếu "giữ `user_sessions.id` ổn định" với "rotate id nội bộ" trong tài liệu — xác định chính xác cái gì rotate, không ghi hai cách trái nhau.
+
+**Đối chiếu session rotation (điểm 8):**
+
+Đọc lại `docs/database-design.md` dòng 45 (dictionary `user_sessions`), dòng 106 (ghi chú invariant), `docs/architecture.md` dòng 220 (quyết định "Session đổi sau login mất owner") và `docs/integration-plan.md` dòng 49 (ca test A01). Phân biệt rõ **4 tình huống**:
+
+1. **Guest session bình thường:** `user_id` NULL; cookie chứa `secret` ngẫu nhiên; server hash thành `sid_hash BINARY(32)` để tra cứu.
+2. **Guest → authenticated lúc login:** cùng một hàng `user_sessions`. **`user_sessions.id` giữ nguyên** để `seat_holds.session_id` / `bookings.session_id` không đổi owner. **Rotate `secret` cookie + `sid_hash`**, cập nhật `rotated_at = NOW()`. `revoked_at` vẫn NULL. Lý do rotate: chống session fixation.
+3. **Logout / thu hồi cưỡng bức:** cập nhật `revoked_at`; secret cũ vô hiệu ngay; không mở quyền bằng email; không xoá hàng (giữ tham chiếu cho `audit_logs`).
+4. **Một lần đăng nhập độc lập sau khi session cũ đã revoke:** **tạo hàng `user_sessions` mới** với `id` mới, `secret` mới, `sid_hash` mới, `rotated_at` NULL. Đây là hành vi bình thường, **không phải trường hợp "giữ id cũ"**.
+
+**Hệ quả (chốt để tránh viết sai trong tài liệu/test/code):**
+- **Cái rotate ở tình huống (2):** `secret` cookie + `sid_hash`; cột `rotated_at` ghi timestamp. **Cái KHÔNG rotate ở tình huống (2):** `user_sessions.id` (PK).
+- **Tình huống (4):** cả `user_sessions.id`, `secret`, `sid_hash` đều mới; `rotated_at` NULL.
+- **Không viết chung** rằng `user_sessions.id` "giữ nguyên kể cả khi đăng nhập lại" — chỉ đúng cho tình huống (2). Câu đúng là: "khi guest session được nâng thành authenticated session lúc login, `user_sessions.id` được giữ để `seat_holds`/`bookings` không đổi owner; rotate `secret` + `sid_hash`".
+
+**Đối chiếu ánh xạ tên bảng (điểm 3):**
+
+`TASKS.md` 3.1 (bản gốc) liệt kê: `users, movies, rooms, seats, showtimes, bookings, booking_seats`. `docs/database-design.md` quy định:
+
+- `booking_items` (dòng 67): "1 hàng = 1 ghế, **không có `quantity` vé**" — snapshot `seat_code`, `seat_type`, `ticket_type`, `unit_price_vnd`, `discount_vnd`, `final_price_vnd`. Đây chính là "ghế thuộc đơn" mà `TASKS.md` 3.1 gọi là `booking_seats`.
+- `booking_concessions` (dòng 69): "1 dòng đồ ăn, có `quantity 1..20`" — FK `booking_id` + `concession_id`, snapshot `sku/name`, `line_total = qty × unit_price`.
+
+`TASKS.md` 3.1 chỉ liệt kê `booking_seats` → dễ hiểu nhầm thành "bảng ghế của đơn" (không có quantity, đúng nghĩa `booking_items`) **và** bỏ qua phần đồ ăn (`booking_concessions` cũng cùng phụ thuộc `bookings`). Chuẩn hoá:
+
+- `booking_seats` → `booking_items` (giữ nguyên ý nghĩa nghiệp vụ "ghế thuộc đơn", 1 hàng = 1 ghế).
+- Bổ sung `booking_concessions` ở **đợt 3** (cùng phụ thuộc `bookings`).
+
+Trong nhóm payment đợt 4: `database-design.md` quy định **3 bảng `payment_*`** (`payment_transactions`, `payment_notifications`, `payment_reviews`) + **1 bảng `refunds` riêng** (vòng đời requested/approved/processing/unknown/succeeded/failed/rejected/cancelled tách khỏi 3 bảng payment). `TASKS.md` 3.1 không liệt kê nhóm này; bổ sung vào đợt 4.
+
+Không tạo bảng nghiệp vụ nào thêm; không có bảng nghiệp vụ nào bị bỏ. Tổng **28 bảng nghiệp vụ** = đúng dictionary `database-design.md` dòng 42–96. Cộng 1 `schema_migrations` (metadata migrator) = **29 bảng vật lý** sau 4 đợt.
+
+**Sửa `TASKS.md`:**
+
+- Thay toàn bộ giai đoạn 3 (4 dòng cũ: 3.1–3.4) bằng:
+  - Khối "Phạm vi & nguyên tắc chung" gồm: nguồn sự thật `database-design.md`; `docker/mysql/init.sql` không sửa; **MySQL DDL implicit commit → không rollback bằng `ROLLBACK`**; tool migration/seed thuần PHP CLI trong container; **tách DDL/DML**; DB test `cinema_booking_test` + guardrail chống trỏ nhầm + cấm `docker compose down -v`; mật khẩu seed `password_hash`/`password_verify` + **không log/không commit/không ghi tài liệu** + production từ chối seed; group `integration` cho MySQL thật; tiêu chí nghiệm thu theo hành vi dữ liệu; **ghi rõ tổng 28 bảng nghiệp vụ (theo `database-design.md` dòng 42–96) + 1 bảng metadata `schema_migrations` của migrator = 29 bảng vật lý sau 4 đợt; test `SHOW TABLES` phải tính đúng**.
+  - **Bảng ánh xạ** `TASKS.md` 3.1 ↔ `database-design.md` (28 bảng nghiệp vụ, ghi rõ đợt cho từng bảng, ghi rõ `booking_seats` → `booking_items` + bổ sung `booking_concessions`; tách dòng "3 bảng payment_*" và "1 bảng `refunds` riêng" cho khớp `database-design.md`).
+  - **Đợt 1** Identity + Catalog (3.1.1–3.1.4, 11 bảng nghiệp vụ + 1 `schema_migrations` = 12 bảng vật lý sau đợt 1).
+  - **Đợt 2** Scheduling + Inventory (3.2.1–3.2.3, +3 bảng nghiệp vụ = 15 bảng vật lý).
+  - **Đợt 3** Holds + Bookings + Concessions (3.3.1–3.3.3, +5 bảng nghiệp vụ = 20 bảng vật lý).
+  - **Đợt 4** Payments + Tickets + Operations (3.4.1–3.4.5, +9 bảng nghiệp vụ = 29 bảng vật lý sau 4 đợt, gồm Model PHP cho 28 bảng).
+  - Ghi rõ: **"Chỉ hoàn tất cả 3.1.x, 3.2.x, 3.3.x, 3.4.x mới đánh dấu giai đoạn 3 xong."**
+  - Khối "Lưu ý kiến trúc session" chốt **4 tình huống** (guest bình thường, guest→auth lúc login giữ id + rotate secret/sid_hash, logout/revoke, đăng nhập độc lập sau revoke tạo id mới); cấm câu chung "giữ id kể cả khi đăng nhập lại".
+
+**Sửa `docs/integration-plan.md`:**
+
+- Mục 1 (Nguyên tắc thực hiện): thêm khối "Phạm vi database & migration" với 9 nguyên tắc (nguồn sự thật `database-design.md`; MySQL DDL implicit commit; DB test `cinema_booking_test` + guardrail + cấm `down -v`; tách DDL/DML; mật khẩu seed; group `integration`; **ghi rõ 28 bảng nghiệp vụ + 1 `schema_migrations` = 29 bảng vật lý, test `SHOW TABLES` tính đúng**; ánh xạ `booking_seats` → `booking_items` + tách dòng "3 bảng payment_*" và "1 bảng `refunds`"; **session rotation 4 tình huống — cấm câu chung "giữ id kể cả khi đăng nhập lại"**).
+- Mục 2 (Bước 2): đổi bước cũ "Identity và quyền nền" (đang ở vị trí thứ 2, ngay sau bước 1 Khung) → **"Database foundation (migration waves)"**, mô tả 4 đợt theo phụ thuộc FK (ghi rõ 28 nghiệp vụ + 1 `schema_migrations` = 29 vật lý, tách `payment_*`/`refunds`); cột "Kiểm chứng" ghi rõ DDL implicit commit + DB test + guardrail + idempotent + `SHOW TABLES` đếm đúng + không log mật khẩu + production từ chối seed.
+- Mục 2 (Bước 3): thay bằng **"Identity + quyền nền"** (tương ứng `TASKS.md` 4.6), phụ thuộc bước 2 (đợt 1 đã tạo `user_sessions`), mô tả session server + **4 tình huống session rotation** (guest→auth giữ id + rotate secret/sid_hash, logout revoke, đăng nhập độc lập sau revoke tạo id mới).
+- Các bước 3–13 cũ đẩy xuống thứ tự 4–14 cho khớp; cột "Phụ thuộc" cập nhật tăng 1 cho bước có liên quan (bước 4–14 phụ thuộc bước 2 hoặc 3 tùy theo schema cần).
+
+**Cập nhật `HANDOFF.md`:**
+
+- Snapshot phiên 7 mới; thay trạng thái "đang thực hiện" = phiên 7.
+- "Bước tiếp theo" thay mục "Giai đoạn 3 — Database" cũ (vẫn nói `booking_seats`, gộp 1 phát) bằng: Đợt 1 ngay phiên 8 (nếu người dùng duyệt), Đợt 2/3/4 lần lượt; nhắc lại "chỉ hoàn tất cả 4 đợt mới đánh dấu gđ 3 xong".
+- Thêm mục "Lịch sử phiên" cho phiên 7 với: phạm vi yêu cầu, đối chiếu session rotation, đối chiếu ánh xạ tên bảng, tóm tắt sửa 3 file.
+
+**Git (cuối phiên 7):**
+
+- Chỉ sửa 3 file Markdown: `TASKS.md`, `docs/integration-plan.md`, `HANDOFF.md`. Chưa `git add`; người dùng duyệt xong mới commit.
+- Code PHP, migration SQL, Model, test, script — **chưa viết**. `scripts/create_phase2.php` (bản nháp phiên 5) vẫn giữ theo lệnh trước.
+- `git diff --check` trên 3 file sửa: PASS (không whitespace error).

@@ -67,12 +67,93 @@ Danh sách công việc của dự án `cinema_booking`. Mỗi task có trạng 
 
 ## Giai đoạn 3 — Database
 
+**Phạm vi & nguyên tắc chung**
+
+- Toàn bộ schema tham chiếu `docs/database-design.md` (bản r2). Tài liệu đó là nguồn sự thật duy nhất cho tên bảng, cột, khóa ngoại, ràng buộc CHECK/UNIQUE, snapshot, chỉ số.
+- Mọi thay đổi schema phải qua **migration** có version, có cặp `up` / `down` rõ ràng, **không sửa `docker/mysql/init.sql`** (file đó chỉ chạy khi volume `cinema_booking_mysql_data` rỗng — xem phiên 4).
+- **MySQL DDL thực hiện implicit commit** trên `CREATE TABLE` / `ALTER TABLE` / `DROP TABLE` / `RENAME`; **không thể rollback bằng `ROLLBACK` SQL transaction**. Mọi down-script phải được viết tay và kiểm thử trên database test riêng trước khi áp dev.
+- Công cụ migration: thuần PHP CLI chạy trong container `app` (`php bin/migrate.php up|down|status`), không phụ thuộc framework. Cấu hình DB lấy từ `config/database.php` (đã có ở giai đoạn 2) — hỗ trợ chuyển đổi giữa dev DB và test DB bằng env, **không hardcode** tên database trong code.
+- **Tách bạch schema (migration) với seed (dữ liệu mẫu).** File seed không được chứa `CREATE TABLE`/`ALTER TABLE`. Mỗi file seed chỉ `INSERT` vào bảng đã có trong schema và phải khai báo rõ phụ thuộc (bảng cha, cột FK, giá trị enum hợp lệ).
+- **Database test bắt buộc** cho mọi thử nghiệm up/down, FK, UNIQUE, CHECK, seed: tên `cinema_booking_test` (tách khỏi dev DB `cinema_booking`). Mọi script chạy migration/seed phải kiểm tra tên database qua biến cấu hình và từ chối thực thi nếu trỏ nhầm vào dev/prod (cơ chế guardrail: so sánh với danh sách cấm `['cinema_booking', 'mysql', 'information_schema', 'performance_schema', 'sys']`). **Không dùng `docker compose down -v`** để "reset" — sẽ mất dữ liệu dev; mọi reset phải qua lệnh `migrate down` đến mốc 0 rồi `migrate up` lại.
+- **Mật khẩu seed KHÔNG bao giờ được log, in ra console, commit vào repo hay ghi vào tài liệu.** Mọi script seed mật khẩu phải đọc từ env, hash bằng `password_hash()` (PASSWORD_BCRYPT, cost ≥ 10), và verify mẫu chỉ bằng `password_verify()` ở test. Không tạo tài khoản mẫu trong môi trường production; seed chỉ chạy khi `CINEMA_APP_ENV ∈ {dev, test}`.
+- Mọi test có dùng MySQL thật đặt trong nhóm `tests/Integration/` (PHPUnit group `integration`); unit test vẫn dùng SQLite in-memory như giai đoạn 2. **Tiêu chí nghiệm thu dựa trên hành vi dữ liệu và ràng buộc** (FK/UQ/CHECK bị vi phạm → exception đúng loại; rollback `migrate down` phục hồi đúng trạng thái trước up; seed chèn đúng số hàng, idempotent khi chạy lại, không vi phạm FK), **không đặt số lượng test tùy ý**.
+- **Tổng số bảng vật lý sau 4 đợt:** `docs/database-design.md` định nghĩa **28 bảng nghiệp vụ** (đếm theo dictionary dòng 42–96, không tính `user_sessions` trùng v.v.). Ngoài ra, **migration tool tạo thêm 1 bảng metadata `schema_migrations`** (version, applied_at, checksum) để ghi vết các bản migration đã chạy — bảng này **không** nằm trong `database-design.md` và **không** tính vào 28 bảng nghiệp vụ. Vậy sau khi hoàn tất 4 đợt, database có **29 bảng vật lý** = 28 nghiệp vụ + 1 `schema_migrations`. Mọi ca test `SHOW TABLES` / `information_schema.tables` phải tính đúng con số này (vd. test đếm tổng số bảng = 29; test đếm bảng có trong `database-design.md` = 28).
+
+**Phân đợt theo phụ thuộc (khóa ngoại)**
+
+Bảng dưới đây ánh xạ từ `TASKS.md` 3.1 (mục gốc dùng tên `booking_seats`) sang tên chính thức trong `docs/database-design.md`. Lý do chuẩn hoá: `database-design.md` quy định hai bảng tách biệt — `booking_items` (1 hàng = 1 ghế, snapshot giá/tọa độ, **không có `quantity`**) và `booking_concessions` (1 hàng = 1 dòng đồ ăn, có `quantity 1..20`). Tên `booking_seats` trong `TASKS.md` 3.1 dễ hiểu nhầm là bảng danh sách ghế (n–m đơn thuần) và bỏ qua phần đồ ăn. Giữ nguyên ý nghĩa nghiệp vụ "ghế thuộc đơn" = `booking_items`; bổ sung `booking_concessions` vì cùng phụ thuộc `bookings` và đã được `database-design.md` định nghĩa.
+
+| Bảng trong `TASKS.md` 3.1 (cũ) | Tên chính thức trong `database-design.md` | Đợt | Ghi chú |
+|---|---|---|---|
+| `users` | `users` | Đợt 1 | Có `password_hash` (không log). Identity controller/UI ở **giai đoạn 4.6**, không thuộc giai đoạn 3. |
+| `movies` | `movies` | Đợt 1 | TMDB import thuộc giai đoạn 6 (bước 11 của `integration-plan.md`); giai đoạn 3 chỉ tạo schema + seed fixture nội bộ. |
+| `rooms` | `rooms` | Đợt 1 | Phụ thuộc `cinemas`. Seed tối thiểu 1–2 phòng/rạp. |
+| `seats` | `seats` | Đợt 1 | Phụ thuộc `rooms` + `seat_types`. Seed layout có hàng không đều để test giới hạn layout. |
+| `showtimes` | `showtimes` | **Đợt 2** | Phụ thuộc `movies` + `rooms`. **Không seed ở đợt 1.** |
+| `bookings` | `bookings` | **Đợt 3** | Phụ thuộc `users`/`user_sessions`/`showtimes`. **Không seed ở đợt 1 và 2.** |
+| `booking_seats` (đổi tên) | `booking_items` | **Đợt 3** | Phụ thuộc `bookings` + `showtime_seats`. Mỗi hàng = 1 ghế đã chốt. |
+| (bổ sung) | `booking_concessions` | **Đợt 3** | Phụ thuộc `bookings` + `concessions`. Có `quantity`. Cùng đợt với `booking_items` vì cùng phụ thuộc `bookings`. |
+| (chưa có trong 3.1) | `roles`, `user_roles`, `user_sessions` | Đợt 1 | Cần cho `user_id` FK trong các bảng sau. Identity/session controller ở giai đoạn 4.6; đợt 1 chỉ tạo bảng. |
+| (chưa có trong 3.1) | `cinemas`, `seat_types`, `genres`, `movie_genres` | Đợt 1 | Bảng catalog/danh mục cần cho FK. |
+| (chưa có trong 3.1) | `price_rules`, `showtime_seats` | Đợt 2 | Phụ thuộc `showtimes` + `seats`. |
+| (chưa có trong 3.1) | `seat_holds` | Đợt 3 | Phụ thuộc `user_sessions` + `showtimes`. |
+| (chưa có trong 3.1) | `concessions` | Đợt 3 | Danh mục đồ ăn. |
+| (chưa có trong 3.1) | `payment_transactions`, `payment_notifications`, `payment_reviews` (3 bảng payment_*) | **Đợt 4** | Phụ thuộc `bookings` (FK `confirmed_payment_id` thêm sau khi cả 2 bảng có). Mock payment UI ở giai đoạn 6. |
+| (chưa có trong 3.1) | `refunds` (1 bảng refund riêng) | **Đợt 4** | Phụ thuộc `payment_transactions` + `payment_reviews`. Refund ledger tách khỏi 3 bảng payment_* vì có vòng đời (requested/approved/processing/...) riêng. |
+| (chưa có trong 3.1) | `tickets`, `booking_access_tokens` | **Đợt 4** | Phụ thuộc `booking_items`. |
+| (chưa có trong 3.1) | `outbox_messages`, `idempotency_keys`, `audit_logs` | **Đợt 4** | Không phụ thuộc FK nghiệp vụ, nhưng thuộc nhóm vận hành — để cùng đợt 4 để gom migration. |
+
+**Đợt 1 — Identity + Catalog (nền tảng cho đợt 2/3/4)**
+
 | # | Task | Trạng thái | Ghi chú |
 |---|---|---|---|
-| 3.1 | Thiết kế schema: users, movies, rooms, seats, showtimes, bookings, booking_seats | ⬜ | |
-| 3.2 | Viết migration SQL | ⬜ | |
-| 3.3 | Tạo seed data mẫu (vài phim, vài suất chiếu, admin user) | ⬜ | |
-| 3.4 | Tạo Model PHP tương ứng từng bảng | ⬜ | |
+| 3.1.1 | Tạo tool `bin/migrate.php` + `bin/seed.php` chạy trong container `app`, có guardrail chống trỏ nhầm DB | ⬜ | Env `CINEMA_DB_NAME`; từ chối nếu nằm trong danh sách cấm. |
+| 3.1.2 | Tạo `database/migrations/2026_10_16_001_init_identity_catalog.sql` (roles, users, user_roles, user_sessions, cinemas, rooms, seat_types, seats, movies, genres, movie_genres) **+ bảng metadata `schema_migrations`** (version, applied_at, checksum) cho migrator | ⬜ | `down` xoá theo thứ tự ngược phụ thuộc (xoá `schema_migrations` cuối cùng). Sau đợt 1, tổng bảng vật lý = 12 (11 nghiệp vụ + 1 metadata). |
+| 3.1.3 | Tạo `database/seeds/dev/` cho đợt 1: 1 admin role, 1 staff role, 1 customer role, 1 rạp, 2 phòng, layout ghế (một phòng có hàng không đều + 1 ghế blocked), 1 seat_type standard + 1 vip, 3 phim fixture | ⬜ | Mật khẩu seed (nếu có) đọc từ env, **không** hardcode, **không** log, **không** commit giá trị thật. Test xác minh bằng `password_verify()` qua tài khoản test riêng. |
+| 3.1.4 | Integration test đợt 1: `up` thành công; FK chặn insert vi phạm (user thiếu role, seat ngoài room, movie_genres trùng); UNIQUE chặn trùng email/slug/tọa độ; `down` xoá sạch; chạy `up` lại idempotent; `SHOW TABLES` đếm đúng 12 bảng; `schema_migrations` ghi đúng version/Applied_at | ⬜ | Test trên `cinema_booking_test`. **Hoàn thành đợt 1 thì cập nhật trạng thái các task 3.1.x; chưa đánh dấu 3.1/3.2/3.3/3.4 hoàn tất.** |
+
+**Đợt 2 — Scheduling + Inventory**
+
+| # | Task | Trạng thái | Ghi chú |
+|---|---|---|---|
+| 3.2.1 | Tạo `database/migrations/2026_10_16_002_scheduling_inventory.sql` (showtimes, price_rules, showtime_seats) | ⬜ | Snapshot `movie_title_snapshot` + `duration_minutes_snapshot` trên `showtimes`. `showtime_seats` tạo 1 hàng/ghế khi publish. |
+| 3.2.2 | Tạo `database/seeds/dev/` cho đợt 2: 1 suất gần `sales_close_at`, 1 suất qua 00:00, 1 suất cancelled, 1 suất đã đóng bán; seed chèn `showtime_seats` cho mỗi suất open | ⬜ | Không seed booking/hold (chưa đến đợt 3). |
+| 3.2.3 | Integration test đợt 2: `starts_at < ends_at <= occupied_until`; `sales_open_at < sales_close_at <= starts_at`; FK chặn suất trùng phòng; `down` xoá sạch; idempotent | ⬜ | Test trên `cinema_booking_test`. |
+
+**Đợt 3 — Holds + Bookings + Concessions**
+
+| # | Task | Trạng thái | Ghi chú |
+|---|---|---|---|
+| 3.3.1 | Tạo `database/migrations/2026_10_16_003_holds_bookings_concessions.sql` (seat_holds, bookings, booking_items, concessions, booking_concessions) | ⬜ | Lưu ý `bookings.confirmed_payment_id` thêm ở đợt 4 (khi `payment_transactions` có FK ngược). |
+| 3.3.2 | Tạo `database/seeds/dev/` cho đợt 3: 1 booking fixture trên 1 suất open, 1 hold released, 1 concession active + 1 ngừng bán | ⬜ | Chỉ seed sau khi đợt 2 đã có suất open. |
+| 3.3.3 | Integration test đợt 3: FK/UQ `booking_items` (1 hàng = 1 ghế, không quantity); `booking_concessions.quantity 1..20`; `total = subtotal - discount >= 0`; UQ `bookings(hold_id)`; `down` xoá sạch; idempotent | ⬜ | Test trên `cinema_booking_test`. |
+
+**Đợt 4 — Payments + Tickets + Operations**
+
+| # | Task | Trạng thái | Ghi chú |
+|---|---|---|---|
+| 3.4.1 | Tạo `database/migrations/2026_10_16_004_payments_tickets_operations.sql` (payment_transactions, payment_notifications, payment_reviews, refunds, tickets, booking_access_tokens, outbox_messages, idempotency_keys, audit_logs) | ⬜ | Migration cuối cùng thêm FK `bookings.confirmed_payment_id → payment_transactions(id, booking_id)` (theo `database-design.md` dòng 66). |
+| 3.4.2 | Tạo `database/seeds/dev/` cho đợt 4 (nếu cần): ví dụ vài payment_review `open`, vài outbox `pending` | ⬜ | Không seed payment thật; chỉ fixture phục vụ test. |
+| 3.4.3 | Integration test đợt 4: FK/UQ/CHECK trên payment ledger; FK ngược `bookings.confirmed_payment_id`; refund amount ≤ captured_amount_vnd; ticket UQ `(showtime_id, seat_id)`; idempotency key UQ; audit log append-only | ⬜ | Test trên `cinema_booking_test`. |
+| 3.4.4 | Tạo Model PHP tương ứng từng bảng (User, Movie, Room, Seat, Cinema, SeatType, Showtime, PriceRule, ShowtimeSeat, SeatHold, Booking, BookingItem, BookingConcession, Concession, PaymentTransaction, PaymentNotification, PaymentReview, Refund, Ticket, BookingAccessToken, OutboxMessage, IdempotencyKey, AuditLog, Role, UserRole, UserSession, Genre, MovieGenre) | ⬜ | Kế thừa `App\Core\Model` (đã có ở giai đoạn 2). Model chỉ truy cập dữ liệu; controller gọi qua model; không echo. |
+| 3.4.5 | Test Model tích hợp MySQL: mỗi Model có ≥1 test ghi/đọc qua `cinema_booking_test`, xác minh ràng buộc (FK/UQ/CHECK) bị vi phạm → `PDOException` đúng loại | ⬜ | Không đếm số lượng test cố định; tiêu chí là hành vi dữ liệu đúng. |
+
+**Đợt 3 hoàn tất khi cả 3.1.x, 3.2.x, 3.3.x, 3.4.x đều ✅.** Trong quá trình làm, từng task cập nhật trạng thái riêng; **không** đánh dấu cả giai đoạn 3 xong khi mới chỉ xong đợt 1.
+
+**Lưu ý kiến trúc session (giữ nguyên từ `database-design.md` dòng 45 + 106 + `architecture.md` dòng 220)**
+
+Bảng `user_sessions` cần phân biệt rõ **4 tình huống** ảnh hưởng đến `id` (PK nội bộ) so với `secret`/`sid_hash`:
+
+1. **Guest session hoạt động bình thường:** cột `user_id` NULL; `payload` chỉ chứa CSRF + client fingerprint. Cookie giữ `secret` ngẫu nhiên; server hash thành `sid_hash BINARY(32)` để tra cứu. `user_sessions.id` chỉ được bind vào `seat_holds.session_id` / `bookings.session_id` ở service giữ ghế/đặt vé.
+2. **Guest session được nâng thành authenticated session lúc login:** cùng một hàng `user_sessions`, **`user_sessions.id` được giữ nguyên** để `seat_holds.session_id` / `bookings.session_id` không đổi owner; gán `user_id` mới, cập nhật `payload`. Đồng thời **rotate `secret` cookie và `sid_hash`** (cập nhật `rotated_at = NOW()`). `revoked_at` vẫn NULL. Lý do rotate: chống session fixation — secret cũ bị vô hiệu hoá để attacker không replay cookie cũ sau khi user đã đăng nhập.
+3. **Logout / thu hồi cưỡng bức:** cập nhật `revoked_at = NOW()` trên hàng hiện tại. Secret cũ vô hiệu ngay. Không xoá hàng; `audit_logs` và `seat_holds` vẫn tham chiếu được để truy vết. Không mở quyền bằng email sau logout.
+4. **Một lần đăng nhập độc lập sau khi session cũ đã revoke** (vd. user logout xong, đăng nhập lại trong cùng tab/trình duyệt khác): **tạo hàng `user_sessions` mới**, sinh `id` mới, `secret` mới, `sid_hash` mới, `rotated_at` NULL. **KHÔNG ghi chung rằng `user_sessions.id` "giữ nguyên kể cả khi đăng nhập lại"** — chỉ giữ nguyên trong trường hợp (2) guest→auth liền mạch; trường hợp (4) tạo id mới là bình thường.
+
+**Tóm tắt chính xác (ghi trong báo cáo, test fixture và code):**
+
+- **Cái rotate khi login/session regeneration (trường hợp 2):** `secret` cookie + `sid_hash` (lookup key); cột `user_sessions.rotated_at` ghi timestamp rotate gần nhất. **`user_sessions.id` giữ nguyên** vì guest session đã gắn vào `seat_holds`/`bookings` trước đó.
+- **Cái KHÔNG rotate ở trường hợp (2):** `user_sessions.id` (PK).
+- **Cái tạo mới ở trường hợp (4):** cả `user_sessions.id`, `secret`, `sid_hash` đều mới; `rotated_at` NULL vì chưa qua lần rotate nào.
 
 ## Giai đoạn 4 — Tính năng User
 
