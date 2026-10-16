@@ -1,0 +1,27 @@
+# public/.htaccess — Apache rewrite cho front controller.
+#
+# Chuyển mọi request không trỏ tới file/folder thật về public/index.php,
+# giữ nguyên query string. Static asset (CSS/JS/hình) vẫn được phục vụ
+# bình thường vì điều kiện RewriteCond loại trừ chúng.
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+
+    # Nếu đường dẫn trỏ tới file thật (CSS, JS, hình ảnh, ...) thì phục vụ trực tiếp.
+    RewriteCond %{REQUEST_FILENAME} -f [OR]
+    RewriteCond %{REQUEST_FILENAME} -d
+    RewriteRule ^ - [L]
+
+    # Ngược lại, rewrite về front controller.
+    RewriteRule ^ index.php [QSA,L]
+</IfModule>
+
+# Cấm đọc file ẩn (chấm đầu) khi lỡ truy cập trực tiếp.
+<FilesMatch "^\.">
+    Require all denied
+</FilesMatch>
+
+# Không cache mặc định (để dev thấy thay đổi ngay).
+<IfModule mod_headers.c>
+    Header set Cache-Control "no-store, no-cache, must-revalidate"
+</IfModule>

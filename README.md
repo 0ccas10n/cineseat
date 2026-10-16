@@ -2,7 +2,7 @@
 
 Web app bán vé xem phim — PHP thuần (MVC tự viết), MySQL, Apache, jQuery + AJAX.
 
-Trạng thái hiện tại: **giai đoạn 1 — dựng môi trường Docker tối thiểu**. Chưa có chức năng nghiệp vụ (xem `TASKS.md`).
+Trạng thái hiện tại: **giai đoạn 2 — lõi MVC tối thiểu hoàn tất** (Request → public/index.php → Router → Controller → View). Chưa có model/DB, danh sách phim hay đặt vé. Xem `TASKS.md` để biết các giai đoạn tiếp theo.
 
 ## Yêu cầu
 
@@ -16,11 +16,35 @@ Trạng thái hiện tại: **giai đoạn 1 — dựng môi trường Docker t�
 ```
 cinema_booking/
 ├── public/                  # DocumentRoot của Apache (điểm vào duy nhất)
-├── scripts/                  # Script PHP CLI ngoài public/ (db_check, ...)
+│   ├── index.php            # Front controller (Request → Router → Controller → View)
+│   ├── .htaccess            # Rewrite về index.php, cấm file ẩn
+│   └── assets/              # CSS/JS tĩnh (Bootstrap 5 CDN ở layout)
+├── app/
+│   ├── Core/                # Lớp nền tảng MVC
+│   │   ├── Request.php      # Đóng gói HTTP request (capture/forTest)
+│   │   ├── Router.php       # exact match theo (method, path); 404/405/Allow
+│   │   └── View.php         # Render + escape HTML + layout
+│   ├── Controllers/         # HomeController (index, notFound, methodNotAllowed)
+│   └── Views/
+│       ├── home/index.php   # Trang chủ
+│       ├── errors/404.php   # Trang lỗi 404
+│       ├── errors/405.php   # Trang lỗi 405
+│       └── layouts/main.php # Layout dùng chung (Bootstrap 5)
+├── routes/
+│   └── web.php              # Đăng ký route + handler 404/405
+├── config/
+│   └── app.php              # Cấu hình từ env (CINEMA_APP_*)
+├── tests/
+│   └── Unit/                # PHPUnit 10.5 (Router, View, HomeController)
+├── scripts/                  # Script PHP CLI ngoài public/ (db_check, helper PS, ...)
 ├── docker/
-│   ├── php/Dockerfile        # PHP 8.4 + Apache + pdo_mysql + Composer 2
+│   ├── php/Dockerfile        # PHP 8.4 + Apache + pdo_mysql + zip + Composer 2.8.12
+│   ├── php/000-default.conf  # (đính kèm trong image)
 │   └── apache/000-default.conf  # VirtualHost: chỉ phục vụ public/
+├── vendor/                   # (gitignore) — Composer deps (PHPUnit 10.5)
 ├── compose.yaml              # Docker Compose V2: app + db
+├── phpunit.xml               # Cấu hình PHPUnit
+├── composer.json             # PSR-4: App\ → app/, App\Tests\ → tests/
 ├── .env                      # (gitignore) biến môi trường local
 ├── .env.example              # mẫu cho .env
 ├── .dockerignore
@@ -82,6 +106,9 @@ docker compose exec app php -m | findstr pdo_mysql
 docker compose exec app composer --version
 docker compose exec app composer install
 
+# Chạy PHPUnit trong container (test giai đoạn 2)
+docker compose exec app vendor/bin/phpunit
+
 # Kiểm tra PDO + MySQL
 docker compose exec app php /var/www/html/scripts/db_check.php
 
@@ -96,9 +123,11 @@ docker compose exec db mysql -ucinema_app -p
   compose network nội bộ.
 - Mật khẩu đặt trong `.env` (gitignore). Khi commit nhớ KHÔNG commit `.env`.
 
-## Ca test đã chạy (giai đoạn 1)
+## Ca test đã chạy
 
 Xem chi tiết trong `HANDOFF.md` mục "Kết quả kiểm tra gần nhất".
+
+### Giai đoạn 1 (Docker tối thiểu)
 
 - [x] `docker compose up -d --build` thành công.
 - [x] `docker compose exec app php -v` chạy.
@@ -108,6 +137,29 @@ Xem chi tiết trong `HANDOFF.md` mục "Kết quả kiểm tra gần nhất".
 - [x] `php scripts/db_check.php` — PDO kết nối + SELECT 1 OK.
 - [x] HTTP 200 tại `http://localhost:8080/`, body chứa "Cinema Booking".
 - [x] File nhạy cảm (`.env`, `docker/`, `app/`) không truy cập được qua HTTP.
+
+### Giai đoạn 2 (Lõi MVC tối thiểu) — xác minh cuối phiên 5 (16/10/2026 22:23)
+
+PHPUnit (trong container):
+- [x] `vendor/bin/phpunit` → 12/12 test, 28 assertion, OK.
+  - 3 file test: `tests/Unit/Core/RouterTest.php` (4 ca), `tests/Unit/Core/ViewTest.php` (5 ca), `tests/Unit/Controllers/HomeControllerTest.php` (3 ca).
+  - Có bằng chứng red → green (log cùng phiên): 4 errors "Class not found" → 2 failures về hợp đồng → 1 failure assertion sai seam → 4/4 OK.
+- [x] `php -l` cho mọi file `.php` trong `app/`, `public/`, `routes/`, `config/`, `scripts/` đều `No syntax errors detected`.
+
+HTTP (qua Apache trong container):
+- [x] `GET /` → 200, `text/html; charset=UTF-8`, body chứa "Cinema Booking" + "Chào mừng".
+- [x] `GET /?test=1` → 200, giống `GET /` (query string không phá match).
+- [x] `GET /khong-ton-tai` → 404, body trang lỗi 404.
+- [x] `POST /` → 405 + header `Allow: GET`, body trang lỗi 405.
+- [x] `GET /assets/css/app.css` → 200, `text/css`.
+- [x] `GET /assets/js/app.js` → 200, `text/javascript`.
+- [x] `GET /.env` → 403 (cấm file ẩn).
+- [x] `GET /vendor/`, `/app/`, `/scripts/`, `/composer.json` → 404 (ngoài DocumentRoot).
+- [x] `php scripts/db_check.php` → `PDO kết nối MySQL OK / Server 8.4.11 / SELECT 1 = 1`.
+
+Git:
+- [x] `git diff --check` → không in gì (không có whitespace error).
+- [x] `git status --short` → 3 file sửa (`.gitignore`, `docker/php/Dockerfile`, `public/index.php`) + 25 file untracked.
 
 ## Tài liệu liên quan
 
