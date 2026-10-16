@@ -28,6 +28,8 @@ Danh sách công việc của dự án `cinema_booking`. Mỗi task có trạng 
 | 0.11 | Tạo 4 tài liệu trong `docs/`: `requirements.md`, `architecture.md`, `database-design.md`, `feature-mapping.md`, `integration-plan.md` | ✅ | Phiên 2 — `requirements.md` do agent viết; 4 file còn lại do người dùng cung cấp (`architecture.md`, `database-design.md`, `feature-mapping.md`, `integration-plan.md`, tất cả bản r2). |
 | 0.12 | ~~Tạo `docs/reference-repositories.md`~~ | ⛔ | Bản r1 của agent đã xóa, nội dung được gộp vào `architecture.md` + `feature-mapping.md` (bản r2 của người dùng, chi tiết hơn). |
 | 0.13 | Sắp xếp lại: di chuyển 4 file từ `New folder/` vào `docs/`, xóa thư mục `New folder/` | ✅ | Phiên 2 — do người dùng yêu cầu. |
+| 0.14 | Cài 3 skill (`tdd`, `diagnosing-bugs`, `code-review`) từ `mattpocock/skills` v1.3.1 vào `.agents/skills/` | ✅ | Phiên 2 — ghi nguồn + license MIT trong `docs/ai-tooling.md`. **Trạng thái IDE tự phát hiện skill: chưa xác minh bằng UI** (cần mở Customize/Customizations để kiểm). |
+| 0.15 | Xác minh tài liệu chính thức Cursor + Antigravity về vị trí `.agents/skills/` | ✅ | Phiên 2 — cả hai đều dùng `.agents/skills/` làm workspace skill dir; ghi trong `docs/ai-tooling.md` mục 6. |
 
 ## Giai đoạn 1 — Hạ tầng Docker
 
@@ -109,4 +111,4 @@ Danh sách công việc của dự án `cinema_booking`. Mỗi task có trạng 
 ## Ghi chú tiến độ
 
 - **Phiên 1 (15:50):** Kiểm tra công cụ, chốt phạm vi.
-- **Phiên 2 (17:00–hiện tại):** Docker Engine, git init, tài liệu, nghiên cứu repo, gộp `New folder/` vào `docs/`.
+- **Phiên 2 (17:00–hiện tại):** Docker Engine, git init, tài liệu, nghiên cứu repo, gộp `New folder/` vào `docs/`, cài 3 skill AI (chưa xác minh UI).

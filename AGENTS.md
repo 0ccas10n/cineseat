@@ -191,3 +191,26 @@ docker compose exec mysql mysql -uroot -p
 - `docs/database-design.md` — thiết kế MySQL 8.4, Mermaid ERD (bản r2).
 - `docs/feature-mapping.md` — ma trận tính năng + bằng chứng mã nguồn (bản r2).
 - `docs/integration-plan.md` — 13 bước triển khai + bộ ca test bắt buộc (bản r2).
+- `docs/ai-tooling.md` — bộ skill AI đã cài trong workspace (nguồn, license, cách xác minh IDE).
+- `THIRD-PARTY-NOTICES.md` — thông báo bản quyền và giấy phép cho nội dung third-party đã sao chép.
+
+---
+
+## 8. AI Skills đã cài trong workspace
+
+Workspace có **3 skill** trong `.agents/skills/` (theo Agent Skills open standard, Cursor tự động nạp khi khởi động). Chi tiết đầy đủ ở `docs/ai-tooling.md`.
+
+| Skill | Đường dẫn | Khi nào dùng |
+|---|---|---|
+| `tdd` | `.agents/skills/tdd/SKILL.md` | Trước khi viết Model/Service/Controller mới ở giai đoạn 2–7; đặc biệt bước 5 (giữ ghế), 7 (payment contract), 11 (TMDB importer) theo `docs/integration-plan.md`. |
+| `diagnosing-bugs` | `.agents/skills/diagnosing-bugs/SKILL.md` | Khi gặp bug khó (race, callback trùng, IPN sai chữ ký, suất chiếu overlap); dùng cho các ca test ở `docs/integration-plan.md` mục 4. |
+| `code-review` | `.agents/skills/code-review/SKILL.md` | Trước khi merge nhánh vào `main`, hoặc khi người dùng yêu cầu "review branch/PR/commit X". Hai trục: Standards (chuẩn dự án + smell baseline Fowler) + Spec (so với issue/spec gốc). |
+
+**Quy tắc dùng skill trong dự án:**
+
+1. **Lệnh PHP/Composer/test phải chạy trong Docker** — `php` chưa cài trên host. Mọi test command đều qua `docker compose exec php …` (xem mục 5.1–5.2). Hiện tại (16/10/2026) `docker compose` chưa dựng, nên `tdd` chưa chạy được test thật.
+2. **Mọi kết quả kiểm tra phải ghi đúng thực tế** — xem mục 6.7. Khi skill yêu cầu "watch it fail" / "regression test passes", phải dán output thật, không diễn tả suông.
+3. **Khi kết thúc một task có dùng skill, cập nhật `TASKS.md` (đổi trạng thái) và `HANDOFF.md` (snapshot + lịch sử phiên)** — xem mục 6.3 + 6.8.
+4. **Không tự ý cài thêm skill** — mục 6.6. Bộ hiện tại là tối thiểu. Cài thêm chỉ khi người dùng yêu cầu rõ.
+5. **Không copy `AGENTS.md` / `CLAUDE.md` / config riêng của repo nguồn** vào workspace. Repo nguồn ở `research/mattpocock-skills/`, đã gitignore.
+6. **Skill `diagnosing-bugs` có script `scripts/hitl-loop.template.sh`** — chỉ là template. Copy rồi sửa khi cần, không chạy nguyên bản.

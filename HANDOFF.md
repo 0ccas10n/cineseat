@@ -8,7 +8,7 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 
 **Phiên đang thực hiện:** Phiên 2 — Khởi tạo tài liệu và nghiên cứu repo tham khảo.
 
-**Trạng thái:** ✅ Hoàn tất bước 4–6. Sẵn sàng bước vào giai đoạn 1 (hạ tầng Docker).
+**Trạng thái:** ✅ Hoàn tất bước 4–6 + cài skill. Sẵn sàng bước vào giai đoạn 1 (hạ tầng Docker).
 
 ---
 
@@ -54,7 +54,7 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
    - ✅ Gộp 4 file từ `New folder/` vào `docs/`, xóa `New folder/`.
    - ✅ Báo cáo cuối phiên 2.
 
-2. **Phiên 3 (dự kiến):** Dựng hạ tầng Docker (docker-compose, Dockerfile, cấu hình Apache), chạy thử `docker compose up`. Theo `docs/integration-plan.md` mục 2 bước 1.
+2. **Phiên 3 (dự kiến):** Dựng môi trường Docker tối thiểu (docker-compose, Dockerfile, cấu hình Apache), chạy thử `docker compose up`. Theo `docs/integration-plan.md` mục 2 bước 1. **Bước này sẽ chạy SAU khi người dùng xác minh 3 skill xuất hiện trong UI IDE** (xem "Lưu ý cho phiên sau").
 
 3. **Phiên 4 (dự kiến):** Identity & phân quyền (login, session, CSRF, role) theo `docs/integration-plan.md` mục 2 bước 2.
 
@@ -92,6 +92,15 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 - **Đường dẫn repo_clone/:** các repo được extract lồng 2 cấp (ví dụ `repo_clone/vicinema-dev/vicinema-dev/`). Khi cần đọc file, nhớ thêm một cấp.
 - **Tài liệu `AGENTS.md`:** đã ghi rõ quy tắc cho agent. Phiên sau KHÔNG ĐƯỢC tự ý cài skill/hook/MCP mới.
 - **Tài liệu `TASKS.md`:** đã chia 7 giai đoạn. Cập nhật trạng thái khi xong việc.
+- **Bộ skill AI đã cài (3 skill, 9 file trong `.agents/skills/`):**
+  - `tdd` (test-driven red → green, có `tests.md` + `mocking.md`)
+  - `diagnosing-bugs` (6-pha diagnosis loop, có `scripts/hitl-loop.template.sh`)
+  - `code-review` (2 trục Standards + Spec, song song sub-agent)
+  - Nguồn: `mattpocock/skills` commit `49dd158` v1.3.1, license MIT. Ghi đầy đủ trong `docs/ai-tooling.md`.
+  - **Trạng thái IDE tự phát hiện skill: CHƯA xác minh bằng UI.** Trước khi phiên sau chạy skill, người dùng cần mở:
+    - Cursor: sidebar phải → **Customize** → **Skills** (tab Project) → kiểm 3 skill.
+    - Antigravity: side panel → **Customizations** → kiểm 3 skill.
+    - Nếu không thấy: reload window (`Ctrl+Shift+P` → "Developer: Reload Window" trên Cursor), hoặc đóng/mở lại IDE.
 
 ---
 
@@ -117,3 +126,6 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 - **Người dùng cung cấp 4 file tài liệu kỹ thuật (bản r2) trong thư mục `New folder/`:** `architecture.md`, `database-design.md`, `feature-mapping.md`, `integration-plan.md` — chất lượng cao hơn nhiều so với bản r1, có dấu vết commit SHA, ma trận SRC/TEST-SRC/CLAIM/RUN, ERD, 13 bước triển khai.
 - Di chuyển 4 file từ `New folder/` → `docs/`, xóa `New folder/`, xóa 2 file r1 cũ (`docs/feature-mapping.md` + `docs/reference-repositories.md` của agent).
 - `repo_clone/` đã được thêm vào `.gitignore`.
+- Cập nhật `HANDOFF.md` (ghi Docker context `desktop-linux`, 16 CPUs, 15.28 GiB).
+- Cài 3 skill AI từ `mattpocock/skills` v1.3.1 (commit `49dd158`) vào `.agents/skills/`: `tdd`, `diagnosing-bugs`, `code-review`. Giữ nguyên license MIT, ghi nguồn trong `docs/ai-tooling.md`. **Trạng thái IDE tự phát hiện skill: chưa xác minh bằng UI** — người dùng cần mở Customize (Cursor) / Customizations (Antigravity) để kiểm.
+- Xác minh tài liệu chính thức: `cursor.com/docs/skills` và `antigravity.google/docs/skills?tab=ide` đều dùng `.agents/skills/` làm workspace skill dir.
