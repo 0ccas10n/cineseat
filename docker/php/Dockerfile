@@ -16,12 +16,17 @@
 
 FROM php:8.4.13-apache
 
-# Cài extension PDO MySQL và các dependency hệ thống cần thiết cho docker-php-ext-install.
-# Bật lại APT cache nếu cần.
+# Cài extension PDO MySQL + extension zip (Composer cần 1 trong 3 đường
+# download dist: extension `zip`, lệnh `unzip` hoặc `git` để clone source).
+# Thêm libssl-dev (build dep cho pdo_mysql), libzip-dev (build dep cho ext-zip),
+# unzip và git để có 3 đường dự phòng độc lập.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         libssl-dev \
-    && docker-php-ext-install pdo_mysql \
+        libzip-dev \
+        unzip \
+        git \
+    && docker-php-ext-install pdo_mysql zip \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/*
 

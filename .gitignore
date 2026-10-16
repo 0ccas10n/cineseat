@@ -31,6 +31,11 @@ node_modules/
 composer.lock
 package-lock.json
 
+# ===== Test =====
+# File cache PHPUnit tự sinh, không commit.
+.phpunit.result.cache
+.phpunit.cache/
+
 # ===== Môi trường =====
 .env
 .env.local

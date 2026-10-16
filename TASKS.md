@@ -49,15 +49,21 @@ Danh sách công việc của dự án `cinema_booking`. Mỗi task có trạng 
 
 | # | Task | Trạng thái | Ghi chú |
 |---|---|---|---|
-| 2.1 | Tạo `app/Core/Router.php` | ⬜ | |
-| 2.2 | Tạo `app/Core/Controller.php` (base class) | ⬜ | |
-| 2.3 | Tạo `app/Core/Model.php` (base class, PDO) | ⬜ | |
-| 2.4 | Tạo `app/Core/View.php` | ⬜ | |
-| 2.5 | Tạo `app/Core/Database.php` (PDO singleton) | ⬜ | |
-| 2.6 | Tạo `routes/web.php` | ⬜ | |
-| 2.7 | Tạo `config/app.php`, `config/database.php` | ⬜ | |
-| 2.8 | Tạo `public/.htaccess` (rewrite) | ⬜ | |
-| 2.9 | Test 1 controller + 1 view + 1 model mẫu | ⬜ | |
+| 2.1 | Tạo `app/Core/Router.php` | ✅ | Phiên 5. exact match theo (method, path); 404/405/Allow đúng hợp đồng; **không** instantiate tùy ý từ user input. |
+| 2.2 | Tạo `app/Core/Controller.php` (base class) | ⬜ | Tạm không cần ở giai đoạn 2: chỉ có 1 controller đơn giản (`HomeController`); sẽ bổ sung khi có ≥2 controller cần dùng chung. |
+| 2.3 | Tạo `app/Core/Model.php` (base class, PDO) | ✅ | Phiên 6. `app/Core/Model.php` cung cấp helper prepared statement: `query()`, `fetchOne()`, `fetchAll()`, `execute()`, `lastInsertId()`. PDO lấy qua `App\Core\Database` (xem 2.5). Test ở `tests/Unit/Core/{DatabaseTest,ModelTest,FakeModel}.php`: 3 + 2 ca, đạt 100% với SQLite in-memory (test cô lập, không đụng MySQL thật). |
+| 2.4 | Tạo `app/Core/View.php` | ✅ | Phiên 5. Layout dùng chung, helper `escape()`/`e()` (`htmlspecialchars(ENT_QUOTES, 'UTF-8')`); render trả chuỗi (không echo), test đơn vị xác nhận. |
+| 2.5 | Tạo `app/Core/Database.php` (PDO singleton) | ✅ | Phiên 6. `app/Core/Database.php`: lazy PDO từ config (mảng hoặc env `CINEMA_DB_*`); validate thiếu key (đặc biệt `password`) → `RuntimeException` fail-loud; cho phép inject PDO qua constructor (test cô lập). Test ở `tests/Unit/Core/DatabaseTest.php`: 5 ca (config thiếu password, thiếu key khác, PDO inject, DSN sai, không leak password). |
+| 2.6 | Tạo `routes/web.php` | ✅ | Phiên 5, cập nhật phiên 6. Closure trả Router đã đăng ký `GET /` + `GET /health` (phiên 6) + handler 404/405. |
+| 2.7 | Tạo `config/app.php`, `config/database.php` | ✅ | Phiên 5 tạo `config/app.php` (5 key, đã sửa BOM + BEL). Phiên 6 thêm `config/database.php` (host/port/name/user/password/charset/timeout) — toàn bộ đọc từ env, không có secret hardcode. |
+| 2.8 | Tạo `public/.htaccess` (rewrite) | ✅ | Phiên 5. `RewriteCond %{REQUEST_FILENAME} -f [OR] -d` → serve static; còn lại `index.php [QSA,L]`. Cấm đọc file ẩn qua `<FilesMatch "^\.">`. |
+| 2.9 | Test 1 controller + 1 view + 1 model mẫu | ✅ | Phiên 5 (HomeController + View) + Phiên 6 (HealthController + HealthModel + Database + Model + Response). Tổng 31 test / 83 assertion, OK. |
+| 2.10 | Sửa `docker/php/Dockerfile` cài extension `zip` + `git` + `unzip` cho Composer | ✅ | Phiên 5. Thêm `libzip-dev` + `docker-php-ext-install zip` (Composer ưu tiên ext-zip hơn lệnh `unzip` để download dist). Build lại không cache; 26 packages cài xong, `phpunit/phpunit 10.5.66` sẵn sàng. |
+| 2.11 | `composer.json` + `composer.lock` + `phpunit.xml` | ✅ | Phiên 5. PSR-4 `App\` → `app/`, `App\Tests\` → `tests/`; PHPUnit 10.5 (công cụ tối thiểu cho PHP 8.4). `vendor/` + `composer.lock` đã `.gitignore`. |
+| 2.12 | TDD cho `App\Core\Router::dispatch()` (4 ca) | ✅ | Phiên 5. Có bằng chứng red → green: 4 errors "Class not found" → 2 failures về hợp đồng → sửa test + Router → 4/4 OK. Thêm test View (5 ca) + HomeController (3 ca) = tổng 12 test / 28 assertion. |
+| 2.13 | Router hook `before(callable)` + short-circuit trả `Response` (mục 1 yêu cầu phiên 6) | ✅ | Phiên 6. `app/Core/Router::before()` chạy trước route handler; nếu hook trả `Response`, dispatch dừng ngay. `app/Core/Response` (status + headers + body) là hợp đồng phản hồi của dự án. Test: `tests/Unit/Core/{ResponseTest,RouterBeforeHookTest}.php` — 5 + 4 ca; xác minh hook trả null tiếp tục, trả Response dừng, nhiều hook chạy theo thứ tự, hook đầu trả Response short-circuit cả hook sau và handler. |
+| 2.14 | `GET /health` Router → HealthController → HealthModel → View với `SELECT NOW()` (mục 3 yêu cầu phiên 6) | ✅ | Phiên 6. `app/Models/HealthModel.php` chạy `SELECT NOW()` (hoặc `datetime('now')` cho SQLite — chỉ phục vụ test). `app/Controllers/HealthController.php` gọi model, KHÔNG truy vấn DB. `app/Views/health/{index,unavailable}.php` chỉ render. `routes/web.php` đăng ký `GET /health`. Test: `tests/Unit/Controllers/HealthControllerTest.php` (3 ca) + `tests/Unit/Core/.../HealthModelTest.php` (2 ca) — 200 OK + 503 service unavailable KHÔNG lộ password/DSN/SQLSTATE/stack trace. Cú pháp tương thích MySQL+SQLite. |
+| 2.15 | Cô lập test DB failure cho `/health` (không dừng/xóa DB đang dùng) | ✅ | Phiên 6. `app/Core/Database` chấp nhận inject PDO; test đơn vị dùng SQLite in-memory (success) + PDO cổng đóng 127.0.0.1:1 (failure) — MySQL container vẫn `Up + healthy` xuyên suốt. `scripts/health_fail_check.php` chạy từ container xác minh 503 + body sạch. `scripts/serve_health_fail.php` + PHP built-in server ở cổng 9090 xác minh end-to-end: HTTP 503, body không chứa `END-TO-END-FAIL-SECRET-XYZ`, `secret-db`, `SQLSTATE`, `PDOException`, `127.0.0.1`. |
 
 ## Giai đoạn 3 — Database
 
@@ -116,3 +122,37 @@ Danh sách công việc của dự án `cinema_booking`. Mỗi task có trạng 
 - **Phiên 2 (17:00):** Docker Engine, git init, tài liệu, nghiên cứu repo, gộp `New folder/` vào `docs/`, cài 3 skill AI (chưa xác minh UI).
 - **Phiên 3 (19:11):** Dựng môi trường Docker tối thiểu (PHP 8.4 + Apache + MySQL 8.4 + Composer 2). Tạo `Dockerfile`, `compose.yaml`, `.env.example`, `.dockerignore`, `docker/apache/000-default.conf`, `public/index.php`, `scripts/db_check.php`, `README.md`, `docker/mysql/init.sql` (placeholder). Build & chạy thực tế, xác minh 6 ca test (PDO/SELECT 1, HTTP 200, file nhạy cảm 404). Sửa `HANDOFF.md` để bỏ điều kiện "xác minh UI mới được dựng Docker". **Trạng thái IDE tự phát hiện skill: chưa xác minh bằng UI** — không chặn giai đoạn 1.
 - **Phiên 4 (19:29):** Chốt **Apache + mod_php** cho toàn bộ dự án; sửa `docs/architecture.md` mục 3 + `docs/integration-plan.md` mục 2 bước 1 cho khớp; bỏ ghi chú mâu thuẫn trong `README.md`/`HANDOFF.md`; thêm ghi chú schema/migration (init.sql chỉ chạy lần đầu, không xóa volume) và HTTPS. Pin `composer:2.8.12@sha256:5248900a…` trong `Dockerfile` (tag đã xác minh trên Docker Hub). Build lại + chạy lại 6 ca test. Tạo commit `chore: bootstrap Docker development environment`. **Giai đoạn 1 hoàn tất.** Sẵn sàng giai đoạn 2 (lõi MVC).
+- **Phiên 5 (20:58 → 22:23):** Triển khai giai đoạn 2 (Minimal MVC Core).
+  - **Diagnose (skill `diagnosing-bugs`):** `composer install` fail vì container thiếu `git`/`unzip`/ext-zip. Đã đọc lỗi thật, thêm `libzip-dev` + `docker-php-ext-install zip` vào `docker/php/Dockerfile`, build lại `--no-cache`, chạy `composer install` từ lock — 26/26 packages cài xong, `phpunit/phpunit 10.5.66` sẵn sàng.
+  - **TDD cho Router (skill `tdd`):** 4 ca test (`RouterTest.php`) có bằng chứng red → green rõ ràng trong cùng phiên: 4 errors "Class not found" → 2 failures về hợp đồng → sửa test + Router → 4/4 OK. Thêm test View (5 ca) + HomeController (3 ca) → tổng 12 test / 28 assertion.
+  - **Triển khai (giữ bản nháp chỗ dùng được, viết lại chỗ sai):** `composer.json` (PSR-4, PHPUnit 10.5), `config/app.php` (đã rewrite sạch BOM + ký tự BEL `^G` hỏng 3 key), `app/Core/{Request,Router,View}.php`, `app/Controllers/HomeController.php`, `app/Views/{home/index,errors/404,errors/405,layouts/main}.php`, `routes/web.php`, `public/.htaccess`, `public/index.php` (front controller), `public/assets/{css/app.css,js/app.js}`. **KHÔNG chạy `scripts/create_phase2.php`** (bản nháp có `View::resolve` sai + không có test + BOM); vẫn giữ file để có thể xóa ở phiên sau.
+  - **Test HTTP thực tế qua Apache:**
+    - `GET /` → 200, `text/html; charset=UTF-8`, body 2219 bytes chứa "Cinema Booking" + "Chào mừng".
+    - `GET /?test=1` → 200, giống `GET /` (query không phá match).
+    - `GET /khong-ton-tai` → 404, `text/html`, body 275 bytes (trang lỗi).
+    - `POST /` → 405 + header `Allow: GET`, body trang lỗi.
+    - `GET /assets/css/app.css` → 200, `text/css`. `GET /assets/js/app.js` → 200, `text/javascript`.
+    - `GET /.env` → 403 (cấm file ẩn), `GET /vendor/`, `/app/`, `/scripts/`, `/composer.json` → 404 (DocumentRoot ngoài `public/`).
+    - `php scripts/db_check.php` → `PDO kết nối MySQL OK / Server 8.4.11 / SELECT 1 = 1` (giữ được hợp đồng giai đoạn 1).
+  - **Code-review (skill `code-review`):** sub-agent `Task` bị lỗi tool wrapper trong phiên này (`CallDynamicTool` yêu cầu `namespace`/`toolName`); đã xin ý kiến người dùng, chọn **self-review thủ công** theo 2 trục Standards + Spec. Kết quả: PASS toàn bộ 9 mục yêu cầu gốc + các tiêu chuẩn AGENTS.md/architecture.md, không có blocker; 5 cảnh báo nhỏ ghi trong HANDOFF.
+  - **Chưa commit** (theo yêu cầu).
+- **Phiên 6 (22:36):** Đối chiếu code thực tế với 3 mục yêu cầu bổ sung cho giai đoạn 2 (Router hook before + Response short-circuit; Model base PDO + helper prepared; `GET /health` Router→HealthController→HealthModel→View với `SELECT NOW()`). Bổ sung tối giản (không tạo lớp trừu tượng ngoài nhu cầu):
+  - **`app/Core/Response.php`** (mới): hợp đồng phản hồi HTTP (status + headers + body) + factory `ok/serviceUnavailable/notFound/methodNotAllowed` + `withHeader/withBody` immutable.
+  - **`app/Core/Router.php`**: thêm `before(callable): self`; `dispatch()` chạy hook trước route, nếu hook trả `Response` thì dừng ngay. Hợp đồng cũ (test 12/12) không phá vỡ.
+  - **`app/Core/Database.php`** (mới): lazy PDO từ config (mảng hoặc env `CINEMA_DB_*`); validate thiếu key (đặc biệt `password`) → `RuntimeException` fail-loud; hỗ trợ inject PDO (test cô lập, không dừng/xóa DB thật).
+  - **`app/Core/Model.php`** (mới): abstract base, nhận `Database` qua constructor; helper `query()` / `fetchOne()` / `fetchAll()` / `execute()` / `lastInsertId()` — tất cả qua prepared statement.
+  - **`app/Models/HealthModel.php`** (mới): chạy `SELECT NOW()` (hoặc `datetime('now')` cho SQLite — chỉ phục vụ test đơn vị). Ném `PDOException` khi DB thất bại.
+  - **`app/Controllers/HealthController.php`** (mới): nhận `View` + `HealthModel`; KHÔNG truy vấn DB. Trả `Response` 200 + HTML render từ `health/index` (DB OK) hoặc 503 + HTML ngắn từ `health/unavailable` (DB fail). Bắt `PDOException` + mọi `Throwable`, log nội bộ qua `error_log`, KHÔNG đẩy password/DSN/stack trace ra body.
+  - **`app/Views/health/{index,unavailable}.php`** (mới): chỉ render, escape bằng `$this->escape()`.
+  - **`config/database.php`** (mới): đọc từ env, không secret hardcode.
+  - **`routes/web.php`** (cập nhật): thêm `GET /health`.
+  - **`public/index.php`** (cập nhật): ghi `Response` ra SAPI (status + headers + body) khi dispatch trả `Response`.
+  - **Test mới (skill `tdd`):** `tests/Unit/Core/ResponseTest.php` (5 ca), `RouterBeforeHookTest.php` (4 ca), `DatabaseTest.php` (5 ca), `ModelTest.php` (2 ca) + `FakeModel.php` (subclass cho test Model). `tests/Unit/Controllers/HealthControllerTest.php` (3 ca) + `HealthModelTest.php` (2 ca). Tổng 31 test / 83 assertion, OK. Test cô lập: SQLite in-memory cho success path, PDO cổng đóng (127.0.0.1:1) cho failure path — MySQL container KHÔNG bị dừng/xóa.
+  - **Test end-to-end `/health` fail (script):** `scripts/health_fail_check.php` (gọi controller trực tiếp) + `scripts/serve_health_fail.php` (chạy PHP built-in server ở cổng 9090 với env sai, xác minh HTTP 503 + body sạch qua curl). Cả hai đều chạy trong container `app`, không tác động MySQL.
+  - **Test HTTP thật qua Apache:**
+    - `GET /` → 200, `text/html; charset=UTF-8`, 2219 bytes.
+    - `GET /health` → 200, body có "OK" + `2026-10-16 15:37:53` từ `SELECT NOW()`.
+    - `GET /?test=1` → 200; `POST /` → 405 + `Allow: GET`; `GET /khong-ton-tai` → 404.
+    - `GET /.env` → 403; `GET /docker/`, `/app/` → 404 (DocumentRoot giới hạn `public/`).
+  - **`git diff --check`:** PASS (không có whitespace error). Untracked đã rà soát: 16 file mới (5 file chính `app/{Core,Controllers,Models,Views,config}`, 6 file test, 3 script tạm + 2 script helper; 1 file trong đó là `scripts/create_phase2.php` — bản nháp PHIÊN 5, **giữ theo lệnh người dùng**, không dùng, không xóa).
+  - **Review giai đoạn 2 hiện tại:** **self-review thủ công** theo skill `code-review` (sub-agent `Task` tiếp tục bị lỗi tool wrapper trong phiên này, giống phiên 5). Đã đối chiếu từng mục với tài liệu `docs/{architecture,integration-plan,requirements}.md`: 3 mục yêu cầu KHÔNG có trong tài liệu hiện hành (architecture chỉ nói middleware ở bước 2, integration-plan bước 1 chỉ có PDO, không nói hook trước, không nói `/health` HTTP). Triển khai theo đúng yêu cầu người dùng đối chiếu, không tự ý tạo thêm lớp trừu tượng. **Chưa commit, chưa push** (theo yêu cầu).
