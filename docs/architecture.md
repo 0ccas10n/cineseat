@@ -65,14 +65,14 @@ Cấu trúc: client React/TypeScript/Tailwind; server Express/TypeScript/Mongoos
 | PHP | PHP 8.4, bản vá được pin khi triển khai | MVC và PHP CLI; Composer PSR-4, PDO MySQL; không tự viết mật mã/mailer |
 | Database | MySQL 8.4/InnoDB, utf8mb4 | Danh mục, tồn ghế, giữ chỗ, booking, payment, outbox |
 | Frontend | HTML từ PHP view, CSS, JS ES modules, jQuery đầy đủ có AJAX | SEO trang phim; AJAX cho ghế, checkout, admin; không cần build React/Vite |
-| HTTP | Nginx → PHP-FPM, cùng origin | Chỉ public/ làm document root; HTTPS ở môi trường triển khai |
-| Nền | PHP CLI worker + scheduler, dùng chung service layer | Hết hạn hold, email outbox, đối soát payment |
-| Dev | Docker Compose; Mailpit chỉ profile dev | Web, php, mysql, worker, scheduler; volume DB, healthcheck |
+| HTTP | Apache 2.4 + mod_php, cùng origin | Chỉ `public/` làm document root; `mod_rewrite` + `mod_headers` bật sẵn; HTTPS ở môi trường triển khai (TLS terminate ở reverse proxy hoặc trực tiếp trên Apache ở production) |
+| Nền | PHP CLI worker + scheduler, dùng chung image `app` nhưng chạy PHP CLI | Hết hạn hold, email outbox, đối soát payment |
+| Dev | Docker Compose; Mailpit chỉ profile dev | `app` (Apache + mod_php), `db`, sau này thêm `worker`/`scheduler`/`mailpit` (chỉ dev); volume DB, healthcheck |
 | Tích hợp ngoài | TMDB; MoMo/VNPay; SMTP/provider mail | Qua interface riêng, secret chỉ phía server |
 
 PHP 8.4 được chọn theo nhánh còn được hỗ trợ tại thời điểm tra cứu; phải kiểm tra bản vá khi đóng image, không gắn nhãn “latest”. Tham khảo [PHP Supported Versions](https://www.php.net/supported-versions.php).
 
-PHP/MySQL/HTML/CSS/JavaScript/jQuery/AJAX là stack ứng dụng; Docker Compose chỉ đóng gói Nginx, PHP-FPM, MySQL và tiến trình PHP CLI. Composer và thư viện PHP phục vụ mail/QR/HTTP được phép; AJAX là cách gọi HTTP, không phải backend riêng. Mailpit chỉ là công cụ dev. Không chạy Java, .NET, React, Express, MongoDB, Redis, Node/Vite hay dịch vụ các repo cũ trong sản phẩm. TMDB/MoMo/VNPay/SMTP là API ngoài, không thay backend PHP.
+PHP/MySQL/HTML/CSS/JavaScript/jQuery/AJAX là stack ứng dụng; Docker Compose đóng gói Apache (mod_php), MySQL và tiến trình PHP CLI. Composer và thư liệu PHP phục vụ mail/QR/HTTP được phép; AJAX là cách gọi HTTP, không phải backend riêng. Mailpit chỉ là công cụ dev. Không chạy Java, .NET, React, Express, MongoDB, Redis, Node/Vite hay dịch vụ các repo cũ trong sản phẩm. TMDB/MoMo/VNPay/SMTP là API ngoài, không thay backend PHP.
 
 Không cần Redis để chứng minh tính đúng ở MVP. Polling 3–5 giây là lựa chọn hiển thị; MySQL transaction mới quyết định ai giữ được ghế. Có thể thêm SSE sau; không dùng SignalR trong sản phẩm PHP.
 
@@ -197,7 +197,7 @@ Mức độ dưới đây là ưu tiên kỹ thuật trong snapshot, không ph�
 
 PDO prepared statements cho giá trị; allowlist ORDER BY/filter. Escape output theo context (HTML, attribute, JS/URL); tránh đưa dữ liệu TMDB chưa kiểm vào innerHTML. CSRF cho mutation dùng cookie; IPN miễn CSRF nhưng bắt buộc verify chữ ký/đối chiếu. password_hash/password_verify, session regeneration sau login, cookie HttpOnly/Secure/SameSite=Lax, logout revoke session. Không dùng SHA-256 thuần cho mật khẩu.
 
-Upload chỉ admin: giới hạn dung lượng, kiểm MIME bằng fileinfo và decode ảnh, tên random, không cho SVG/HTML thực thi, lưu ngoài document root. Secret trong env/secret mount, .env thật không commit; chặn source/config/log/backup/references khỏi Nginx và image production. Không log token, chữ ký, payment URL hay payload có PII nguyên vẹn. Rate limit riêng login/hold/IPN; giới hạn ghế/request và số hold/session để hạn chế chiếm ghế. Không coi CORS là authorization.
+Upload chỉ admin: giới hạn dung lượng, kiểm MIME bằng fileinfo và decode ảnh, tên random, không cho SVG/HTML thực thi, lưu ngoài document root. Secret trong env/secret mount, .env thật không commit; chặn source/config/log/backup/references khỏi Apache (bằng `<Directory /var/www/html> Require all denied` ở môi trường dev, tương đương cho production) và image production. Không log token, chữ ký, payment URL hay payload có PII nguyên vẹn. Rate limit riêng login/hold/IPN; giới hạn ghế/request và số hold/session để hạn chế chiếm ghế. Không coi CORS là authorization.
 
 ## 8. Quyết định và giới hạn còn lại
 

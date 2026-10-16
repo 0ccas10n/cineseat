@@ -1,0 +1,24 @@
+-- docker/mysql/init.sql — script khởi tạo MySQL cho service `db`.
+--
+-- Mục đích: file này được mount vào /docker-entrypoint-initdb.d/ trong container
+-- MySQL; image mysql:8.4 chạy các file *.sql trong thư mục đó một lần ở lần
+-- khởi tạo đầu tiên (chỉ khi volume dữ liệu rỗng).
+--
+-- Giai đoạn 1 (Docker tối thiểu): CHƯA có schema nghiệp vụ.
+-- Database `cinema_booking` đã được MySQL tạo sẵn nhờ biến MYSQL_DATABASE
+-- trong compose.yaml. File này giữ chỗ để giai đoạn 3 (Database) bổ sung:
+--   - schema theo docs/database-design.md (users, roles, cinemas, rooms,
+--     seats, showtimes, seat_holds, bookings, ...);
+--   - seed tối thiểu (admin user, rạp/phòng/ghế mẫu).
+--
+-- Tạo file rỗng có comment bây giờ để giai đoạn 3 không phải sửa compose.yaml.
+-- Phiên 3 (16/10/2026): tạo placeholder.
+-- Phiên 4 (16/10/2026): ghi chú rõ hơn (xem README.md mục "Ghi chú"):
+--   - File này chỉ chạy ở lần KHỞI TẠO ĐẦU TIÊN, khi data directory
+--     (volume cinema_booking_mysql_data) còn rỗng. Sau đó MySQL bỏ qua
+--     hoàn toàn thư mục /docker-entrypoint-initdb.d/.
+--   - KHÔNG sửa file này để áp dụng migration. Mọi schema sau giai đoạn 3
+--     (Database) phải chạy qua công cụ migration (vd. file SQL có version
+--     trong app/Database/Migrations/ chạy tuần tự).
+--   - KHÔNG xóa volume cinema_booking_mysql_data để "chạy lại" init.sql —
+--     xóa volume = mất toàn bộ dữ liệu nghiệp vụ.

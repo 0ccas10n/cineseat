@@ -1,0 +1,77 @@
+# Docker Compose cho dự án cinema_booking (môi trường phát triển).
+#
+# Chuẩn Compose V2, dùng `docker compose` (không có dấu gạch ngang).
+# Hai service:
+#   - app: PHP 8.4 + Apache, build từ docker/php/Dockerfile.
+#   - db:  MySQL 8.4, có healthcheck và named volume.
+#
+# Quy tắc:
+# - Web chỉ bind localhost:8080 trên host (127.0.0.1:8080:80).
+# - MySQL KHÔNG publish cổng ra host (chỉ truy cập nội bộ compose network).
+# - App dùng user riêng (CINEMA_DB_USER) — không dùng root.
+# - Source code liên kết qua bind mount: thư mục dự án -> /var/www/html.
+#   Sửa file trên Windows thấy ngay trong container, không cần build lại.
+
+services:
+  app:
+    build:
+      context: .
+      dockerfile: docker/php/Dockerfile
+    image: cinema_booking_app:dev
+    container_name: cinema_booking_app
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8080:80"
+    volumes:
+      # Bind mount: thư mục dự án vào /var/www/html.
+      # Apache DocumentRoot bên trong container là /var/www/html/public.
+      - ./:/var/www/html
+    environment:
+      CINEMA_APP_ENV: ${CINEMA_APP_ENV:-development}
+      CINEMA_DB_HOST: db
+      CINEMA_DB_PORT: 3306
+      CINEMA_DB_NAME: ${CINEMA_DB_NAME:-cinema_booking}
+      CINEMA_DB_USER: ${CINEMA_DB_USER:-cinema_app}
+      CINEMA_DB_PASSWORD: ${CINEMA_DB_PASSWORD:?CINEMA_DB_PASSWORD is required}
+    networks:
+      - cinema_net
+
+  db:
+    image: mysql:8.4.11
+    container_name: cinema_booking_db
+    restart: unless-stopped
+    # KHÔNG publish cổng 3306 ra host. Chỉ truy cập từ compose network.
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?MYSQL_ROOT_PASSWORD is required}
+      MYSQL_DATABASE: ${CINEMA_DB_NAME:-cinema_booking}
+      MYSQL_USER: ${CINEMA_DB_USER:-cinema_app}
+      MYSQL_PASSWORD: ${CINEMA_DB_PASSWORD:?CINEMA_DB_PASSWORD is required}
+    volumes:
+      # Named volume cho dữ liệu MySQL — KHÔNG mất khi container restart.
+      # Tên: cinema_booking_mysql_data
+      - cinema_booking_mysql_data:/var/lib/mysql
+      # Bind mount script khởi tạo (chỉ chạy lần đầu khi volume còn rỗng).
+      # File hiện là placeholder rỗng cho giai đoạn 3 (Database).
+      # Đặt tên 01-init.sql để chạy trước các script init khác nếu có thêm.
+      - ./docker/mysql/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    healthcheck:
+      # Kiểm tra MySQL sẵn sàng nhận connection từ app user.
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-u", "$$MYSQL_USER", "-p$$MYSQL_PASSWORD"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+    networks:
+      - cinema_net
+
+volumes:
+  cinema_booking_mysql_data:
+    name: cinema_booking_mysql_data
+
+networks:
+  cinema_net:
+    name: cinema_booking_net
+    driver: bridge
