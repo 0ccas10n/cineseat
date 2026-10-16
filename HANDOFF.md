@@ -18,14 +18,15 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 
 - `docker --version` → `29.8.0`
 - `docker compose version` → `5.5.1` (v2 plugin)
-- `docker info` → **Engine chạy OK**
-  - Server Version: 29.8.0
-  - Storage Driver: overlayfs
-  - Kernel: 6.6.87.2-microsoft-standard-WSL2
-  - OS: Docker Desktop
-  - CPUs: 16
-  - Memory: 15.28 GiB
-  - Containers: 2 (1 running, 1 stopped)
+- `docker info` → **Engine chạy OK** (xác minh cuối: cuối phiên 2, do người dùng chạy)
+  - **Context:** `desktop-linux` (Linux trên WSL2)
+  - **Server Version:** `29.8.0`
+  - **Storage Driver:** `overlayfs`
+  - **Kernel:** `6.6.87.2-microsoft-standard-WSL2`
+  - **OS:** Docker Desktop
+  - **CPUs:** 16
+  - **Memory:** 15.28 GiB
+  - **Containers:** 2 (1 running, 1 stopped)
 - **Ghi chú:** 1 container đang chạy + 1 đã dừng từ trước. Cần xác định đó là gì trước khi dùng cổng 8080.
 
 ### Git

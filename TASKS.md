@@ -17,7 +17,7 @@ Danh sách công việc của dự án `cinema_booking`. Mỗi task có trạng 
 |---|---|---|---|
 | 0.1 | Kiểm tra công cụ (Docker, Git, Node, PHP, Composer) | ✅ | Phiên 1. PHP/Composer thiếu nhưng sẽ dùng trong container. |
 | 0.2 | Chốt phạm vi MVP với người dùng | ✅ | Phiên 1. PHP thuần, Bootstrap 5, mock payment, User+Admin. |
-| 0.3 | Mở Docker Desktop, xác minh Engine | ✅ | Phiên 2. Engine chạy, 16 CPUs, 15.28 GiB. |
+| 0.3 | Mở Docker Desktop, xác minh Engine | ✅ | Phiên 2. Engine chạy, context `desktop-linux` (Linux trên WSL2), v29.8.0, 16 CPUs, 15.28 GiB. Người dùng xác minh cuối bằng `docker info` vào cuối phiên 2. |
 | 0.4 | `git init` thư mục dự án | ✅ | Phiên 2. |
 | 0.5 | Tạo AGENTS.md | ✅ | Phiên 2. |
 | 0.6 | Tạo TASKS.md | ✅ | Phiên 2. |
