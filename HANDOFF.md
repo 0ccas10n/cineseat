@@ -14,6 +14,8 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 - MySQL container `Up (healthy)`, volume `cinema_booking_mysql_data` KHÔNG bị reset; DB dev `cinema_booking` rỗng như trước (chưa migrate — người dùng chưa cho phép).
 - `git status --short` cuối phiên 8: 4 untracked (`bin/`, `database/`, `scripts/create_phase2.php`, `scripts/db_test_prepare.php`); 0 file stage, 0 commit, 0 push.
 
+**Giới hạn đã xác minh (bổ sung sau khi commit):** Migrator hiện tại **chưa có cơ chế chủ động phát hiện partial failure bên trong cùng một migration** (xem mục "Xác minh partial failure — không chủ động" bên dưới). Khi một file `.up.sql` có nhiều câu DDL và câu đầu thành công + câu sau fail, migrator chỉ ghi `pending` (chưa có version thành công trong `schema_migrations`); nó không phân biệt được "chưa chạy" với "đã chạy dở". Cải tiến snapshot đối tượng DDL là việc còn lại, chưa triển khai — ghi trong cảnh báo nhỏ và `TASKS.md` 3.1.5.
+
 ---
 
 ## Kết quả kiểm tra gần nhất
@@ -529,9 +531,11 @@ Chạy trong container `app`, kết nối `cinema_booking_test` (DB test, **tác
 - `php bin/migrate.php status` (lần đầu) → hiển thị 1 file `pending`.
 - `php bin/migrate.php up` → `[up] applied 2026_10_17_001_init_identity_catalog` rồi `[up] done.`.
 - `php bin/migrate.php status` (sau up) → `applied` + checksum SHA-256.
-- `php bin/migrate.php up` (lần 2) → `[up] done.` (idempotent: không tạo bảng trùng, không apply lại).
+- `php bin/migrate.php up` (lần 2) → `[up] done.` (idempotent ở mức file: tất cả câu DDL trong file dùng `CREATE TABLE IF NOT EXISTS` nên chạy lại không tạo bảng trùng; metadata cũng đã ghi nên lần 2 skip).
 - `php bin/migrate.php down` → `[down] rolled back 2026_10_17_001_init_identity_catalog` rồi `[down] done.`. Sau down, `SHOW TABLES` còn **1** bảng (`schema_migrations` được giữ vì là metadata, không nằm trong 28 bảng nghiệp vụ).
 - `php bin/migrate.php up` (sau down) → áp lại OK.
+
+> **Phạm vi của "idempotent":** thuộc tính này chỉ xác nhận khi UP hoàn tất thành công (file đợt 1 có một bảng nghiệp vụ = một `CREATE TABLE IF NOT EXISTS`, nên re-run an toàn). Migrator **không** đảm bảo re-run an toàn khi UP fail giữa chừng trong cùng một file (xem mục "Xác minh partial failure — không chủ động" bên dưới).
 
 **Đếm bảng (`information_schema.tables`):**
 
@@ -698,8 +702,9 @@ Không tạo bảng nghiệp vụ nào thêm; không có bảng nghiệp vụ n�
   3. Bám thiết kế `database-design.md` (tên cột, kiểu, NULL, default, FK, UQ, CHECK, index, engine, charset) — **PASS** (đối chiếu từng dòng dictionary; ghi chú cấu trúc nào tuân theo đặc tả, cấu trúc nào bổ sung CHECK theo tinh thần phòng lỗi — ghi rõ trong comment đầu file).
   4. `schema_migrations` tách khỏi bảng nghiệp vụ, **đợt 1 = 11 + 1 = 12 bảng vật lý** — **PASS** (đã xác minh bằng `information_schema.tables`).
   5. Không triển khai seed/đăng nhập/giữ ghế/booking/thanhtoán/UI — **PASS** (chỉ migration đợt 1; seed thuộc 3.1.3, phiên sau).
-  6. Kiểm tra cú pháp, test DB riêng, không drop/reset dev DB, idempotent, danh sách & số bảng đúng, FK/UQ/CHECK/index/schema_migrations — **PASS** (25/25 case thực tế; `git status --short` + `git diff --check` OK; DB dev rỗng như trước).
+  6. Kiểm tra cú pháp, test DB riêng, không drop/reset dev DB, **idempotent khi UP hoàn tất**, danh sách & số bảng đúng, FK/UQ/CHECK/index/schema_migrations — **PASS cho đợt 1** (25/25 case thực tế; `git status --short` + `git diff --check` OK; DB dev rỗng như trước). Phạm vi idempotent chỉ áp dụng khi file UP thành công toàn bộ; xem mục 8 về partial failure.
   7. Cập nhật `TASKS.md` + `HANDOFF.md`; chưa stage/commit/push — **PASS** (đã cập nhật; git status chỉ untracked).
+  8. **Phát hiện partial failure bên trong cùng một migration — CHƯA ĐẠT.** Xác minh thực tế (xem mục riêng bên dưới): khi một file `.up.sql` có nhiều câu DDL và câu đầu commit ngầm + câu sau fail, migrator chỉ hiển thị `pending` cho version đó (do chưa ghi metadata), nhưng **không** chủ động cảnh báo "đối tượng DDL đã tồn tại, migration này đang dở". Re-run nguyên file có thể fail ở chính câu DDL đó lần nữa (vì DDL không phải lúc nào cũng idempotent), hoặc tạo ra trạng thái "đã có bảng mồ côi + chưa có metadata". Cải tiến cần: snapshot danh sách đối tượng DDL (bảng/index/FK) sau mỗi câu thành công, so sánh với DB khi re-run — chưa triển khai ở phiên này.
 
 **Cảnh báo nhỏ (ghi để phiên sau cải tiến, không chặn đợt 1):**
 - `bin/migrate.php` đặt `const FORBIDDEN_DATABASES` sau `require` (vì lý do tổ chức). PHP cho phép nhưng style convention là khai báo đầu file — phiên sau dời lên.
@@ -707,5 +712,37 @@ Không tạo bảng nghiệp vụ nào thêm; không có bảng nghiệp vụ n�
 - `_check_constraints.php` là script tạm chạy thực tế 25 case; **đã xóa trước khi kết thúc phiên** (kiểm tra lại bằng `ls scripts/`). Phiên sau có thể viết lại thành test PHPUnit group `integration` để chạy tự động qua `phpunit --group integration`.
 - Bảng `seats` có cả `UNIQUE KEY (room_id, code)`, `UNIQUE KEY (room_id, row_index, col_index)`, và `UNIQUE KEY (id, room_id)`. Dictionary ghi `UQ(id,room_id)` cho seats — tôn trọng đặc tả dù về bản chất PK `id` đã đảm bảo duy nhất. Nếu phiên sau thấy dư thừa có thể bỏ.
 - `cinema_booking` (dev) vẫn rỗng. Khi nào người dùng cho phép, chạy migrator với `CINEMA_DB_NAME=cinema_booking` (sẽ bị guardrail chặn — cần thêm cờ cho phép hoặc dùng DB test làm mặc định).
+- **Migrator chưa chủ động phát hiện partial failure bên trong một file `.up.sql` (xem mục 8 self-review + "Xác minh partial failure" bên dưới).** Khi UP fail giữa chừng, `pending` chỉ có nghĩa "chưa có version thành công trong `schema_migrations`" — KHÔNG có nghĩa "DB sạch". Trước khi re-run, **bắt buộc** kiểm tra trực tiếp DB xem những đối tượng DDL nào đã được tạo; tự xử lý (drop bảng mồ côi / sửa SQL cho idempotent / viết lại file) rồi mới chạy lại. Cải tiến: snapshot danh sách đối tượng DDL sau mỗi câu thành công vào bảng metadata phụ, so sánh với DB khi re-run — ghi thành task `TASKS.md` 3.1.5.
+- **Trạng thái interrupted/failed migration CHƯA được khôi phục tự động.** Nếu migrator bị kill giữa chừng (SIGTERM/OOM/timeout), một số câu DDL đã commit ngầm, một số chưa; metadata cũng chưa được ghi. Migrator không phát hiện trạng thái này ở lần chạy sau. Người vận hành cần dò thủ công.
 
 **Chưa stage, chưa commit, chưa push, không xóa volume, không commit `.env` hay mật khẩu.**
+
+### Xác minh partial failure — không chủ động (bổ sung sau khi commit, chưa đẩy remote)
+
+Sau khi commit `9a40b36`, người dùng yêu cầu xác minh thêm về xử lý partial failure bên trong cùng một migration. Kết quả:
+
+**Test thực tế (chỉ trên `cinema_booking_test`):** tạo migration tạm `2099_01_01_900_partial_failure_s1.up.sql` gồm 2 câu DDL:
+1. `CREATE TABLE IF NOT EXISTS __partial_s1__ (...)` — câu 1 commit ngầm OK.
+2. `ALTER TABLE __partial_s1__ ADD CONSTRAINT fk_partial_s1_to_nowhere FOREIGN KEY (id) REFERENCES __partial_table_does_not_exist__ (id)` — câu 2 fail FK.
+
+Kết quả 4 lần chạy `up` liên tiếp (không sửa SQL, không dọn bảng):
+
+| Lần | Exit | Message | Bảng `__partial_s1__` | Có trong `schema_migrations`? |
+|---|---|---|---|---|
+| 1 | 9 | `PDOException code=HY000` | EXISTS | ABSENT |
+| 2 | 9 | giống lần 1 | EXISTS | ABSENT |
+| 3 | 9 | giống lần 1 | EXISTS | ABSENT |
+| 4 | 9 | giống lần 1 | EXISTS | ABSENT |
+
+MySQL `general_log` lần 4 xác nhận: event `ALTER TABLE __partial_s1__ ADD CONSTRAINT ... REFERENCES __partial_table_does_not_exist__` fail với `ERROR 1824 (HY000): Failed to open the referenced table` — **không phải** lỗi `error 1050` ("table already exists") vì câu 1 dùng `IF NOT EXISTS`. Migrator **chỉ vô tình gặp lại lỗi câu 2** chứ không chủ động biết "câu 1 đã được apply trước đó".
+
+**Kết luận trung thực:**
+- `pending` chỉ có nghĩa "version chưa ghi metadata thành công", **không** phản ánh trạng thái thực tế của DB.
+- Migrator không tự bỏ qua lỗi, không ghi version thành công khi DDL fail (đúng) — nhưng cũng **không** cảnh báo "đối tượng DDL đã tồn tại, migration đang dở" trước khi re-run.
+- Khi UP lỗi, **bắt buộc** kiểm tra trực tiếp DB (xem các bảng/index/FK đã có) trước khi re-run; không mặc định có thể rerun an toàn. Trong test này, do câu 1 dùng `IF NOT EXISTS` nên re-run không phá vỡ DB; nếu câu 1 là DDL không idempotent (ví dụ `CREATE INDEX` không có `IF NOT EXISTS`, hoặc `CREATE TABLE` không có `IF NOT EXISTS`), re-run sẽ fail ngay câu 1.
+- Cải tiến cần làm: snapshot danh sách đối tượng DDL tạo ra sau mỗi câu thành công; khi re-run version `pending`, so sánh với DB thực tế, nếu có đối tượng đã tồn tại → cảnh báo "migration này đã chạy dở". Có thể mở rộng bảng `schema_migrations` thêm cột `ddl_objects TEXT` hoặc tạo bảng phụ `schema_migration_ddl_log(version, object_kind, object_name, created_at)`. Chưa triển khai — ghi thành task 3.1.5.
+
+Dọn dẹp: xoá 2 file sentinel tạm, drop bảng `__partial_s1__`. DB test về 12 bảng, 1 version; DB dev `cinema_booking` không bị ảnh hưởng. Working tree: chỉ còn `scripts/create_phase2.php` untracked.
+
+**Điểm cần người dùng chốt cho phiên sau (bổ sung):**
+- Cải tiến snapshot đối tượng DDL để phát hiện interrupted/failed migration (task 3.1.5, ưu tiên trước khi triển khai đợt 2 vì đợt 2/3/4 sẽ có nhiều migration phụ thuộc FK chặt hơn, rủi ro partial failure cao hơn).
