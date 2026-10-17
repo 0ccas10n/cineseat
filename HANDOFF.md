@@ -6,9 +6,13 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 
 ## Công việc hiện tại (snapshot)
 
-**Phiên đang thực hiện:** Phiên 7 — Đối chiếu tài liệu giai đoạn 3 (Database) theo 8 điểm người dùng chỉnh: giữ thứ tự `TASKS.md` (gđ 3 = Database, Identity ở 4.6), chia gđ 3 thành 4 đợt migration theo phụ thuộc, lập bảng ánh xạ tên bảng `TASKS.md` ↔ `database-design.md` (chuẩn hoá `booking_seats` → `booking_items` + bổ sung `booking_concessions`; tách dòng "3 bảng payment_*" và "1 bảng `refunds`"), ghi rõ tổng 28 bảng nghiệp vụ + 1 `schema_migrations` = 29 bảng vật lý (test `SHOW TABLES` phải tính đúng), tách seed khỏi migration + cấm mật khẩu seed trong log/tài liệu, bắt buộc DB test `cinema_booking_test` + guardrail chống trỏ nhầm + ghi nhận MySQL DDL implicit commit, test MySQL thật thuộc group `integration` với tiêu chí hành vi dữ liệu, và làm rõ session rotation theo **4 tình huống** (guest bình thường, guest→auth lúc login giữ `user_sessions.id` + rotate secret/sid_hash, logout/revoke, đăng nhập độc lập sau revoke tạo `user_sessions.id` mới) — **không** viết chung "giữ `user_sessions.id` kể cả khi đăng nhập lại". Đồng bộ `TASKS.md` + `docs/integration-plan.md` + `HANDOFF.md`. **Chưa viết code, chưa commit, chưa push.**
+**Phiên đang thực hiện:** Phiên 8 — Triển khai migration đợt 1 theo tài liệu đã duyệt ở phiên 7. Phạm vi giới hạn theo yêu cầu người dùng: **chỉ migration DDL + hạ tầng migrator + kiểm chứng thực tế**. Không triển khai seed (thuộc task 3.1.3, sẽ làm ở phiên sau), không triển khai đợt 2/3/4, không đụng đăng nhập/giữ ghế/booking/thanh toán/UI. Tuân thủ: tài liệu `docs/database-design.md` (bản r2) là nguồn sự thật duy nhất cho schema; bảng metadata `schema_migrations` tách khỏi bảng nghiệp vụ; tổng sau đợt 1 = 12 bảng vật lý (11 nghiệp vụ + 1 `schema_migrations`); DB test `cinema_booking_test` tách khỏi dev DB `cinema_booking`; guardrail chống trỏ nhầm DB; MySQL DDL implicit commit → down-script viết tay; không dùng `docker compose down -v`; không commit `.env` hay mật khẩu; `scripts/create_phase2.php` (bản nháp phiên 5) **giữ nguyên**, không sửa/xóa/stage/commit. **Chưa stage, chưa commit, chưa push.**
 
-**Trạng thái:** Tài liệu đã đồng bộ. Tổng PHPUnit giai đoạn 2 vẫn 31/31 pass, 83 assertion (không thay đổi vì phiên 7 chỉ sửa doc). HTTP test thật qua Apache giai đoạn 2 vẫn đạt (xem mục "HTTP test — giai đoạn 2" bên dưới). MySQL container `Up (healthy)`, không bị động.
+**Trạng thái cuối phiên 8:**
+- Hạ tầng migrator + migration đợt 1 + DB test `cinema_booking_test` đã chạy thực tế (xem "Kiểm chứng migration đợt 1" bên dưới).
+- PHPUnit giai đoạn 2 vẫn 31/31 pass, 83 assertion (không ảnh hưởng).
+- MySQL container `Up (healthy)`, volume `cinema_booking_mysql_data` KHÔNG bị reset; DB dev `cinema_booking` rỗng như trước (chưa migrate — người dùng chưa cho phép).
+- `git status --short` cuối phiên 8: 4 untracked (`bin/`, `database/`, `scripts/create_phase2.php`, `scripts/db_test_prepare.php`); 0 file stage, 0 commit, 0 push.
 
 ---
 
@@ -515,6 +519,56 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 | Health endpoint | `GET /health` = `Router → HealthController → HealthModel → View`; `SELECT NOW()` chỉ trong Model; controller bắt `PDOException`/`Throwable` → `error_log` nội bộ + trả 503 với body tối thiểu (không leak password/DSN/SQLSTATE/stack trace) |
 | Test cô lập | MySQL container KHÔNG bị dừng/xóa khi test fail; dùng PDO inject (SQLite in-memory cho success) + PDO cổng đóng (127.0.0.1:1) cho failure |
 
+### Migration đợt 1 — kiểm chứng thực tế (mới phiên 8)
+
+Chạy trong container `app`, kết nối `cinema_booking_test` (DB test, **tách khỏi dev DB `cinema_booking`**). Mật khẩu đọc từ `.env` qua env var PowerShell, KHÔNG in vào log/báo cáo.
+
+**Migrator (`bin/migrate.php`):**
+
+- `php -l bin/migrate.php` → `No syntax errors detected`.
+- `php bin/migrate.php status` (lần đầu) → hiển thị 1 file `pending`.
+- `php bin/migrate.php up` → `[up] applied 2026_10_17_001_init_identity_catalog` rồi `[up] done.`.
+- `php bin/migrate.php status` (sau up) → `applied` + checksum SHA-256.
+- `php bin/migrate.php up` (lần 2) → `[up] done.` (idempotent: không tạo bảng trùng, không apply lại).
+- `php bin/migrate.php down` → `[down] rolled back 2026_10_17_001_init_identity_catalog` rồi `[down] done.`. Sau down, `SHOW TABLES` còn **1** bảng (`schema_migrations` được giữ vì là metadata, không nằm trong 28 bảng nghiệp vụ).
+- `php bin/migrate.php up` (sau down) → áp lại OK.
+
+**Đếm bảng (`information_schema.tables`):**
+
+- `cinema_booking_test` sau up đầu tiên: **12** (cinemas, genres, movie_genres, movies, roles, rooms, schema_migrations, seat_types, seats, user_roles, user_sessions, users).
+- `cinema_booking` (dev) sau cùng: **0** — không bị ảnh hưởng.
+
+**Guardrail chống trỏ nhầm DB (2/2 case):**
+
+- `CINEMA_DB_NAME=cinema_booking app php bin/migrate.php status` → `[migrate] Refusing to migrate against forbidden database: cinema_booking. Use CINEMA_DB_NAME=cinema_booking_test (or another non-dev name).` Exit code 3.
+- `CINEMA_DB_NAME=mysql app php bin/migrate.php status` → cùng thông báo. Exit code 3.
+- `CINEMA_APP_ENV=production` → từ chối chạy up/down (exit 4) — đã có trong code; chưa chạy thực tế ở phiên này vì compose hiện ở `development`.
+
+**Kiểm chứng ràng buộc (25/25 OK) — script tạm `_check_constraints.php` (đã xóa trước khi commit):**
+
+| Nhóm | Số ca | Kết quả | Driver/SQLSTATE |
+|---|---|---|---|
+| FK (parent missing) | 6 | 6/6 | 23000 / 1452 |
+| UQ (duplicate) | 11 | 11/11 | 23000 / 1062 |
+| CHECK (allowlist / > 0) | 5 | 5/5 | HY000 / 3819 |
+| Positive (hợp lệ) | 3 | 3/3 | OK |
+
+**PHPUnit giai đoạn 2 (xác minh lại sau khi thêm file mới):**
+
+- `docker compose exec app vendor/bin/phpunit --testdox` → **31/31 OK, 83 assertion**. 8 file test (ResponseTest, RouterTest, RouterBeforeHookTest, DatabaseTest, ModelTest + FakeModel, HealthModelTest, HealthControllerTest, HomeControllerTest, ViewTest). Không thay đổi so với phiên 6.
+
+**Git cuối phiên 8:**
+
+- `git status --short`:
+  ```
+  ?? bin/
+  ?? database/
+  ?? scripts/create_phase2.php
+  ?? scripts/db_test_prepare.php
+  ```
+- `git diff --check` → rỗng (chỉ check tracked files; file mới là untracked).
+- 0 file stage, 0 commit, 0 push.
+
 ### Phiên 7 (23:10, ngày 16/10/2026) — Đồng bộ tài liệu giai đoạn 3 (Database), không code
 
 **Phạm vi yêu cầu (người dùng, 8 điểm chỉnh):**
@@ -588,3 +642,70 @@ Không tạo bảng nghiệp vụ nào thêm; không có bảng nghiệp vụ n�
 - Chỉ sửa 3 file Markdown: `TASKS.md`, `docs/integration-plan.md`, `HANDOFF.md`. Chưa `git add`; người dùng duyệt xong mới commit.
 - Code PHP, migration SQL, Model, test, script — **chưa viết**. `scripts/create_phase2.php` (bản nháp phiên 5) vẫn giữ theo lệnh trước.
 - `git diff --check` trên 3 file sửa: PASS (không whitespace error).
+
+### Phiên 8 (16:55, ngày 17/10/2026) — Triển khai migration đợt 1 (DDL + migrator + kiểm chứng)
+
+**Phạm vi yêu cầu (người dùng):**
+- Kiểm tra repo: HEAD = `2862994a…` (khớp), branch `main`, untracked duy nhất là `scripts/create_phase2.php` (bản nháp phiên 5, **giữ nguyên**).
+- Đọc `AGENTS.md`, `HANDOFF.md`, `TASKS.md`, `docs/integration-plan.md`, `docs/database-design.md`, `docs/architecture.md`. Xác minh container `cinema_booking_app` + `cinema_booking_db` đang `Up`, `db` healthy; volume `cinema_booking_mysql_data` không bị reset; `php -m` có `pdo_mysql`.
+- Liệt kê đợt 1 (đối chiếu tài liệu): 11 bảng nghiệp vụ theo `docs/database-design.md` mục 3 + 1 bảng metadata `schema_migrations` = 12 bảng vật lý (khớp `TASKS.md` 3.1.2 + 3.1.4 + `docs/integration-plan.md` bước 2). Tổng 4 đợt: 11 + 3 + 5 + 9 = **28 bảng nghiệp vụ** (khớp tài liệu).
+- Triển khai **chỉ trong phạm vi đợt 1**: migration DDL + hạ tầng migrator cần thiết. **Không** triển khai seed (3.1.3), không triển khai đợt 2/3/4, không đăng nhập/giữ ghế/booking/thanh toán/UI. Không dùng `scripts/create_phase2.php` làm nguồn thiết kế.
+
+**Quyết định thiết kế migrator (xác nhận với người dùng):**
+- Raw SQL có phiên bản — file UP/DOWN đi cặp (đặt tên `YYYY_MM_DD_NNN_name.{up,down}.sql`).
+- `schema_migrations` tạo trước, ghi version SAU khi UP thành công (atomic trong PHP; DDL thất bại → không ghi metadata).
+- Down viết tay + test, không tự động sinh DROP TABLE theo FK ngược (rủi ro với MySQL DDL implicit commit).
+
+**Triển khai:**
+- **`bin/migrate.php`** (mới): PHP CLI trong container `app`. Hỗ trợ `up`, `down`, `status`, `--to=<version>`. Đọc config từ `config/database.php` (đã có ở phiên 6, dùng `App\Core\Database`). Bảng metadata `schema_migrations` (version VARCHAR(64) PK, applied_at DATETIME(6) qua `UTC_TIMESTAMP(6)`, checksum CHAR(64) SHA-256 của file UP). Tạo metadata trước khi chạy lệnh. Ghi metadata SAU khi DDL OK. Guardrail: từ chối nếu `CINEMA_DB_NAME` ∈ {cinema_booking, mysql, information_schema, performance_schema, sys} — exit 3. Từ chối up/down ở `CINEMA_APP_ENV=production` — exit 4. KHÔNG in password/DSN. Tên file regex: `/^(\d{4}(?:_\d{2}){2}_\d{3}_[a-z0-9_]+)\.(up|down)\.sql$/` (sửa từ `\d{8}` ban đầu vì format phiên 7 dùng `2026_10_17_001`). Down giữ bảng `schema_migrations` (là metadata; tách khỏi 28 bảng nghiệp vụ như tài liệu yêu cầu).
+- **`database/migrations/2026_10_17_001_init_identity_catalog.up.sql`** (mới): 11 bảng nghiệp vụ, thứ tự tạo theo phụ thuộc FK. InnoDB + utf8mb4 + utf8mb4_0900_ai_ci. Mỗi bảng có `id` PK `BIGINT UNSIGNED AUTO_INCREMENT`, `created_at` + `updated_at` DATETIME(6) NULL. SET `time_zone = '+00:00'` đầu file. FK `ON DELETE RESTRICT ON UPDATE RESTRICT` (trừ `movie_genres.movie_id` cascade vì là bảng nối N–N không có chứng từ, OK). CHECK allowlist cho `users.status` ∈ {active, locked} + `movies.status` ∈ {draft, published, archived} + `movies.duration_minutes > 0` + `seats.coords > 0` + `rooms.row_count > 0`. Index theo dictionary.
+- **`database/migrations/2026_10_17_001_init_identity_catalog.down.sql`** (mới): DROP TABLE theo thứ tự ngược phụ thuộc. MySQL DDL implicit commit → viết tay, không transaction.
+- **`scripts/db_test_prepare.php`** (mới): CLI trong container `app`. Tạo `cinema_booking_test` (nếu chưa) + cấp quyền DDL/DML cho `cinema_app` CHỈ trên DB test. KHÔNG đụng dev DB. KHÔNG in password. **Trong phiên này không chạy file này** (đã dùng `docker compose exec db mysql -uroot -p...` 1 lần để tạo DB + cấp quyền; file `db_test_prepare.php` để lại cho lần chuẩn bị tự động sau này).
+
+**Kiểm chứng thực tế (đầy đủ ở block "Migration đợt 1 — kiểm chứng thực tế" bên trên):**
+- 11 bảng nghiệp vụ + 1 `schema_migrations` = 12 bảng sau up (khớp tài liệu).
+- Idempotent: chạy `up` lần 2 không tạo bảng trùng.
+- Down/up: xoá 11 nghiệp vụ, giữ metadata; up lại OK.
+- Guardrail 2/2 (cinema_booking + mysql đều bị từ chối).
+- Ràng buộc 25/25: FK (6) + UQ (11) + CHECK (5) + positive (3).
+- DB dev `cinema_booking` KHÔNG bị ảnh hưởng (vẫn rỗng như trước phiên).
+- PHPUnit cũ 31/31 PASS, 83 assertion — không phá vỡ giai đoạn 2.
+
+**Cập nhật tài liệu:**
+- `TASKS.md`: cập nhật trạng thái 3.1.1 (✅ 1/2, `bin/seed.php` chưa viết vì chưa có file seed), 3.1.2 (✅, 11 bảng + metadata), 3.1.3 (⬜, chưa seed), 3.1.4 (🟡, đã chạy 25/25 case thực tế nhưng chưa có file PHPUnit group `integration` chính thức). Thêm dòng tiến độ phiên 8.
+- `HANDOFF.md`: snapshot → Phiên 8, thêm block "Migration đợt 1 — kiểm chứng thực tế" với đầy đủ output, thêm mục "Lịch sử phiên 8".
+
+**Quyết định kỹ thuật mới (bổ sung bảng "Quyết định kiến trúc đã chốt"):**
+
+| Hạng mục | Quyết định |
+|---|---|
+| Migration tool | `bin/migrate.php` PHP CLI trong container `app`; hỗ trợ `up`/`down`/`status`/`--to=<v>`; thuần PHP, không framework; dùng `App\Core\Database` đã có |
+| Migration file | Raw SQL theo cặp `YYYY_MM_DD_NNN_name.{up,down}.sql`; đặt trong `database/migrations/`; checksum SHA-256 để phát hiện sửa file đã apply |
+| Bảng metadata | `schema_migrations` (version PK, applied_at UTC, checksum); TÁCH khỏi bảng nghiệp vụ; không tính trong 28 nghiệp vụ; down KHÔNG xóa (giữ lịch sử) |
+| Guardrail | Từ chối nếu `CINEMA_DB_NAME` ∈ {cinema_booking, mysql, information_schema, performance_schema, sys}; từ chối up/down ở `CINEMA_APP_ENV=production` |
+| Database test | `cinema_booking_test` tách khỏi dev; tạo bằng root 1 lần; `cinema_app` có DDL/DML đầy đủ CHỈ trên DB test; không đụng dev DB |
+| MySQL DDL implicit commit | Mỗi CREATE/ALTER/DROP TABLE tự commit; KHÔNG thể ROLLBACK xuyên bảng; down viết tay theo thứ tự ngược phụ thuộc |
+| Schema design | Tất cả FK `ON DELETE RESTRICT` mặc định (service quyết cascade khi nghiệp vụ cho phép); trừ `movie_genres.movie_id` cascade vì là bảng nối N–N |
+| Tổng đợt 1 | 11 bảng nghiệp vụ + 1 metadata = 12 vật lý (khớp `database-design.md` mục 3 + `integration-plan.md` bước 2 + `TASKS.md` 3.1.2/3.1.4) |
+| Tổng 4 đợt | 11 + 3 + 5 + 9 = 28 nghiệp vụ + 1 metadata = 29 vật lý (khớp tài liệu) |
+
+**Cảnh báo self-review (theo skill `code-review`, sub-agent `Task` vẫn lỗi tool wrapper):**
+
+- Trục Standards (so với AGENTS.md mục 3 + `database-design.md`): PSR-12, escape output, chống SQL injection qua PDO prepared (migrator dùng `exec()` cho multi-statement SQL — chấp nhận vì SQL là static, không nhận từ user input), file SQL không BOM, file PHP có `<?php` + `declare(strict_types=1)`, comment tiếng Việt — PASS.
+- Trục Spec (so với yêu cầu phiên 8):
+  1. Kiểm tra trước khi sửa (đọc tài liệu, xác minh trạng thái, container, phiên bản) — **PASS**.
+  2. Triển khai migration đợt 1 + migrator tối thiểu (không tạo công cụ thứ hai) — **PASS** (chỉ `bin/migrate.php`, không tạo thêm lớp trừu tượng).
+  3. Bám thiết kế `database-design.md` (tên cột, kiểu, NULL, default, FK, UQ, CHECK, index, engine, charset) — **PASS** (đối chiếu từng dòng dictionary; ghi chú cấu trúc nào tuân theo đặc tả, cấu trúc nào bổ sung CHECK theo tinh thần phòng lỗi — ghi rõ trong comment đầu file).
+  4. `schema_migrations` tách khỏi bảng nghiệp vụ, **đợt 1 = 11 + 1 = 12 bảng vật lý** — **PASS** (đã xác minh bằng `information_schema.tables`).
+  5. Không triển khai seed/đăng nhập/giữ ghế/booking/thanhtoán/UI — **PASS** (chỉ migration đợt 1; seed thuộc 3.1.3, phiên sau).
+  6. Kiểm tra cú pháp, test DB riêng, không drop/reset dev DB, idempotent, danh sách & số bảng đúng, FK/UQ/CHECK/index/schema_migrations — **PASS** (25/25 case thực tế; `git status --short` + `git diff --check` OK; DB dev rỗng như trước).
+  7. Cập nhật `TASKS.md` + `HANDOFF.md`; chưa stage/commit/push — **PASS** (đã cập nhật; git status chỉ untracked).
+
+**Cảnh báo nhỏ (ghi để phiên sau cải tiến, không chặn đợt 1):**
+- `bin/migrate.php` đặt `const FORBIDDEN_DATABASES` sau `require` (vì lý do tổ chức). PHP cho phép nhưng style convention là khai báo đầu file — phiên sau dời lên.
+- Regex tên file đã sửa 1 lần từ `\d{8}` thành `\d{4}(?:_\d{2}){2}` cho khớp format `YYYY_MM_DD_NNN`. Phiên sau format khác cần mở rộng regex.
+- `_check_constraints.php` là script tạm chạy thực tế 25 case; **đã xóa trước khi kết thúc phiên** (kiểm tra lại bằng `ls scripts/`). Phiên sau có thể viết lại thành test PHPUnit group `integration` để chạy tự động qua `phpunit --group integration`.
+- Bảng `seats` có cả `UNIQUE KEY (room_id, code)`, `UNIQUE KEY (room_id, row_index, col_index)`, và `UNIQUE KEY (id, room_id)`. Dictionary ghi `UQ(id,room_id)` cho seats — tôn trọng đặc tả dù về bản chất PK `id` đã đảm bảo duy nhất. Nếu phiên sau thấy dư thừa có thể bỏ.
+- `cinema_booking` (dev) vẫn rỗng. Khi nào người dùng cho phép, chạy migrator với `CINEMA_DB_NAME=cinema_booking` (sẽ bị guardrail chặn — cần thêm cờ cho phép hoặc dùng DB test làm mặc định).
+
+**Chưa stage, chưa commit, chưa push, không xóa volume, không commit `.env` hay mật khẩu.**
