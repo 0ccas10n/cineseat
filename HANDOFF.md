@@ -238,17 +238,11 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 
 4. **Phiên 7 (HOÀN TẤT — 2026-10-16 23:10, đồng bộ tài liệu, không code):** Đối chiếu tài liệu giai đoạn 3 theo 8 điểm người dùng chỉnh. Sửa `TASKS.md` (chia gđ 3 thành 4 đợt theo phụ thuộc, lập bảng ánh xạ `TASKS.md` ↔ `database-design.md`, chuẩn hoá `booking_seats` → `booking_items` + bổ sung `booking_concessions`, ghi rõ MySQL DDL implicit commit + DB test `cinema_booking_test` + guardrail + chính sách mật khẩu seed + group `integration`); sửa `docs/integration-plan.md` (đổi bước 2 cũ "Identity và quyền nền" → "Database foundation (migration waves)"; bước "Identity + quyền nền" đẩy xuống sau, tham chiếu `TASKS.md` 4.6; bổ sung mục 1 nguyên tắc mới về phạm vi database/migration, session rotation chuẩn xác); cập nhật `HANDOFF.md` (snapshot phiên 7 + bước tiếp theo). Cụ thể xem "Lịch sử phiên" mục Phiên 7.
 
-5. **Phiên 8 (dự kiến, sau khi người dùng duyệt phạm vi 4 đợt):**
-   - **Chốt giai đoạn 2:** commit + push lên nhánh (chưa merge `main`? — hỏi người dùng).
-   - **Dọn script tạm:** xác minh tham chiếu rồi đề xuất xóa `scripts/create_phase2.php` (33KB, draft không dùng từ phiên 5). Có thể giữ `scripts/db_check.php`, `scripts/health_fail_check.php`, `scripts/serve_health_fail.php` (test cô lập), `scripts/check_composer.php`, `scripts/strip_bom.php`, `scripts/setup_composer.php`, `scripts/verify_phase2.php`, `scripts/write_file.ps1` (helper PowerShell).
-   - **Giai đoạn 3 — Đợt 1 (Identity + Catalog):** theo `TASKS.md` 3.1.x:
-     - Tạo `bin/migrate.php` + `bin/seed.php` (CLI trong container `app`), có guardrail chống trỏ nhầm DB.
-     - Migration `database/migrations/2026_10_16_001_init_identity_catalog.sql` cho 11 bảng: roles, users, user_roles, user_sessions, cinemas, rooms, seat_types, seats, movies, genres, movie_genres. Có `up` + `down` viết tay (MySQL DDL implicit commit).
-     - Seed dev cho 11 bảng: 3 role, 1 rạp, 2 phòng (1 phòng layout không đều + 1 ghế blocked), 2 seat_type, 3 phim fixture. Mật khẩu seed (nếu có user) đọc từ env + `password_hash`, **không log**.
-     - Integration test trên `cinema_booking_test`: FK/UQ bị vi phạm → `PDOException`; `down` xoá sạch; `up` idempotent.
-   - **Giai đoạn 3 — Đợt 2/3/4 (lần lượt, theo `TASKS.md` 3.2.x → 3.4.x):** chỉ chuyển đợt khi đợt trước đã xong và đã cập nhật trạng thái task. **Không đánh dấu cả giai đoạn 3 xong** khi mới chỉ xong đợt 1.
-   - **Giai đoạn 4 — User feature:** danh sách phim, chọn suất, sơ đồ ghế, đặt vé, "vé của tôi", đăng ký/đăng nhập (session — tương ứng 4.6 + bước 3 "Identity + quyền nền" trong `integration-plan.md`). Sử dụng hook `before()` trên Router (đã có từ phiên 6) cho middleware session/auth.
-   - **Giai đoạn 5 — Admin feature:** dashboard, CRUD phim/phòng/suất, danh sách đặt vé.
+5. **Phiên 8 (HOÀN TẤT — 2026-10-17 16:55):** Migration đợt 1 — 11 bảng nghiệp vụ + 1 `schema_migrations` metadata, migrator `bin/migrate.php`, kiểm chứng thực tế 25/25 ràng buộc + idempotent + guardrail 2/2 + đợt 1 = 12 bảng vật lý (DB dev giữ nguyên). Cụ thể xem "Lịch sử phiên" mục Phiên 8.
+
+6. **Phiên 9 (HOÀN TẤT — 2026-10-18 00:10, hỏi–đáp ngắn, không code):** Người dùng hỏi dự án có dùng ECC (`affaan-m/ECC`) từ GitHub không. Agent tra cứu `HANDOFF.md` phiên 1 + `docs/ai-tooling.md` mục 3 → ECC chưa từng cài. Agent đọc README repo trên GitHub: đây là "agent harness" (71 agents / 311 skills / 97 commands, MIT), Cursor chỉ có capability-limited adapter. Đối chiếu với 3 skill hiện tại (`tdd`, `diagnosing-bugs`, `code-review`) → đủ cho giai đoạn 2–7 MVP. Chốt quyết định: **không cài ECC trong MVP**, ghi nhận xét lại khi có gap thực tế mà 3 skill hiện tại không cover. Cập nhật `docs/ai-tooling.md` (2 dòng, sửa "chưa cài ECC" → "đã chốt không cài ECC").
+
+7. **Phiên 10 (HOÀN TẤT — 2026-10-18 18:15, chốt đợt 1 — test + handoff):** Rà soát ngắn gọn trạng thái đợt 1 (git log, working tree, container, DB test). Phát hiện `tests/Integration/Database/Wave1Test.php` (28 ca, 109 assertion) đã viết và chạy pass thực tế từ phiên 10 trước nhưng chưa nằm trong commit nào. Người dùng chốt phương án 1: review file + commit cùng `HANDOFF.md` + `TASKS.md`. **Code-review theo 6 tiêu chí (skill `code-review`, self-review vì sub-agent `Task` tiếp tục lỗi tool wrapper)**: (1) Guard xác nhận `cinema_booking_test` qua `SELECT DATABASE()` + `assertSame` (line 65–72) — PASS. (2) Assertion FK 6/6 SQLSTATE 23000/1452, UQ 11/11 SQLSTATE 23000/1062, CHECK 5/5 SQLSTATE HY000/3819, idempotent qua `bin/migrate.php up` subprocess (no-op, exit 0) — PASS. (3) Cô lập: mọi test DML trong transaction, ROLLBACK trong `finally` (line 230/369/438/459/487/518) — PASS. (4) Không chạy down/up trên DB có dữ liệu: test down+up bị `markTestSkipped` (line 539) — PASS. (5) Hai skip được mô tả đúng, không tính là pass (file này 1 skip; SeedCliGuardTest 1 skip; tổng integration 2 skip) — PASS. (6) Không sửa code (đã pass thực tế 50/2 skip). **Kết quả test thật trong container (chạy lại sau rà soát):** unit **31/31 pass, 83 assertion**; integration **50 = 48 passed + 2 skipped + 0 failed, 191 assertion**. Tổng dự án: **81 tests = 79 passed, 2 skipped, 0 failed** (274 assertion). **Không sửa code test** (đạt yêu cầu "Chỉ sửa lỗi cụ thể nếu phát hiện; không mở rộng phạm vi"). Sửa `TASKS.md` (3.1.4 từ 🟡 → ✅; ghi rõ số liệu test + 2 skip; 3.1.5 vẫn ⬜ chưa được duyệt). Sửa `HANDOFF.md` (snapshot → Phiên 10; thêm mục 7 ở "Bước tiếp theo" + "Lịch sử phiên"). Stage riêng 3 file (`Wave1Test.php`, `HANDOFF.md`, `TASKS.md`). Commit `test: finalize wave one database verification and handoff`. **Không amend commit cũ. Không push. Không triển khai đợt 2. Không xóa `scripts/create_phase2.php` / `docs/plans/2026-10-18-wave1-seed.md`** (giữ theo lệnh cũ).
 
 ---
 
@@ -746,3 +740,62 @@ Dọn dẹp: xoá 2 file sentinel tạm, drop bảng `__partial_s1__`. DB test v
 
 **Điểm cần người dùng chốt cho phiên sau (bổ sung):**
 - **Phương án tham khảo** để giảm rủi ro partial failure (CHƯA ĐƯỢC DUYỆT, KHÔNG tự triển khai, KHÔNG coi là yêu cầu bắt buộc trước đợt 2): snapshot đối tượng DDL để phát hiện interrupted/failed migration — chi tiết kỹ thuật có thể xem `TASKS.md` 3.1.5 (chỉ là gợi ý kỹ thuật, người dùng chưa chốt phương án). Hiện tại không có cơ chế tự động nào; người vận hành vẫn phải dò thủ công trước khi re-run migration nghi ngờ dở.
+
+### Phiên 10 (18:15, ngày 18/10/2026) — Chốt đợt 1 (test verification + handoff)
+
+**Phạm vi yêu cầu (người dùng):**
+- Dùng skill `code-review` rà `tests/Integration/Database/Wave1Test.php` theo 6 tiêu chí: guard xác nhận đúng `cinema_booking_test`; assertion kiểm chứng FK/UQ/CHECK/idempotent; cô lập dữ liệu + cleanup kể cả khi fail; không chạy down/up trên DB có dữ liệu; 2 skip mô tả đúng, không tính pass. Chỉ sửa lỗi cụ thể; không mở rộng.
+- Cập nhật `HANDOFF.md` + `TASKS.md` (3.1.4 từ 🟡 → ✅; số liệu test thật; 3.1.5 vẫn chưa duyệt). Bảo toàn nội dung không thuộc phạm vi.
+- Stage riêng 3 file: `tests/Integration/Database/Wave1Test.php`, `HANDOFF.md`, `TASKS.md`.
+- Commit mới `test: finalize wave one database verification and handoff`. Không amend. Không push. Không triển khai đợt 2. Giữ `scripts/create_phase2.php` + `docs/plans/2026-10-18-wave1-seed.md`.
+
+**Rà soát trước khi code:**
+- `git log --oneline -10`: 10 commit, HEAD = `ec3eb8b` (commit phiên 9, đã commit local chưa push). 2 commit `223a20a` (Ponytail) + `5319799` (Superpowers skills) đều có trong lịch sử — không cần cherry-pick hay cài lại.
+- `git status --short`: `M HANDOFF.md`, `M TASKS.md` (chưa stage); 3 untracked (`docs/plans/2026-10-18-wave1-seed.md`, `scripts/create_phase2.php`, `tests/Integration/Database/Wave1Test.php`).
+- `docker compose ps`: cả 2 container `running` + `Up 5 minutes` + `db (healthy)`. `phpunit.xml` đã có 2 suite `unit` + `integration`.
+- Audit DB test (script tạm `_audit_wave1_readonly.php` đã xóa sau khi đọc): 12 bảng (đúng), version `2026_10_17_001_init_identity_catalog` đã apply, counts khớp tài liệu (3 roles, 1 cinema, 2 rooms, 126 seats, 2 seat_types, 3 fixture movies status='published', 6 genres, 4 movie_genres; 0 users). DB dev `cinema_booking` không truy cập trong phiên này.
+
+**Code-review self-run (skill `code-review`, sub-agent `Task` tiếp tục lỗi tool wrapper — self-review):**
+
+- Trục Standards (so với `AGENTS.md` mục 3.1 + `database-design.md`): `<?php` + `declare(strict_types=1)`, PSR-12, prepared statement (không có string concat user input), transaction + ROLLBACK trong `finally` (cleanup kể cả khi fail), `@group integration`, prefix `w1test-` tránh xung đột dữ liệu fixture — PASS.
+- Trục Spec (so với 6 tiêu chí người dùng):
+  1. Guard xác nhận `cinema_booking_test` — **PASS**: `setUp()` (line 51–75) `SELECT DATABASE()` + `assertSame('cinema_booking_test', $actualDb)`. Có cơ chế fail-loud nếu chạy nhầm DB.
+  2. Assertion FK/UQ/CHECK/idempotent — **PASS**: 6 FK cases (provider `fkViolationProvider`) + 11 UQ cases (`uniqueViolationProvider`) + 5 CHECK cases (`checkViolationProvider`) + idempotent (subprocess `bin/migrate.php up` no-op). SQLSTATE 23000/1452, 23000/1062, HY000/3819 khớp MySQL 8.4.
+  3. Cô lập + cleanup kể cả khi fail — **PASS**: mọi test DML `beginTransaction()` + `try/finally { if (inTransaction()) rollBack() }` (line 230, 369, 438, 459, 487, 518). Dùng prefix `w1test-` để không đụng fixture.
+  4. Không chạy down/up trên DB có dữ liệu — **PASS**: `testDownAndUpCycleRequiresEmptyDatabase` (line 539) `markTestSkipped` với lý do rõ + đề xuất `cinema_booking_w1test` rỗng.
+  5. Hai skip mô tả đúng, không tính pass — **PASS**: file này 1 skip; `SeedCliGuardTest::testSuggestsMigrateWhenSchemaNotReady` 1 skip. Tổng integration 2 skip, đếm riêng, không gộp vào pass.
+  6. Không sửa code (đã pass thực tế 50/2 skip ở lần chạy trước; cứ giữ nguyên).
+- Cảnh báo nhỏ (ghi để phiên sau cải tiến, không chặn commit):
+  - 1 số SQL test dùng hard-coded `cinema_id=1`, `seat_type_id=1` (line 384, 471, 500) — phụ thuộc seed đợt 1 cố định. Đã pass thực tế; nếu seed đổi id có thể cần lookup. Không mở rộng phạm vi sửa.
+  - `runMigrate` dùng đường dẫn `/var/www/html/bin/migrate.php` cứng (line 585) — phù hợp vì test chỉ chạy trong container `app`. Nếu sau này cần chạy ngoài container, cần sửa.
+
+**Kết quả test thật (chạy lại sau rà soát, trong container `app`):**
+
+```bash
+docker compose exec -T -e CINEMA_DB_PASSWORD=... app vendor/bin/phpunit --testsuite unit
+# PHPUnit 10.5.66 / PHP 8.4.13
+# OK (31 tests, 83 assertions)
+```
+
+```bash
+docker compose exec -T -e CINEMA_DB_PASSWORD=... -e CINEMA_APP_ENV=test -e CINEMA_DB_NAME=cinema_booking_test \
+  app vendor/bin/phpunit --testsuite integration --testdox
+# Tests: 50, Assertions: 191, Skipped: 2.
+#  - SeedCliGuardTest: 5 pass + 1 skip
+#  - Wave1Test:        28 pass + 1 skip
+#  - Wave1SeedTest:    15 pass
+```
+
+**Tổng dự án: 81 tests = 79 passed + 2 skipped + 0 failed** (274 assertion, trong đó unit 83 + integration 191). Hai skip: (a) `Wave1Test::testDownAndUpCycleRequiresEmptyDatabase` (cần DB rỗng), (b) `SeedCliGuardTest::testSuggestsMigrateWhenSchemaNotReady` (schema đã sẵn sàng). DB dev `cinema_booking` không bị ảnh hưởng.
+
+**Stage + commit:**
+- Stage riêng 3 file: `tests/Integration/Database/Wave1Test.php`, `HANDOFF.md`, `TASKS.md`. Không stage `scripts/create_phase2.php` / `docs/plans/2026-10-18-wave1-seed.md` (giữ theo lệnh cũ).
+- `git diff --cached --check` PASS (không whitespace error).
+- Commit message: `test: finalize wave one database verification and handoff`.
+- Không amend. Không push. Không triển khai đợt 2.
+
+**Quyết định mới (bổ sung vào bảng "Quyết định kiến trúc đã chốt"):**
+
+| Hạng mục | Quyết định |
+|---|---|
+| Integration test DB | Chạy thật trên `cinema_booking_test`; verify `SELECT DATABASE() === 'cinema_booking_test'` trong `setUp`; prefix `w1test-` tránh xung đột; mọi DML trong transaction, ROLLBACK trong `finally`; 2 skip được đánh dấu riêng (không tính pass) |
