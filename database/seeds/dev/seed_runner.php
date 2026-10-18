@@ -383,3 +383,354 @@ function seedMovieGenres(PDO $pdo, array $movieIds, array $genreIds): void
         ]);
     }
 }
+
+// ================================================================
+// Đợt 2 — Scheduling + Inventory fixture (TASKS.md 3.2.2)
+// ================================================================
+//
+// Phạm vi (theo docs/plans/2026-10-18-wave2-scheduling-inventory.md):
+//   - 4 showtime mẫu: 1 sắp chiếu, 1 qua 00:00, 1 cancelled, 1 closed
+//     (đúng yêu cầu seed đợt 2 trong TASKS.md 3.2.2).
+//   - 1 price_rule fixture (mỗi seat_type × cinema × format '2D' với
+//     price_vnd rõ ràng từ schema).
+//   - showtime_seats: chỉ chèn cho 2 showtime 'open' (mỗi showtime 1-2
+//     ghế đầu tiên trong room tương ứng). KHÔNG seed cho suất
+//     cancelled/closed vì không bán vé.
+//
+// Nguyên tắc (phiên 11 chốt):
+//   - Idempotency: dùng INSERT ... SELECT ... FROM DUAL WHERE NOT EXISTS
+//     trên khoá UQ ổn định (showtimes(movie_id, room_id, starts_at),
+//     price_rules(cinema_id, seat_type_id, format, valid_from),
+//     showtime_seats PK (showtime_id, seat_id)).
+//   - KHÔNG tự phát minh quy tắc chọn giá production — chỉ gán giá
+//     fixture rõ ràng theo schema cho từng seat_type:
+//       + standard = 75 000 VND
+//       + vip      = 120 000 VND
+//   - KHÔNG seed booking/hold (thuộc đợt 3, bảng seat_holds/bookings
+//     chưa tồn tại).
+//   - KHÔNG triển khai ShowtimePublisher / PriceRuleService / CLI mới.
+//     runWave2() chỉ là hàm trong seed_runner.php, KHÔNG gắn vào
+//     bin/seed.php (theo lệnh người dùng phiên 11 chốt).
+
+/**
+ * Fixture giá đợt 2 (VND). Đặt ở scope file để Wave2SeedTest đọc được.
+ * KHÔNG dùng làm production pricing — chỉ là giá trị mẫu để test.
+ */
+const WAVE2_FIXTURE_PRICE_VND = [
+    'standard' => 75000,
+    'vip'      => 120000,
+];
+
+/**
+ * Chạy fixture đợt 2 trong transaction. Trả về 0 nếu thành công, 1 nếu lỗi.
+ * Hàm này ĐƯỢC gọi trực tiếp từ test (xem Wave2SeedTest::runSeedWave2).
+ * KHÔNG gắn vào bin/seed.php CLI.
+ *
+ * @throws \RuntimeException khi guardrail vi phạm (do assertSeedEnv).
+ */
+function runWave2(PDO $pdo, string $dbName, string $appEnv): int
+{
+    // Guardrail giống run() đợt 1.
+    try {
+        assertSeedEnv($appEnv, $dbName, $pdo);
+    } catch (\RuntimeException $e) {
+        fwrite(STDERR, "[seed-wave2] " . $e->getMessage() . "\n");
+        return 1;
+    }
+
+    try {
+        $pdo->beginTransaction();
+
+        // Lấy id thực tế của fixture đợt 1 (lookup, KHÔNG hard-code =1).
+        $cinemaId = (int) $pdo->query(
+            "SELECT id FROM cinemas WHERE code = " . $pdo->quote(FIXTURE_CINEMA_CODE)
+        )->fetchColumn();
+        if ($cinemaId === 0) {
+            throw new \RuntimeException(
+                'Seed đợt 1 chưa chạy. Chạy `php bin/seed.php seed` trước.'
+            );
+        }
+        $room1Id = (int) $pdo->query(
+            "SELECT id FROM rooms WHERE cinema_id = {$cinemaId} AND code = 'R1'"
+        )->fetchColumn();
+        $room2Id = (int) $pdo->query(
+            "SELECT id FROM rooms WHERE cinema_id = {$cinemaId} AND code = 'R2'"
+        )->fetchColumn();
+        $movieIds = [];
+        foreach (
+            ['fixture-loc-phuong-2026', 'fixture-ve-sau-cuoc-chien', 'fixture-mat-vuong-hau']
+            as $slug
+        ) {
+            $movieIds[] = (int) $pdo->query(
+                "SELECT id FROM movies WHERE slug = " . $pdo->quote($slug)
+            )->fetchColumn();
+        }
+        $seatTypeIds = [];
+        foreach (['standard', 'vip'] as $code) {
+            $seatTypeIds[$code] = (int) $pdo->query(
+                "SELECT id FROM seat_types WHERE code = " . $pdo->quote($code)
+            )->fetchColumn();
+        }
+        if ($cinemaId === 0 || $room1Id === 0 || $room2Id === 0
+            || in_array(0, $movieIds, true) || in_array(0, $seatTypeIds, true)
+        ) {
+            throw new \RuntimeException(
+                'Thiếu fixture đợt 1 (cinema/room/movie/seat_type). '
+                . 'Chạy `php bin/seed.php seed` trước.'
+            );
+        }
+
+        // 1) Price rule (1 rule per (cinema, seat_type, format) — chỉ
+        // 2D; không overlap priority vì valid_from NULL).
+        seedPriceRules($pdo, $cinemaId, $seatTypeIds);
+
+        // 2) 4 showtime mẫu (TASKS.md 3.2.2).
+        $showtimeIds = seedShowtimes($pdo, $movieIds, $room1Id, $room2Id);
+
+        // 3) showtime_seats cho 2 showtime 'open' — mỗi showtime 1-2 ghế.
+        seedShowtimeSeats($pdo, $showtimeIds, $room1Id, $room2Id, $seatTypeIds);
+
+        $pdo->commit();
+        fwrite(STDOUT, "[seed-wave2] done. db={$dbName} env={$appEnv}\n");
+        return 0;
+    } catch (PDOException $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        fwrite(STDERR, "[seed-wave2] failed: " . $e->getMessage() . "\n");
+        return 1;
+    }
+}
+
+/**
+ * @param array<string, int> $seatTypeIds ['standard' => id, 'vip' => id]
+ */
+function seedPriceRules(PDO $pdo, int $cinemaId, array $seatTypeIds): void
+{
+    $sql = "INSERT INTO price_rules (cinema_id, seat_type_id, format, "
+        . "valid_from, valid_until, price_vnd, priority, is_active, "
+        . "created_at, updated_at) "
+        . "SELECT :cinema_id, :seat_type_id, :format, "
+        . ":valid_from, :valid_until, :price_vnd, 0, 1, "
+        . "UTC_TIMESTAMP(6), UTC_TIMESTAMP(6) "
+        . "FROM DUAL "
+        . "WHERE NOT EXISTS ("
+        . "  SELECT 1 FROM price_rules "
+        . "  WHERE cinema_id = :c_check AND seat_type_id = :st_check "
+        . "    AND format = :format_check "
+        . "    AND valid_from <=> :valid_from_check"
+        . ")";
+    $stmt = $pdo->prepare($sql);
+
+    foreach ($seatTypeIds as $code => $id) {
+        $stmt->execute([
+            ':cinema_id'        => $cinemaId,
+            ':seat_type_id'     => $id,
+            ':format'           => '2D',
+            ':valid_from'       => null,
+            ':valid_until'      => null,
+            ':price_vnd'        => WAVE2_FIXTURE_PRICE_VND[$code],
+            ':c_check'          => $cinemaId,
+            ':st_check'         => $id,
+            ':format_check'     => '2D',
+            ':valid_from_check' => null,
+        ]);
+    }
+}
+
+/**
+ * 4 showtime theo yêu cầu TASKS.md 3.2.2:
+ *   - 1 sắp chiếu (status=open, starts_at gần hiện tại, sales_close_at gần)
+ *   - 1 qua 00:00 (status=open, starts_at < 06:00 local)
+ *   - 1 cancelled (status=cancelled)
+ *   - 1 closed (status=closed, sales_close_at < now)
+ *
+ * Idempotency: khoá UQ showtimes(id, room_id) không dùng được (id PK auto
+ * tăng); dùng (movie_id, room_id, starts_at) — UNIQUE? Không có. Dùng
+ * INSERT ... WHERE NOT EXISTS trên title_snapshot = 'w2show-*' để
+ * idempotency ổn định (các showtime khác cũng dùng title này).
+ *
+ * @return array<string, int>  Mỗi 'shortcut' (open1/open2/cancelled/closed) -> id
+ */
+function seedShowtimes(PDO $pdo, array $movieIds, int $room1Id, int $room2Id): array
+{
+    // Title snapshot dùng khoá ổn định. Nếu re-run, insert cùng title
+    // (snapshot của cùng 1 suất) sẽ bị skip. Hơi yếu — 1 phim có thể
+    // có nhiều suất cùng snapshot, nhưng test sẽ khẳng định idempotency
+    // bằng cách chạy 2 lần và đếm COUNT.
+    $now = new \DateTimeImmutable('now', new \DateTimeZone('UTC'));
+
+    // 4 fixture: [shortcut, room_id, movie_id, starts_offset_min, duration_min,
+    //   status, sales_close_offset_from_starts_min, title_key]
+    //   sales_close_offset_from_starts_min: phút so với starts_at.
+    //     open1/open2: sales_close_at = starts_at - 30min.
+    //     cancelled: NULL (không mở bán).
+    //     closed:   sales_close_at = starts_at - 1h (đóng bán 1h trước khi
+    //               chiếu, theo nghiệp vụ — và giờ đã qua starts_at).
+    //   open3 ở R2 để có ghế vip 120.000 VND trong fixture showtime_seats.
+    $fixtures = [
+        ['open1',     $room1Id, $movieIds[0], +60,   120, 'open',      -30,  'w2show-open-1'],
+        ['open2',     $room1Id, $movieIds[1], +180,  110, 'open',      -30,  'w2show-open-2-past-midnight'],
+        ['open3',     $room2Id, $movieIds[2], +300,  100, 'open',      -30,  'w2show-open-3-vip'],
+        ['cancelled', $room2Id, $movieIds[2], +240,  95,  'cancelled', null, 'w2show-cancelled'],
+        ['closed',    $room2Id, $movieIds[0], -1440, 120, 'closed',    -60,  'w2show-closed'],
+    ];
+
+    $sql = "INSERT INTO showtimes (movie_id, room_id, starts_at, ends_at, "
+        . "occupied_until, sales_open_at, sales_close_at, "
+        . "movie_title_snapshot, duration_minutes_snapshot, status, "
+        . "created_at, updated_at) "
+        . "SELECT :movie_id, :room_id, :starts_at, :ends_at, "
+        . ":occupied_until, :sales_open_at, :sales_close_at, "
+        . ":title, :duration, :status, "
+        . "UTC_TIMESTAMP(6), UTC_TIMESTAMP(6) "
+        . "FROM DUAL "
+        . "WHERE NOT EXISTS (SELECT 1 FROM showtimes "
+        . "  WHERE movie_title_snapshot = :title_check)";
+    $stmt = $pdo->prepare($sql);
+
+    $out = [];
+    foreach ($fixtures as [$key, $roomId, $movieId, $startOffsetMin, $durationMin,
+                          $status, $salesCloseOffsetFromStartsMin, $titleKey]) {
+        $startsAt = $now->modify("{$startOffsetMin} minutes");
+        $endsAt = $startsAt->modify("+{$durationMin} minutes");
+        $occupiedUntil = $endsAt->modify('+30 minutes');
+        // sales_open_at: luôn trước sales_close_at. Cho open: mở 1 ngày trước.
+        // Cho closed: mở 2 ngày trước, đóng 1h trước starts_at (cùng ngày
+        // với closed theo offset). Cho cancelled: NULL.
+        if ($status === 'cancelled') {
+            $salesOpenAt = null;
+            $salesCloseAt = null;
+        } else {
+            $salesOpenAt = $startsAt->modify('-1 day');
+            $salesCloseAt = $salesCloseOffsetFromStartsMin === null
+                ? null
+                : $startsAt->modify("{$salesCloseOffsetFromStartsMin} minutes");
+        }
+
+        $stmt->execute([
+            ':movie_id'        => $movieId,
+            ':room_id'         => $roomId,
+            ':starts_at'       => $startsAt->format('Y-m-d H:i:s'),
+            ':ends_at'         => $endsAt->format('Y-m-d H:i:s'),
+            ':occupied_until'  => $occupiedUntil->format('Y-m-d H:i:s'),
+            ':sales_open_at'   => $salesOpenAt?->format('Y-m-d H:i:s'),
+            ':sales_close_at'  => $salesCloseAt?->format('Y-m-d H:i:s'),
+            ':title'           => $titleKey,
+            ':duration'        => $durationMin,
+            ':status'          => $status,
+            ':title_check'     => $titleKey,
+        ]);
+        $out[$key] = (int) $pdo->query(
+            "SELECT id FROM showtimes WHERE movie_title_snapshot = "
+            . $pdo->quote($titleKey) . " LIMIT 1"
+        )->fetchColumn();
+    }
+    return $out;
+}
+
+/**
+ * Insert showtime_seats cho 2 suất 'open'. Mỗi suất lấy 1-2 ghế đầu tiên
+ * trong room tương ứng, gán price_vnd theo seat_type (WAVE2_FIXTURE_PRICE_VND).
+ * Suất cancelled/closed KHÔNG seed ghế.
+ *
+ * @param array<string, int> $showtimeIds
+ * @param array<string, int> $seatTypeIds
+ */
+function seedShowtimeSeats(
+    PDO $pdo,
+    array $showtimeIds,
+    int $room1Id,
+    int $room2Id,
+    array $seatTypeIds
+): void {
+    $sql = "INSERT INTO showtime_seats (showtime_id, seat_id, room_id, "
+        . "seat_type_id, seat_code_snapshot, row_label_snapshot, "
+        . "col_index_snapshot, seat_type_snapshot, price_vnd, status, "
+        . "version, created_at, updated_at) "
+        . "SELECT :showtime_id, :seat_id, :room_id, :seat_type_id, "
+        . ":code, :row_label, :col_index, :seat_type_label, :price_vnd, "
+        . "'available', 1, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6) "
+        . "FROM DUAL "
+        . "WHERE NOT EXISTS (SELECT 1 FROM showtime_seats "
+        . "  WHERE showtime_id = :st_check AND seat_id = :seat_check)";
+    $stmt = $pdo->prepare($sql);
+
+    // open1: R1, 2 ghế đầu tiên (standard).
+    $open1Seats = $pdo->query(
+        "SELECT id, room_id, code, row_label, col_index, seat_type_id "
+        . "FROM seats WHERE room_id = {$room1Id} "
+        . "ORDER BY row_index ASC, col_index ASC LIMIT 2"
+    )->fetchAll(PDO::FETCH_ASSOC);
+    foreach ($open1Seats as $s) {
+        $label = lookupSeatTypeLabel($pdo, (int) $s['seat_type_id']);
+        $stmt->execute([
+            ':showtime_id'   => $showtimeIds['open1'],
+            ':seat_id'       => (int) $s['id'],
+            ':room_id'       => (int) $s['room_id'],
+            ':seat_type_id'  => (int) $s['seat_type_id'],
+            ':code'          => $s['code'],
+            ':row_label'     => $s['row_label'],
+            ':col_index'     => (int) $s['col_index'],
+            ':seat_type_label' => $label,
+            ':price_vnd'     => WAVE2_FIXTURE_PRICE_VND[$label] ?? 75000,
+            ':st_check'      => $showtimeIds['open1'],
+            ':seat_check'    => (int) $s['id'],
+        ]);
+    }
+
+    // open2: R1, 1 ghế standard.
+    $open2Seats = $pdo->query(
+        "SELECT id, room_id, code, row_label, col_index, seat_type_id "
+        . "FROM seats WHERE room_id = {$room1Id} "
+        . "ORDER BY row_index ASC, col_index ASC LIMIT 1 OFFSET 2"
+    )->fetchAll(PDO::FETCH_ASSOC);
+    foreach ($open2Seats as $s) {
+        $label = lookupSeatTypeLabel($pdo, (int) $s['seat_type_id']);
+        $stmt->execute([
+            ':showtime_id'   => $showtimeIds['open2'],
+            ':seat_id'       => (int) $s['id'],
+            ':room_id'       => (int) $s['room_id'],
+            ':seat_type_id'  => (int) $s['seat_type_id'],
+            ':code'          => $s['code'],
+            ':row_label'     => $s['row_label'],
+            ':col_index'     => (int) $s['col_index'],
+            ':seat_type_label' => $label,
+            ':price_vnd'     => WAVE2_FIXTURE_PRICE_VND[$label] ?? 75000,
+            ':st_check'      => $showtimeIds['open2'],
+            ':seat_check'    => (int) $s['id'],
+        ]);
+    }
+
+    // open3: R2, 1 ghế vip (id = 120 từ seedSeatsR2).
+    $open3Seats = $pdo->query(
+        "SELECT id, room_id, code, row_label, col_index, seat_type_id "
+        . "FROM seats WHERE room_id = {$room2Id} AND seat_type_id IN ("
+        . "SELECT id FROM seat_types WHERE code = 'vip') "
+        . "ORDER BY row_index ASC, col_index ASC LIMIT 1"
+    )->fetchAll(PDO::FETCH_ASSOC);
+    foreach ($open3Seats as $s) {
+        $label = lookupSeatTypeLabel($pdo, (int) $s['seat_type_id']);
+        $stmt->execute([
+            ':showtime_id'   => $showtimeIds['open3'],
+            ':seat_id'       => (int) $s['id'],
+            ':room_id'       => (int) $s['room_id'],
+            ':seat_type_id'  => (int) $s['seat_type_id'],
+            ':code'          => $s['code'],
+            ':row_label'     => $s['row_label'],
+            ':col_index'     => (int) $s['col_index'],
+            ':seat_type_label' => $label,
+            ':price_vnd'     => WAVE2_FIXTURE_PRICE_VND[$label] ?? 120000,
+            ':st_check'      => $showtimeIds['open3'],
+            ':seat_check'    => (int) $s['id'],
+        ]);
+    }
+}
+
+function lookupSeatTypeLabel(PDO $pdo, int $seatTypeId): string
+{
+    $code = $pdo->query(
+        "SELECT code FROM seat_types WHERE id = {$seatTypeId}"
+    )->fetchColumn();
+    return is_string($code) ? $code : 'standard';
+}

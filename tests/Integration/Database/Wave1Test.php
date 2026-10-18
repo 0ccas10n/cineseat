@@ -95,24 +95,37 @@ final class Wave1Test extends TestCase
         }
     }
 
-    // ================== 1. Show tables = 12 ==================
-
-    public function testShowTablesCountsTwelveTablesExactly(): void
+    // ================== 1. Show tables = tập con của đợt 1 ==================
+    // Sau khi áp đợt 2, SHOW TABLES trên cinema_booking_test = 15 bảng
+    // (14 nghiệp vụ + 1 schema_migrations). Wave1Test KHÔNG assert đếm đúng
+    // 12 nữa — chỉ verify 11 bảng nghiệp vụ đợt 1 vẫn tồn tại trong schema
+    // và schema_migrations metadata vẫn còn. Đợt 2 có test riêng đếm 15.
+    public function testWave1TablesAreSubsetOfCurrentSchema(): void
     {
         $rows = $this->pdo->query('SHOW TABLES')->fetchAll(PDO::FETCH_NUM);
         $actual = array_map(static fn($r) => $r[0], $rows);
         sort($actual);
 
-        $expected = array_merge(self::WAVE1_TABLES, ['schema_migrations']);
-        sort($expected);
-
-        $this->assertSame(
-            $expected,
+        // 11 bảng nghiệp vụ đợt 1 phải có mặt (là tập con).
+        foreach (self::WAVE1_TABLES as $t) {
+            $this->assertContains(
+                $t,
+                $actual,
+                "Bảng đợt 1 '{$t}' phải còn trong schema (migrator không được xóa)"
+            );
+        }
+        // schema_migrations metadata phải còn.
+        $this->assertContains(
+            'schema_migrations',
             $actual,
-            'Số bảng vật lý phải đúng 12 (11 nghiệp vụ + 1 metadata). '
-            . 'Actual: ' . implode(', ', $actual)
+            'Bảng metadata schema_migrations phải còn (migrator giữ metadata theo pattern đợt 1)'
         );
-        $this->assertCount(12, $actual, 'Phải đúng 12 bảng, không hơn không kém');
+        // Sau đợt 2, tổng = 15. Test đếm 15 thuộc Wave2Test.
+        $this->assertGreaterThanOrEqual(
+            12,
+            count($actual),
+            'Sau đợt 1+2 phải có ≥ 12 bảng vật lý. Actual: ' . count($actual)
+        );
     }
 
     // ================== 2. schema_migrations metadata ==================

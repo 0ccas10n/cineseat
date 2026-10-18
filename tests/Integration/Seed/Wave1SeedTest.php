@@ -72,6 +72,26 @@ final class Wave1SeedTest extends TestCase
     /** @var array<int, int> ids of roles the test inserted. */
     private array $roleIds = [];
 
+    /**
+     * Counts AFTER setUp prepared the test state (i.e. AFTER any runSeed
+     * the test performed). tearDown compares post-cleanup counts against
+     * this, so a test that captures and deletes its own rows does not
+     * trigger spurious "data dropped" warnings when prior tests left a
+     * different fixture state behind.
+     *
+     * @var array<string, int>
+     */
+    private array $afterSetupCounts = [];
+
+    /**
+     * @var array<string, array<int, int>> Map table => [ids that existed
+     * at setUp time]. tearDown uses this to compute "ids the test
+     * actually created" by diffing against ids found after the test
+     * runs. Prevents accidental deletion of rows carried over from
+     * prior tests when the fixture is shared (idempotent seed).
+     */
+    private array $idsAtSetUp = [];
+
     protected function setUp(): void
     {
         $dsn = sprintf(
@@ -89,6 +109,33 @@ final class Wave1SeedTest extends TestCase
         // Snapshot counts of all relevant tables BEFORE we run seed.
         // Tests only delete rows they created (tracked via id list).
         $this->beforeCounts = $this->snapshotTableCounts();
+        // Snapshot ids that exist at setUp time per relevant table. Used
+        // by captureIdsAfter to compute the true diff (ids the test
+        // actually inserted vs ids the test merely observed). Without
+        // this, captureIdsAfter would return pre-existing fixture ids
+        // and tearDown would delete rows the test did not create.
+        // movie_genres has no surrogate id (composite PK), so we
+        // clean it up via the parent movie_id instead.
+        $this->idsAtSetUp = [
+            'roles'   => $this->idsBySlug('roles', 'code', self::ROLE_CODES),
+            'cinemas' => $this->idsBySlug('cinemas', 'code', ['FIXTURE-CINEMA']),
+            'rooms'   => $this->idsBySlug('rooms', 'code', self::ROOM_CODES),
+            'seats'   => $this->idsByCodePrefix('seats', ['R1-', 'R2-']),
+            'movies'  => $this->idsBySlug('movies', 'slug', self::MOVIE_SLUGS),
+            'genres'  => $this->idsBySlug('genres', 'name', self::GENRE_NAMES),
+        ];
+        // Reset per-test id lists so captureIdsBefore/After use a clean
+        // baseline each test. Without this, $this->movieIds would carry
+        // stale ids from a prior test and captureIdsAfter's array_diff
+        // would return empty — letting tearDown skip cleanup or, worse,
+        // accidentally include ids the test did not create.
+        $this->cinemaIds = [];
+        $this->roomIds = [];
+        $this->seatIds = [];
+        $this->movieIds = [];
+        $this->genreIds = [];
+        $this->roleIds = [];
+        $this->afterSetupCounts = [];
     }
 
     protected function tearDown(): void
@@ -130,15 +177,26 @@ final class Wave1SeedTest extends TestCase
             fwrite(STDERR, '[test] cleanup failed: ' . $e->getMessage() . "\n");
         }
 
+        // Hard assertion: bảo toàn fixture. Mọi id có trong
+        // idsAtSetUp (snapshot ở setUp) phải còn tồn tại sau cleanup.
+        // Nếu test xóa nhầm id có sẵn, fail ngay tại đây — không chỉ
+        // dựa vào warning STDERR. Đây là invariant isolation cốt lõi.
+        $this->assertFixturePreserved();
+
         // Sanity: counts of fixture-related rows should not have decreased
-        // (test must not have touched rows it didn't create). Soft check —
-        // if this fails, prints a warning but doesn't fail the test.
+        // from the post-setup baseline. If a test calls runSeed, the
+        // baseline is re-snapshotted right after the seed; comparing to
+        // that baseline (instead of the original setUp snapshot) avoids
+        // false positives when prior tests left a different fixture
+        // state behind. Soft check — warning only, does not fail the
+        // test.
         $after = $this->snapshotTableCounts();
-        foreach ($this->beforeCounts as $t => $before) {
+        $baseline = $this->afterSetupCounts !== [] ? $this->afterSetupCounts : $this->beforeCounts;
+        foreach ($baseline as $t => $base) {
             $afterN = $after[$t] ?? 0;
-            if ($afterN < $before) {
+            if ($afterN < $base) {
                 fwrite(STDERR, "[test] WARNING: row count for {$t} dropped from "
-                    . "{$before} to {$afterN} — cleanup may have removed pre-existing data.\n");
+                    . "{$base} to {$afterN} — cleanup may have removed pre-existing data.\n");
             }
         }
     }
@@ -316,18 +374,21 @@ final class Wave1SeedTest extends TestCase
     /**
      * Fixture MỚI (bản ghi do test tự tạo) phải có status='published'
      * (theo lệnh người dùng phiên 9 chốt: 3 phim fixture đều published).
-     * Cô lập dữ liệu: chạy trong transaction; xoá các row fixture-movie
-     * pre-existing trước khi seed (cùng transaction), ROLLBACK khi xong
-     * để dữ liệu có sẵn được phục hồi nguyên trạng. KHÔNG reset DB,
-     * KHÔNG down/up.
+     * Cô lập dữ liệu: xoá các row fixture-movie pre-existing trước khi
+     * seed, sau đó idempotent restore bằng run() để DB về baseline.
+     * Cleanup chạy trong finally — kể cả khi assertion thất bại giữa
+     * chừng. KHÔNG mở transaction lồng vì runner run() đã tự quản lý
+     * transaction trên cùng $pdo.
      */
     public function testNewFixtureMoviesDefaultToPublished(): void
     {
-        // Bắt đầu transaction ở mức test (toàn bộ test chạy trong đây,
-        // tearDown sẽ rollback).
-        $this->pdo->beginTransaction();
+        // Capture ids fixture cũ trước khi xóa — dùng để tính ids MỚI
+        // do run() insert, phục vụ cleanup.
+        $originalIds = $this->idsAtSetUp['movies'] ?? [];
+        $createdIds = [];
+
         try {
-            // Xoá pre-existing fixture movies + liên kết movie_genres
+            // Bước 1: xóa pre-existing fixture movies + liên kết movie_genres
             // để runner sẽ tạo mới từ đầu.
             $this->pdo->exec(
                 "DELETE FROM movie_genres WHERE movie_id IN "
@@ -340,14 +401,34 @@ final class Wave1SeedTest extends TestCase
                 . implode("','", self::MOVIE_SLUGS) . "')"
             );
 
-            // Chạy seed trong transaction lồng nhau (SAVEPOINT).
-            \CinemaBooking\Seed\run($this->pdo, 'cinema_booking_test', 'dev');
+            // Bước 2: chạy seed. Assert rõ mã trả về = 0 (thành công).
+            // KHÔNG mở transaction lồng. require_once để đảm bảo hàm
+            // tồn tại khi chạy test này độc lập (không qua runSeed()).
+            require_once __DIR__ . '/../../../database/seeds/dev/seed_runner.php';
+            $rc = \CinemaBooking\Seed\run($this->pdo, 'cinema_booking_test', 'dev');
+            $this->assertSame(
+                0,
+                $rc,
+                'Seed runner phải trả về 0 (thành công) khi fixture movies bị xóa và insert mới'
+            );
 
-            // Verify: tất cả 3 fixture movies mới phải có status='published'.
-            $placeholders = implode(',', array_fill(0, count(self::MOVIE_SLUGS), '?'));
+            // Bước 3: capture ids mới do run() insert (array_diff với ids cũ).
+            $newRows = $this->fetchAll(
+                "SELECT id FROM movies WHERE slug IN ('"
+                . implode("','", self::MOVIE_SLUGS) . "')"
+            );
+            $newIds = array_map(static fn($r) => (int) $r['id'], $newRows);
+            $createdIds = array_values(array_diff($newIds, $originalIds));
+            $this->assertCount(
+                3,
+                $createdIds,
+                'run() phải tạo đúng 3 fixture movies mới (ids khác với baseline)'
+            );
+
+            // Bước 4: verify 3 fixture movies mới có status='published'.
             $rows = $this->fetchAll(
-                "SELECT id, slug, status FROM movies WHERE slug IN ({$placeholders})",
-                self::MOVIE_SLUGS
+                "SELECT id, slug, status FROM movies WHERE slug IN ('"
+                . implode("','", self::MOVIE_SLUGS) . "')"
             );
             $this->assertCount(3, $rows, '3 fixture movies phải tồn tại sau seed');
             foreach ($rows as $r) {
@@ -358,10 +439,22 @@ final class Wave1SeedTest extends TestCase
                 );
             }
         } finally {
-            // Rollback phục hồi DB về trạng thái trước test (non-destructive).
-            if ($this->pdo->inTransaction()) {
-                $this->pdo->rollBack();
+            // Cleanup: chạy kể cả khi assertion throw giữa chừng. Xóa
+            // ids mới, idempotent restore fixture bằng run() để DB về
+            // baseline (slug fixture còn đủ, dù id có thể khác do
+            // AUTO_INCREMENT tăng). Nếu assertCount(3, $createdIds) fail
+            // trước đó, $createdIds rỗng → chỉ restore, không xóa gì.
+            if (count($createdIds) > 0) {
+                $in = implode(',', array_map('intval', $createdIds));
+                $this->pdo->exec("DELETE FROM movie_genres WHERE movie_id IN ({$in})");
+                $this->pdo->exec("DELETE FROM movies WHERE id IN ({$in})");
             }
+            $rcRestore = \CinemaBooking\Seed\run($this->pdo, 'cinema_booking_test', 'dev');
+            $this->assertSame(
+                0,
+                $rcRestore,
+                'run() idempotent restore trong cleanup phải trả về 0 (kể cả khi assertion trước đó fail)'
+            );
         }
     }
 
@@ -377,8 +470,14 @@ final class Wave1SeedTest extends TestCase
     public function testSeedRunDoesNotOverwriteExistingStatus(): void
     {
         $this->runSeed();
-        $this->captureIdsAfter(['movies']);
-        $this->assertNotEmpty($this->movieIds, 'Cần có movie fixture để test');
+        // Sanity: 3 fixture movies phải tồn tại (không phụ thuộc
+        // captureIdsAfter — diff với setUp có thể rỗng khi fixture
+        // đã có sẵn từ test trước, idempotency giữ nguyên).
+        $precheck = $this->fetchAll(
+            'SELECT id, slug, status FROM movies WHERE slug IN (?, ?, ?)',
+            self::MOVIE_SLUGS
+        );
+        $this->assertCount(3, $precheck, 'Cần có 3 movie fixture trước khi test');
 
         // Chọn 1 slug bất kỳ trong tập fixture.
         $target = $this->fetchAll(
@@ -556,6 +655,10 @@ final class Wave1SeedTest extends TestCase
         // database/seeds/dev/seed_runner.php và cung cấp function run().
         require_once __DIR__ . '/../../../database/seeds/dev/seed_runner.php';
         \CinemaBooking\Seed\run($this->pdo, 'cinema_booking_test', 'dev');
+        // Sau runSeed, snapshot baseline mới. tearDown so sánh counts hậu
+        // cleanup với baseline này — không phải với setUp(). Nếu test chỉ
+        // xóa đúng ids mà chính nó capture, count quay về baseline.
+        $this->afterSetupCounts = $this->snapshotTableCounts();
     }
 
     private function snapshotTableCounts(): array
@@ -596,7 +699,7 @@ final class Wave1SeedTest extends TestCase
                 $this->fetchAll("SELECT id FROM roles WHERE code IN (?, ?, ?)", self::ROLE_CODES),
                 'id'
             );
-            $this->roleIds = $when === 'after' ? array_diff($ids, $this->roleIds) : $ids;
+            $this->roleIds = $when === 'after' ? array_diff($ids, $this->idsAtSetUp['roles']) : $ids;
         }
         if (in_array('cinemas', $tables, true)) {
             $ids = array_column(
@@ -604,36 +707,127 @@ final class Wave1SeedTest extends TestCase
                     ->fetchAll(PDO::FETCH_ASSOC),
                 'id'
             );
-            $this->cinemaIds = $when === 'after' ? array_diff($ids, $this->cinemaIds) : $ids;
+            $this->cinemaIds = $when === 'after' ? array_diff($ids, $this->idsAtSetUp['cinemas']) : $ids;
         }
         if (in_array('rooms', $tables, true)) {
             $ids = array_column(
                 $this->fetchAll("SELECT id FROM rooms WHERE code IN (?, ?)", self::ROOM_CODES),
                 'id'
             );
-            $this->roomIds = $when === 'after' ? array_diff($ids, $this->roomIds) : $ids;
+            $this->roomIds = $when === 'after' ? array_diff($ids, $this->idsAtSetUp['rooms']) : $ids;
         }
         // Seats: track bằng code khớp R1-* / R2-* (chính là code fixture).
         // Độc lập với roomIds để tránh lệch khi 'after' xóa sạch roomIds.
         if (in_array('rooms', $tables, true)) {
             $stmt = $this->pdo->query("SELECT id FROM seats WHERE code LIKE 'R1-%' OR code LIKE 'R2-%'");
             $ids = array_column($stmt->fetchAll(PDO::FETCH_ASSOC), 'id');
-            $this->seatIds = $when === 'after' ? array_diff($ids, $this->seatIds) : $ids;
+            $this->seatIds = $when === 'after' ? array_diff($ids, $this->idsAtSetUp['seats']) : $ids;
         }
         if (in_array('movies', $tables, true)) {
             $ids = array_column(
                 $this->fetchAll("SELECT id FROM movies WHERE slug IN (?, ?, ?)", self::MOVIE_SLUGS),
                 'id'
             );
-            $this->movieIds = $when === 'after' ? array_diff($ids, $this->movieIds) : $ids;
+            $this->movieIds = $when === 'after' ? array_diff($ids, $this->idsAtSetUp['movies']) : $ids;
         }
         if (in_array('genres', $tables, true)) {
             $ids = array_column(
                 $this->fetchAll("SELECT id FROM genres WHERE name IN (?, ?, ?)", self::GENRE_NAMES),
                 'id'
             );
-            $this->genreIds = $when === 'after' ? array_diff($ids, $this->genreIds) : $ids;
+            $this->genreIds = $when === 'after' ? array_diff($ids, $this->idsAtSetUp['genres']) : $ids;
         }
+    }
+
+    /**
+     * @return array<int, int>
+     */
+    private function idsBySlug(string $table, string $column, array $values): array
+    {
+        if (count($values) === 0) {
+            return [];
+        }
+        $placeholders = implode(',', array_fill(0, count($values), '?'));
+        $rows = $this->fetchAll(
+            "SELECT id FROM {$table} WHERE {$column} IN ({$placeholders})",
+            $values
+        );
+        return array_map('intval', array_column($rows, 'id'));
+    }
+
+    /**
+     * @return array<int, int>
+     */
+    private function idsByCodePrefix(string $table, array $prefixes): array
+    {
+        if (count($prefixes) === 0) {
+            return [];
+        }
+        $conds = [];
+        $params = [];
+        foreach ($prefixes as $p) {
+            $conds[] = 'code LIKE ?';
+            $params[] = $p . '%';
+        }
+        $rows = $this->fetchAll(
+            'SELECT id FROM ' . $table . ' WHERE ' . implode(' OR ', $conds),
+            $params
+        );
+        return array_map('intval', array_column($rows, 'id'));
+    }
+
+    /**
+     * Hard assertion: fixture được bảo toàn theo identifier (slug/code/name),
+     * không phải theo id. Test có thể xóa + re-insert fixture (AUTO_INCREMENT
+     * tăng id), nhưng cuối test slug/code fixture vẫn phải tồn tại trong DB.
+     * Đây là invariant isolation cốt lõi — nếu test xóa fixture CŨ mà không
+     * insert lại, fail ngay tại đây. Bỏ qua khi setUp không snapshot.
+     */
+    private function assertFixturePreserved(): void
+    {
+        if (empty($this->idsAtSetUp)) {
+            return;
+        }
+        $checks = [
+            // bảng => [cột định danh, danh sách giá trị fixture]
+            'roles'   => ['code', self::ROLE_CODES],
+            'cinemas' => ['code', ['FIXTURE-CINEMA']],
+            'rooms'   => ['code', self::ROOM_CODES],
+            'movies'  => ['slug', self::MOVIE_SLUGS],
+            'genres'  => ['name', self::GENRE_NAMES],
+        ];
+        foreach ($checks as $table => [$col, $values]) {
+            if (count($values) === 0) {
+                continue;
+            }
+            $placeholders = implode(',', array_fill(0, count($values), '?'));
+            $rows = $this->fetchAll(
+                "SELECT {$col} FROM {$table} WHERE {$col} IN ({$placeholders})",
+                $values
+            );
+            $found = array_map(static fn($r) => $r[$col], $rows);
+            sort($found);
+            $expected = $values;
+            sort($expected);
+            $this->assertSame(
+                $expected,
+                $found,
+                "Fixture bảo toàn: {$table}.{$col} phải còn đủ các giá trị "
+                . implode(',', $expected) . " sau khi test kết thúc"
+            );
+        }
+        // Seats: kiểm tra theo code prefix (R1-*, R2-*).
+        $seatRows = $this->pdo->query(
+            "SELECT COUNT(*) AS c FROM seats WHERE code LIKE 'R1-%' OR code LIKE 'R2-%'"
+        )->fetchAll(PDO::FETCH_ASSOC);
+        $seatCount = (int) $seatRows[0]['c'];
+        $baselineCount = count($this->idsAtSetUp['seats'] ?? []);
+        $this->assertSame(
+            $baselineCount,
+            $seatCount,
+            "Fixture bảo toàn: số ghế fixture (R1-*, R2-*) phải bằng baseline ({$baselineCount}), "
+            . "hiện tại {$seatCount}"
+        );
     }
 
     /**
