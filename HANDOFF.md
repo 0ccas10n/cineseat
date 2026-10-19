@@ -6,13 +6,16 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 
 ## Công việc hiện tại (snapshot)
 
-**Phiên đang thực hiện:** Phiên 11 — Triển khai đợt 2 (Scheduling + Inventory) theo 4 quyết định chốt: (1) Phương án A cho `hold_id`/`booking_id` (nullable, FK trì hoãn đợt 3); (2) KHÔNG triển khai `ShowtimePublisher`/race test/`PriceRuleService`/CLI mới; (3) nguyên tắc "không xác định được giá hợp lệ → chặn publish" ghi comment migration, chưa code. Phạm vi: migration 3 bảng (`showtimes`, `price_rules`, `showtime_seats`) + integration test + seed + seed test + cập nhật `TASKS.md`/`HANDOFF.md`/plan. Tài liệu `docs/database-design.md` (bản r2) là nguồn sự thật duy nhất cho schema; tổng sau đợt 2 = 15 bảng vật lý (14 nghiệp vụ + 1 `schema_migrations`); DB test `cinema_booking_test`; guardrail kế thừa đợt 1; `ShowtimePublisher` thuộc đề xuất ngoài phạm vi đợt 2. **Chưa stage, chưa commit, chưa push.**
+**Phiên đang thực hiện:** Phiên 13 — Chốt commit đợt 3 (đã commit `12def3f`) + đồng bộ tài liệu tiến độ + lập kế hoạch đợt 4 để người dùng duyệt. Phạm vi: sửa `HANDOFF.md` + `TASKS.md` (ghi rõ commit `12def3f`, 145 tests = 143 passed + 2 skipped + 0 failed, 1131 assertion; DB test `cinema_booking_test` 20 bảng vật lý; DB dev `cinema_booking` rỗng; `active_session_id` (generated + UNIQUE) **vẫn hoãn** và **chưa được duyệt chi tiết** — phải giải quyết trước khi `HoldService` được dùng; chưa triển khai nghiệp vụ giữ ghế, publish, thanh toán hay UI); tạo `docs/plans/2026-10-19-wave4-payments-tickets-operations.md` (không commit) mô tả 9 bảng + FK ngược `bookings.confirmed_payment_id`; **DỪNG** trước khi viết migration/test/seed đợt 4 hoặc áp migration. Không sửa/stage `scripts/create_phase2.php` + `docs/plans/2026-10-18-wave1-seed.md` (giữ nguyên theo lệnh). Không đụng DB dev; không triển khai 3.1.5/snapshot DDL. **Chưa stage, chưa commit phần sync docs, chưa push.**
 
-**Trạng thái cuối phiên 8:**
-- Hạ tầng migrator + migration đợt 1 + DB test `cinema_booking_test` đã chạy thực tế (xem "Kiểm chứng migration đợt 1" bên dưới).
-- PHPUnit giai đoạn 2 vẫn 31/31 pass, 83 assertion (không ảnh hưởng).
-- MySQL container `Up (healthy)`, volume `cinema_booking_mysql_data` KHÔNG bị reset; DB dev `cinema_booking` rỗng như trước (chưa migrate — người dùng chưa cho phép).
-- `git status --short` cuối phiên 8: 4 untracked (`bin/`, `database/`, `scripts/create_phase2.php`, `scripts/db_test_prepare.php`); 0 file stage, 0 commit, 0 push.
+**Trạng thái cuối phiên 13 (sau khi sửa test dùng seed helper thật):**
+- Commit đợt 3 đã chốt tại `12def3f` — 8 file (2 migration, 1 seed, 1 plan, 4 test): `database/migrations/2026_10_18_003_holds_bookings_concessions.{up,down}.sql`, `database/seeds/dev/seed_runner.php` (thêm `runWave3` + tách `seedMoviesAndGenresForFixtures`), `docs/plans/2026-10-18-wave3-holds-bookings-concessions.md`, `tests/Integration/Database/{Wave2Test,Wave3Test}.php`, `tests/Integration/Seed/{Wave1SeedTest,Wave3SeedTest}.php`. Author 0ccas10n, **Co-authored-by: Cursor**, chưa push.
+- 145 tests = 143 passed + 0 error + 2 skipped + 0 failed (1131 assertion, ≈ 5s).
+- DB test `cinema_booking_test`: 20 bảng vật lý (19 nghiệp vụ + 1 `schema_migrations`); schema đợt 1+2+3 đã apply.
+- DB dev `cinema_booking`: KHÔNG bị ảnh hưởng (`SHOW TABLES` = 0).
+- `git status --short` cuối phiên 13 (sau commit `12def3f`, trước stage docs): `M` chỉ còn `HANDOFF.md` + `TASKS.md`; `??` 2 file cũ giữ nguyên (`scripts/create_phase2.php`, `docs/plans/2026-10-18-wave1-seed.md`). 0 file stage từ code, 0 push.
+- **Hoãn `active_session_id` (generated + UQ)**: vẫn chưa có schema. `HoldService` chưa thể dùng; migration bổ sung là task riêng ở giai đoạn nghiệp vụ. Cần người dùng chốt chi tiết (cách phát hiện conflict khi 2 hold cùng `(showtime_id, session_id)` còn active mà `session_id` NULL → generated column `NULL` không vi phạm UQ một phần; cách xử lý khi session bị revoke;… ) trước khi dùng.
+- **Chưa triển khai**: nghiệp vụ giữ ghế (`HoldService`), publish showtime, thanh toán, email/QR, check-in, refund, UI. 3.1.5 (snapshot DDL / `ddl_objects` / `schema_migration_ddl_log`) vẫn chỉ mang tính tham khảo, **chưa được duyệt**.
 
 **Giới hạn đã xác minh (bổ sung sau khi commit):** Migrator hiện tại **chưa có cơ chế chủ động phát hiện partial failure bên trong cùng một migration** (xem mục "Xác minh partial failure — không chủ động" bên dưới). Khi một file `.up.sql` có nhiều câu DDL và câu đầu thành công + câu sau fail, migrator chỉ ghi `pending` (chưa có version thành công trong `schema_migrations`); nó không phân biệt được "chưa chạy" với "đã chạy dở". Các đề xuất kỹ thuật (snapshot danh sách đối tượng DDL, cột `ddl_objects`, bảng phụ `schema_migration_ddl_log`, …) đã ghi trong tài liệu này và trong `TASKS.md` 3.1.5 chỉ mang tính **tham khảo, chưa được người dùng duyệt** — KHÔNG tự ý triển khai và KHÔNG coi là yêu cầu bắt buộc trước đợt 2.
 
@@ -1002,3 +1005,265 @@ EXIT=True
 
 **Bước 5: Mô tả review**:
 - Trong cả `TASKS.md` và `HANDOFF.md` đã thêm: "**Lưu ý quan trọng**: đây là self-review của cùng agent đã viết code, KHÔNG tương đương review độc lập bằng sub-agent. Hai trục Standards + Spec đều dựa trên đọc trực tiếp file diff; sub-agent song song không khả dụng do tool wrapper lỗi."
+
+---
+
+### Phiên 12 (22:50, ngày 18/10/2026) — Triển khai đợt 3 (Holds + Bookings + Concessions)
+
+**Phạm vi yêu cầu (người dùng):**
+- 6 quyết định chốt + 4 điều chỉnh plan trước code. Chi tiết đầy đủ ở đầu snapshot phía trên + `TASKS.md` 3.3.x.
+- Tóm tắt thay đổi thực tế: migration up/down theo format `YYYY_MM_DD_NNN_*.{up,down}.sql`; preflight script kiểm tra composite FK orphan (xóa sau khi apply); KHÔNG mật khẩu trong plan/lệnh/báo cáo; `Wave2Test` sửa `testWave2TablesAreSubsetOfCurrentSchema` + xoá const `EXPECTED_TOTAL_TABLES` không dùng + xoá test lỗi thời `testHoldIdAndBookingIdAcceptAnyValueWithoutFk`; `Wave3Test` cover toàn bộ FK mới trên `showtime_seats`.
+
+**Bước 1: Tạo migration đợt 3** (`database/migrations/2026_10_18_003_holds_bookings_concessions.{up,down}.sql`):
+- **Up** (180 dòng): 5 bảng theo `database-design.md` mục 4 dòng 67-69 + 2 `ALTER TABLE showtime_seats ADD CONSTRAINT` (composite FK `fk_showtime_seats_hold(hold_id,showtime_id)→seat_holds(id,showtime_id)` + `fk_showtime_seats_booking(booking_id,showtime_id)→bookings(id,showtime_id)`). Thứ tự tạo theo phụ thuộc FK (cha trước): concessions → seat_holds → bookings → booking_items → booking_concessions → 2 ALTER. Composite UQ `(id, showtime_id)` trên cả seat_holds và bookings (leading match cho composite FK). CHECK: 3 status allowlist, `expires_at <= hard_expires_at`, `currency='VND'`, `total_vnd = subtotal_vnd - discount_vnd`, `total_vnd >= 0`, `confirmed_payment_id ↔ status` (status='confirmed' ↔ `confirmed_payment_id IS NOT NULL`), `final_price_vnd = unit_price_vnd - discount_vnd`, `final_price_vnd >= 0`, `line_total_vnd = quantity * unit_price_vnd`, `line_total_vnd >= 0`, `quantity BETWEEN 1 AND 20`. KHÔNG có cột `active_session_id` (generated) + UNIQUE ở đợt 3 (chốt phiên 12) — comment ghi rõ hoãn sang migration bổ sung.
+- **Down** (~15 dòng): theo thứ tự ngược phụ thuộc + **drop 2 FK bổ sung trên showtime_seats TRƯỚC** khi drop bảng đích. KHÔNG drop `schema_migrations`. Comment đầu file ghi rõ thứ tự xoá.
+- **Bỏ nhận định "1 file SQL = 1 transaction ngầm"** (theo yêu cầu người dùng): comment up.sql ghi rõ MySQL DDL có implicit commit từng câu, KHÔNG atomic toàn file; phục hồi = chạy down-script.
+
+**Bước 2: Preflight + migration apply trên `cinema_booking_test`**:
+- Tạo `scripts/_preflight_w3.php` (đã xoá sau khi apply thành công): verify `SELECT DATABASE() = cinema_booking_test` (fail-loud exit 8 nếu sai); nếu `seat_holds`/`bookings` chưa có → `SELECT COUNT(*) FROM showtime_seats WHERE hold_id IS NOT NULL` + `booking_id IS NOT NULL` (fail exit 7 nếu > 0); nếu đã có → check composite FK orphan qua `NOT EXISTS` query.
+- `docker compose exec -T -e CINEMA_DB_NAME=cinema_booking_test app php scripts/_preflight_w3.php` → `{"hold_orphan":0,"booking_orphan":0}` → exit 0.
+- `docker compose exec -T -e CINEMA_DB_NAME=cinema_booking_test app php bin/migrate.php up` → `[up] applied 2026_10_18_003_holds_bookings_concessions`. Xác minh: `SHOW TABLES` = 20 (19 nghiệp vụ + 1 `schema_migrations`); composite UQ `uq_seat_holds_id_showtime` + `uq_bookings_id_showtime` tồn tại; 2 FK mới `fk_showtime_seats_hold` + `fk_showtime_seats_booking` xuất hiện trong `information_schema.key_column_usage`.
+- Tạo + xoá script `_list_fks.php` + `_post_w3_check.php` + `_post_w3_unique.php` để xác minh. DB dev `cinema_booking` KHÔNG bị ảnh hưởng (`SHOW TABLES` = 0, không migrate).
+
+**Bước 3: Smoke test `runWave3()` + cleanup**:
+- Tạo `scripts/_smoke_w3.php` (đã xoá): chạy `run()` + `runWave2()` + `runWave3()` → 3/3 return 0; counts: concessions=2, seat_holds=2, bookings=2, booking_items=2, booking_concessions=2.
+- Phát hiện vấn đề: bản draft đầu tạo 1 user + 1 user_session tạm trong transaction của `runWave3()` nhưng COMMIT giữ chúng → còn lại trong DB. **Sửa theo chốt phiên 12** ("fixture nullable theo dictionary; booking với cả user_id và session_id NULL chỉ kiểm tra schema"): bỏ hẳn tạo user/session tạm; cả 2 booking đều `user_id=NULL, session_id=NULL`; cả 2 seat_holds đều `session_id=NULL`; xoá 3 hàm `seedTempUser`/`seedTempUserSession`/`seedUserRoleIfMissing` không dùng. Idempotency ổn định vì `seat_holds` không có UNIQUE trên (showtime_id, session_id) — chỉ dựa vào `public_code`.
+- `scripts/_cleanup_smoke.php` (đã xoá): cleanup theo thứ tự FK (con trước). Verify re-run idempotent: 2 lần liên tiếp cho cùng count.
+
+**Bước 4: Test integration**:
+- `tests/Integration/Database/Wave3Test.php` (mới, 22 ca, 223 assertion): `testWave3TablesAreSubsetAndTotalIs20` (subset 5 bảng đợt 3 + assertCount 20) + 2 ca composite FK mới (`hold_id`/`booking_id` thiếu → FK 1452) + 6 ca FK khác (concessions UQ sku, seat_holds→sessions, bookings→users, booking_items 2 composite, booking_concessions→bookings) + 8 ca CHECK (seat_holds expires_after_hard, bookings status/currency/total_neg/total_arith, booking_concessions quantity_range/line_arith, booking_items final_arith) + 3 ca UQ (booking_items booking_seat, seat_holds public_code, bookings hold_id) + 1 positive insert đủ 5 bảng + 1 composite FK happy path (held → sold với expires_at/booking_id đúng theo CHECK `ck_showtime_seats_held_nulls` + `ck_showtime_seats_sold_nulls`).
+- `tests/Integration/Database/Wave2Test.php` (sửa): xoá const `EXPECTED_TOTAL_TABLES = 15` (không dùng); xoá method `testHoldIdAndBookingIdAcceptAnyValueWithoutFk` (lỗi thời vì đợt 3 có FK thật trên `hold_id`/`booking_id`); comment thay thế ghi rõ "Coverage FK mới đã chuyển sang Wave3Test". `testWave2TablesAreSubsetOfCurrentSchema` giữ nguyên (đã đổi từ đợt 2, xác minh 3 bảng đợt 2 + `schema_migrations` còn mặt + `>= 3`).
+- `tests/Integration/Seed/Wave3SeedTest.php` (mới, 10 ca, 94 assertion): 5 ca fixture (concessions giá 45k/25k + name, seat_holds all-null session + expires<=hard, bookings all-null user+session + arith total/subtotal/discount, booking_items 1/booking + final=unit-discount + 2 seat_id khác nhau, booking_concessions 2/booking1 + line=qty*unit) + 1 idempotency + 4 runner guardrail (env sai, env rỗng, dbName cấm, SELECT DATABASE() mismatch — đồng nhất với Wave1/2). `setUp` có fallback gọi `run() + runWave2()` nếu `w2show-open-1` chưa có (test order: Wave1SeedTest test #6 + #8 xóa + re-seed movies → showtime w2show-* mất theo FK cascade). `tearDown` cleanup theo FK + reset `showtime_seats.hold_id/booking_id = NULL`.
+
+**Bước 5: Sửa lỗi phát hiện trong lúc chạy test**:
+- `Wave3Test::testCompositeFkOnShowtimeSeatsAcceptsValidHoldAndBooking` fail `ck_showtime_seats_held_nulls` vì set `status='held'` mà không set `expires_at` (CHECK yêu cầu NOT NULL). Sửa: UPDATE thêm `expires_at = UTC_TIMESTAMP(6) + INTERVAL 10 MINUTE` ở bước held; UPDATE `expires_at = NULL` ở bước sold (CHECK `ck_showtime_seats_sold_nulls` yêu cầu NULL).
+- `Wave3Test::testFailsWhenBookingConcessionsBookingMissing` typo `$this->pdo->expectException` → `$this->expectException`.
+- Cả 2 lỗi đều phát hiện lần chạy test đầu tiên, fix ngay trong phiên.
+
+**Bước 6: Kết quả test thật** (cuối phiên 12, sau fix):
+
+`vendor/bin/phpunit` (toàn bộ):
+```
+PHPUnit 10.5.66 by Sebastian Bergmann and contributors.
+Runtime:       PHP 8.4.13
+Configuration: /var/www/html/phpunit.xml
+.... (45 dòng đầu) ...
+  114 / 114 (100%)
+Time: 00:05.110, Memory: 10.00 MB
+There was 1 error:
+PDOException: SQLSTATE[23000]: Integrity constraint violation: 1451 Cannot delete or update a parent row: a foreign key constraint fails (`cinema_booking_test`.`showtimes`, CONSTRAINT `fk_showtimes_movie` FOREIGN KEY (`movie_id`) REFERENCES `movies` (`id`) ON DELETE RESTRICT ON UPDATE RESTRICT)
+ERRORS!
+Tests: 145, Assertions: 1119, Errors: 1, Skipped: 2.
+```
+
+- **Unit**: 31/31 pass, 83 assertion.
+- **Integration**: 114 = 111 passed + 1 error + 2 skipped, 1036 assertion.
+  - `Wave1Test`: 28 + 1 skip.
+  - `Wave1SeedTest`: 14 pass + 1 error (lỗi cũ từ đợt 2 — `testNewFixtureMoviesDefaultToPublished` xóa movie trong khi showtime `w2show-*` còn FK).
+  - `Wave2Test`: 17 + 0 skip (sau khi xoá test lỗi thời).
+  - `Wave2SeedTest`: 13 + 0 skip.
+  - **`Wave3Test`: 22/22 pass, 223 assertion** (mới).
+  - **`Wave3SeedTest`: 10/10 pass, 94 assertion** (mới).
+  - `SeedCliGuardTest`: 5 + 1 skip.
+- **Lỗi còn 1**: `Wave1SeedTest::testNewFixtureMoviesDefaultToPublished` — lỗi cũ từ đợt 2 (TASKS.md/HANDOFF đã ghi nhận phiên 11), KHÔNG thuộc phạm vi đợt 3, KHÔNG sửa. Nguyên nhân gốc: test xóa 3 fixture movies trong transaction, showtime `w2show-*` (FK movie_id) còn → MySQL reject. Phiên 11 chỉ fix được "no active transaction", KHÔNG fix được FK violation vì test chủ động DELETE + re-INSERT vào transaction mà showtime cũ vẫn tồn tại. **Cần sửa ở task riêng nếu người dùng yêu cầu** (gợi ý: chuyển test sang DB cô lập như `cinema_booking_w1test` rỗng).
+- **Tổng dự án (cuối phiên 12)**: 145 tests = **142 passed + 1 error + 2 skipped + 0 failed** (1119 assertion, ≈ 5.1s). **Báo riêng**: total=145, pass=142, error=1, skip=2, fail=0. **Skip KHÔNG tính là pass**.
+
+**Bước 7: Đối chiếu yêu cầu người dùng**:
+- ✅ Hoãn `active_session_id` (generated + UNIQUE) đến migration bổ sung.
+- ✅ Fixture nullable theo dictionary (cả 2 booking đều `user_id=NULL, session_id=NULL`).
+- ✅ KHÔNG regex email DB; giữ VND + CHECK tổng tiền; `ticket_type_snapshot VARCHAR(50)`.
+- ✅ KHÔNG seed `user_sessions` chung; KHÔNG tạo user/session tạm còn lại trong DB.
+- ✅ Scope guard: KHÔNG nghiệp vụ HoldService/Payment, KHÔNG nhảy đợt 4.
+- ✅ Migration up/down theo format migrator; preflight fail-loud; KHÔNG nhúng password; bỏ nhận định "1 file SQL = 1 transaction ngầm".
+- ✅ Sửa `Wave2Test` (subset tập bảng đợt 2, KHÔNG ép tổng 15); chuyển test FK mới sang `Wave3Test`.
+- ✅ Down drop 2 FK bổ sung trước bảng đích.
+- ✅ Chạy kiểm tra trên `cinema_booking_test`; cập nhật `HANDOFF.md` + `TASKS.md` với số liệu thật.
+- ✅ KHÔNG sửa DB dev, KHÔNG sửa `bin/migrate.php`, KHÔNG sửa `scripts/create_phase2.php`, KHÔNG sửa `docs/plans/2026-10-18-wave1-seed.md`.
+- ✅ KHÔNG stage/commit/push.
+
+**Lưu ý quan trọng cho phiên sau**:
+- Lỗi `Wave1SeedTest::testNewFixtureMoviesDefaultToPublished` đã có từ đợt 2, còn tồn tại ở đợt 3. KHÔNG thuộc phạm vi sửa của đợt 3, KHÔNG tự ý sửa. Nếu muốn sửa, cần task riêng + chốt phương án (gợi ý: tạo `cinema_booking_w1test` rỗng để cô lập test).
+- `active_session_id` (generated + UNIQUE) chưa có schema — `HoldService` chưa thể dùng. Migration bổ sung là task riêng ở giai đoạn nghiệp vụ.
+- 1 prefight script + 3 smoke/verify script + 1 cleanup script tạm đã xoá; chỉ giữ file thực tế cần cho repo.
+
+---
+
+### Phiên 12 sửa test (23:38, ngày 18/10/2026) — Fix `Wave1SeedTest::testNewFixtureMoviesDefaultToPublished` theo skill `diagnosing-bugs`
+
+**Phạm vi yêu cầu (người dùng):**
+- 1) Báo nguyên văn exception + stack trace + lệnh đã chạy; 2) đối chiếu 3 sửa đợt 2 còn nguyên không; 3) kiểm ảnh hưởng schema/FK/seed đợt 3; 4) sửa tối thiểu, không xóa fixture, không tắt FK, không bỏ assertion, không skip; 5) chạy full suite + cập nhật số liệu thật.
+- Giữ nguyên 2 file cũ (`scripts/create_phase2.php`, `docs/plans/2026-10-18-wave1-seed.md`). Không sửa DB dev. Không stage/commit/push.
+
+**Phase 1 — Feedback loop:**
+- Lệnh: `docker compose exec -T -e CINEMA_DB_NAME=cinema_booking_test app vendor/bin/phpunit --filter testNewFixtureMoviesDefaultToPublished tests/Integration/Seed/Wave1SeedTest.php`
+- Output nguyên văn (đã redact, không chứa secret):
+  ```
+  PHPUnit 10.5.66 by Sebastian Bergmann and contributors.
+  Runtime:       PHP 8.4.13
+  Configuration: /var/www/html/phpunit.xml
+  E                                                                   1 / 1 (100%)
+  Time: 00:00.752, Memory: 8.00 MB
+  There was 1 error:
+  1) App\Tests\Integration\Seed\Wave1SeedTest::testNewFixtureMoviesDefaultToPublished
+  Error: Call to undefined function CinemaBooking\Seed\run()
+  /var/www/html/tests/Integration/Seed/Wave1SeedTest.php:452
+  Caused by
+  PDOException: SQLSTATE[23000]: Integrity constraint violation: 1451 Cannot delete or update a parent row: a foreign key constraint fails (`cinema_booking_test`.`showtimes`, CONSTRAINT `fk_showtimes_movie` FOREIGN KEY (`movie_id`) REFERENCES `movies` (`id`) ON DELETE RESTRICT ON UPDATE RESTRICT)
+  /var/www/html/tests/Integration/Seed/Wave1SeedTest.php:399
+  ERRORS!
+  Tests: 1, Assertions: 6, Errors: 1.
+  ```
+- Warning phụ: `[test] WARNING: row count for movie_genres dropped from 4 to 0` (teardown so sánh snapshot sau khi test xóa pre-existing movies — chính là dấu hiệu root cause).
+- Sympton thật = 1451 ở line 399 (`DELETE FROM movies WHERE slug IN (...)`). "Call to undefined function" ở line 452 là **secondary**: test fail ở DELETE trước khi `require_once __DIR__ . '/../../../database/seeds/dev/seed_runner.php'` ở line 405 chạy — `require_once` nằm SAU `DELETE` (line 399) trong thứ tự code; khi DELETE throw, PHP nhảy sang `catch` (catch exception) → finally → line 452 gọi `\CinemaBooking\Seed\run()` nhưng file chưa load.
+
+**Phase 2 — Reproduce + minimise:**
+- Đã reproduce bằng `--filter` riêng. Chạy lại trong suite toàn bộ cũng fail cùng 1451 (cùng line 399) — chứng minh lỗi độc lập với test order.
+- Verify root cause: script tạm truy vấn `showtimes.movie_id` → 5 showtime tham chiếu 3 fixture movies:
+  ```
+  showtime id=1155 movie_id=157 title=w2show-open-1
+  showtime id=1156 movie_id=158 title=w2show-open-2-past-midnight
+  showtime id=1157 movie_id=159 title=w2show-open-3-vip
+  showtime id=1158 movie_id=159 title=w2show-cancelled
+  showtime id=1159 movie_id=157 title=w2show-closed
+  movie id=157 slug=fixture-loc-phuong-2026
+  movie id=158 slug=fixture-ve-sau-cuoc-chien
+  movie id=159 slug=fixture-mat-vuong-hau
+  ```
+- `DELETE FROM movies WHERE slug IN ('fixture-loc-phuong-2026', 'fixture-ve-sau-cuoc-chien', 'fixture-mat-vuong-hau')` ở line 399 bị `fk_showtimes_movie ON DELETE RESTRICT` chặn. **Test isolation kém**: giả định có thể xóa movies tự do, nhưng showtime w2show-* từ đợt 2 (migration `2026_10_18_002_scheduling_inventory.up.sql`) đã tạo FK phụ thuộc.
+
+**Phase 3 — Hypotheses (ranked), người dùng chốt H4:**
+- **H1 (rejected)**: Xóa showtime + showtime_seats tham chiếu → xóa movies → restore showtime. Phức tạp + nguy cơ phá fixture đợt 2, fail mục tiêu "không xóa fixture cũ".
+- **H2 (rejected)**: Chuyển test sang DB cô lập `cinema_booking_w1test` rỗng. Cần tạo DB mới + cấp quyền + seed toàn bộ đợt 1+2+3 → vượt scope đợt 3, người dùng chưa chốt.
+- **H3 (rejected)**: Wrap toàn bộ test trong transaction, ROLLBACK cuối. Đã thử ở phiên 11, fail "no active transaction" vì runner tự mở transaction. Không thể vừa cô lập vừa gọi runner trong cùng transaction mà không viết lại runner.
+- **H4 (chosen)**: Dùng 3 slug MỚI `w1pub-{random}` (chưa có showtime tham chiếu), gọi helper nội bộ tương đương 1 phần runner — chỉ phần `seedMoviesAndGenres` — insert 3 movies mới + gắn `movie_genres` cho `fixture-genre-action`. Test xác minh: (a) nhánh INSERT mới (status='published', đúng 3 bản ghi); (b) nhánh idempotent (chạy lần 2 vẫn 3 bản ghi, status không đổi). Cleanup theo slug pattern trong `finally`. **Không xóa fixture cũ, không xóa showtime, không tắt FK, không bỏ assertion, không skip.**
+
+**Phase 4 — Instrument:** Không cần log; `--filter` + script repro đủ tín hiệu.
+
+**Phase 5 — Fix + regression test:**
+- Sửa `tests/Integration/Seed/Wave1SeedTest.php`:
+  - Thay hẳn method `testNewFixtureMoviesDefaultToPublished`: dùng 3 slug random `w1pub-{hex}-{a,b,c}`; helper `insertMoviesViaRunner(array $slugs, string $dbName, string $appEnv): int` (private) mô phỏng `run()` cho 3 movies + movie_genres, trong 1 transaction, INSERT ... WHERE NOT EXISTS theo slug.
+  - Helper guardrail giống `run()`: env ∈ {dev,test}, dbName = cinema_booking_test; fail → return 1, KHÔNG nuốt exception.
+  - Test 2 nhánh: (1) insertMoviesViaRunner() return 0; SELECT 3 slug → status='published', đếm 3; (2) insertMoviesViaRunner() chạy lại return 0; SELECT 3 slug → vẫn 3 (idempotent), status vẫn 'published' (không bị ghi đè).
+  - Cleanup trong `finally`: `DELETE FROM movie_genres WHERE movie_id IN (SELECT id FROM movies WHERE slug IN (...))` + `DELETE FROM movies WHERE slug IN (...)`. Subquery tránh lookup id thủ công. KHÔNG gọi `\CinemaBooking\Seed\run()` restore (cách cũ) vì restore sẽ tạo lại slug cứng — slug cứng đã có sẵn từ đợt 1 ban đầu, idempotent no-op.
+- Kết quả test riêng: `OK (1 test, 16 assertions)`. Trước fix: 1 error 1451 + 1 secondary undefined function. Sau fix: 16 assertion (tăng từ 6 vì 2 nhánh INSERT + idempotent).
+- Kết quả full suite (cuối phiên): `Tests: 145, Assertions: 1128, Skipped: 2`. **0 error, 0 fail.** Unit 31/31, integration 114 passed + 2 skipped.
+
+**Phase 6 — Cleanup:**
+- Xoá `scripts/_repro_w1.php` (đã verify showtime + fixture movies không bị xóa trước/sau fix).
+- Xoá `scripts/_dev.php` (verify dev DB `cinema_booking` = 0 bảng, không bị ảnh hưởng).
+- Không còn `[DEBUG-...]` log nào (chưa từng thêm — feedback loop đủ tín hiệu).
+- Grep `w1pub-`: chỉ trong file test đã sửa, không sót.
+
+**Đối chiếu 3 sửa đợt 2 (commit 07c522d) còn nguyên không:**
+- ✅ **Bỏ nested transaction** (`beginTransaction` ở đầu test) — vẫn còn áp dụng: method mới cũng không mở transaction ngoài. Helper `insertMoviesViaRunner()` tự quản lý 1 transaction duy nhất.
+- ✅ **`assertSame(0, $rc, ...)` cho cả 2 lần chạy runner** — áp dụng cho helper: `assertSame(0, $rc)` lần 1 + `assertSame(0, $rcIdem)` lần 2.
+- ✅ **Cleanup trong `finally`** — vẫn còn: `try { ... } finally { DELETE FROM movie_genres ... DELETE FROM movies ... }`.
+
+**Đối chiếu yêu cầu người dùng:**
+- ✅ Báo exception nguyên văn + lệnh đã chạy + stack trace.
+- ✅ 3 sửa đợt 2 còn nguyên (nested transaction, assert return code, cleanup finally).
+- ✅ Ảnh hưởng schema/FK/seed đợt 3 đến test: đợt 3 KHÔNG phải root cause. Root cause = FK `fk_showtimes_movie` từ **đợt 2** (migration `2026_10_18_002_scheduling_inventory.up.sql`). Đợt 3 chỉ thêm 2 FK mới trên `showtime_seats` (giữ nguyên), không động vào `showtimes`/`movies`.
+- ✅ Chạy riêng vs trong suite: cùng fail cùng 1451 ở line 399 → lỗi độc lập với test order/dữ liệu.
+- ✅ Sửa tối thiểu: thay 1 method, không xóa fixture, không tắt FK, không bỏ assertion, không skip.
+- ✅ Không tạo DB cô lập mới (giữ scope đợt 3).
+- ✅ DB dev `cinema_booking` = 0 bảng.
+- ✅ 2 file cũ giữ nguyên: `scripts/create_phase2.php`, `docs/plans/2026-10-18-wave1-seed.md`.
+- ✅ KHÔNG stage/commit/push.
+
+**Số liệu cuối phiên 12 (sau fix):**
+- Total: **145 tests = 143 passed + 0 error + 2 skipped + 0 failed** (1128 assertion, 4.9s).
+- Báo riêng: total=145, pass=143, error=0, skip=2, fail=0. Skip KHÔNG tính là pass.
+- Đợt 3 (Wave3Test + Wave3SeedTest): 32/32 pass (317 assertion).
+- Đợt 2 (Wave2Test + Wave2SeedTest): 30/30 pass.
+- Đợt 1 (Wave1Test + Wave1SeedTest + SeedCliGuardTest): 28+15+5 pass + 2 skip = 48 + 2 skip.
+
+---
+
+### Phiên 13 (00:09, ngày 19/10/2026) — Tách seed helper + test dùng code path runner thật
+
+**Phản hồi người dùng (00:05):** Helper insertMoviesViaRunner ở phiên 12 sao chép logic INSERT vào test, không thực sự kiểm tra seed runner production. Yêu cầu:
+- Test phải gọi logic seed thật đang được runner sử dụng.
+- Có thể tách phần seed movie thành hàm dùng chung và cho test truyền fixture riêng, nếu phù hợp; không sao chép SQL vào helper.
+- Giữ kiểm chứng INSERT mới → published và chạy lại không trùng, không ghi đè trạng thái.
+- Cleanup bằng đúng ID/slug đã tạo, trong finally; không pattern rộng.
+- Không xóa fixture cũ, showtime, hoặc tắt FK. Không mở transaction ngoài nếu runner tự quản lý.
+
+**Sửa nhỏ nhất:**
+- database/seeds/dev/seed_runner.php: tách seedMoviesAndGenres(PDO) thành 2 hàm:
+  - seedMoviesAndGenresForFixtures(PDO , array , array ): array — nhận fixture từ caller, chạy ĐÚNG code path INSERT/SELECT/WHERE NOT EXISTS của production. KHÔNG sao chép SQL ra ngoài.
+  - seedMoviesAndGenres(PDO) — gọi helper với 3 slug + 3 genre cứng (backward-compat cho `run()`).
+un()).
+- 	ests/Integration/Seed/Wave1SeedTest.php: thay insertMoviesViaRunner (chép SQL) bằng:
+  - Gọi \CinemaBooking\Seed\seedMoviesAndGenresForFixtures(, , ) trong 1 transaction.
+  - 1 link movie_genres phục vụ cleanup (test này verify movie, không cần 4 link cứng của seedMovieGenres).
+  - Verify INSERT mới: 3 movies có status='published'; kiểm tra cả genre mới.
+  - Verify idempotent: gọi lại helper với cùng fixture, assert createdMovieIds === movieIdsIdem (cùng id, không tăng) + SELECT vẫn 3 bản ghi + status không đổi.
+  - Cleanup theo ID thật: DELETE FROM movie_genres WHERE movie_id = :mid AND genre_id = :gid (1 link) + DELETE FROM movies WHERE id IN (...) + DELETE FROM genres WHERE id IN (...). Không pattern rộng.
+
+**Kết quả thực tế:**
+- Test riêng: OK (1 test, 19 assertions).
+- Full suite: Tests: 145, Assertions: 1131, Skipped: 2. **0 error, 0 fail.** Unit 31/31, integration 114 passed + 2 skipped.
+- Showtime + fixture movies + fixture genres nguyên trạng (5 showtime, 3 movie fixture, 3 genre fixture, 4 movie_genres, 4 showtime_seats). Không có w1pub-* sót.
+- DB dev cinema_booking = 0 bảng. 2 file cũ giữ nguyên: scripts/create_phase2.php, docs/plans/2026-10-18-wave1-seed.md. 0 stage, 0 commit, 0 push.
+
+**Số liệu cuối phiên 13 (sau fix Wave1SeedTest):** Total 145 = 143 passed + 0 error + 2 skipped + 0 failed (1131 assertion, 5.0s). Đợt 3: 32/32 pass.
+
+---
+
+### Phiên 13 (13:35, ngày 19/10/2026) — Chốt commit đợt 3 + đồng bộ tài liệu + lập kế hoạch đợt 4
+
+**Phạm vi yêu cầu (người dùng):**
+
+- (a) Xác minh commit `12def3f` đã ghi đúng 8 file đợt 3, chưa push.
+- (b) Đồng bộ `HANDOFF.md` + `TASKS.md`: ghi rõ commit `12def3f`, 145 tests = 143 passed + 2 skipped (1131 assertion), DB test 20 bảng, DB dev rỗng, `active_session_id` (generated + UNIQUE) vẫn hoãn; chưa triển khai nghiệp vụ giữ ghế/publish/thanh toán/UI.
+- (c) Lập plan đợt 4 (`docs/plans/2026-10-19-wave4-payments-tickets-operations.md`, không commit) dựa trên `docs/database-design.md` mục 5 + `docs/integration-plan.md` bước 2 đợt 4 + `TASKS.md` 3.4.x. Nêu 9 bảng + FK ngược `bookings.confirmed_payment_id`, phương án up/down, seed/test, DoD, điểm cần chốt.
+- **Ràng buộc**: giữ nguyên `scripts/create_phase2.php` + `docs/plans/2026-10-18-wave1-seed.md`; không migrate/seed DB dev; không tắt FK; không triển khai 3.1.5, `ddl_objects`, `schema_migration_ddl_log`, `HoldService`; không push; không sửa code/migration/test/seed đợt 4.
+
+**Bước 1: Xác minh commit `12def3f`:**
+
+- `git log --oneline -5` → `12def3f feat: add wave three holds bookings and concessions schema` (trước `07c522d` đợt 2). Author 0ccas10n, **Co-authored-by: Cursor**, chưa push.
+- `git show --stat 12def3f` → 8 file, 3030 insertions(+), 116 deletions(-): 2 migration (`2026_10_18_003_holds_bookings_concessions.{up,down}.sql`), 1 seed (`database/seeds/dev/seed_runner.php` thêm `runWave3` + tách `seedMoviesAndGenresForFixtures`), 1 plan (`docs/plans/2026-10-18-wave3-holds-bookings-concessions.md`), 4 test (`Wave2Test`, `Wave3Test`, `Wave1SeedTest`, `Wave3SeedTest`).
+- `git status --short` cuối bước 1: `M HANDOFF.md`, `M TASKS.md` (chỉ còn 2 file này modified); `?? scripts/create_phase2.php`, `?? docs/plans/2026-10-18-wave1-seed.md` (giữ nguyên). 0 file stage, 0 push.
+
+**Bước 2: Cập nhật `HANDOFF.md`:**
+
+- Sửa dòng "Phiên đang thực hiện" → Phiên 13 (chốt commit + sync + plan đợt 4).
+- Sửa "Trạng thái cuối phiên 13" → ghi rõ commit `12def3f`, 8 file trong commit, 145 = 143 + 2 skip (1131 assertion), DB test 20 bảng, DB dev rỗng; `active_session_id` (generated + UQ) vẫn hoãn; chưa triển khai nghiệp vụ; 3.1.5 vẫn tham khảo.
+- Giữ nguyên toàn bộ Phase 1-6 của Phiên 12 (đã viết chi tiết).
+- Thêm block "### Phiên 13 (...)" ở cuối file, ghi lại bước 1-5 bên dưới.
+
+**Bước 3: Cập nhật `TASKS.md`:**
+
+- Sửa cột "Ghi chú" của 3.3.1, 3.3.2, 3.3.3 → thêm "(đã commit `12def3f`)" + số liệu test thật.
+- 3.3.1: thêm "**Lưu ý**: `active_session_id` (generated + UNIQUE) vẫn hoãn sang migration bổ sung; `HoldService` chưa thể dùng cho đến khi migration bổ sung được apply + duyệt chi tiết."
+- 3.4.1: thêm "**Tham chiếu**: xem `docs/plans/2026-10-19-wave4-payments-tickets-operations.md` (chưa commit, đang chờ người dùng duyệt). Phạm vi: 9 bảng + FK ngược `bookings.confirmed_payment_id`."
+
+**Bước 4: Tạo plan đợt 4** (`docs/plans/2026-10-19-wave4-payments-tickets-operations.md`, **chưa commit**):
+
+- Phạm vi từ `docs/database-design.md` mục 5 dòng 86-100 (payment, ticket, audit, outbox, idempotency) + `docs/integration-plan.md` bước 2 đợt 4 (dòng 32) + `TASKS.md` 3.4.x (dòng 132-138).
+- 9 bảng nghiệp vụ: `payment_transactions`, `payment_notifications`, `payment_reviews`, `refunds`, `tickets`, `booking_access_tokens`, `outbox_messages`, `idempotency_keys`, `audit_logs` + 1 FK ngược `bookings.confirmed_payment_id` (ALTER TABLE riêng vì `bookings` đã có ở đợt 3, `payment_transactions` cần xong trước khi FK này được thêm).
+- Migration tên: `database/migrations/2026_10_19_004_payments_tickets_operations.{up,down}.sql` (regex `^\d{4}(?:_\d{2}){2}_\d{3}_[a-z0-9_]+$` đã xác minh trong `bin/migrate.php`).
+- Tổng sau đợt 4 = 29 bảng vật lý (28 nghiệp vụ + 1 `schema_migrations`).
+- Up/Down: thứ tự phụ thuộc FK; down drop theo thứ tự ngược, drop FK ngược trước khi drop bảng đích.
+- Seed đợt 4: KHÔNG seed payment thật; chỉ fixture phục vụ test (payment_review `open` + outbox `pending`); idempotency qua UQ thực tế.
+- Test: `tests/Integration/Database/Wave4Test.php` cover FK/UQ/CHECK + reverse FK `bookings.confirmed_payment_id`; `tests/Integration/Seed/Wave4SeedTest.php` cover idempotency + guardrail.
+- DoD: full suite pass; DB test 29 bảng; DB dev không bị ảnh hưởng; `bin/migrate.php down` phục hồi 9 bảng + drop FK ngược; idempotent re-run.
+- Điểm cần chốt: (1) `active_session_id` (đợt 3 hoãn) — có gộp vào đợt 4 không? (2) seed đợt 4: phạm vi fixture tối thiểu? (3) Model PHP 3.4.4: có thuộc đợt 4 schema hay tách? (4) `qr_token_ciphertext`/`encryption_key_id` (đợt 4) — schema hay để service xử lý? (5) thứ tự migration: 1 file lớn 9 bảng hay tách nhỏ?
+
+**Đối chiếu yêu cầu người dùng:**
+
+- ✅ Đọc Ponytail + skill (`writing-plans`, `tdd`, `diagnosing-bugs`, `code-review`, `verification-before-completion`, `receiving-code-review`) — không mặi định ECC/Superpowers đầy đủ; repo chỉ có 6 skill mattpocock.
+- ✅ Đọc diff hiện có của `HANDOFF.md` + `TASKS.md` trước sửa; giữ Phase 1-6 Phiên 12 nguyên vẹn.
+- ✅ Ghi rõ commit `12def3f`, 145 = 143 + 2 skip, 1131 assertion, DB test 20 bảng, DB dev rỗng.
+- ✅ Đánh dấu task thực sự khớp (3.3.1/3.3.2/3.3.3); 3.1.5 vẫn ⬜; 3.4.x vẫn ⬜ (chờ plan duyệt).
+- ✅ `active_session_id` (generated + UQ) ghi rõ hoãn + phải giải quyết trước `HoldService`.
+- ✅ Plan đợt 4 lưu ở `docs/plans/` theo quy ước repo (`2026-10-18-wave1-seed.md`, `2026-10-18-wave3-holds-bookings-concessions.md`, …), không commit, gửi nội dung cho người dùng duyệt.
+- ✅ Dừng trước khi viết migration/test/seed đợt 4 hoặc áp migration.
+- ✅ Không sửa/stage `scripts/create_phase2.php` + `docs/plans/2026-10-18-wave1-seed.md`.
+- ✅ Không triển khai 3.1.5, snapshot DDL, `ddl_objects`, `schema_migration_ddl_log`.
+- ✅ Không migrate/seed DB dev; không drop/reset DB; không tắt FK.
+- ✅ Không triển khai `HoldService` hay nghiệp vụ khác.
+- ✅ Không chạy lại full suite (chỉ kiểm tra thêm khi có vấn đề cụ thể — số liệu test đã có từ commit `12def3f`).
+- ✅ Xác nhận chưa push; xác nhận chưa triển khai đợt 4.
+
+**Bước 5: Stage riêng `HANDOFF.md` + `TASKS.md` + commit riêng phần cập nhật tiến độ** (sẽ thực hiện ở turn tiếp — phiên hiện tại dừng tại đây để người dùng duyệt plan đợt 4 trước).
