@@ -48,7 +48,13 @@ final class Wave3Test extends TestCase
         'concessions', 'seat_holds', 'bookings',
         'booking_items', 'booking_concessions',
     ];
-    private const EXPECTED_TOTAL_TABLES = 20; // 19 nghiệp vụ + 1 metadata
+    /**
+     * Tổng bảng vật lý tối thiểu SAU đợt 3. Đợt 4 (payments/tickets/operations)
+     * thêm 9 bảng nữa → 29; dùng assertGreaterThanOrEqual thay vì assertCount
+     * để Wave 3 test vẫn xanh khi schema mở rộng. Vẫn giữ assertContains
+     * cho 5 bảng đợt 3 + schema_migrations ở testWave3TablesAreSubsetAndTotalIs20.
+     */
+    private const EXPECTED_MIN_TOTAL_TABLES = 20; // 19 nghiệp vụ + 1 metadata
 
     private PDO $pdo;
 
@@ -167,16 +173,20 @@ final class Wave3Test extends TestCase
     // ==============================================================
     // 1. Show tables — đợt 3 tập con + tổng 20
     // ==============================================================
-    public function testWave3TablesAreSubsetAndTotalIs20(): void
+    public function testWave3TablesAreSubsetAndTotalIsAtLeast20(): void
     {
         $rows = $this->pdo->query('SHOW TABLES')->fetchAll(PDO::FETCH_NUM);
         $actual = array_map(static fn($r) => $r[0], $rows);
         sort($actual);
 
-        $this->assertCount(
-            self::EXPECTED_TOTAL_TABLES,
-            $actual,
-            'Sau đợt 1+2+3 phải có đúng 20 bảng vật lý (19 nghiệp vụ + 1 metadata). '
+        // Đợt 3 tự chứa 5 bảng + schema_migrations; tổng 20. Đợt 4 thêm 9
+        // bảng → 29. Test chỉ assert tối thiểu để không gãy khi schema mở
+        // rộng; verify Wave 3 tables + schema_migrations phải có ở bên dưới.
+        $this->assertGreaterThanOrEqual(
+            self::EXPECTED_MIN_TOTAL_TABLES,
+            count($actual),
+            'Phải có ≥ ' . self::EXPECTED_MIN_TOTAL_TABLES . ' bảng vật lý '
+            . '(đợt 1+2+3 = 20; đợt 4+ = 29). '
             . 'Actual: ' . implode(', ', $actual)
         );
         foreach (self::WAVE3_TABLES as $t) {
