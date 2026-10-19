@@ -38,7 +38,6 @@ use PHPUnit\Framework\TestCase;
 final class Wave2Test extends TestCase
 {
     private const WAVE2_TABLES = ['showtimes', 'price_rules', 'showtime_seats'];
-    private const EXPECTED_TOTAL_TABLES = 15; // 14 nghiệp vụ + 1 metadata
 
     private PDO $pdo;
 
@@ -147,18 +146,23 @@ final class Wave2Test extends TestCase
     }
 
     // ==============================================================
-    // 1. Show tables = 15
+    // 1. Show tables subset containing Wave 2 tables
     // ==============================================================
-    public function testShowTablesCountsFifteenTablesExactly(): void
+    public function testWave2TablesAreSubsetOfCurrentSchema(): void
     {
+        // Sau đợt 3, schema cinema_booking_test có 20 bảng vật lý. Test này
+        // chỉ verify tập bảng đợt 2 tồn tại + schema_migrations có mặt; KHÔNG
+        // ép tổng = 15 cứng (đã sửa từ assertCount(15) thành assertContains
+        // cho 3 bảng đợt 2). Coverage constraint (FK 6/6, UQ 2/2, CHECK 8/8)
+        // ở các test khác giữ nguyên 100%.
         $rows = $this->pdo->query('SHOW TABLES')->fetchAll(PDO::FETCH_NUM);
         $actual = array_map(static fn($r) => $r[0], $rows);
         sort($actual);
 
-        $this->assertCount(
-            self::EXPECTED_TOTAL_TABLES,
-            $actual,
-            'Sau đợt 1+2 phải đúng 15 bảng vật lý. Actual: ' . implode(', ', $actual)
+        $this->assertGreaterThanOrEqual(
+            3,
+            count($actual),
+            'Schema phải có ≥ 3 bảng vật lý (sau đợt 1+2+3 là 20). Actual: ' . implode(', ', $actual)
         );
 
         // 3 bảng đợt 2 phải có mặt.
@@ -556,42 +560,14 @@ final class Wave2Test extends TestCase
     }
 
     // ==============================================================
-    // 5. hold_id/booking_id NULL OK (Option A — không FK ở đợt 2)
+    // 5. hold_id/booking_id NULL OK — không FK ở đợt 2 (chọn A)
+    // ĐÃ LỖI THỜI từ đợt 3: showtime_seats giờ có 2 composite FK
+    // (fk_showtime_seats_hold, fk_showtime_seats_booking) trỏ tới
+    // seat_holds(id,showtime_id) và bookings(id,showtime_id). Test
+    // assert "không có FK" giờ sai. Coverage FK mới đã chuyển sang
+    // Wave3Test (xem Wave3Test::testFailsWhenShowtimeSeatsHoldIdMissingInSeatHolds
+    // và testFailsWhenShowtimeSeatsBookingIdMissingInBookings).
     // ==============================================================
-    public function testHoldIdAndBookingIdAcceptAnyValueWithoutFk(): void
-    {
-        // Chọn A: KHÔNG FK trên hold_id/booking_id (hoãn đến đợt 3). Test
-        // này verify insert với hold_id/booking_id là số bất kỳ KHÔNG bị
-        // FK chặn. Dùng status='sold' (chỉ yêu cầu booking_id NOT NULL,
-        // expires_at NULL) để pass CHECK nulls invariant. Nếu có FK trên
-        // booking_id, MySQL sẽ reject 999999. Không có FK → OK.
-        $this->pdo->beginTransaction();
-        try {
-            $this->pdo->exec(
-                "INSERT INTO showtimes (movie_id, room_id, starts_at, ends_at, "
-                . "occupied_until, movie_title_snapshot, duration_minutes_snapshot) "
-                . "VALUES ({$this->movieId}, {$this->room1Id}, '2030-10-01 10:00:00', '2030-10-01 12:00:00', "
-                . "'2030-10-01 12:30:00', 'w2test-nulls-ok', 120)"
-            );
-            $showtimeId = (int) $this->pdo->lastInsertId();
-            $seat = $this->pdo->query(
-                "SELECT id, room_id FROM seats WHERE room_id={$this->room1Id} ORDER BY id ASC LIMIT 1"
-            )->fetch(PDO::FETCH_ASSOC);
-            $this->pdo->exec(
-                "INSERT INTO showtime_seats (showtime_id, seat_id, room_id, "
-                . "seat_type_id, seat_code_snapshot, row_label_snapshot, "
-                . "col_index_snapshot, seat_type_snapshot, price_vnd, status, "
-                . "hold_id, booking_id) "
-                . "VALUES ({$showtimeId}, {$seat['id']}, {$seat['room_id']}, {$this->seatTypeStandardId}, "
-                . "'A1', 'A', 1, 'standard', 50000, 'sold', 999999, 999999)"
-            );
-            $this->assertTrue(true); // Không expect exception.
-        } finally {
-            if ($this->pdo->inTransaction()) {
-                $this->pdo->rollBack();
-            }
-        }
-    }
 
     // ==============================================================
     // 6. Positive — 1 case insert hợp lệ qua đủ 3 bảng

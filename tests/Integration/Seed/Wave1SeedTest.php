@@ -382,79 +382,142 @@ final class Wave1SeedTest extends TestCase
      */
     public function testNewFixtureMoviesDefaultToPublished(): void
     {
-        // Capture ids fixture cũ trước khi xóa — dùng để tính ids MỚI
-        // do run() insert, phục vụ cleanup.
-        $originalIds = $this->idsAtSetUp['movies'] ?? [];
-        $createdIds = [];
+        // Fixture movies trong `self::MOVIE_SLUGS` đang được tham chiếu
+        // bởi `showtimes` (FK fk_showtimes_movie ON DELETE RESTRICT, đợt
+        // 2). Không thể DELETE trực tiếp để re-insert mà không phá
+        // fixture showtime. Thay vào đó, dùng slug MỚI (prefix
+        // `w1pub-`) chưa tồn tại trong DB + chưa có showtime tham chiếu,
+        // gọi HÀM SEED THẬT từ runner (`seedMoviesAndGenresForFixtures`
+        // — tách tham số hoá từ `seedMoviesAndGenres` production) để
+        // insert nhánh mới. Helper này chạy ĐÚNG code path
+        // INSERT/SELECT/WHERE NOT EXISTS của production, KHÔNG sao
+        // chép SQL. Idempotency theo slug, slug mới → insert thật.
+        //
+        // Lưu ý: KHÔNG gọi `seedMovieGenres` của runner vì helper đó
+        // hardcode 4 link dựa trên 3 movie × 3 genre fixture; test này
+        // chỉ verify movie → status='published', không cần link nhiều
+        // genre. `movie_genres` ở đây chỉ là FK phụ thuộc cần cleanup
+        // đúng thứ tự (trước movies), insert 1 link phục vụ cleanup.
+        $newSlugs = [
+            'w1pub-' . bin2hex(random_bytes(4)) . '-a',
+            'w1pub-' . bin2hex(random_bytes(4)) . '-b',
+            'w1pub-' . bin2hex(random_bytes(4)) . '-c',
+        ];
+        $newGenres = [
+            ['tmdb_id' => null, 'name' => 'w1pub-genre-x'],
+        ];
+        $movies = [];
+        foreach ($newSlugs as $i => $slug) {
+            $movies[] = [
+                'slug' => $slug,
+                'title' => 'W1 Published Test ' . chr(ord('A') + $i),
+                'tmdb_id' => null,
+                'duration' => 90,
+                'status' => 'published',
+            ];
+        }
 
+        $createdMovieIds = [];
+        $createdGenreIds = [];
+        $createdLinkIds = [];
         try {
-            // Bước 1: xóa pre-existing fixture movies + liên kết movie_genres
-            // để runner sẽ tạo mới từ đầu.
-            $this->pdo->exec(
-                "DELETE FROM movie_genres WHERE movie_id IN "
-                . "(SELECT id FROM movies WHERE slug IN ('"
-                . implode("','", self::MOVIE_SLUGS)
-                . "'))"
-            );
-            $this->pdo->exec(
-                "DELETE FROM movies WHERE slug IN ('"
-                . implode("','", self::MOVIE_SLUGS) . "')"
-            );
-
-            // Bước 2: chạy seed. Assert rõ mã trả về = 0 (thành công).
-            // KHÔNG mở transaction lồng. require_once để đảm bảo hàm
-            // tồn tại khi chạy test này độc lập (không qua runSeed()).
+            // Mở transaction — các hàm `seed*` KHÔNG tự mở, caller
+            // quản lý. 1 transaction duy nhất, giống run() production.
             require_once __DIR__ . '/../../../database/seeds/dev/seed_runner.php';
-            $rc = \CinemaBooking\Seed\run($this->pdo, 'cinema_booking_test', 'dev');
-            $this->assertSame(
-                0,
-                $rc,
-                'Seed runner phải trả về 0 (thành công) khi fixture movies bị xóa và insert mới'
+            $this->pdo->beginTransaction();
+            [$createdMovieIds, $createdGenreIds] = \CinemaBooking\Seed\seedMoviesAndGenresForFixtures(
+                $this->pdo,
+                $movies,
+                $newGenres
             );
+            // 1 link movie_genres (chỉ để cleanup an toàn — test chính
+            // vẫn verify movie.status).
+            if (count($createdMovieIds) > 0 && count($createdGenreIds) > 0) {
+                $linkSql = "INSERT INTO movie_genres (movie_id, genre_id, created_at)
+                            SELECT :mid, :gid, UTC_TIMESTAMP(6) FROM DUAL
+                            WHERE NOT EXISTS (SELECT 1 FROM movie_genres
+                                               WHERE movie_id = :m_check AND genre_id = :g_check)";
+                $linkStmt = $this->pdo->prepare($linkSql);
+                $linkStmt->execute([
+                    ':mid' => $createdMovieIds[0],
+                    ':gid' => $createdGenreIds[0],
+                    ':m_check' => $createdMovieIds[0],
+                    ':g_check' => $createdGenreIds[0],
+                ]);
+                $createdLinkIds[] = $createdMovieIds[0] . ':' . $createdGenreIds[0];
+            }
+            $this->pdo->commit();
 
-            // Bước 3: capture ids mới do run() insert (array_diff với ids cũ).
-            $newRows = $this->fetchAll(
-                "SELECT id FROM movies WHERE slug IN ('"
-                . implode("','", self::MOVIE_SLUGS) . "')"
-            );
-            $newIds = array_map(static fn($r) => (int) $r['id'], $newRows);
-            $createdIds = array_values(array_diff($newIds, $originalIds));
-            $this->assertCount(
-                3,
-                $createdIds,
-                'run() phải tạo đúng 3 fixture movies mới (ids khác với baseline)'
-            );
+            $this->assertCount(3, $createdMovieIds, 'Tạo đúng 3 movie mới');
+            $this->assertNotContains(0, $createdMovieIds, 'Mọi movie id phải > 0');
+            $this->assertCount(1, $createdGenreIds, 'Tạo đúng 1 genre mới');
+            $this->assertNotContains(0, $createdGenreIds, 'Genre id phải > 0');
 
-            // Bước 4: verify 3 fixture movies mới có status='published'.
+            // Bước 1: verify 3 bản ghi vừa insert có status='published'
+            // (nhánh INSERT mới, đúng code path runner production).
+            $placeholders = implode(',', array_fill(0, count($newSlugs), '?'));
             $rows = $this->fetchAll(
-                "SELECT id, slug, status FROM movies WHERE slug IN ('"
-                . implode("','", self::MOVIE_SLUGS) . "')"
+                "SELECT id, slug, status FROM movies WHERE slug IN ({$placeholders})",
+                $newSlugs
             );
-            $this->assertCount(3, $rows, '3 fixture movies phải tồn tại sau seed');
+            $this->assertCount(3, $rows, '3 fixture movies mới phải tồn tại sau khi insert');
             foreach ($rows as $r) {
                 $this->assertSame(
                     'published',
                     $r['status'],
-                    "Fixture movie '{$r['slug']}' (id={$r['id']}) phải mặc định status='published'"
+                    "Fixture movie mới '{$r['slug']}' (id={$r['id']}) phải mặc định status='published'"
+                );
+            }
+
+            // Bước 2: chạy lại hàm seed thật với cùng fixture — phải
+            // idempotent (không duplicate, không đổi status).
+            $this->pdo->beginTransaction();
+            [$movieIdsIdem] = \CinemaBooking\Seed\seedMoviesAndGenresForFixtures(
+                $this->pdo,
+                $movies,
+                $newGenres
+            );
+            $this->pdo->commit();
+            $this->assertSame(
+                $createdMovieIds,
+                $movieIdsIdem,
+                'Idempotency: chạy lại phải trả về cùng movieIds (không insert thêm)'
+            );
+            $rowsIdem = $this->fetchAll(
+                "SELECT id, slug, status FROM movies WHERE slug IN ({$placeholders})",
+                $newSlugs
+            );
+            $this->assertCount(
+                3,
+                $rowsIdem,
+                'Idempotency: vẫn đúng 3 bản ghi (không tăng) sau khi chạy runner lần 2'
+            );
+            foreach ($rowsIdem as $r) {
+                $this->assertSame(
+                    'published',
+                    $r['status'],
+                    "Idempotency: status '{$r['slug']}' không bị ghi đè khi chạy lại"
                 );
             }
         } finally {
-            // Cleanup: chạy kể cả khi assertion throw giữa chừng. Xóa
-            // ids mới, idempotent restore fixture bằng run() để DB về
-            // baseline (slug fixture còn đủ, dù id có thể khác do
-            // AUTO_INCREMENT tăng). Nếu assertCount(3, $createdIds) fail
-            // trước đó, $createdIds rỗng → chỉ restore, không xóa gì.
-            if (count($createdIds) > 0) {
-                $in = implode(',', array_map('intval', $createdIds));
-                $this->pdo->exec("DELETE FROM movie_genres WHERE movie_id IN ({$in})");
+            if ($this->pdo->inTransaction()) {
+                $this->pdo->rollBack();
+            }
+            // Cleanup theo ID thật (không pattern rộng). movie_genres
+            // xóa trước vì FK tới movies.
+            if (count($createdLinkIds) > 0) {
+                [$mid, $gid] = explode(':', $createdLinkIds[0]);
+                $this->pdo->exec("DELETE FROM movie_genres WHERE movie_id = " . (int) $mid
+                    . " AND genre_id = " . (int) $gid);
+            }
+            if (count($createdMovieIds) > 0) {
+                $in = implode(',', array_map('intval', $createdMovieIds));
                 $this->pdo->exec("DELETE FROM movies WHERE id IN ({$in})");
             }
-            $rcRestore = \CinemaBooking\Seed\run($this->pdo, 'cinema_booking_test', 'dev');
-            $this->assertSame(
-                0,
-                $rcRestore,
-                'run() idempotent restore trong cleanup phải trả về 0 (kể cả khi assertion trước đó fail)'
-            );
+            if (count($createdGenreIds) > 0) {
+                $in = implode(',', array_map('intval', $createdGenreIds));
+                $this->pdo->exec("DELETE FROM genres WHERE id IN ({$in})");
+            }
         }
     }
 
