@@ -294,27 +294,43 @@ function seedSeatsR2(PDO $pdo, int $roomId): void
  */
 function seedMoviesAndGenres(PDO $pdo): array
 {
-    $movies = [
-        // Cả 3 fixture đều published (theo lệnh người dùng phiên 9 chốt).
-        // tmdb_id = NULL: TMDB import thuộc giai đoạn 6. Idempotency ổn
-        // định nhờ UQ movies.slug (đã có sẵn trong schema), KHÔNG phụ
-        // thuộc tmdb_id nullable.
-        ['slug' => 'fixture-loc-phuong-2026',   'title' => 'Lốc Phương 2026',
-         'tmdb_id' => null, 'duration' => 120, 'status' => 'published'],
-        ['slug' => 'fixture-ve-sau-cuoc-chien', 'title' => 'Về Sau Cuộc Chiến',
-         'tmdb_id' => null, 'duration' => 110, 'status' => 'published'],
-        ['slug' => 'fixture-mat-vuong-hau',     'title' => 'Mật Vương Hầu',
-         'tmdb_id' => null, 'duration' => 95,  'status' => 'published'],
-    ];
-    $genres = [
-        // tmdb_id = NULL: schema không có UQ name, dùng name làm khoá ổn
-        // định cho idempotency (kiểm tra app-level, KHÔNG qua UNIQUE index).
-        // Tên đặt theo namespace 'fixture-genre-*' để dễ nhận diện fixture.
-        ['tmdb_id' => null, 'name' => 'fixture-genre-action'],
-        ['tmdb_id' => null, 'name' => 'fixture-genre-drama'],
-        ['tmdb_id' => null, 'name' => 'fixture-genre-history'],
-    ];
+    return seedMoviesAndGenresForFixtures(
+        $pdo,
+        [
+            // Cả 3 fixture đều published (theo lệnh người dùng phiên 9 chốt).
+            // tmdb_id = NULL: TMDB import thuộc giai đoạn 6. Idempotency ổn
+            // định nhờ UQ movies.slug (đã có sẵn trong schema), KHÔNG phụ
+            // thuộc tmdb_id nullable.
+            ['slug' => 'fixture-loc-phuong-2026',   'title' => 'Lốc Phương 2026',
+             'tmdb_id' => null, 'duration' => 120, 'status' => 'published'],
+            ['slug' => 'fixture-ve-sau-cuoc-chien', 'title' => 'Về Sau Cuộc Chiến',
+             'tmdb_id' => null, 'duration' => 110, 'status' => 'published'],
+            ['slug' => 'fixture-mat-vuong-hau',     'title' => 'Mật Vương Hầu',
+             'tmdb_id' => null, 'duration' => 95,  'status' => 'published'],
+        ],
+        [
+            // tmdb_id = NULL: schema không có UQ name, dùng name làm khoá ổn
+            // định cho idempotency (kiểm tra app-level, KHÔNG qua UNIQUE index).
+            // Tên đặt theo namespace 'fixture-genre-*' để dễ nhận diện fixture.
+            ['tmdb_id' => null, 'name' => 'fixture-genre-action'],
+            ['tmdb_id' => null, 'name' => 'fixture-genre-drama'],
+            ['tmdb_id' => null, 'name' => 'fixture-genre-history'],
+        ]
+    );
+}
 
+/**
+ * Phiên bản tham số hoá của seedMoviesAndGenres — nhận fixture từ caller
+ * thay vì dùng mảng cứng. Dùng cho test truyền fixture riêng (vd slug
+ * `w1pub-*`) mà vẫn chạy ĐÚNG code path INSERT/SELECT/WHERE NOT EXISTS
+ * của production. KHÔNG sao chép SQL vào helper ngoài.
+ *
+ * @param array<int, array{slug:string,title:string,tmdb_id:?int,duration:int,status:string}> $movies
+ * @param array<int, array{tmdb_id:?int,name:string}> $genres
+ * @return array{0: array<int, int>, 1: array<int, int>}
+ */
+function seedMoviesAndGenresForFixtures(PDO $pdo, array $movies, array $genres): array
+{
     $sqlMovie = "INSERT INTO movies (tmdb_id, slug, title, duration_minutes, status, created_at, updated_at)
                  SELECT :tmdb_id, :slug, :title, :duration, :status, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6)
                  FROM DUAL
@@ -733,4 +749,301 @@ function lookupSeatTypeLabel(PDO $pdo, int $seatTypeId): string
         "SELECT code FROM seat_types WHERE id = {$seatTypeId}"
     )->fetchColumn();
     return is_string($code) ? $code : 'standard';
+}
+
+// ================================================================
+// Đợt 3 — Holds + Bookings + Concessions fixture (TASKS.md 3.3.1)
+// ================================================================
+//
+// Phạm vi (theo docs/plans/2026-10-18-wave3-holds-bookings-concessions.md):
+//   - 2 concessions (sku = w3fix-bap, w3fix-pepsi).
+//   - 2 seat_holds (1 user đăng nhập + 1 session guest; cả 2 dùng showtime
+//     fixture 'w2show-open-1' đã có sẵn từ đợt 2).
+//   - 2 bookings (1 user đăng nhập + 1 có cả user_id và session_id NULL
+//     để kiểm chứng schema, không đại diện đầy đủ guest). Mỗi booking
+//     có public_code ngẫu nhiên nhưng INSERT ... SELECT ... FROM DUAL
+//     WHERE NOT EXISTS chỉ dựa trên public_code. status='pending_payment'
+//     để không trigger ck_bookings_confirmed_payment_required.
+//   - 2 booking_items (1 mỗi booking, gắn vào 1 seat trong R1).
+//   - KHÔNG seed user_sessions chung; tạo session tạm trong transaction,
+//     cleanup ngay khi kết thúc (idempotency: SELECT DATABASE() check
+//     trước; chỉ chạy trên cinema_booking_test).
+//
+// Nguyên tắc (phiên chốt):
+//   - Idempotency: dùng khoá UQ ổn định (concessions.sku,
+//     seat_holds.public_code, bookings.public_code,
+//     booking_items(booking_id, seat_id)).
+//   - Fixture nullable theo dictionary; 1 booking có cả user_id và
+//     session_id NULL (chỉ kiểm tra schema, không đại diện guest).
+//   - KHÔNG seed payment_transactions (thuộc đợt 4).
+//   - KHÔNG gắn vào bin/seed.php CLI; runWave3() chỉ hàm nội bộ
+//     để Wave3SeedTest gọi.
+
+/**
+ * Chạy fixture đợt 3 trong transaction. Trả về 0 nếu thành công, 1 nếu lỗi.
+ * Hàm này ĐƯỢC gọi trực tiếp từ test (xem Wave3SeedTest::runSeedWave3).
+ * KHÔNG gắn vào bin/seed.php CLI (chốt phiên hiện tại).
+ *
+ * @throws \RuntimeException khi guardrail vi phạm (do assertSeedEnv).
+ */
+function runWave3(PDO $pdo, string $dbName, string $appEnv): int
+{
+    try {
+        assertSeedEnv($appEnv, $dbName, $pdo);
+    } catch (\RuntimeException $e) {
+        fwrite(STDERR, "[seed-wave3] " . $e->getMessage() . "\n");
+        return 1;
+    }
+
+    try {
+        $pdo->beginTransaction();
+
+        // Lookup id thực tế từ fixture đợt 1+2 (KHÔNG hardcode).
+        $open1Id = (int) $pdo->query(
+            "SELECT id FROM showtimes WHERE movie_title_snapshot = 'w2show-open-1'"
+        )->fetchColumn();
+        if ($open1Id === 0) {
+            throw new \RuntimeException(
+                'Seed đợt 2 chưa chạy. Chạy runWave2() trước.'
+            );
+        }
+        // Để KHÔNG phải tạo user/session tạm còn xót lại trong DB, cả 2
+        // booking đều có user_id=NULL và session_id=NULL. Theo chốt
+        // phiên hiện tại: "Booking với cả user_id và session_id NULL chỉ
+        // kiểm tra schema, không đại diện đầy đủ guest". seat_holds cũng
+        // đặt session_id=NULL vì không có session_id nào đang tồn tại
+        // đảm bảo idempotent (user_sessions không seed chung).
+
+        // 1) Concessions.
+        seedConcessions($pdo);
+
+        // 2) seat_holds.
+        $hold1Id = seedSeatHold(
+            $pdo,
+            $open1Id,
+            null,
+            'w3fix-hold-1',
+            10
+        );
+        $hold2Id = seedSeatHold(
+            $pdo,
+            $open1Id,
+            null,
+            'w3fix-hold-2',
+            10
+        );
+
+        // 3) bookings — cả 2 đều user_id=NULL, session_id=NULL.
+        $booking1Id = seedBooking(
+            $pdo,
+            null,
+            null,
+            $open1Id,
+            $hold1Id,
+            'w3fix-bk-1',
+            100000,
+            0
+        );
+        $booking2Id = seedBooking(
+            $pdo,
+            null,
+            null,
+            $open1Id,
+            $hold2Id,
+            'w3fix-bk-2',
+            120000,
+            20000
+        );
+
+        // 4) booking_items — mỗi booking 1 seat (2 seat khác nhau trong R1).
+        seedBookingItems($pdo, $booking1Id, $booking2Id, $open1Id);
+
+        // 5) booking_concessions — 1 record mỗi concession gắn vào booking1.
+        seedBookingConcessions($pdo, $booking1Id);
+
+        $pdo->commit();
+        fwrite(STDOUT, "[seed-wave3] done. db={$dbName} env={$appEnv}\n");
+        return 0;
+    } catch (PDOException $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        fwrite(STDERR, "[seed-wave3] failed: " . $e->getMessage() . "\n");
+        return 1;
+    }
+}
+
+function seedConcessions(PDO $pdo): void
+{
+    $rows = [
+        ['sku' => 'w3fix-bap',   'name' => 'Bắp rang bơ', 'price_vnd' => 45000],
+        ['sku' => 'w3fix-pepsi', 'name' => 'Pepsi 500ml', 'price_vnd' => 25000],
+    ];
+    $sql = "INSERT INTO concessions (sku, name, price_vnd, is_active, created_at, updated_at)
+            SELECT :sku, :name, :price, 1, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6)
+            FROM DUAL
+            WHERE NOT EXISTS (SELECT 1 FROM concessions WHERE sku = :sku_check)";
+    $stmt = $pdo->prepare($sql);
+    foreach ($rows as $r) {
+        $stmt->execute([
+            ':sku' => $r['sku'],
+            ':name' => $r['name'],
+            ':price' => $r['price_vnd'],
+            ':sku_check' => $r['sku'],
+        ]);
+    }
+}
+
+function seedSeatHold(PDO $pdo, int $showtimeId, ?int $sessionId, string $publicCode, int $ttlMin): int
+{
+    $now = new \DateTimeImmutable('now', new \DateTimeZone('UTC'));
+    $expiresAt = $now->modify("+{$ttlMin} minutes")->format('Y-m-d H:i:s');
+    $hardExpiresAt = $now->modify('+30 minutes')->format('Y-m-d H:i:s'); // tối đa 30p từ now
+    $sql = "INSERT INTO seat_holds (public_code, session_id, showtime_id, status,
+                                    expires_at, hard_expires_at, created_at, updated_at)
+            SELECT :pc, :sid, :st, 'active', :exp, :hard, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6)
+            FROM DUAL
+            WHERE NOT EXISTS (SELECT 1 FROM seat_holds WHERE public_code = :pc_check)";
+    $stmt = $pdo->prepare($sql);
+    $stmt->execute([
+        ':pc' => $publicCode,
+        ':sid' => $sessionId,
+        ':st' => $showtimeId,
+        ':exp' => $expiresAt,
+        ':hard' => $hardExpiresAt,
+        ':pc_check' => $publicCode,
+    ]);
+    return (int) $pdo->query(
+        "SELECT id FROM seat_holds WHERE public_code = " . $pdo->quote($publicCode)
+    )->fetchColumn();
+}
+
+function seedBooking(
+    PDO $pdo,
+    ?int $userId,
+    ?int $sessionId,
+    int $showtimeId,
+    ?int $holdId,
+    string $publicCode,
+    int $subtotalVnd,
+    int $discountVnd
+): int {
+    $now = new \DateTimeImmutable('now', new \DateTimeZone('UTC'));
+    $expiresAt = $now->modify('+30 minutes')->format('Y-m-d H:i:s');
+    $totalVnd = $subtotalVnd - $discountVnd;
+    $sql = "INSERT INTO bookings (public_code, user_id, session_id, showtime_id, hold_id,
+                                  customer_name, customer_email, subtotal_vnd, discount_vnd,
+                                  total_vnd, currency, status, expires_at, version,
+                                  created_at, updated_at)
+            SELECT :pc, :uid, :sid, :st, :hid, :cn, :ce, :sub, :disc, :tot, 'VND',
+                   'pending_payment', :exp, 1, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6)
+            FROM DUAL
+            WHERE NOT EXISTS (SELECT 1 FROM bookings WHERE public_code = :pc_check)";
+    $stmt = $pdo->prepare($sql);
+    $stmt->execute([
+        ':pc' => $publicCode,
+        ':uid' => $userId,
+        ':sid' => $sessionId,
+        ':st' => $showtimeId,
+        ':hid' => $holdId,
+        ':cn' => 'W3 Fix Customer',
+        ':ce' => 'w3fix-customer@w3fix.local',
+        ':sub' => $subtotalVnd,
+        ':disc' => $discountVnd,
+        ':tot' => $totalVnd,
+        ':exp' => $expiresAt,
+        ':pc_check' => $publicCode,
+    ]);
+    return (int) $pdo->query(
+        "SELECT id FROM bookings WHERE public_code = " . $pdo->quote($publicCode)
+    )->fetchColumn();
+}
+
+function seedBookingItems(PDO $pdo, int $booking1Id, int $booking2Id, int $showtimeId): void
+{
+    // 2 ghế đầu tiên trong R1, đã có trong showtime_seats từ đợt 2.
+    $seats = $pdo->query(
+        "SELECT ss.seat_id, ss.seat_type_id, s.code, s.row_label, s.col_index
+           FROM showtime_seats ss
+           JOIN seats s ON s.id = ss.seat_id
+          WHERE ss.showtime_id = {$showtimeId}
+          ORDER BY s.row_index ASC, s.col_index ASC
+          LIMIT 2"
+    )->fetchAll(PDO::FETCH_ASSOC);
+    if (count($seats) < 2) {
+        throw new \RuntimeException(
+            "showtime_seats thiếu cho showtime id={$showtimeId} (cần ≥2 ghế)"
+        );
+    }
+
+    $sql = "INSERT INTO booking_items (booking_id, showtime_id, seat_id,
+                                       seat_code_snapshot, seat_type_snapshot,
+                                       ticket_type_snapshot, unit_price_vnd,
+                                       discount_vnd, final_price_vnd,
+                                       created_at, updated_at)
+            SELECT :bk, :st, :seat, :code, :stype, 'standard', :unit, :disc, :final,
+                   UTC_TIMESTAMP(6), UTC_TIMESTAMP(6)
+            FROM DUAL
+            WHERE NOT EXISTS (SELECT 1 FROM booking_items
+                               WHERE booking_id = :bk_check AND seat_id = :seat_check)";
+    $stmt = $pdo->prepare($sql);
+
+    $assign = [
+        [$booking1Id, $seats[0]],
+        [$booking2Id, $seats[1]],
+    ];
+    // seat_type_snapshot = mã loại ghế (vd 'standard' / 'vip') — lookup
+    // từ bảng seat_types theo seat_type_id.
+    foreach ($assign as [$bk, $seat]) {
+        $seatTypeCode = (string) $pdo->query(
+            "SELECT st.code FROM seats s
+               JOIN seat_types st ON st.id = s.seat_type_id
+              WHERE s.id = " . (int) $seat['seat_id']
+        )->fetchColumn();
+        $stmt->execute([
+            ':bk' => $bk,
+            ':st' => $showtimeId,
+            ':seat' => (int) $seat['seat_id'],
+            ':code' => $seat['code'],
+            ':stype' => $seatTypeCode !== '' ? $seatTypeCode : 'standard',
+            ':unit' => 75000,
+            ':disc' => 0,
+            ':final' => 75000,
+            ':bk_check' => $bk,
+            ':seat_check' => (int) $seat['seat_id'],
+        ]);
+    }
+}
+
+function seedBookingConcessions(PDO $pdo, int $bookingId): void
+{
+    $rows = $pdo->query(
+        "SELECT id, sku, name, price_vnd FROM concessions WHERE sku LIKE 'w3fix-%' ORDER BY sku"
+    )->fetchAll(PDO::FETCH_ASSOC);
+
+    $sql = "INSERT INTO booking_concessions (booking_id, concession_id, sku_snapshot,
+                                             name_snapshot, quantity, unit_price_vnd,
+                                             line_total_vnd, created_at, updated_at)
+            SELECT :bk, :cid, :sku, :name, :qty, :unit, :line, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6)
+            FROM DUAL
+            WHERE NOT EXISTS (SELECT 1 FROM booking_concessions
+                               WHERE booking_id = :bk_check AND concession_id = :cid_check)";
+    $stmt = $pdo->prepare($sql);
+
+    // quantity map: w3fix-bap=2, w3fix-pepsi=3 (tổng 2+3=5 dòng / 2 concession)
+    $qtyBySku = ['w3fix-bap' => 2, 'w3fix-pepsi' => 3];
+    foreach ($rows as $r) {
+        $qty = $qtyBySku[$r['sku']] ?? 1;
+        $stmt->execute([
+            ':bk' => $bookingId,
+            ':cid' => (int) $r['id'],
+            ':sku' => $r['sku'],
+            ':name' => $r['name'],
+            ':qty' => $qty,
+            ':unit' => (int) $r['price_vnd'],
+            ':line' => $qty * (int) $r['price_vnd'],
+            ':bk_check' => $bookingId,
+            ':cid_check' => (int) $r['id'],
+        ]);
+    }
 }
