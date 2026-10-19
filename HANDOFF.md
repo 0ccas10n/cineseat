@@ -6,7 +6,21 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 
 ## Công việc hiện tại (snapshot)
 
-**Phiên đang thực hiện:** Phiên 13 — Chốt commit đợt 3 (đã commit `12def3f`) + đồng bộ tài liệu tiến độ + lập kế hoạch đợt 4 để người dùng duyệt. Phạm vi: sửa `HANDOFF.md` + `TASKS.md` (ghi rõ commit `12def3f`, 145 tests = 143 passed + 2 skipped + 0 failed, 1131 assertion; DB test `cinema_booking_test` 20 bảng vật lý; DB dev `cinema_booking` rỗng; `active_session_id` (generated + UNIQUE) **vẫn hoãn** và **chưa được duyệt chi tiết** — phải giải quyết trước khi `HoldService` được dùng; chưa triển khai nghiệp vụ giữ ghế, publish, thanh toán hay UI); tạo `docs/plans/2026-10-19-wave4-payments-tickets-operations.md` (không commit) mô tả 9 bảng + FK ngược `bookings.confirmed_payment_id`; **DỪNG** trước khi viết migration/test/seed đợt 4 hoặc áp migration. Không sửa/stage `scripts/create_phase2.php` + `docs/plans/2026-10-18-wave1-seed.md` (giữ nguyên theo lệnh). Không đụng DB dev; không triển khai 3.1.5/snapshot DDL. **Chưa stage, chưa commit phần sync docs, chưa push.**
+**Phiên đang thực hiện:** Phiên 14 — Đợt 4 schema (payments + tickets + operations) đã commit `cd55b78` (chưa push). Phạm vi phiên này: siết chặt 3 test UQ duplicate payment (`provider, merchant_account_code, merchant_ref`; `provider, merchant_account_code, gateway_transaction_id`; `request_id`) bằng cách bắt lỗi ở đúng statement vi phạm với SQLSTATE 23000 + MySQL driver code 1062 + tên UQ khớp DDL thực tế; đồng bộ `HANDOFF.md` + `TASKS.md` ghi rõ commit `cd55b78`, kết quả test chính xác, phạm vi DDL/test thực sự đã làm (KHÔNG bao gồm Model/Service/Seed/UI/down runtime). Không đụng DB dev, không chạy down/up cycle, không triển khai bước tiếp theo.
+
+**Trạng thái cuối phiên 14 (sau khi sửa test UQ + đồng bộ tài liệu):**
+- Commit đợt 4 schema + test đã chốt tại `cd55b78` — 4 file (2 migration, 2 test): `database/migrations/2026_10_19_004_payments_tickets_operations.{up,down}.sql`, `tests/Integration/Database/{Wave3Test,Wave4Test}.php`. Author 0ccas10n, **Co-authored-by: Cursor**, chưa push. Commit message: `feat: add wave four payments tickets and operations schema with tests`.
+- 170 tests = 168 passed + 0 error + 2 skipped + 0 failed (1593 assertion, ≈ 5s). Phân bổ thực tế: 31 Unit (83 assertion) + 139 Integration (1510 assertion) = 170 tests.
+- Wave4Test riêng: 25 tests, 461 assertions, OK.
+- DB test `cinema_booking_test`: 29 bảng vật lý (28 nghiệp vụ + 1 `schema_migrations`); schema đợt 1+2+3+4 đã apply; `bin/migrate.php up` lần 2 no-op (idempotent).
+- DB dev `cinema_booking`: KHÔNG bị ảnh hưởng (`SHOW TABLES` = 0, theo xác minh phiên trước; không chạm lại trong phiên này).
+- `git status --short` cuối phiên 14: working tree clean cho code; `??` 3 file untracked bảo toàn: `docs/plans/2026-10-18-wave1-seed.md`, `docs/plans/2026-10-19-wave4-payments-tickets-operations.md`, `scripts/create_phase2.php`.
+- **Composite FK ngược `bookings.confirmed_payment_id`** (đã sửa sai sót plan r2): `bookings(confirmed_payment_id, id) → payment_transactions(id, booking_id)`. Cột nguồn thứ 2 là `id` (KHÔNG phải `showtime_id` theo dictionary dòng 66). 4 ca đã cover: NULL hợp lệ, payment cùng booking OK, payment booking khác bị từ chối, payment không tồn tại bị từ chối. Fixture chủ động dùng `bookings.id` khác `showtime_id` (assertion `assertNotSame` ở 2 test) để phát hiện lỗi ghép nhầm cột.
+- **5 UQ payment_transactions** đã cover bằng test (5 test: 1 cho `public_code` đã có từ trước, 4 mới cho 3 UQ còn lại + 1 test phạm vi khác): `public_code` (1 cột), `provider+merchant_account_code+merchant_ref` (3 cột NOT NULL), `provider+merchant_account_code+gateway_transaction_id` (3 cột, cột thứ 3 nullable — test phân biệt NULL với giá trị định danh thực), `request_id` (1 cột NOT NULL), `id+booking_id` (composite, dùng cho reverse FK). 3 test duplicate UQ mới dùng `try/catch` quanh statement vi phạm, assert `errorInfo[0]==='23000'`, `errorInfo[1]===1062`, `assertStringContainsString(tên UQ)`. Insert hợp lệ ban đầu nằm ngoài đoạn bắt lỗi; rollback trong `finally`.
+- **Hoãn `active_session_id` (generated + UQ)**: vẫn chưa có schema (đã hoãn từ đợt 3, không thuộc đợt 4). `HoldService` chưa thể dùng; migration bổ sung là task riêng ở giai đoạn nghiệp vụ. Cần người dùng chốt chi tiết trước khi dùng.
+- **CHƯA triển khai đợt 4 nghiệp vụ**: Model PHP (28 bảng), Service (PaymentService/IPN adapter/RefundService/QRService/CheckInService), Seed (`runWave4` + `Wave4SeedTest`), Controller, Route, View, email/QR/check-in/refund UI, TMDB import. Đợt 4 schema **chỉ** gồm DDL + FK ngược + integration test — KHÔNG coi hoàn tất schema là hoàn tất nghiệp vụ thanh toán.
+- **`down` chỉ review tĩnh, chưa kiểm chứng runtime**: nội dung `database/migrations/2026_10_19_004_payments_tickets_operations.down.sql` đã review (drop FK ngược trước, rồi 9 bảng theo thứ tự ngược phụ thuộc: `audit_logs` → `idempotency_keys` → `outbox_messages` → `booking_access_tokens` → `tickets` → `refunds` → `payment_reviews` → `payment_notifications` → `payment_transactions`). Không chạy `bin/migrate.php down` trên test DB vì sẽ phá test (mất 9 bảng).
+- **CHƯA commit, push phần đồng bộ tài liệu của phiên 14**: `HANDOFF.md` + `TASKS.md` đã sửa trong phiên này, sẽ commit riêng sau khi đối chiếu đầy đủ.
 
 **Trạng thái cuối phiên 13 (sau khi sửa test dùng seed helper thật):**
 - Commit đợt 3 đã chốt tại `12def3f` — 8 file (2 migration, 1 seed, 1 plan, 4 test): `database/migrations/2026_10_18_003_holds_bookings_concessions.{up,down}.sql`, `database/seeds/dev/seed_runner.php` (thêm `runWave3` + tách `seedMoviesAndGenresForFixtures`), `docs/plans/2026-10-18-wave3-holds-bookings-concessions.md`, `tests/Integration/Database/{Wave2Test,Wave3Test}.php`, `tests/Integration/Seed/{Wave1SeedTest,Wave3SeedTest}.php`. Author 0ccas10n, **Co-authored-by: Cursor**, chưa push.
@@ -1267,3 +1281,35 @@ un()).
 - ✅ Xác nhận chưa push; xác nhận chưa triển khai đợt 4.
 
 **Bước 5: Stage riêng `HANDOFF.md` + `TASKS.md` + commit riêng phần cập nhật tiến độ** (sẽ thực hiện ở turn tiếp — phiên hiện tại dừng tại đây để người dùng duyệt plan đợt 4 trước).
+
+### Phiên 14 (14:05, ngày 19/10/2026) — Đợt 4 schema commit + siết UQ test + đồng bộ tài liệu
+- **Bối cảnh:** Phiên 13 đã chốt plan r2 cho đợt 4 (`docs/plans/2026-10-19-wave4-payments-tickets-operations.md`, **untracked**). Người dùng duyệt triển khai với chỉnh sửa cặp cột FK ngược: `bookings(confirmed_payment_id, id) → payment_transactions(id, booking_id)` (KHÔNG phải `showtime_id` như plan r2 cũ).
+- **Triển khai schema đợt 4 (4 file commit `cd55b78`):**
+  - Sửa plan r2 (3 chỗ) trước khi viết migration, dùng đúng cặp `(confirmed_payment_id, id) → (id, booking_id)`.
+  - `database/migrations/2026_10_19_004_payments_tickets_operations.up.sql` — 9 bảng + 1 ALTER TABLE composite reverse FK.
+  - `database/migrations/2026_10_19_004_payments_tickets_operations.down.sql` — drop FK ngược trước, rồi 9 bảng theo thứ tự ngược phụ thuộc.
+  - `tests/Integration/Database/Wave4Test.php` — 20 test ban đầu (FK ngược 4 ca + CHECK/UQ/CASCADE/SET NULL + happy path).
+  - `tests/Integration/Database/Wave3Test.php` — chỉnh tối thiểu: `EXPECTED_TOTAL_TABLES` → `EXPECTED_MIN_TOTAL_TABLES` (20), `assertCount` → `assertGreaterThanOrEqual`; vẫn giữ `assertContains` 5 bảng đợt 3 + `schema_migrations`. KHÔNG yếu assertion khác.
+  - Commit `cd55b78` message: `feat: add wave four payments tickets and operations schema with tests` (Author 0ccas10n, Co-authored-by: Cursor).
+- **Bổ sung UQ test (sau commit `cd55b78`, 5 test mới, chưa commit):**
+  - Phát hiện 4 trong 5 UQ `payment_transactions` chưa có test hành vi. Thêm 5 test vào `Wave4Test.php` (25 tests, 452 → 461 assertions, OK).
+  - `testFailsWhenPaymentTransactionsDuplicateProviderMerchantRef` — duplicate `(momo, M1, w4test-mr-pm1)`.
+  - `testAcceptsPaymentTransactionsWithDifferentProviderMerchantRef` — cùng `(momo, M1)`, 2 `merchant_ref` khác → cả 2 OK.
+  - `testFailsWhenPaymentTransactionsDuplicateProviderGatewayTx` — duplicate `(vnpay, V1, gw-1)`.
+  - `testAcceptsMultiplePaymentTransactionsWithNullGatewayTx` — cùng `(momo, M2, NULL)` → nhiều row OK (MySQL coi NULL là distinct trong UQ).
+  - `testFailsWhenPaymentTransactionsDuplicateRequestId` — duplicate `w4test-req-rq-shared`.
+- **Siết assertion 3 test UQ duplicate (sau khi thêm 5 test mới):** theo yêu cầu người dùng cuối phiên, 3 test duplicate chuyển từ `expectException(PDOException::class)` (chỉ match class) sang `try/catch` quanh statement vi phạm, assert `errorInfo[0]==='23000'`, `errorInfo[1]===1062`, `assertStringContainsString(tên UQ)`. Insert hợp lệ ban đầu nằm ngoài đoạn bắt lỗi; rollback trong `finally`. Tên UQ đúng theo DDL: `uq_payment_transactions_provider_merchant_ref`, `uq_payment_transactions_provider_gateway_tx`, `uq_payment_transactions_request_id` (xác minh qua `information_schema.statistics`).
+- **Xác minh:**
+  - `php bin/migrate.php up` (1 lần) → `[up] applied 2026_10_19_004_payments_tickets_operations` → `[up] done.` Exit 0. Tổng 29 bảng.
+  - `php bin/migrate.php up` (lần 2) → `[up] done.` no-op (idempotent ở mức metadata).
+  - Preflight `bookings.confirmed_payment_id IS NOT NULL` = 0 row trước khi apply → không có dữ liệu vi phạm FK ngược.
+  - `information_schema.key_column_usage` xác minh FK ngược: `bookings(confirmed_payment_id=1, id=2) → payment_transactions(id=1, booking_id=2)`. Đúng dictionary dòng 66.
+  - `git diff --check` clean.
+  - Wave4Test: 25 tests, 461 assertions, OK.
+  - Full suite: 170 tests, 1593 assertions, 2 skipped, 0 errors/failures. Phân bổ: 31 Unit (83 assertion) + 139 Integration (1510 assertion).
+- **Cập nhật HANDOFF.md + TASKS.md (sẽ commit riêng cuối phiên):**
+  - Ghi rõ commit `cd55b78`, 170 tests, 1593 assertions, 31 Unit + 139 Integration, 9 bảng + 1 FK ngược đã apply.
+  - Đánh dấu ✅ 3.4.1 (DDL 9 bảng + FK ngược) và 3.4.2 (test schema/FK/UQ/CHECK). 3.4.3 (seed) vẫn ⬜. 3.4.4 (Model PHP 28 bảng) vẫn ⬜. 3.4.5 (service/UI) vẫn ⬜.
+  - Ghi rõ: `down` mới review tĩnh, chưa kiểm chứng runtime; `active_session_id` + UQ còn hoãn; **không coi hoàn tất schema là hoàn tất nghiệp vụ thanh toán**.
+- **Bảo toàn:** `scripts/create_phase2.php`, `docs/plans/2026-10-18-wave1-seed.md`, `docs/plans/2026-10-19-wave4-payments-tickets-operations.md` (plan đợt 4 vẫn untracked).
+- **Không đụng:** DB dev, không chạy down/up cycle, không tạo/drop/reset DB, không triển khai bước tiếp theo.

@@ -701,13 +701,30 @@ final class Wave4Test extends TestCase
             // Trùng (provider, merchant_account_code, merchant_ref) với row 1
             // nhưng khác public_code và request_id → bị từ chối vì UQ đang
             // kiểm tra, không phải FK/CHECK/UQ khác.
-            $this->expectException(PDOException::class);
-            $this->pdo->exec(
-                "INSERT INTO payment_transactions (public_code, booking_id, provider, "
-                . "merchant_account_code, protocol_version, merchant_ref, amount_vnd, currency, "
-                . "status, request_id, encryption_key_id) "
-                . "VALUES ('w4test-pt-pm-b', {$bkId}, 'momo', 'M1', 'v1', 'w4test-mr-pm1', "
-                . "100000, 'VND', 'pending', 'w4test-req-pm-b', 'k1')"
+            // Bắt lỗi ở đúng statement vi phạm: SQLSTATE 23000 + driver 1062
+            // (duplicate entry) + tên UQ uq_payment_transactions_provider_merchant_ref.
+            $thrown = null;
+            try {
+                $this->pdo->exec(
+                    "INSERT INTO payment_transactions (public_code, booking_id, provider, "
+                    . "merchant_account_code, protocol_version, merchant_ref, amount_vnd, currency, "
+                    . "status, request_id, encryption_key_id) "
+                    . "VALUES ('w4test-pt-pm-b', {$bkId}, 'momo', 'M1', 'v1', 'w4test-mr-pm1', "
+                    . "100000, 'VND', 'pending', 'w4test-req-pm-b', 'k1')"
+                );
+                $this->fail('Insert trùng (provider, merchant_account_code, merchant_ref) phải ném PDOException');
+            } catch (PDOException $e) {
+                $thrown = $e;
+            }
+            $this->assertNotNull($thrown);
+            $this->assertSame('23000', $thrown->errorInfo[0] ?? null,
+                'SQLSTATE phải 23000 (integrity constraint violation)');
+            $this->assertSame(1062, (int) ($thrown->errorInfo[1] ?? 0),
+                'MySQL driver code phải 1062 (Duplicate entry)');
+            $this->assertStringContainsString(
+                'uq_payment_transactions_provider_merchant_ref',
+                $thrown->getMessage(),
+                'Message phải chứa tên UQ uq_payment_transactions_provider_merchant_ref'
             );
         } finally {
             if ($this->pdo->inTransaction()) {
@@ -788,13 +805,30 @@ final class Wave4Test extends TestCase
             );
             // Trùng (provider, merchant_account_code, gateway_transaction_id)
             // với row 1; khác public_code, request_id, merchant_ref.
-            $this->expectException(PDOException::class);
-            $this->pdo->exec(
-                "INSERT INTO payment_transactions (public_code, booking_id, provider, "
-                . "merchant_account_code, protocol_version, merchant_ref, gateway_transaction_id, "
-                . "amount_vnd, currency, status, request_id, encryption_key_id) "
-                . "VALUES ('w4test-pt-gw-b', {$bkId}, 'vnpay', 'V1', 'v1', 'w4test-mr-gw2', "
-                . "'gw-1', 100000, 'VND', 'pending', 'w4test-req-gw-b', 'k1')"
+            // Bắt lỗi ở đúng statement vi phạm: SQLSTATE 23000 + driver 1062
+            // + tên UQ uq_payment_transactions_provider_gateway_tx.
+            $thrown = null;
+            try {
+                $this->pdo->exec(
+                    "INSERT INTO payment_transactions (public_code, booking_id, provider, "
+                    . "merchant_account_code, protocol_version, merchant_ref, gateway_transaction_id, "
+                    . "amount_vnd, currency, status, request_id, encryption_key_id) "
+                    . "VALUES ('w4test-pt-gw-b', {$bkId}, 'vnpay', 'V1', 'v1', 'w4test-mr-gw2', "
+                    . "'gw-1', 100000, 'VND', 'pending', 'w4test-req-gw-b', 'k1')"
+                );
+                $this->fail('Insert trùng (provider, merchant_account_code, gateway_transaction_id) phải ném PDOException');
+            } catch (PDOException $e) {
+                $thrown = $e;
+            }
+            $this->assertNotNull($thrown);
+            $this->assertSame('23000', $thrown->errorInfo[0] ?? null,
+                'SQLSTATE phải 23000 (integrity constraint violation)');
+            $this->assertSame(1062, (int) ($thrown->errorInfo[1] ?? 0),
+                'MySQL driver code phải 1062 (Duplicate entry)');
+            $this->assertStringContainsString(
+                'uq_payment_transactions_provider_gateway_tx',
+                $thrown->getMessage(),
+                'Message phải chứa tên UQ uq_payment_transactions_provider_gateway_tx'
             );
         } finally {
             if ($this->pdo->inTransaction()) {
@@ -874,13 +908,30 @@ final class Wave4Test extends TestCase
             );
             // Trùng request_id với row 1, khác mọi thứ khác → fail vì UQ
             // request_id, không phải UQ public_code.
-            $this->expectException(PDOException::class);
-            $this->pdo->exec(
-                "INSERT INTO payment_transactions (public_code, booking_id, provider, "
-                . "merchant_account_code, protocol_version, merchant_ref, amount_vnd, currency, "
-                . "status, request_id, encryption_key_id) "
-                . "VALUES ('w4test-pt-rq-b', {$bkId}, 'vnpay', 'V3', 'v1', 'w4test-mr-rq2', "
-                . "100000, 'VND', 'pending', 'w4test-req-rq-shared', 'k1')"
+            // Bắt lỗi ở đúng statement vi phạm: SQLSTATE 23000 + driver 1062
+            // + tên UQ uq_payment_transactions_request_id.
+            $thrown = null;
+            try {
+                $this->pdo->exec(
+                    "INSERT INTO payment_transactions (public_code, booking_id, provider, "
+                    . "merchant_account_code, protocol_version, merchant_ref, amount_vnd, currency, "
+                    . "status, request_id, encryption_key_id) "
+                    . "VALUES ('w4test-pt-rq-b', {$bkId}, 'vnpay', 'V3', 'v1', 'w4test-mr-rq2', "
+                    . "100000, 'VND', 'pending', 'w4test-req-rq-shared', 'k1')"
+                );
+                $this->fail('Insert trùng request_id phải ném PDOException');
+            } catch (PDOException $e) {
+                $thrown = $e;
+            }
+            $this->assertNotNull($thrown);
+            $this->assertSame('23000', $thrown->errorInfo[0] ?? null,
+                'SQLSTATE phải 23000 (integrity constraint violation)');
+            $this->assertSame(1062, (int) ($thrown->errorInfo[1] ?? 0),
+                'MySQL driver code phải 1062 (Duplicate entry)');
+            $this->assertStringContainsString(
+                'uq_payment_transactions_request_id',
+                $thrown->getMessage(),
+                'Message phải chứa tên UQ uq_payment_transactions_request_id'
             );
         } finally {
             if ($this->pdo->inTransaction()) {
