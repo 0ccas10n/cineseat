@@ -13,6 +13,10 @@
     <nav class="navbar navbar-expand-lg navbar-dark bg-dark">
         <div class="container">
             <a class="navbar-brand" href="/">Cinema Booking</a>
+            <ul class="navbar-nav ms-auto">
+                <li class="nav-item"><a class="nav-link" href="/login">Đăng nhập</a></li>
+                <li class="nav-item"><a class="nav-link" href="/register">Đăng ký</a></li>
+            </ul>
         </div>
     </nav>
     <main class="container py-4 flex-grow-1">

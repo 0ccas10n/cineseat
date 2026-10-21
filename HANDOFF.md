@@ -6,7 +6,92 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 
 ## Công việc hiện tại (snapshot)
 
-**Phiên đang thực hiện:** Phiên 14 — Đợt 4 schema (payments + tickets + operations) đã commit `cd55b78` (chưa push). Phạm vi phiên này: siết chặt 3 test UQ duplicate payment (`provider, merchant_account_code, merchant_ref`; `provider, merchant_account_code, gateway_transaction_id`; `request_id`) bằng cách bắt lỗi ở đúng statement vi phạm với SQLSTATE 23000 + MySQL driver code 1062 + tên UQ khớp DDL thực tế; đồng bộ `HANDOFF.md` + `TASKS.md` ghi rõ commit `cd55b78`, kết quả test chính xác, phạm vi DDL/test thực sự đã làm (KHÔNG bao gồm Model/Service/Seed/UI/down runtime). Không đụng DB dev, không chạy down/up cycle, không triển khai bước tiếp theo.
+**Phiên đang thực hiện:** Phiên 20 — khép manifest + chuẩn bị index để review 1 commit gộp Identity (chưa commit).
+- Phiên 19 giữ nguyên làm lịch sử (kể cả `2366`). Bổ sung mới ở đây:
+  - Full suite chạy lại trong container lần này: `Tests: 407, Assertions: 2364, Skipped: 2` (= 405 passed + 2 skipped, 0 failure/error), exit 0. Cùng 407 test, assertions lệch **2364 vs 2366 = −2**; **nguyên nhân chưa xác định** — không gọi là flaky, không sửa test để ép khớp. Số chốt mới nhất là `2364`, giữ `2366` là kết quả lịch sử phiên 19.
+  - Manifest kiểm kê read-only từ output NUL: 66 path (11 tracked modified + 55 untracked). 60 đưa vào + 6 để ngoài = 66.
+  - 6 file để ngoài giữ nguyên untracked: 4 file bảo toàn (`docs/plans/2026-10-18-wave1-seed.md`, `docs/plans/2026-10-19-wave4-payments-tickets-operations.md`, `docs/plans/2026-10-19-wave5-identity-auth-foundation.md`, `scripts/create_phase2.php`) + 2 script vận hành một-lần (`scripts/audit_auth_rate_limits_schema.php`, `scripts/repair_auth_rate_limits_schema.php`; 0 `require`/`include` từ code khác).
+  - Ghost slash/backslash trong `git status` rút gọn: **không phải file thật** — 0 path có `\` trong output NUL, filesystem không có file tên chứa backslash.
+  - `storage/backup/auth_rate_limits_structure_20261020_163701.txt`, 5 file `*.log` ở root và cookie jar đều **không** nằm trong 66 (đã bị `.gitignore` chặn).
+- Task 4.6 vẫn ✅ đóng; 5 route Identity đã wire. HTTP smoke mới nhất qua **PHP built-in server**, KHÔNG phải Apache — `.htaccess` rewrite chưa kiểm chứng; điều này không có nghĩa HTTP chưa wire.
+
+**Trạng thái cuối phiên 19:**
+- Đối chiếu runtime đã xác minh từ session trước: `routes/web.php` đã wire 5 route Identity, `app/Core/AppContext.php` quản lý session chain + 3 trạng thái cookie, `AuthController` có guard `isAuthenticated()` trước credentials. Vật lý chỉ có 1 middleware: `app/Middleware/RateLimitMiddleware.php`. Không có `AuthMiddleware.php` / `CsrfMiddleware.php` / `RoleMiddleware.php` — kiểm chứng bằng Glob + grep.
+- Verification do người dùng cung cấp (không tự chạy lại):
+  - Targeted: `OK (2 tests, 7 assertions)`, exit 0.
+  - Full sau sửa HTTP guard: `Tests: 407, Assertions: 2366, Skipped: 2` (= 405 passed + 2 skipped, 0 failure/error), exit 0.
+  - KHÔNG yêu cầu output phải khớp `407/2392`. Số `2392` trong báo cáo phiên 18 trước chưa có output đi kèm — KHÔNG coi là kết quả đã xác minh. Số chốt là `2366`.
+- Đóng Task 4.6 theo kết quả xác minh trên. Hand-off: Task 4.6 còn 1 dòng duy nhất về đăng ký/đăng nhập/đăng xuất có session — đã có 5 route wired + session/cookie/CSRF/rate-limit chạy qua `Router::before`. Các phần còn lại của bước integration-plan #3 "Identity + quyền nền" (role middleware, `/account`, `/admin`, layout auth) KHÔNG thuộc 4.6 và vẫn ⬜.
+- 4 file bảo toàn (`docs/plans/2026-10-18-wave1-seed.md`, `docs/plans/2026-10-19-wave4-payments-tickets-operations.md`, `docs/plans/2026-10-19-wave5-identity-auth-foundation.md`, `scripts/create_phase2.php`) giữ nguyên.
+- Không stage/commit/push. Không chạy DB audit, không tác động DB dev (`cinema_booking`), không migration/seed/repair/cleanup residue. Không mở lại 2 sự cố dữ liệu/schema đã đóng. `active_session_id` (generated + UQ) và DDL snapshot/3.1.5 vẫn hoãn. Không tự tạo commit wave5c (dependency vẫn chưa commit).
+
+**Trạng thái cuối phiên 18:**
+- Sửa: `loginSubmit` thêm HTTP guard `isAuthenticated()` → `AlreadyAuthenticatedException` (`statusCode() = 409`) **trước khi** gọi `AuthService::login()`. Service giữ hợp đồng credentials-trước-session.
+- Thêm: regression test `testAuthenticatedLoginWithWrongPasswordStillReturns409NoUserLookup` (line 761 của `tests/Integration/Auth/AuthControllerIntegrationTest.php`).
+- Điểm 2: `trackRateAll`/`tearDown` đúng, không sửa.
+- Targeted (2 tests): PASS, 7 assertions.
+- Full suite (do người dùng cung cấp ở phiên 19): `Tests: 407, Assertions: 2366, Skipped: 2` = **405 passed + 2 skipped, 0 failure/error**, exit 0.
+- Baseline 406/2381/2 skipped (trước sửa). Chênh +1 test (regression), +11−26 assertions — **không đối chiếu test-by-test**, vì số `2392` trong báo cáo phiên 18 trước chưa có output `vendor/bin/phpunit` dán kèm; số chốt là **2366** do người dùng cung cấp. Hai file `AuthController.php` + `AuthControllerIntegrationTest.php` đều `??` (untracked), không nằm trong commit nào.
+
+**Trạng thái cuối phiên 17:**
+- wave5c ĐÃ TRIỂN KHAI + test xanh: 5 route Identity, `AppContext`, session chain (load → refresh), 3 trạng thái cookie, CSRF → rate limit → AuthService qua `before` hook.
+- Full suite: `Tests: 406, Assertions: 2381, Skipped: 2`, **0 failure** (baseline 371 → +35).
+- HTTP smoke qua PHP built-in server (port 8099, `CINEMA_DB_NAME=cinema_booking_test` riêng cho process): B1–B6 + 403 + 429 `Retry-After` đều đúng. **KHÔNG phải Apache.** `.htaccess` rewrite là đường khác, chưa kiểm chứng.
+- Schema `auth_rate_limits` không đổi (PK=1, UQ=4, index=1). `git diff --check` sạch, staged rỗng.
+- Task 4.6 **đã đóng ở phiên 19** (đối chiếu runtime + verification do người dùng cung cấp 407/2366/2 skipped). Vẫn **CHƯA** mở `/account`, `/admin` — đó là các task khác ngoài 4.6.
+- 4 file bảo toàn giữ nguyên. Không stage/commit/push.
+
+**Quyết định đã chốt ở phiên 17 (không mở lại):**
+| # | Quyết định |
+|---|---|
+| Q1 | Không tạo `AuthMiddleware`/`RoleMiddleware` — không route nào cần bảo vệ |
+| Q2 | CSRF → rate limit → AuthService, qua `Router::before`, khớp **method + path** |
+| Q3 | Không lưu return target; redirect cố định (`/` và `/login`) |
+| Q4 | Giữ nguyên `statusCode()` Batch B, gồm `InvalidCredentialsException = 422` |
+| Q5 | Session cookie (không `Max-Age`), dùng `buildCookieStringForEnv()` sẵn có |
+| Q6 | Layout không query current user |
+| A1(a) | `GET /register` khi đã auth → 302 `/`; `POST /register` → 409 `AlreadyAuthenticatedException`, không tạo user, không đổi phiên |
+| A2(c) | `SessionFailingPdo` riêng trong file test HTTP; KHÔNG sửa `FailingPdo`/`RateLimitTest` wave5b |
+| A3(a) | Idle refresh trong `before` hook, chỉ route Identity; `/` `/health` không tham gia |
+
+**File phiên 17:**
+- Mới: `app/Core/AppContext.php`, `app/Controllers/AuthController.php`, `app/Views/auth/{login,register}.php`, `tests/Integration/Auth/AuthControllerIntegrationTest.php` (34 ca), `tests/Support/{http_smoke_guard.php,smoke_b3_login.sh,smoke_b4_ratelimit.sh,smoke_b5_health.sh}`
+- Sửa: `public/index.php`, `routes/web.php`, `app/Views/layouts/main.php`
+- Không sửa: `AuthService`, `CsrfService`, `RateLimitService`, `SessionManager`, `UserSession`, `RateLimitMiddleware`, `config/app.php`, migration.
+
+**Bài học rút ra (đáng nhớ cho phiên sau):**
+1. `tearDown` chỉ xoá row đã **track**. Test gửi POST hợp lệ tạo ra cả 3 scope (`session`, `ip`, `email_ip`) — thiếu track một scope là để lại residue, làm test khác đếm **TỔNG** theo `(action, scope)` rơi vào fail. Đã thêm `trackRateAll()` gọi 1 lần cho đủ 3 scope.
+2. `RateLimitTest::testNullSessionRowSkipsSessionScope` và `testMissingRemoteAddr...` đếm TỔNG theo action+scope, **không** filter `scope_key` → rất nhạy với residue từ bất kỳ nguồn nào, kể cả `curl` smoke test ngoài PHPUnit. Sau smoke phải `SELECT COUNT(*)` kiểm lại.
+3. `Request::getHeader()` đọc key server có prefix `HTTP_` (`X-CSRF-Token` → `HTTP_X_CSRF_TOKEN`). Test `forTest()` phải truyền đúng dạng, giống SAPI thật.
+4. `AuthService::login()` verify **credentials trước**, rồi mới kiểm session. Post credentials sai khi đã đăng nhập → **422**, không phải 409. Muốn test 409 phải post credentials ĐÚNG.
+5. `AuthService::register()` KHÔNG kiểm tra session hiện tại → phải chặn ở controller, không sửa service.
+
+**Trạng thái cuối phiên 16 (đóng wave5b + lập plan HTTP Identity):**
+- wave5b ĐÃ ĐÓNG: schema `auth_rate_limits` phục hồi xong, test 22 → 23 integration, full suite 371 xanh.
+- Lập xong `docs/plans/2026-10-20-wave5c-http-identity.md` (r3).
+- Task 4.6 đã được đóng ở **phiên 19** (xem snapshot đầu file) — đăng ký/đăng nhập/đăng xuất có session. Không mở `/account`, `/admin` (là task khác ngoài 4.6).
+- 4 file bảo toàn giữ nguyên. Không stage/commit/push.
+
+**Trạng thái cuối phiên 15 (sau khi sửa rotateSession + đóng khoảng hở absolute + thêm regression):**
+
+**Trạng thái cuối phiên 15 (sau khi sửa rotateSession + đóng khoảng hở absolute + thêm regression):**
+- Working tree (git status --short -uall cuối phiên): 5 tracked modified (`HANDOFF.md`, `app/Core/Request.php`, `app/Core/Response.php`, `config/app.php`, `tests/Unit/Core/ResponseTest.php`) + 14 untracked. KHÔNG stage/commit/amend/push.
+- Code sửa:
+  - `app/Core/SessionManager.php::rotateSession` — đọc payload hiện tại qua `findByIdAndSidHash`, fail-closed khi auth session thiếu/sai `auth_started_at`, build merged payload từ existing (csrf + auth_started_at đã verify + metadata), KHÔNG lấy csrf/auth_started_at từ caller; tính `absoluteDeadline` từ marker gốc đã verify truyền xuống model.
+  - `app/Core/SessionManager.php::refreshActive` (auth) — tính `absoluteDeadline` từ marker đã verify, truyền xuống model.
+  - `app/Core/SessionManager.php::computeAbsoluteDeadline` — helper parse marker + cộng `ttl_auth_absolute_seconds`, trả DateTimeImmutable UTC.
+  - `app/Models/UserSession.php::refreshActive` + `::rotate` — thêm tham số `?DateTimeImmutable $absoluteDeadline = null`; nếu != null, thêm `AND ? > UTC_TIMESTAMP(6)` (MySQL) / `AND ? > ?` (SQLite) vào WHERE. So sánh tại giờ DB, race-window-safe.
+- Test mới (integration, `tests/Integration/Auth/SessionManagerIntegrationTest.php`):
+  - `testRotatePreservesAuthStartedAtAgainstFreshReset` (auth 6 ngày + idle còn + caller truyền marker now+1d → giữ mốc cũ)
+  - `testRotateCreatesAuthStartedAtWhenCallerOmitsIt` (guest→auth không truyền marker → server tạo UTC parse được)
+  - `testRotatePreservesCsrfAndMetadataFromExistingPayload` (csrf cũ + cart_id + flow giữ)
+  - `testRotateRefusesAuthSessionWithMissingAuthStartedAtMarker` (fail-closed, không tự tạo marker)
+  - `testRotateCasRefusesStaleWriterAtModelLevel` (CAS tại SQL UPDATE rotate)
+  - **`testRefreshActiveReturnsFalseWhenAbsoluteDeadlineAlreadyPassed`** (khoảng hở refresh — idle +12h, absolute -1d → false)
+  - **`testRotateReturnsFalseWhenAbsoluteDeadlineAlreadyPassed`** (khoảng hở rotate — idle +12h, absolute -1d → false, sid_hash/expires_at/payload không đổi)
+  - **`testRefreshActiveSucceedsWhenAbsoluteDeadlineStillValid`** (positive case)
+- Test cũ cập nhật: `testRotateKeepsIdAndPersistsAuthPayload` (integration) + `testRotateKeepsIdAndUpdatesSidHashAndPayload` (unit) — assertion đổi từ "payload caller truyền vào lưu nguyên" sang "csrf + auth_started_at KHÔNG lấy từ caller". `testRotatePreservesCsrfAndMetadataFromExistingPayload` đổi csrf từ chuỗi có ký tự ngoài hex sang hex 32 char hợp lệ.
+- Full suite: `Tests: 280, Assertions: 1881, Skipped: 2` (không có failure/error → tương đương 278 passed + 2 skipped + 0 failed + 0 error).
 
 **Trạng thái cuối phiên 14 (sau khi sửa test UQ + đồng bộ tài liệu):**
 - Commit đợt 4 schema + test đã chốt tại `cd55b78` — 4 file (2 migration, 2 test): `database/migrations/2026_10_19_004_payments_tickets_operations.{up,down}.sql`, `tests/Integration/Database/{Wave3Test,Wave4Test}.php`. Author 0ccas10n, **Co-authored-by: Cursor**, chưa push. Commit message: `feat: add wave four payments tickets and operations schema with tests`.
@@ -36,6 +121,366 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 ---
 
 ## Kết quả kiểm tra gần nhất
+
+### Môi trường host (xác minh cuối phiên 3)
+
+- `docker --version` → `Docker version 29.8.0, build 88096ef`
+- `docker compose version` → `Docker Compose version v5.5.1` (v2 plugin)
+- `docker info` → **Engine chạy OK**, context `desktop-linux` (Linux trên WSL2)
+- Git: 2.46.0 (Windows); Node.js: 24.20.0; npm: 11.19.0
+
+### Phiên 16 — Rate limit nền: phát hiện cụ thể và xử lý
+
+**1a. Helper DDL — đường dẫn, nguyên văn, sửa đổi.**
+
+- Đường dẫn: `tests/Integration/Auth/AuthFixtureTrait.php`.
+- Lưu ý: tên file là `AuthFixtureTrait.php` (KHÔNG có "s" cuối — chỉ 1 trait class, không phải danh sách trait). Vì thế `git status` không có `Tests/Integration/Auth/AuthFixtureTraits.php` — chỉ có `M` trên file đúng tên này.
+- Trích đoạn gốc (bị tách khỏi batch) — đoạn "Defensive" thêm UNIQUE KEY trong `initAuthPdo()`:
+
+  ```php
+  // Defensive: đảm bảo UNIQUE KEY tồn tại cho auth_rate_limits.
+  // Migration tool không re-apply khi checksum khác (bảng đã tồn tại
+  // không có key từ lần đầu tạo thiếu). Test CẦN key để upsert atomic.
+  $idxCount = (int) $this->authPdo->query(
+      'SELECT COUNT(*) FROM information_schema.statistics
+       WHERE table_schema = DATABASE()
+         AND table_name = "auth_rate_limits"
+         AND index_name = "uq_auth_rate_limits_window"'
+  )->fetchColumn();
+  if ($idxCount < 4) {
+      try {
+          $this->authPdo->exec(
+              'ALTER TABLE auth_rate_limits
+               ADD UNIQUE KEY uq_auth_rate_limits_window (action, scope, scope_key, window_start)'
+          );
+      } catch (\PDOException $e) {
+          if (!str_contains($e->getMessage(), 'Duplicate key name')) {
+              throw $e;
+          }
+      }
+  }
+  ```
+
+- Trích đoạn mới (read-only check, fail rõ):
+
+  ```php
+  // Read-only check: verify bảng `auth_rate_limits` + UNIQUE KEY
+  // `uq_auth_rate_limits_window` đã có (caller chịu trách nhiệm tạo qua
+  // migrator trước khi chạy test). KHÔNG tự ALTER/CREATE schema.
+  $this->assertAuthRateLimitSchemaReady();
+  ```
+
+  ```php
+  private function assertAuthRateLimitSchemaReady(): void
+  {
+      $hasTable = (int) $this->authPdo->query(
+          'SELECT COUNT(*) FROM information_schema.tables
+           WHERE table_schema = DATABASE() AND table_name = "auth_rate_limits"'
+      )->fetchColumn();
+      if ($hasTable === 0) {
+          throw new \RuntimeException(
+              'Schema thiếu bảng `auth_rate_limits`. '
+              . 'Apply migration `2026_10_20_005_auth_rate_limits` qua `bin/migrate.php` '
+              . 'trên `cinema_booking_test` (đã guard tên DB ở migrator).'
+          );
+      }
+      $idxCount = (int) $this->authPdo->query(
+          'SELECT COUNT(*) FROM information_schema.statistics
+           WHERE table_schema = DATABASE()
+             AND table_name = "auth_rate_limits"
+             AND index_name = "uq_auth_rate_limits_window"'
+      )->fetchColumn();
+      if ($idxCount !== 4) {
+          throw new \RuntimeException(
+              'Schema `auth_rate_limits` thiếu UNIQUE KEY `uq_auth_rate_limits_window` '
+              . '(4-cột action,scope,scope_key,window_start). '
+              . 'Không tự sửa tại đây — chạy migration mới (DDL đề xuất) hoặc apply '
+              . 'thủ công. Migration `2026_10_20_005_auth_rate_limits` ban đầu '
+              . 'DÙNG DDL không idempotent trên volume đã tồn tại.'
+          );
+      }
+  }
+  ```
+
+**1b. SQL chính xác ALTER TABLE, điều kiện:**
+
+```sql
+ALTER TABLE auth_rate_limits
+  ADD UNIQUE KEY uq_auth_rate_limits_window (action, scope, scope_key, window_start);
+```
+
+- Bảng: `auth_rate_limits`.
+- Tên key: `uq_auth_rate_limits_window`.
+- Cột (đúng thứ tự unique): `action`, `scope`, `scope_key`, `window_start`.
+- Điều kiện chạy: bảng đã tồn tại, key CHƯA có (4-cột trong `information_schema.statistics`). Trên volume đã có sẵn index cùng tên với cột khác, DDL fail với `1061` và dừng (không tự động xóa).
+- Điều kiện KHÔNG chạy trong helper này nữa: bất kỳ — helper chỉ check schema, không DDL.
+
+**1c. Migration nào chịu trách nhiệm tạo UNIQUE KEY:**
+
+- File: `database/migrations/2026_10_20_005_auth_rate_limits.up.sql` (UP-005).
+- DDL hiện có trong file body: phần tạo bảng (CREATE TABLE IF NOT EXISTS, không có UNIQUE KEY trong lần viết đầu) + stored procedure `add_rate_limit_unique_key` có body `ALTER TABLE ... ADD UNIQUE KEY ...` (chèn sau CREATE TABLE).
+- Migration tool hiện tại (`bin/migrate.php`) rehash checksum → nếu checksum thay đổi, KHÔNG re-apply file UP đã `applied`. Bảng đã tồn tại từ lần apply đầu (không có key) → lần chạy tiếp theo DDL `CREATE TABLE IF NOT EXISTS` no-op; stored procedure body chỉ chạy khi CALL trong cùng file, nhưng DROP+CREATE+EXECUTE trong file này cũng không đảm bảo đã chạy (cần xem lịch sử).
+- Migration này là người chịu trách nhiệm chính thức cho key; bằng chứng hiện có: status `applied` trong `schema_migrations`, nhưng key KHÔNG có trong DB → **`CREATE TABLE IF NOT EXISTS` đã chạy** (bảng tồn tại) nhưng **stored procedure `add_rate_limit_unique_key` chưa có bằng chứng đã chạy** (không có log `CALL add_rate_limit_unique_key` được lưu, không có migration history ngoài checksum). **Chưa xác định nguồn tạo key** — nếu volume đã `applied` nhưng key thiếu, khả năng lớn: stored procedure bị disable/gián đoạn giữa các câu DDL trong lần apply đầu (migrator đã warn về partial failure trong phiên 8, đây có thể là biểu hiện).
+
+**1d. Helper DDL ban đầu (đã được tách ra):**
+
+- Ban đầu `tests/Integration/Auth/AuthFixtureTrait.php::initAuthPdo()` chứa block "Defensive"
+  query `information_schema.statistics` rồi nếu key < 4 cột thì `ALTER TABLE auth_rate_limits
+  ADD UNIQUE KEY uq_auth_rate_limits_window (action, scope, scope_key, window_start)` (bọc
+  try/catch bỏ qua `Duplicate key name`).
+- Tên file là `AuthFixtureTrait.php` (KHÔNG có "s" cuối). Báo cáo trước ghi `AuthFixtureTraits.php`
+  — chính tả sai; chỉ có 1 file trait.
+- **Đã sửa:** toàn bộ DDL bị tách khỏi `initAuthPdo()`. Thay bằng helper private
+  `assertAuthRateLimitSchemaReady()` chỉ query `information_schema.tables` +
+  `information_schema.statistics`, throw `\RuntimeException` với hướng dẫn khi thiếu.
+  KHÔNG `ALTER`, KHÔNG `DROP`, KHÔNG try/catch 1061.
+- Lý do tách: helper test không được tự vá schema. Schema state là trách nhiệm migrator,
+  nhưng ở đây nguyên nhân thiếu schema lại là **lỗi test cũ** (xem mục 5).
+
+**1e. Nguyên nhân schema thiếu — phát hiện cuối (đã phục hồi):**
+
+Bảng `auth_rate_limits` trên `cinema_booking_test` không phải do migration 005 sai. Bằng
+chứng từ `scripts/audit_auth_rate_limits_schema.php`:
+
+- Cột `id`: `bigint unsigned NOT NULL DEFAULT '0'` — **không** `AUTO_INCREMENT`. Migration 005
+  định nghĩa `AUTO_INCREMENT`.
+- SHOW INDEX: **0 index** — kể cả `PRIMARY`. Migration 005 định nghĩa `PRIMARY KEY (id)` +
+  `idx_auth_rate_limits_window_start` + `uq_auth_rate_limits_window` (qua stored procedure).
+- Dấu hiệu nhận dạng `CREATE TABLE ... AS SELECT ... WHERE 1=0`: cột giữ đúng nhưng mất
+  PK/AUTO_INCREMENT/index — đây là cách test cũ backup bảng trước khi tạo lỗi để test
+  storage failure.
+- 8 cột (trừ `id.extra`): đúng kiểu, khớp migration 005.
+- `schema_migrations` không thay đổi — migration 005 vẫn `applied` checksum `d80b2b81...`
+  (chưa xác định vì sao stored procedure `add_rate_limit_unique_key` DDL ban đầu không
+  tạo key; đồng thời cũng chưa xác định thời điểm test cũ chạy và hỏng bảng — lần
+  applied_at ghi trong DB là `2026-10-20 10:56:20.071229`, các phiên trước không kiểm
+  tra schema để ý).
+
+**Phương án phục hồi tối thiểu (đã thực hiện):**
+
+| Bước | Đã làm |
+|---|---|
+| Lưu `SHOW CREATE TABLE` ra `storage/backup/auth_rate_limits_structure_<timestamp>.txt` | ✅ |
+| Kiểm tra rows NULL/duplicate trong PK + UQ trước khi thêm constraint | ✅ (bảng trống, không rủi ro) |
+| Thứ tự ADD: PRIMARY KEY → MODIFY id AUTO_INCREMENT → ADD UNIQUE → ADD KEY | ✅ (`repair_auth_rate_limits_schema.php`) |
+| HARD GUARD: chỉ chạy trên `cinema_booking_test` | ✅ |
+| Migration 005 / `schema_migrations` KHÔNG bị chạm | ✅ (checksum giữ nguyên) |
+
+**Không làm:**
+
+- Không DROP/RENAME/recreate bảng.
+- Không tạo migration 006 nghiệp vụ chỉ để tái tạo schema vốn đã đúng.
+- Không sửa `.down.sql` hoặc `.up.sql`.
+- Không chạy trên DB dev (hard guard).
+
+**1f. `active_session_id` (generated + UQ):** vẫn hoãn (xem phiên 13, 14, 15). KHÔNG dụng schema này ở đây.
+
+**2. Review trọng tâm — bằng chứng từ test đã có + trích đoạn implementation.**
+
+| Yêu cầu | Test hiện có | Trích đoạn implementation chứng minh |
+|---|---|---|
+| (a) Caller transaction bị từ chối, KHÔNG bị service commit/rollback | `testRefusesWhenCallerHasOpenTransactionAndLeavesItOpen` (integration) + `testCallerTransactionWithUncommittedWriteSurvivesRateLimitRefusal` (integration) | `RateLimitService::check()` (`app/Services/RateLimitService.php`) dòng 76–81: `if ($pdo->inTransaction()) { throw new ServiceUnavailableException(... 'Rate limit cannot run inside a caller-owned transaction'); }` — đứng TRƯỚC mọi `beginTransaction` trong service. Caller `beginTransaction` không bị đụng; test verify `$pdo->inTransaction()` true sau khi ném. |
+| (b) Scope sau chặn → rollback toàn bộ increment trước | `testRollbackAllScopesWhenEmailIpBlocksAfterSessionAndIpIncrement` (integration) | `RateLimitService::check()` dòng 108–112: `$count > $limit → $pdo->rollBack(); throw new TooManyRequestsException(...)`. Test `testRollback...` thực hiện 2 request (IP quota = 1); request 1 ok (cả 3 scope = 1), request 2 chặn ở email_ip; assert cả 3 scope vẫn = 1 (không về 2). |
+| (c) Admission storage lỗi → 503, không cho nghiệp vụ tiếp tục | `testStorageFailureReturnsServiceUnavailableAndRollsBack` (integration) | `RateLimitService::check()` dòng 118–123: `catch (PDOException) { if ($pdo->inTransaction()) { $pdo->rollBack(); } throw new ServiceUnavailableException('Rate limit storage unavailable'); }`. Test fault injection: trên connection riêng, DROP TABLE → next call throw `ServiceUnavailableException`, `$pdo->inTransaction()` = false sau đó. |
+| (d) Cleanup lỗi sau commit không biến admission thành 503 | `testCleanupFailureAfterCommitDoesNotBecome503` (**thêm mới trong phiên 16**) | `RateLimitService::check()` dòng 124: `$this->maybeCleanup($model, $now)` nằm **sau** `$pdo->commit()`. `maybeCleanup()` (`app/Services/RateLimitService.php`) wrap `try { ... } catch (\Throwable) {}` — lỗi cleanup bị nuốt. |
+| (e) Window + Retry-After cùng nguồn thời gian DB | `testRetryAfterIsPositiveSecondsUntilWindowEnd` + `testWindowStartAlignedToWindowSeconds` | `RateLimitService::dbNow($pdo)` đọc `SELECT UTC_TIMESTAMP(6)` → `$now`. Sau đó `$windowStartUnix = intdiv($nowUnix, $windowSeconds) * $windowSeconds` và `$windowEndUnix = $windowStartUnix + $windowSeconds`. `$windowEndUnix - $nowUnix` dùng cho `Retry-After`. Chỉ 1 mốc DB dùng cho mọi lần quyết định. |
+
+**Làm rõ (quan trọng):** `testCleanupDoesNotDeleteActiveBuckets` là test **retention** —
+chứng minh bucket còn hiệu lực không bị cleanup xoá. Nó **KHÔNG** là test cleanup failure;
+trước phiên 16 đã dùng nhầm tên này cho mục (d).
+
+**Test cleanup failure — chi tiết:**
+
+- **Trước phiên 16: KHÔNG có.** Đã grep toàn bộ `RateLimitTest.php` — không có test nào
+  gây lỗi cleanup sau commit.
+- **Đã thêm mới:** `testCleanupFailureAfterCommitDoesNotBecome503`.
+  - Fault injection ở tầng PDO: `FailingPdo` với `failOnDelete = true` → `prepare()` ném
+    `PDOException` khi gặp `DELETE FROM auth_rate_limits`. **Không DDL.**
+  - Chờ mốc trigger trước: `maybeCleanup()` chỉ chạy khi `unix % 10 === 0` theo đồng hồ DB
+    → helper `awaitCleanupTrigger()` poll tới mốc đó (tối đa 12s, `usleep(100ms)`).
+  - 3 assertion: (1) `check()` **không ném** exception → admission thành công;
+    (2) `assertTrue($failing->didFail)` → fault thực sự kích hoạt, không phải cleanup bị skip;
+    (3) `countIn()` qua connection chính = 1 → quota đã **commit** và còn nguyên;
+    (4) `assertFalse($failing->inTransaction())` → transaction đã kết thúc **trước** khi
+    cleanup chạy.
+- **Kết quả:** `phpunit --filter "Cleanup"` → `OK (2 tests, 11 assertions)`.
+
+**Lưu ý quan trọng:** Các test ở trên chỉ chạy được **sau khi schema đã phục hồi** (mục 5).
+Trước đó helper read-only check chặn toàn bộ integration suite. Khi schema đã khớp
+migration 005, các test này chạy xanh và là bằng chứng runtime thực.
+
+**3. Git bằng chứng thực (chạy 20/10/2026, nguyên văn output):**
+
+`git status --short --untracked-files=all` — 7 modified tracked + 45 untracked. **0 file staged** (`git diff --cached --name-status` → rỗng, exit 0).
+
+- **Modified (`M`) — baseline Batch A/B, KHÔNG phải wave5b:**
+  `HANDOFF.md`, `app/Core/Request.php`, `app/Core/Response.php`, `config/app.php`, `tests/Integration/Database/Wave4Test.php`, `tests/Unit/Core/ResponseTest.php`
+- **Modified trong phiên 16:** `.gitignore` (thêm `storage/backup/*` — backup script repair tạo ra, không muốn commit).
+- **Untracked mới của wave5b + wave5c plan (`??`):**
+  `app/Models/AuthRateLimit.php`, `app/Services/RateLimitService.php`, `app/Middleware/RateLimitMiddleware.php`, `app/Services/Auth/TooManyRequestsException.php`, `tests/Unit/Services/RateLimitServiceTest.php`, `tests/Integration/Auth/RateLimitTest.php`, `tests/Support/rate_limit_worker.php`, `database/migrations/2026_10_20_005_auth_rate_limits.{up,down}.sql`, `docs/plans/2026-10-20-wave5b-rate-limit.md`, `docs/plans/2026-10-20-wave5c-http-identity.md`, `RATE_LIMIT_BATCH_REPORT.md`, `scripts/audit_auth_rate_limits_schema.php`, `scripts/repair_auth_rate_limits_schema.php`
+- **4 file bảo toàn (giữ nguyên, KHÔNG sửa trong phiên này):**
+  `docs/plans/2026-10-18-wave1-seed.md`, `docs/plans/2026-10-19-wave4-payments-tickets-operations.md`, `docs/plans/2026-10-19-wave5-identity-auth-foundation.md`, `scripts/create_phase2.php`
+- **Untracked của Batch A/B (baseline, giữ nguyên):**
+  `app/Core/SessionManager.php`, `app/Models/{Role,User,UserSession}.php`, `app/Services/{AuthService,CsrfService}.php`, `app/Services/Auth/*.php`, `tests/Integration/Auth/*.php`, `tests/Unit/**`
+- **Làm rõ:** `tests/Integration/Auth/AuthFixtureTrait.php` là **untracked (`??`)**, KHÔNG phải `M`. Báo cáo trước ghi `AuthFixtureTraits.php` (có "s") — **sai chính tả**, chỉ có 1 file `AuthFixtureTrait.php`.
+- **Không gọi working tree là "sạch"** — còn 7 modified + 45 untracked chưa commit.
+- `git diff --check` → rỗng (exit 0).
+- `git diff --cached --check` → rỗng (exit 0).
+
+**4. Test thực (20/10/2026)**
+
+**Baseline đã chạy (giữ nguyên, không chạy lại):**
+
+| Lệnh | Kết quả |
+|---|---|
+| `phpunit` (full, trước khi thêm test mới) | **OK. Tests: 371, Assertions: 2174, Skipped: 2** — 13.07s |
+| `phpunit tests/Unit/Services/RateLimitServiceTest.php` | **OK 17/17, 27 assertions** |
+| `phpunit tests/Integration/Auth/RateLimitTest.php` (trước test mới) | **OK 22/22, 128 assertions** |
+| `phpunit --filter "Concurrent\|RateLimit"` | **OK 39/39** (gồm 2 concurrency tests) |
+| `audit_auth_rate_limits_schema.php` (re-run) | 0 diff so với migration 005 |
+
+**Sau khi thêm test mới (targeted, KHÔNG chạy lại full suite):**
+
+| Lệnh | Kết quả |
+|---|---|
+| `phpunit --filter "Cleanup" tests/Integration/Auth/RateLimitTest.php` | **OK (2 tests, 11 assertions)** |
+| `phpunit tests/Integration/Auth/RateLimitTest.php` | **OK 23/23, 170 assertions** (thêm 1 test + 42 assertion) |
+| `phpunit tests/Integration/Auth/RateLimitTest.php tests/Unit/Services/RateLimitServiceTest.php` | **OK 40/40, 194 assertions** |
+
+- **Không chạy lại full suite** sau khi thêm test — chỉ thêm test, **không đổi production code**
+  (`RateLimitService`, `AuthRateLimit` giữ nguyên từ lần verify 371 tests). Đủ bằng chứng.
+- Full suite chưa chạy lại với 23 integration test → con số 371 là baseline, **không** bao gồm
+  `testCleanupFailureAfterCommitDoesNotBecome503`.
+- **Không thêm skip, không bỏ assertion, không DDL trong setup/cleanup** — đúng yêu cầu.
+- Cleanup: mỗi test tự track `[action, scope, scope_key]` trong `tearDown`. Bảng `auth_rate_limits`
+  kết thúc 0 row. Không cần cleanup thủ công ngoài test.
+
+**5. Schema corruption — nguyên nhân thật và cách phục hồi**
+
+Phát hiện cuối (sau khi phục hồi schema): bảng không phải do migration sai mà do **test cũ gây lỗi schema**.
+
+- **Test cũ (đã sửa):** `testStorageFailureReturnsServiceUnavailableAndRollsBack` dùng
+  `CREATE TABLE auth_rate_limits_save AS SELECT * FROM auth_rate_limits WHERE 1=0`
+  để backup, `DROP TABLE auth_rate_limits` để tạo lỗi, rồi restore bằng `LIKE` + `INSERT…SELECT`.
+  `AS SELECT` **không** copy `PRIMARY KEY`, `AUTO_INCREMENT`, và index. Khi restore vào bảng trống,
+  bảng mất toàn bộ UNIQUE KEY → `ON DUPLICATE KEY UPDATE` thành no-op → rate limit biến
+  thành pass-through (lỗi bảo mật).
+- **Lần sửa minimum:** bỏ toàn bộ `CREATE/RENAME/DROP/ALTER` bảng thật khỏi test. Thay bằng
+  `FailingPdo extends PDO` (subclass, tầng kết nối) — ném `PDOException` ở INSERT thứ 2 của
+  `auth_rate_limits`. PDO có thể subclass (`ReflectionClass(PDO::class)::isFinal()` → false).
+  `failOnNthInsert = 2` chính xác tại scope `ip` vì `LOCK_ORDER = [session, ip, email_ip]`.
+
+**5a. Lệnh repair thực tế đã chạy (nguyên văn output)**
+
+```
+docker exec -e CINEMA_DB_NAME=cinema_booking_test cinema_booking_app \
+  php /var/www/html/scripts/repair_auth_rate_limits_schema.php
+```
+
+```text
+[guard] DB = cinema_booking_test OK
+
+[pre-check] Đối chiếu với migration 005
+  cột `id`: bigint unsigned nullable=NO (đúng chuẩn)
+  rows hiện tại: 0
+  bảng rỗng — thêm constraint không có rủi ro dữ liệu
+
+[backup] Lưu cấu trúc + dữ liệu trước khi sửa
+  cấu trúc: /var/www/html/storage/backup/auth_rate_limits_structure_20261020_163701.txt
+  mysqldump không khả dụng (rc=127); bảng rỗng nên bản sao dữ liệu không cần
+
+[repair] Thêm cấu trúc thiếu (không DROP/RENAME/recreate)
+  [1] ADD PRIMARY KEY (id)
+  [2] MODIFY id → BIGINT UNSIGNED NOT NULL AUTO_INCREMENT
+  [3] ADD UNIQUE KEY uq_auth_rate_limits_window (action, scope, scope_key, window_start)
+  [4] ADD KEY idx_auth_rate_limits_window_start (window_start)
+
+[verify] Cấu trúc sau phục hồi
+  OK PRIMARY                            [id]
+  OK uq_auth_rate_limits_window         [action,scope,scope_key,window_start]
+  OK idx_auth_rate_limits_window_start  [window_start]
+  OK id AUTO_INCREMENT
+  OK rows bảo toàn: 0
+
+REPAIR COMPLETE — schema khớp migration 005
+```
+
+**5b. Làm rõ cách khôi phục AUTO_INCREMENT — mô tả chính xác**
+
+Mô tả "chỉ ADD constraint" **KHÔNG chính xác**. Thực tế gồm 4 câu DDL, trong đó câu thứ 2
+là `MODIFY COLUMN` — thay đổi định nghĩa cột, không chỉ thêm index:
+
+| # | Câu lệnh thực thi | Loại thay đổi |
+|---|---|---|
+| 1 | `ALTER TABLE auth_rate_limits ADD PRIMARY KEY (id)` | thêm index |
+| 2 | `ALTER TABLE auth_rate_limits MODIFY COLUMN id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT` | **sửa định nghĩa cột** |
+| 3 | `ALTER TABLE auth_rate_limits ADD UNIQUE KEY uq_auth_rate_limits_window (action, scope, scope_key, window_start)` | thêm index |
+| 4 | `ALTER TABLE auth_rate_limits ADD KEY idx_auth_rate_limits_window_start (window_start)` | thêm index |
+
+**Thứ tự bắt buộc của MySQL:** `ADD PRIMARY KEY` phải đứng trước `MODIFY ... AUTO_INCREMENT`.
+Lần chạy đầu tiên (exit 255) đảo thứ tự và MySQL trả lỗi 1075:
+`Incorrect table definition; there can be only one auto column and it must be defined as a key`.
+Sau khi sửa thứ tự, cả 4 câu thành công. Đây là hạn chế đã biết của MySQL, không phải
+sự cố dữ liệu.
+
+Ngoài `MODIFY COLUMN id`, KHÔNG có câu nào sửa định nghĩa cột khác. 7 cột còn lại giữ
+nguyên kiểu/nullable/default — audit sau phục hồi xác nhận cả 8 cột OK.
+
+**5c. Số dòng `auth_rate_limits` trước/sau repair**
+
+| Mốc | Số dòng | Nguồn |
+|---|---|---|
+| Trước repair | **0** | `[pre-check] rows hiện tại: 0` (script, đếm bằng `SELECT COUNT(*)`) |
+| Sau repair | **0** | `[verify] OK rows bảo toàn: 0` |
+| Sau full suite 371 tests | **0** | audit re-run mục 4 |
+
+Script tự so trước/sau và abort nếu lệch (`$rowsAfter !== $total` → `DIFF rows`).
+
+**5d. Backup và kiểm tra bảo toàn**
+
+- **Đường dẫn cấu trúc:** `storage/backup/auth_rate_limits_structure_20261020_163701.txt`
+  (nội dung = `SHOW CREATE TABLE` **trước** khi sửa, xác nhận `id` có `DEFAULT '0'`,
+  không `AUTO_INCREMENT`, không index nào).
+- **Backup dữ liệu:** KHÔNG có file. `mysqldump` không có trong container (rc=127); script
+  fallback bỏ qua khi bảng rồng và chỉ chạy tiếp nếu `total === 0`. **Đây là snapshot
+  0 dòng — KHÔNG suy rộng thành "chưa từng mất dữ liệu trước snapshot".** Chỉ chứng minh
+  được: tại thời điểm repair, bảng không có dòng nào để mất.
+- **Kiểm tra bảo toàn:** so số dòng trước/sau (0 = 0) + audit cấu trúc sau phục hồi.
+- **Không in scope key:** audit chỉ in tên index, tên cột, kiểu cột và số đếm. Không có
+  dòng dữ liệu nào được in ra.
+
+**5e. Giới hạn của bằng chứng audit**
+
+Audit khớp migration 005 (`scripts/audit_auth_rate_limits_schema.php`) **chỉ chứng minh
+cấu trúc hiện tại** của bảng: 8 cột + 3 index đúng chuẩn. Nó **không** chứng minh lịch sử
+dữ liệu nguyên vẹn — cụ thể:
+
+- Không chứng minh được bảng từng có dữ liệu trước khi bị hỏng.
+- Không chứng minh được thời điểm nào bảng mất index (không có log DDL, không có DDL log).
+- Không có `schema_migration_ddl_log` nên không phân biệt được "chưa chạy" với "chạy dở".
+- Kết luận "test cũ là nguyên nhân" là **suy luận từ dấu hiệu cấu trúc** (`id DEFAULT '0'`
+  không `AUTO_INCREMENT` — đặc trưng của `CREATE TABLE ... AS SELECT`), **không** phải
+  log chứng minh trực tiếp.
+
+**5f. Test bổ sung mới trong phiên này**
+
+| Test | Loại | Kết quả |
+|---|---|---|
+| `testSuiteDoesNotAlterAuthRateLimitsSchema` | regression — schema khớp migration 005 sau khi chạy test | OK |
+| `testCleanupFailureAfterCommitDoesNotBecome503` | fault injection (xem mục 2) | OK |
+
+Không chạy lại repair/DDL chỉ để bổ sung báo cáo.
+
+**6. Phần còn chưa biết**
+
+- `active_session_id` (generated + UQ): vẫn hoãn (xem phiên 13/14/15), không dụng schema này.
+- MySQL DDL không có transaction rollback — script `repair_…` kiểm tra lại điều kiện trước từng
+  bước, dừng rõ ràng nếu giữa chừng lỗi (xem `[guard]` + `[pre-check]` + `[repair]` output).
+- `mysqldump` không có trong container (rc=127). Script fallback bỏ qua backup data khi bảng
+  trống (rủi ro thấp). Khi DB có data, script cần `apt-get install -y default-mysql-client`
+  hoặc mount `mysqldump` từ host trước khi chạy.
+
+---
 
 ### Môi trường host (xác minh cuối phiên 3)
 
@@ -1313,3 +1758,86 @@ un()).
   - Ghi rõ: `down` mới review tĩnh, chưa kiểm chứng runtime; `active_session_id` + UQ còn hoãn; **không coi hoàn tất schema là hoàn tất nghiệp vụ thanh toán**.
 - **Bảo toàn:** `scripts/create_phase2.php`, `docs/plans/2026-10-18-wave1-seed.md`, `docs/plans/2026-10-19-wave4-payments-tickets-operations.md` (plan đợt 4 vẫn untracked).
 - **Không đụng:** DB dev, không chạy down/up cycle, không tạo/drop/reset DB, không triển khai bước tiếp theo.
+
+---
+
+## Phiên tiếp theo — Phiên 16 (batch B pending review, đang xử lý)
+
+### Trạng thái hiện tại
+
+**Batch B (Models User/Role + AuthService + exceptions + tests) CHƯA CHỐT.** Đang chờ user review sau khi xử lý 2 blocker.
+
+**Hai blocker đã nghiên cứu và sửa:**
+
+**Blocker 1 — Ảnh hưởng dữ liệu từ test cũ `testRegisterRollsBackUserWhenRoleAssignmentFails` (INTEGRATION):**
+- Test cũ trong `tests/Integration/Auth/AuthServiceIntegrationTest.php` thực hiện:
+  - `DELETE FROM user_roles WHERE role_id = $customerId` — **KHÔNG giới hạn user_id**, xóa mọi cặp user/role cho role customer.
+  - `DELETE FROM roles WHERE id = $customerId` — xóa row role.
+  - Backup chỉ gồm (id, code, created_at, updated_at) — thiếu name; không chụp user_roles.
+  - `finally` khôi phục roles nhưng **không khôi phục user_roles**.
+- **Bằng chứng hiện có (truy vấn chỉ đọc trên cinema_booking_test, 2026-10-20):**
+  - `user_roles` hiện **rỗng** (COUNT = 0).
+  - Migration `2026_10_17_001` tạo bảng `user_roles`, seed ban đầu **không tạo assignment** (seed_runner dòng 18: "KHÔNG seed users / user_roles / user_sessions / password").
+  - 11 user test residue còn trong `users`.
+  - `users.AUTO_INCREMENT = 746` (nhiều row đã bị xóa/test từ trước).
+  - Roles (id=1 admin, id=2 staff, id=3 customer) còn nguyên từ seed gốc.
+- **Chưa xác định được:** Assignment có thể được tạo bởi ứng dụng hoặc test khác sau seed ban đầu. Không có snapshot hoặc affected-row log, nên chưa xác định được DELETE đã xóa 0 hay nhiều assignment ngoài fixture. Chưa chứng minh có mất assignment, cũng chưa chứng minh không có gì bị xóa.
+- **Đã làm:** test cũ đã **XÓA** khỏi integration. Thay bằng `testRegisterRollsBackWhenRoleMissing` trong unit test (SQLite in-memory per-test, không ảnh hưởng DB test chung).
+- **Không ghi:** "user_roles LUÔN rỗng", "chắc chắn không mất dữ liệu", "không có gì để restore". Không dùng seed_runner làm công cụ reset/cleanup.
+- **Baseline đã chọn:** Giữ nguyên DB hiện tại (không phục hồi/seed/xóa user).
+
+**Blocker 2 — Fallback khi rotate thất bại:**
+- Code cũ: `catch (\RuntimeException $e)` → `return $this->createAuthSession(...)` — silent fallback.
+- Bug latent: `$result` undefined khi exception throw.
+- **Đã làm:** xóa catch/fallback. Rotate failure propagate RuntimeException lên caller.
+- **Regression test mới:** `testLoginRotateFailurePropagatesRuntimeExceptionAndDoesNotFallback` dùng SQLite TRIGGER (chặn UPDATE trên đúng session guest, lookup vẫn trả row hợp lệ). 9 assertions. Pre-condition verify lookup trả guest row trước fault.
+
+### Baseline trước sửa (từ phiên 15)
+
+- main local: `7cc7a85`
+- Working tree: 5 tracked modified + 14 untracked (theo báo cáo phiên 15)
+- Baseline test: `Tests: 280, Assertions: 1881, Skipped: 2`
+- DB dev `cinema_booking`: rỗng
+
+### Baseline sau sửa (hiện tại)
+
+- **File mới Batch B (17 file) — chưa commit:**
+  - Production (12): `app/Models/User.php`, `app/Models/Role.php`, `app/Services/AuthService.php`, `app/Services/Auth/AuthException.php`, `app/Services/Auth/AuthRequiredException.php`, `app/Services/Auth/ForbiddenException.php`, `app/Services/Auth/AccountLockedException.php`, `app/Services/Auth/EmailTakenException.php`, `app/Services/Auth/AlreadyAuthenticatedException.php`, `app/Services/Auth/InvalidCredentialsException.php`, `app/Services/Auth/ValidationException.php`, `app/Services/Auth/ServiceUnavailableException.php`
+  - Test (5): `tests/Unit/Models/UserModelTest.php`, `tests/Unit/Models/RoleModelTest.php`, `tests/Unit/Services/AuthServiceTest.php`, `tests/Integration/Auth/UserModelIntegrationTest.php`, `tests/Integration/Auth/AuthServiceIntegrationTest.php`
+- **File sửa:** `tests/Integration/Auth/AuthFixtureTrait.php` (mở rộng 4 helper, sửa `cleanupTracked` xóa `user_roles` trước `users`)
+- **5 tracked modified giữ nguyên từ baseline** (HANDOFF, Request, Response, ResponseTest, config/app.php)
+- **4 file bàn giao untracked giữ nguyên**
+
+### Verification
+
+- Targeted (5 test file Batch B): **52 tests, 138 assertions, OK** (rotate test mới thêm 4 assertions)
+- Full suite (sau rotate fix): **332 tests, 2019 assertions, 2 skipped, 0 failure, 0 error** (chạy thực 2026-10-20 16:35 UTC+7, cinema_booking_test hiện tại)
+- `git diff --check`: clean (không trailing whitespace/conflict)
+- Chênh: 332 - 280 = **+52 tests** đúng số Batch B mới
+- Test cũ phá dữ liệu (`testRegisterRollsBackUserWhenRoleAssignmentFails`) đã **XÓA** khỏi integration, thay bằng unit test không ảnh hưởng DB test chung
+- seed_runner guardrail hoạt động đúng trong full suite (staging/empty/env rejection logs)
+
+### Những gì CHƯA xong / đang chờ
+
+- **Batch B CHƯA chốt** — user cần review + duyệt trước khi commit
+- **user_roles rỗng trong DB test** — chưa khôi phục (không đủ bằng chứng)
+- **Batch B+1** (AuthMiddleware + RoleMiddleware + CsrfMiddleware + AuthController + Views + Routes + wire) — chưa bắt đầu
+- **Rate limit schema + code** — tách riêng, chưa có schema duyệt
+- **Task 4.6** — **đã đóng phiên 19** (xem snapshot đầu file). Vẫn CHƯA có `/account`, `/admin` (task khác).
+- **TASKS.md** — chưa cập nhật
+- `docs/database-design.md` — chưa cập nhật rate limit (chờ schema duyệt)
+
+### Bảo toàn
+
+- `scripts/create_phase2.php`, `docs/plans/2026-10-18-wave1-seed.md`, `docs/plans/2026-10-19-wave4-payments-tickets-operations.md`, `docs/plans/2026-10-19-wave5-identity-auth-foundation.md` — untracked, không bị touch
+
+### Không đụng
+
+- DB dev `cinema_booking` (rỗng)
+- Không migrate/seed/reset DB dev hoặc test
+- Không tạo/drop DB, không tắt FK
+- Không sửa migration đã apply
+- Không commit/stage/amend/push
+- Không rate-limit schema/migration 005, DDL snapshot
+- Không in credential/token
+- Không wire routes/UI/middleware trong Batch B
