@@ -26,7 +26,7 @@ use PHPUnit\Framework\TestCase;
  * - Composite FK trên tickets:
  *   fk_tickets_booking_item_composite(booking_item_id,booking_id,
  *   showtime_id,seat_id) → booking_items tương ứng.
- * - Sau đợt 1+2+3+4 = 29 bảng vật lý (28 nghiệp vụ + 1 metadata).
+ * - Sau đợt 1+2+3+4 = 30 bảng vật lý (28 nghiệp vụ + 1 metadata + 1 auth_rate_limits).
  * - ~15 UQ + ~15 CHECK + 14 FK nghiệp vụ (1 reverse composite + 1 tickets
  *   composite + 12 scalar SET NULL/RESTRICT/CASCADE theo dictionary).
  *
@@ -54,7 +54,7 @@ final class Wave4Test extends TestCase
         'refunds', 'tickets', 'booking_access_tokens', 'outbox_messages',
         'idempotency_keys', 'audit_logs',
     ];
-    private const EXPECTED_TOTAL_TABLES = 29; // 28 nghiệp vụ + 1 metadata
+    private const EXPECTED_TOTAL_TABLES = 30; // 28 nghiệp vụ + 1 metadata + 1 auth_rate_limits (batch rate limit nền)
 
     private PDO $pdo;
 
@@ -169,7 +169,7 @@ final class Wave4Test extends TestCase
         $this->assertCount(
             self::EXPECTED_TOTAL_TABLES,
             $actual,
-            'Sau đợt 1+2+3+4 phải có đúng 29 bảng vật lý (28 nghiệp vụ + 1 metadata). '
+            'Sau đợt 1+2+3+4 phải có đúng 30 bảng vật lý (28 nghiệp vụ + 1 metadata + 1 auth_rate_limits). '
             . 'Actual: ' . implode(', ', $actual)
         );
         foreach (self::WAVE4_TABLES as $t) {

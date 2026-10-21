@@ -54,6 +54,9 @@ storage/logs/*
 storage/cache/*
 !storage/cache/.gitkeep
 
+# Bản sao lưu cấu trúc/dữ liệu bảng (script repair schema tạo ra)
+storage/backup/*
+
 # Upload tạm
 public/uploads/*
 !public/uploads/.gitkeep

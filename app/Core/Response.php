@@ -55,6 +55,29 @@ final class Response
         return new self(405, $headers, $body);
     }
 
+    public static function unauthorized(string $body = '', array $headers = []): self
+    {
+        return new self(401, $headers, $body);
+    }
+
+    public static function forbidden(string $body = '', array $headers = []): self
+    {
+        return new self(403, $headers, $body);
+    }
+
+    public static function tooManyRequests(string $body = '', int $retryAfter = 0, array $headers = []): self
+    {
+        if ($retryAfter > 0) {
+            $headers = ['Retry-After' => (string) $retryAfter] + $headers;
+        }
+        return new self(429, $headers, $body);
+    }
+
+    public static function redirect(string $location, int $status = 302): self
+    {
+        return new self($status, ['Location' => $location], '');
+    }
+
     public function getStatus(): int
     {
         return $this->status;

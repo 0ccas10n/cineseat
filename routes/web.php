@@ -2,9 +2,10 @@
 
 declare(strict_types=1);
 
+use App\Controllers\AuthController;
 use App\Controllers\HealthController;
 use App\Controllers\HomeController;
-use App\Core\Database;
+use App\Core\AppContext;
 use App\Core\Request;
 use App\Core\Response;
 use App\Core\Router;
@@ -14,24 +15,86 @@ use App\Models\HealthModel;
 /**
  * routes/web.php — khai báo route cho web.
  *
- * Trả về closure nhận Router, đăng ký route + handler 404/405.
- * Front controller (public/index.php) require file này rồi gọi
- * closure để nhận Router đã cấu hình xong.
+ * Trả về closure nhận Router + AppContext, đăng ký route + handler 404/405
+ * + `before` hook (CSRF → rate limit).
+ * Front controller (public/index.php) require file này rồi gọi closure.
  *
  * Lưu ý bảo mật (theo AGENTS.md mục 3.1 + docs/architecture.md mục 3):
  * - Không truyền dữ liệu user vào class/method để instantiate tùy ý.
  * - Controller được tạo với View + Database đã cấu hình sẵn.
+ *
+ * Phạm vi session (chốt wave5c):
+ * - `/` và `/health` KHÔNG load session, KHÔNG refresh, KHÔNG set cookie →
+ *   giữ nguyên hành vi hiện có, thêm 0 query `user_sessions`.
+ * - 5 route Identity mới là nơi duy nhất chạy session chain.
  */
-
-return static function (Router $router): void {
-    $view = new View();
-    $database = new Database();
+return static function (Router $router, AppContext $context): void {
+$view = new View();
+$database = $context->database();
 
     $homeControllerFactory = static fn(): HomeController => new HomeController($view);
     $healthControllerFactory = static fn(): HealthController => new HealthController(
         $view,
         new HealthModel($database)
     );
+    $authControllerFactory = static fn(): AuthController => new AuthController($context, $view);
+
+    /**
+     * Route Identity — duy nhất tham gia session chain.
+     *
+     * @var list<string> $identityPaths
+     */
+    $identityPaths = ['/login', '/register', '/logout'];
+
+    $router->before(static function (Request $request) use ($context, $identityPaths): ?Response {
+        if (!in_array($request->getPath(), $identityPaths, true)) {
+            return null;
+        }
+
+        // ① Load session (CHỈ SELECT). Lỗi storage nổi lên entrypoint → 503.
+        $session = $context->loadSession($request);
+
+        // ② Refresh idle expiry (UPDATE). Chỉ route Identity mới tới đây.
+        if ($session !== null && !$context->refreshSession()) {
+            // Session vừa mất đủ điều kiện (revoke / idle hết / absolute hết /
+            // stale writer). Bỏ row khỏi context, KHÔNG dùng tiếp row cũ.
+            $session = null;
+        }
+
+        if ($request->getMethod() !== 'POST') {
+            // GET: controller tự tạo guest khi cần token CSRF.
+            return null;
+        }
+
+        // ③ CSRF — POST không có session hợp lệ → 403. KHÔNG tạo guest:
+        // attacker gửi POST không cookie sẽ tự tạo session vô hạn, và token
+        // vừa cấp sẽ thuộc session do chính attacker quyết.
+        if ($session === null) {
+            return Response::forbidden('CSRF token không hợp lệ.');
+        }
+
+        $token = $request->getInput($context->csrf->fieldName())
+            ?? $request->getHeader($context->csrf->headerName());
+        if (!$context->csrf->validateToken(
+            (int) $session['id'],
+            is_scalar($token) ? (string) $token : null
+        )) {
+            return Response::forbidden('CSRF token không hợp lệ.');
+        }
+
+        // ④ Rate limit — chỉ login/register. Chạy SAU CSRF (rẻ hơn, và
+        // request forged không được tiêu quota của người khác).
+        $action = match ($request->getPath()) {
+            '/login' => 'login',
+            '/register' => 'register',
+            default => null,
+        };
+        if ($action !== null) {
+            return $context->rateLimit->handle($request, $action, $context->currentSessionRow());
+        }
+
+        return null;
+    });
 
     $router->get('/', static fn(Request $request): string => $homeControllerFactory()->index($request));
 
@@ -40,6 +103,12 @@ return static function (Router $router): void {
     $router->get('/health', static function (Request $request) use ($healthControllerFactory): Response {
         return $healthControllerFactory()->check($request);
     });
+
+    $router->get('/login', static fn(Request $request): Response => $authControllerFactory()->loginForm($request));
+    $router->post('/login', static fn(Request $request): Response => $authControllerFactory()->loginSubmit($request));
+    $router->get('/register', static fn(Request $request): Response => $authControllerFactory()->registerForm($request));
+    $router->post('/register', static fn(Request $request): Response => $authControllerFactory()->registerSubmit($request));
+    $router->post('/logout', static fn(Request $request): Response => $authControllerFactory()->logoutSubmit($request));
 
     $router->setNotFoundHandler(
         static function (Request $request) use ($homeControllerFactory): string {

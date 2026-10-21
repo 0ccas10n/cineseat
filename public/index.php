@@ -5,7 +5,7 @@ declare(strict_types=1);
 /**
  * public/index.php — front controller.
  *
- * Luồng: Request → Router → (Controller) → View/Response.
+ * Luồng: Request → AppContext → Router → (Controller) → View/Response.
  * - Nạp autoload của Composer.
  * - Đọc config ứng dụng (timezone, debug, ...) + DB.
  * - Capture Request từ $_SERVER/$_GET/$_POST.
@@ -20,6 +20,7 @@ declare(strict_types=1);
 
 require_once dirname(__DIR__) . '/vendor/autoload.php';
 
+use App\Core\AppContext;
 use App\Core\Request;
 use App\Core\Response;
 use App\Core\Router;
@@ -39,15 +40,32 @@ if (($appConfig['debug'] ?? false) === true) {
 }
 
 $request = Request::capture();
+$context = new AppContext($appConfig);
 
 $router = new Router();
 /** @var callable $registerRoutes */
 $registerRoutes = require dirname(__DIR__) . '/routes/web.php';
-$registerRoutes($router);
+$registerRoutes($router, $context);
 
-$response = $router->dispatch($request);
+try {
+    $response = $router->dispatch($request);
+} catch (PDOException $e) {
+    // Lỗi storage ở session lookup / refresh hoặc rate limit. KHÔNG fallback
+    // cấp guest mới — lỗi DB ≠ "chưa có session". Log nội bộ, body tối thiểu.
+    error_log('[auth] storage failure: ' . $e->getMessage());
+    $response = Response::serviceUnavailable(
+        '<!DOCTYPE html><html lang="vi"><head><meta charset="utf-8">'
+        . '<title>503 — Service Unavailable</title></head><body>'
+        . '<h1>503</h1><p>Dịch vụ tạm thời không sẵn sàng. Vui lòng thử lại sau.</p>'
+        . '</body></html>'
+    );
+}
 
 if ($response instanceof Response) {
+    // Cookie: đúng 1 nơi gắn, sau dispatch, kể cả khi Response đến từ
+    // `before` hook (403/429) — guest vừa tạo sẽ mất cookie nếu bỏ qua.
+    $response = $context->attachSessionCookie($response);
+
     // Hợp đồng mới (mục 1+3 yêu cầu giai đoạn 2): ghi status + headers + body.
     http_response_code($response->getStatus());
     foreach ($response->getHeaders() as $name => $value) {

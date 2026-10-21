@@ -7,4 +7,39 @@ return [
     'timezone'   => 'Asia/Ho_Chi_Minh',
     'app_name'   => 'Cinema Booking',
     'app_url'    => getenv('CINEMA_APP_URL') ?: 'http://localhost:8080',
+
+    // Session + CSRF config (đợt Identity/Auth, batch A — chưa wired toàn bộ).
+    // Cookie Secure flag điều khiển bằng app_env: production bắt buộc bật.
+    'session'    => [
+        'cookie_name'              => 'cinema_session',
+        'cookie_path'              => '/',
+        'cookie_httponly'          => true,
+        'cookie_samesite'          => 'Lax',
+        // TTL idle: guest & auth đều 24h.
+        'ttl_guest_idle_seconds'   => 86400,
+        'ttl_auth_idle_seconds'    => 86400,
+        // TTL absolute (chỉ auth): 7 ngày từ auth_started_at trong payload.
+        'ttl_auth_absolute_seconds' => 604800,
+    ],
+    'csrf'       => [
+        'field_name'    => '_csrf_token',
+        'header_name'   => 'X-CSRF-Token',
+        'payload_key'   => 'csrf',
+    ],
+
+    // Rate limit config (batch rate limit nền)
+    'rate_limit' => [
+        'login' => [
+            'window_seconds' => 900,    // 15 phút
+            'per_session'   => 10,
+            'per_ip'        => 50,
+            'per_email_ip'  => 5,
+        ],
+        'register' => [
+            'window_seconds' => 900,    // 15 phút
+            'per_session'   => 5,
+            'per_ip'        => 20,
+            'per_email_ip'  => 3,
+        ],
+    ],
 ];
