@@ -19,13 +19,59 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 - **2 skip — tên + lý do, lấy từ output thật (`--display-skipped`), KHÔNG suy đoán:** (1) `Wave1Test::testDownAndUpCycleRequiresEmptyDatabase` — "Cần database rỗng để xác minh down + up cycle… CHƯA kiểm chứng tự động"; (2) `SeedCliGuardTest::testRefusesWhenSchemaNotMigratedYet` — "Schema đợt 1 đã có sẵn; test này chỉ chạy khi schema rỗng". **Hai lý do KHÁC NHAU**, đều là điều kiện môi trường có sẵn từ trước batch này, **không** liên quan Task 4.2, **không** tính là pass. **Giữ nguyên** theo chỉ đạo (không tạo `cinema_booking_w1test`, không cấp quyền, không sửa `markTestSkipped`, không mở rộng nghiệm thu migration down/up).
 - **Red→green thật (không chỉ nói):** (1) tạm bỏ validate slug ⇒ **`Failures: 8`** (503 thay vì 404, exit **1**) ⇒ chứng minh test bắt được việc slug phải bị loại **trước** khi query DB (fixture PDO trỏ cổng đóng nên nếu tra DB trước sẽ ra 503); (2) tạm bỏ `setTimezone($displayZone)` ⇒ **2 ca time-zone FAIL** (exit **1**) ⇒ chứng minh phép chuyển múi giờ đúng là chỗ test bắt. Đã khôi phục cả 2 và chạy lại xanh.
 - **HTTP smoke read-only trên Apache dev** (`curl` tới `http://localhost:8080`, **KHÔNG** tạo fixture dev, **KHÔNG** seed): `/movies` → **404**; `/movies?slug=khong-ton-tai-abc` → **404**; `?slug=` → **404**; `?slug[]=abc` → **404**; `?slug=UPPER` → **404**; `?slug=../etc/passwd` → **404** — **không** case nào 500. Header của 404 **không** có `Set-Cookie`; `GET /` → **200**, không `Set-Cookie`, body đúng trạng thái rỗng. Đã kiểm `cinema_booking`: **0 phim, 0 suất** ⇒ 404 ở dev là **đúng hợp đồng dữ liệu**, KHÔNG phải route hỏng.
+## Batch cleanup fixture Identity — ĐÃ SỬA VÀ ĐÃ ĐO (phiên 29, chưa commit)
+
+**Nguyên nhân xác nhận từ code (không phải suy đoán):** `AuthControllerIntegrationTest` tạo dữ liệu qua **3 đường**, trong đó **2 đường không thể biết id ngay lúc tạo**, nên `cleanupTracked()` (chỉ xoá theo id đã track) không dọn được:
+1. `seedUserFixture()` — **12** lời gọi, trước đây chỉ **5** kèm `trackUserId()` ⇒ **7** lời gọi không track.
+2. **User do `POST /register` tự tạo** — `AuthService::register()` chạy `INSERT INTO users` trong transaction của riêng nó (`app/Services/AuthService.php:288-311`); test **không** nhận id ⇒ đây là phần giải thích cho **+8 users** mà 7 lời gọi ở trên **không** giải thích hết (7 ≠ 8). Ca duy nhất: `testSuccessfulRegisterRedirectsToLoginWithoutAuthSession`.
+3. **Guest session do CONTROLLER tự tạo** — `routes/web.php:69` cho phép GET không cookie tạo guest; test chỉ có cookie trong response, **không** có id. **3** ca GET không cookie ⇒ **3 session**.
+
+FK **KHÔNG** cascade — đã đọc `2026_10_17_001_init_identity_catalog.up.sql:196,222`: `fk_user_roles_user` và `fk_user_sessions_user` đều `ON DELETE RESTRICT`, nên sót 1 dòng là sót thật.
+
+**Sửa (chỉ trong `tests/Integration/Auth/AuthControllerIntegrationTest.php` — KHÔNG sửa trait, KHÔNG sửa runtime, KHÔNG đổi assertion):**
+- 7 lời gọi `seedUserFixture()` còn lại → bọc `trackUserId()`.
+- 3 guest session → `trackSessionSecret()` (track theo `sid_hash` suy từ cookie) + `cleanupSessionsBySidHash()` đã có sẵn trong trait.
+- user do register tạo → `cleanupUntracked()` tra **exact match** `WHERE email = ?` (KHÔNG phải pattern `LIKE`) rồi đưa id vào `trackUserId()` để xoá theo id. Email dài hơn: `bin2hex(random_bytes(16))`; ca register **assert email chưa tồn tại trước request**, chỉ sau đó mới đăng ký email vào danh sách cleanup ⇒ không thể dọn nhầm user có sẵn. KHÔNG truy/xoá residue lịch sử.
+- `tearDown` bọc `cleanupUntracked()` trong `try` + `cleanupTracked()` trong `finally` ⇒ `cleanupUntracked()` ném (lỗi DB) không làm bỏ sót user/session đã track. **KHÔNG** nuốt exception.
+- `tearDown` gọi `cleanupUntracked()` **trước** `cleanupTracked()`.
+
+**Verification thật (chạy tuần tự, `docker compose exec -T app`):**
+- Targeted `AuthControllerIntegrationTest.php`: `OK (35 tests, 130 assertions)`, **exit 0**.
+- **ĐÃ CHẠY HAI lượt full suite TRƯỚC bản sửa này** (đính chính: bản ghi cũ ghi "một lần" là **sai**):
+  1. `./vendor/bin/phpunit` → `Tests: 546, Assertions: 2833, Skipped: 2` (log lưu, **exit 0**).
+  2. `./vendor/bin/phpunit --display-skipped` → `Tests: 546, Assertions: 2822, Skipped: 2` — cùng config `phpunit.xml`, **không** có `--group`/`--filter`/file ⇒ **toàn suite**. Exit code lượt này **không được ghi trong log** ⇒ không suy ra.
+  **KHÔNG** coi con số assertion nào là chuẩn ổn định.
+- **Đo trước/sau targeted** (`SELECT COUNT(*)`, probe tạm `storage/logs/count_probe.php`) — kết quả **+0** này gắn với **đúng snapshot trước bản sửa này**:
+
+| bảng | trước | sau |
+|---|---|---|
+| `users` | 276 | **276** |
+| `user_sessions` | 106 | **106** |
+| `user_roles` | 265 | **265** |
+| `auth_rate_limits` | 0 | **0** |
+
+⇒ **+0/+0/+0/+0**. Leak đã đóng **trong phạm vi class này**.
+- Full suite: xem mục "HAI lượt" ngay trên. Sau bản sửa `try/finally` + exact-email: full suite **một** lần `./vendor/bin/phpunit --display-skipped` → `Tests: 546, Assertions: 2796, Skipped: 2`, **exit 0**, lấy được tên cả hai skip: `Wave1Test::testDownAndUpCycleRequiresEmptyDatabase` ("Cần database rỗng… CHƯA kiểm chứng tự động") + `SeedCliGuardTest::testRefusesWhenSchemaNotMigratedYet` ("Schema đợt 1 đã có sẵn; test này chỉ chạy khi schema rỗng"). **Hai** lý do **khác nhau**, giữ nguyên, không tính là pass.
+
+**Đính chính verification (quan trọng):** con số **2766** từng được ghi là verification đã chứng thực, nhưng **không còn output gốc** để đối chiếu — log còn lại chỉ có **2779 / 2787 / 2813**. Vì vậy **KHÔNG** coi `2766` là bằng chứng.
+
+**Giới hạn còn lại (chưa xác minh, KHÔNG tuyên bố đã giải quyết):**
+- **KHÔNG** khẳng định đã sửa nguyên nhân ca FAIL cũ (`AuthServiceIntegrationTest::testRegisterHappyPathPersistsUserAndRoleWithoutAutoLogin`) — output gốc đã mất, **chưa tái hiện**, nguyên nhân **chưa** xác minh.
+- **KHÔNG** giải thích trọn vẹn dao động assertion: chỉ biết các lần chạy xanh cho **2779 / 2787 / 2813 / 2822 / 2833**; lần này chạy **một** lần, **không** lặp để ép ổn định.
+- **KHÔNG** quét lại 5 class Auth còn lại ⇒ **KHÔNG** khẳng định `AuthControllerIntegrationTest` là nguồn rò **duy nhất toàn suite**.
+- `users` / `user_roles` / `user_sessions` vẫn còn **residue lịch sử** (276 / 265 / 106) do các lần chạy trước để lại — **đã báo, CHƯA cleanup**, đúng yêu cầu "chỉ dọn fixture của lượt đang chạy".
+
+**Giới hạn kiểm chứng Task 4.2 (giữ nguyên):** nhánh **200 có dữ liệu thật** chỉ kiểm chứng qua integration + fixture `cinema_booking_test`; **trên Apache dev chưa** có 200 có dữ liệu vì dev chưa seed.
+
+## Điều tra dao động assertion (phiên 28 — giữ nguyên lịch sử)
+
 - **Giới hạn kiểm chứng còn lại (cần người dùng biết):** nhánh **200 có dữ liệu thật** chỉ kiểm chứng qua integration + fixture `cinema_booking_test`; **trên Apache dev chưa** có 200 có dữ liệu vì dev chưa seed (cố ý không seed trong batch này). Muốn thấy trang thật trên dev thì cần lượt seed riêng. **Dao động assertion — ĐÍNH CHÍNH mức độ khẳng định (sau điều tra phiên 28 về 1 ca FAIL):** các lần chạy full cho **2766 / 2779 / 2787 / 2813 / 2829** assertion, **đều xanh**, trên cùng 546 test / 2 skip. Bản ghi cũ từng quy **toàn bộ** dao động này cho test Identity — **đã gỡ khẳng định đó**, chỉ có bằng chứng cho phần dưới, chưa giải thích được phần chênh 63 assertion giữa các lần chạy **xanh**:
-- **(a) Quan sát trực tiếp (đo bằng `SELECT COUNT(*)`, không phải suy đoán):** trong **nhóm class Auth đã đo**, `AuthControllerIntegrationTest` **rò** vào `cinema_booking_test` — **một** lượt đo trước/sau cho thấy **+3 `user_sessions`, +8 `users`** (`OK (35 tests, 130 assertions)`). Đây là **kết quả của lượt đo đã quan sát**, **KHÔNG** phải số cố định mọi lần chạy (chỉ đo 1 lần/class, chưa lặp). 5 class Auth cùng nhóm đo **+0/+0**. **Phát hiện riêng về code:** `seedUserFixture()` được gọi **12** lần nhưng chỉ **5** lần kèm `trackUserId()` ⇒ **7 lời gọi không được track**. **CHƯA** đối chiếu đủ để quy toàn bộ **+8 users** cho 7 lời gọi này (chưa bảo đảm mỗi lời gọi tạo đúng 1 user và không có đường rò khác). Vì chỉ quét **6 class**, **KHÔNG** khẳng định đây là nguồn rò **duy nhất toàn suite**.
+- **(a) Quan sát trực tiếp (đo bằng `SELECT COUNT(*)`, không phải suy đoán) — PHIÊN 28, đã được giải thích và sửa ở batch trên:** trong **nhóm class Auth đã đo**, `AuthControllerIntegrationTest` rò vào `cinema_booking_test` — **một** lượt đo trước/sau cho thấy **+3 `user_sessions`, +8 `users`** (`OK (35 tests, 130 assertions)`). Nguyên nhân **đã xác nhận từ code** ở batch trên (7 lời gọi `seedUserFixture()` không track + 1 user do `POST /register` tự tạo; 3 guest session do controller tạo) và **đã đo lại = +0/+0/+0/+0**. Các con số ở đây là **kết quả lượt đo phiên 28**, đã **không** còn là trạng thái hiện hành. Vì chỉ quét **6 class**, **vẫn KHÔNG** khẳng định đây là nguồn rò **duy nhất toàn suite**.
 - **(b) Điều xác nhận ở mức code:** `AuthFixtureTrait::cleanupTracked()` xoá **theo id đã track** ⇒ một `seedUserFixture()` không `trackUserId()` sẽ không bị dọn. Riêng `SessionManagerTest` (unit) dùng `sqlite::memory:` nên **trong class đó** không thể chạm MySQL — loại trừ được giả thuyết "unit session leak" **ở phạm vi class này**, không suy rộng.
 - **(c) Chưa xác minh:** ca FAIL đã báo (`AuthServiceIntegrationTest::testRegisterHappyPathPersistsUserAndRoleWithoutAutoLogin`, `assertSame($beforeCount,$afterCount)`) **có thể** liên quan tới hiện tượng đo được trên — cơ chế hợp lý vì test đếm `COUNT(*)` **toàn bảng** và `AuthControllerIntegrationTest` chạy **trước** nó theo thứ tự alphabet. NHƯNG **output gốc của ca FAIL đã mất** (file `storage/*.txt` đã dọn, thư mục transcript không có bản ghi nào), **chưa tái hiện lại**, **nguyên nhân CHƯA xác minh** ⇒ **không** dựng lại output, **không** gắn nhãn nguyên nhân (kể cả "race nội bộ"). Cách kiểm lại: chạy tuần tự `tests/Integration/Auth/AuthControllerIntegrationTest.php` rồi `.../AuthServiceIntegrationTest.php --filter testRegisterHappyPath…`.
 - **Về khả năng chạy chồng tiến trình:** **KHÔNG** có bằng chứng xác định trong phiên này. Cấu hình `phpunit.xml` không bật `processIsolation` / `parallel` và các lần chạy đều là **một** tiến trình tuần tự — nhưng điều đó **KHÔNG** loại trừ khả năng có tiến trình test khác chạy song song ngoài phạm vi quan sát (ví dụ phiên trước chưa kịp kết thúc). Phạm vi suy luận của phần này **chỉ** những gì đã đo.
-- **Task 4.2 không liên quan (đo trước/sau 3 file Task 4.2: `+0 user_sessions`, `+0 users`):** 3 file đó đều chạy trong transaction + `ROLLBACK` ở `tearDown`; trong phạm vi đã đo, chúng **không** rò dòng. Không sửa test Identity/AuthService/SessionManager trong batch này; **CHƯA** mở task cleanup Identity.
-- **Dọn dẹp lượt này:** đã xoá **file tạm** đo đếm của phiên (`storage/logs/count_probe.php`). **DB test `cinema_booking_test` còn residue** do các lần chạy đo của phiên để lại (`user_sessions` 100 → 106) — **đã báo, CHƯA cleanup** (không chạy lệnh DB nào để dọn trong lượt này).
+- **Task 4.2 không liên quan (đo trước/sau 3 file Task 4.2: `+0 user_sessions`, `+0 users`):** 3 file đó đều chạy trong transaction + `ROLLBACK` ở `tearDown`; trong phạm vi đã đo, chúng **không** rò dòng. Không sửa test Identity/AuthService/SessionManager ở batch Task 4.2; batch phiên 29 chỉ sửa `AuthControllerIntegrationTest` (xem mục batch ở trên).
+- **Dọn dẹp:** đã xoá **file tạm** đo đếm (`storage/logs/count_probe.php`) của phiên 28; phiên 29 dùng lại probe tạm cùng đường dẫn trong lúc đo rồi xoá. **DB test `cinema_booking_test` còn residue lịch sử** (`users` 276 / `user_roles` 265 / `user_sessions` 106) do các lần chạy trước để lại — **đã báo, CHƯA cleanup** (chỉ dọn fixture của đúng lượt đang chạy).
 - **Ràng buộc đã tôn trọng:** integration chỉ dùng `cinema_booking_test` (guard tên DB **trước** mọi DML), fixture cô lập có tiền tố riêng + **ROLLBACK** ở `tearDown` (và tự rollback nếu `setUp` lỗi). **KHÔNG** seed thủ công, **KHÔNG** sửa migration, **KHÔNG** tạo DB/user, **KHÔNG** reset/drop, **KHÔNG** tắt FK, **KHÔNG** chạy repair; giữ nguyên DB/user kiểm chứng `cinema_booking_migration_verify` + `cinema_verify`. Giữ nguyên **6 file untracked cũ**. **KHÔNG** stage/commit/push; **0 file staged**. **KHÔNG** mở task mới.
 - **File thuộc Task 4.2 — manifest commit — 10 file (9 tracked modified + 1 file MỚI), đã đối chiếu `git status --short` + `git ls-files --others`:**
     1. `app/Models/Movie.php` (tracked, M) — `findPublishedBySlug()` + `findBookableShowtimes()`
