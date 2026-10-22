@@ -16,10 +16,12 @@ use PDO;
 use PHPUnit\Framework\TestCase;
 
 /**
- * Kiểm thử seam App\Controllers\HomeController (Task 4.1 — trang chủ).
+ * Kiểm thử seam App\Controllers\HomeController (Task 4.1 trang chủ + Task 4.2
+ * trang chi tiết phim).
  *
- * Seam: HTTP-ish contract của controller — `index(Request): Response` trả
- * HTML render. Quan sát qua HTML trả về, KHÔNG assert vào SQL nội bộ.
+ * Seam: HTTP-ish contract của controller — `index(Request): Response` và
+ * `detail(Request): Response` trả HTML render. Quan sát qua HTML trả về,
+ * KHÔNG assert vào SQL nội bộ.
  *
  * Dữ liệu: SQLite in-memory với schema tối thiểu đúng cột mà
  * `Movie::findNowShowing()` đọc — không đụng MySQL thật, không phụ thuộc seed.
@@ -58,12 +60,33 @@ final class HomeControllerTest extends TestCase
             'CREATE TABLE showtimes (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 movie_id INTEGER,
+                room_id INTEGER,
                 status TEXT,
                 sales_open_at TEXT,
                 sales_close_at TEXT,
-                starts_at TEXT
+                starts_at TEXT,
+                format TEXT,
+                language TEXT
             )'
         );
+        // JOIN rooms/cinemas chỉ để hiển thị tên rạp / mã phòng — đúng cột Model đọc.
+        $this->pdo->exec(
+            'CREATE TABLE rooms (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                cinema_id INTEGER,
+                code TEXT,
+                name TEXT
+            )'
+        );
+        $this->pdo->exec(
+            'CREATE TABLE cinemas (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                code TEXT,
+                name TEXT
+            )'
+        );
+        $this->pdo->exec("INSERT INTO cinemas (code, name) VALUES ('CGV', 'Rạp Kiểm Chứng')");
+        $this->pdo->exec("INSERT INTO rooms (cinema_id, code, name) VALUES (1, 'A1', 'Phòng A1')");
     }
 
     // ==============================================================
@@ -238,6 +261,275 @@ final class HomeControllerTest extends TestCase
     }
 
     // ==============================================================
+    // Trang chi tiết phim + lịch chiếu (Task 4.2)
+    // ==============================================================
+
+    public function testDetailRendersMovieAndGroupedShowtimes(): void
+    {
+        $movieId = $this->insertMovie('Phim Có Lịch Chiếu', 'published', 118, 'PG-13', null);
+        $this->insertShowtime($movieId, 'open', -3600, 7200, 7200);
+        $this->insertShowtime($movieId, 'open', -3600, 7200, 10800);
+
+        $response = $this->controller()->detail(Request::forTest('GET', '/movies', [
+            'slug' => $this->slugOf($movieId),
+        ]));
+
+        $this->assertSame(200, $response->getStatus());
+        $body = $response->getBody();
+        $this->assertStringContainsString('Phim Có Lịch Chiếu', $body);
+        $this->assertStringContainsString('118', $body);
+        $this->assertStringContainsString('PG-13', $body);
+        $this->assertStringContainsString('Rạp Kiểm Chứng', $body);
+        $this->assertStringContainsString('Phòng A1', $body);
+    }
+
+    public function testDetailShowsEmptyScheduleMessageWhenMovieHasNoBookableShowtime(): void
+    {
+        $movieId = $this->insertMovie('Phim Chưa Có Suất', 'published', 90, null);
+        // Suất đã đóng bán → không còn suất bán được, nhưng phim vẫn published.
+        $this->insertShowtime($movieId, 'open', -7200, -3600, 3600);
+
+        $response = $this->controller()->detail(Request::forTest('GET', '/movies', [
+            'slug' => $this->slugOf($movieId),
+        ]));
+
+        $this->assertSame(200, $response->getStatus());
+        $this->assertStringContainsString('Hiện chưa có suất chiếu', $response->getBody());
+    }
+
+    public function testDetailReturns404ForMovieThatDoesNotExist(): void
+    {
+        $response = $this->controller()->detail(Request::forTest('GET', '/movies', [
+            'slug' => 'khong-ton-tai-abc',
+        ]));
+
+        $this->assertSame(404, $response->getStatus());
+        $this->assertStringContainsString('404', $response->getBody());
+    }
+
+    public function testDetailReturns404ForDraftMovie(): void
+    {
+        $movieId = $this->insertMovie('Phim Nháp', 'draft', 100, null);
+
+        $response = $this->controller()->detail(Request::forTest('GET', '/movies', [
+            'slug' => $this->slugOf($movieId),
+        ]));
+
+        $this->assertSame(404, $response->getStatus());
+    }
+
+    public function testDetailReturns404ForArchivedMovie(): void
+    {
+        $movieId = $this->insertMovie('Phim Lưu Trữ', 'archived', 100, null);
+
+        $response = $this->controller()->detail(Request::forTest('GET', '/movies', [
+            'slug' => $this->slugOf($movieId),
+        ]));
+
+        $this->assertSame(404, $response->getStatus());
+    }
+
+    /**
+     * @dataProvider invalidSlugProvider
+     * @param array<string,mixed> $query
+     */
+    public function testDetailReturns404ForInvalidSlugWithoutTouchingDatabase(array $query): void
+    {
+        // PDO trỏ cổng đóng: nếu controller tra DB trước khi validate slug,
+        // test này sẽ nhận 503 thay vì 404 → chứng minh slug bị loại TRƯỚC query.
+        $db = new Database([
+            'host' => '127.0.0.1',
+            'port' => 1,
+            'name' => 'secret-db',
+            'user' => 'app',
+            'password' => 'super-secret-password-XYZ',
+            'charset' => 'utf8mb4',
+            'timeout' => 1,
+        ]);
+        $controller = new HomeController(new View(), new Movie($db));
+
+        $response = $controller->detail(Request::forTest('GET', '/movies', $query));
+
+        $this->assertSame(
+            404,
+            $response->getStatus(),
+            'Slug thiếu/rỗng/sai định dạng phải 404 mà không query DB'
+        );
+    }
+
+    /** @return array<string,array{0:array<string,mixed>}> */
+    public static function invalidSlugProvider(): array
+    {
+        return [
+            'thiếu slug'          => [[]],
+            'slug rỗng'          => [['slug' => '']],
+            'slug mảng'          => [['slug' => ['abc']]],
+            'slug có hoa'        => [['slug' => 'Phim-Co-Hoa']],
+            'slug bắt đầu gạch'  => [['slug' => '-lead-dash']],
+            'slug chứa dấu chấm' => [['slug' => '../etc/passwd']],
+            'slug có khoảng trắng' => [['slug' => 'co khoang trang']],
+            'slug qá dài'        => [['slug' => str_repeat('a', 201)]],
+        ];
+    }
+
+    public function testDetailEscapesHtmlComingFromTheDatabase(): void
+    {
+        $movieId = $this->insertMovie(
+            '<script>alert("x")</script>',
+            'published',
+            100,
+            null,
+            null,
+            '<img src=x onerror="alert(1)">'
+        );
+        $this->insertShowtime($movieId, 'open', -3600, 7200, 7200);
+
+        $response = $this->controller()->detail(Request::forTest('GET', '/movies', [
+            'slug' => $this->slugOf($movieId),
+        ]));
+
+        $body = $response->getBody();
+        $this->assertStringNotContainsString('<script>', $body);
+        $this->assertStringNotContainsString('onerror="alert(1)"', $body);
+        $this->assertStringContainsString('&lt;script&gt;', $body);
+        $this->assertStringContainsString('&lt;img src=x', $body);
+    }
+
+    public function testDetailShowsPosterPlaceholderWhenPosterIsUnsafe(): void
+    {
+        $movieId = $this->insertMovie('Phim Poster Nguy Hiểm', 'published', 100, null, 'javascript:alert(1)');
+
+        $response = $this->controller()->detail(Request::forTest('GET', '/movies', [
+            'slug' => $this->slugOf($movieId),
+        ]));
+
+        $body = $response->getBody();
+        $this->assertStringNotContainsString('javascript:', $body);
+        $this->assertStringContainsString('Không có poster', $body);
+    }
+
+    public function testDetailConvertsUtcShowtimeToDisplayTimezone(): void
+    {
+        // 16:30 UTC = 23:30 giờ Việt Nam (UTC+7) — cùng ngày, chỉ khác giờ.
+        [$movieId, $target] = $this->movieWithShowtimeAt('Phim Qua Múi Giờ', 16, 30);
+
+        $previous = date_default_timezone_get();
+        date_default_timezone_set('Asia/Ho_Chi_Minh');
+        try {
+            $body = $this->controller()->detail(Request::forTest('GET', '/movies', [
+                'slug' => $this->slugOf($movieId),
+            ]))->getBody();
+
+            $this->assertStringContainsString('23:30', $body, '16:30 UTC phải hiện 23:30 giờ Việt Nam');
+        } finally {
+            date_default_timezone_set($previous);
+        }
+    }
+
+    public function testDetailMovesShowtimeToNextDayWhenUtcCrossesMidnightInVietnam(): void
+    {
+        // 18:30 UTC = 01:30 NGÀY KẾ TIẾP ở giờ Việt Nam. Nhóm ngày và giờ phải
+        // cùng dùng timezone hiển thị, nếu không suất này sẽ bị xếp sai ngày
+        // so với giờ hiển thị.
+        [$movieId, $target] = $this->movieWithShowtimeAt('Phim Qua Nửa Đêm', 18, 30);
+        $vietnam = new DateTimeZone('Asia/Ho_Chi_Minh');
+
+        $previous = date_default_timezone_get();
+        date_default_timezone_set('Asia/Ho_Chi_Minh');
+        try {
+            $body = $this->controller()->detail(Request::forTest('GET', '/movies', [
+                'slug' => $this->slugOf($movieId),
+            ]))->getBody();
+
+            $this->assertStringContainsString('01:30', $body);
+            // Ngày nhóm phải là ngày theo giờ Việt Nam (lùi 1 ngày so với UTC).
+            $this->assertStringContainsString(
+                $target->setTimezone($vietnam)->format('d/m/Y'),
+                $body,
+                'Ngày phải lấy theo timezone hiển thị, không phải ngày UTC'
+            );
+            $this->assertStringNotContainsString(
+                $target->format('d/m/Y'),
+                $body,
+                'Ngày UTC không được dùng làm khoá nhóm khi đã sang ngày kế tiếp ở VN'
+            );
+        } finally {
+            date_default_timezone_set($previous);
+        }
+    }
+
+    public function testDetailDoesNotShowPriceOrSeatAvailability(): void
+    {
+        $movieId = $this->insertMovie('Phim Có Suất', 'published', 100, null);
+        $this->insertShowtime($movieId, 'open', -3600, 7200, 7200);
+
+        $body = $this->controller()->detail(Request::forTest('GET', '/movies', [
+            'slug' => $this->slugOf($movieId),
+        ]))->getBody();
+
+        $this->assertStringNotContainsString('VND', $body);
+        $this->assertStringNotContainsString('còn ghế', $body);
+    }
+
+    public function testDetailReturns503WhenDatabaseFails(): void
+    {
+        $db = new Database([
+            'host' => '127.0.0.1',
+            'port' => 1,
+            'name' => 'secret-db',
+            'user' => 'app',
+            'password' => 'super-secret-password-XYZ',
+            'charset' => 'utf8mb4',
+            'timeout' => 1,
+        ]);
+        $controller = new HomeController(new View(), new Movie($db));
+
+        $response = $controller->detail(Request::forTest('GET', '/movies', ['slug' => 'phim-hop-le-abc']));
+
+        $this->assertSame(503, $response->getStatus());
+        $body = $response->getBody();
+        $this->assertStringContainsString('503', $body);
+        $this->assertStringNotContainsString('super-secret-password-XYZ', $body);
+        $this->assertStringNotContainsString('SQLSTATE', $body);
+        $this->assertStringNotContainsString('PDOException', $body);
+        // Lỗi DB KHÔNG được giả thành "chưa có suất chiếu".
+        $this->assertStringNotContainsString('Hiện chưa có suất chiếu', $body);
+    }
+
+    // ==============================================================
+    // Link từ trang chủ (Task 4.2)
+    // ==============================================================
+
+    public function testHomePageLinksToMovieDetailUsingEncodedSlug(): void
+    {
+        $movieId = $this->insertMovie('Phim Có Link', 'published', 100, null);
+        $this->insertOpenShowtime($movieId);
+
+        $body = $this->indexBody();
+
+        $slug = $this->slugOf($movieId);
+        $this->assertStringContainsString(
+            'href="/movies?slug=' . htmlspecialchars(rawurlencode($slug), ENT_QUOTES, 'UTF-8') . '"',
+            $body
+        );
+    }
+
+    public function testHomePageDoesNotLinkWhenSlugIsNotValid(): void
+    {
+        // Slug rác trong DB không được dựng link (link đó chắc chắn 404).
+        $movieId = $this->insertMovie('Phim Slug Rác', 'published', 100, null);
+        $this->pdo->exec(
+            "UPDATE movies SET slug = 'Slug Không Hợp Lệ' WHERE id = " . $movieId
+        );
+        $this->insertOpenShowtime($movieId);
+
+        $body = $this->indexBody();
+
+        $this->assertStringContainsString('Phim Slug Rác', $body);
+        $this->assertStringNotContainsString('/movies?slug=', $body);
+    }
+
+    // ==============================================================
     // Trang lỗi (giữ nguyên hợp đồng cũ)
     // ==============================================================
 
@@ -283,11 +575,12 @@ final class HomeControllerTest extends TestCase
         string $status,
         int $durationMinutes,
         ?string $ageRating,
-        ?string $posterPath = null
+        ?string $posterPath = null,
+        ?string $overview = null
     ): int {
         $stmt = $this->pdo->prepare(
-            'INSERT INTO movies (slug, title, duration_minutes, age_rating, poster_path, status)
-             VALUES (?, ?, ?, ?, ?, ?)'
+            'INSERT INTO movies (slug, title, duration_minutes, age_rating, poster_path, status, overview)
+             VALUES (?, ?, ?, ?, ?, ?, ?)'
         );
         $stmt->execute([
             'slug-' . bin2hex(random_bytes(4)),
@@ -296,8 +589,48 @@ final class HomeControllerTest extends TestCase
             $ageRating,
             $posterPath,
             $status,
+            $overview,
         ]);
         return (int) $this->pdo->lastInsertId();
+    }
+
+    /** Slug đã sinh của fixture — cần cho test gọi `?slug=`. */
+    private function slugOf(int $movieId): string
+    {
+        $stmt = $this->pdo->prepare('SELECT slug FROM movies WHERE id = ?');
+        $stmt->execute([$movieId]);
+
+        return (string) $stmt->fetchColumn();
+    }
+
+    /**
+     * Phim published + 1 suất bán được, đặt đúng giờ UTC `$hour:$minute` và
+     * chưa bắt đầu.
+     *
+     * Nếu giờ đó đã qua hôm nay, lùi sang ngày kế tiếp — suất đã bắt đầu sẽ bị
+     * `starts_at > asOf` loại và test thành xanh vô lý đúng lúc múi giờ sai.
+     *
+     * @return array{0:int,1:DateTimeImmutable} [movieId, thời điểm UTC của suất]
+     */
+    private function movieWithShowtimeAt(string $title, int $hour, int $minute): array
+    {
+        $movieId = $this->insertMovie($title, 'published', 100, null);
+
+        $now = new DateTimeImmutable('now', new DateTimeZone('UTC'));
+        $target = $now->setTime($hour, $minute);
+        if ($target <= $now) {
+            $target = $target->modify('+1 day');
+        }
+
+        $this->insertShowtimeAt(
+            $movieId,
+            'open',
+            $now->modify('-1 hour'),
+            $target->modify('+2 hours'),
+            $target
+        );
+
+        return [$movieId, $target];
     }
 
     /**
@@ -321,22 +654,45 @@ final class HomeControllerTest extends TestCase
         int $startsOffset
     ): int {
         $now = new DateTimeImmutable('now', new DateTimeZone('UTC'));
+
+        return $this->insertShowtimeAt(
+            $movieId,
+            $status,
+            $now->modify(sprintf('%+d seconds', $salesOpenOffset)),
+            $now->modify(sprintf('%+d seconds', $salesCloseOffset)),
+            $now->modify(sprintf('%+d seconds', $startsOffset))
+        );
+    }
+
+    /**
+     * Suất chiếu với mốc thời gian TUYỆT ĐỐI (UTC) — dùng khi test cần nhắm
+     * đúng một giờ cụ thể trong ngày để kiểm tra chuyển múi giờ hiển thị.
+     */
+    private function insertShowtimeAt(
+        int $movieId,
+        string $status,
+        DateTimeImmutable $salesOpenAt,
+        DateTimeImmutable $salesCloseAt,
+        DateTimeImmutable $startsAt
+    ): int {
         $stmt = $this->pdo->prepare(
-            'INSERT INTO showtimes (movie_id, status, sales_open_at, sales_close_at, starts_at)
-             VALUES (?, ?, ?, ?, ?)'
+            'INSERT INTO showtimes (movie_id, room_id, status, sales_open_at, sales_close_at, starts_at, format, language)
+             VALUES (?, 1, ?, ?, ?, ?, ?, ?)'
         );
         $stmt->execute([
             $movieId,
             $status,
-            $this->at($now, $salesOpenOffset),
-            $this->at($now, $salesCloseOffset),
-            $this->at($now, $startsOffset),
+            $this->at($salesOpenAt),
+            $this->at($salesCloseAt),
+            $this->at($startsAt),
+            '2D',
+            'vi',
         ]);
         return (int) $this->pdo->lastInsertId();
     }
 
-    private function at(DateTimeImmutable $now, int $offsetSeconds): string
+    private function at(DateTimeImmutable $moment): string
     {
-        return $now->modify(sprintf('%+d seconds', $offsetSeconds))->format('Y-m-d H:i:s.u');
+        return $moment->format('Y-m-d H:i:s.u');
     }
 }

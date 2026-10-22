@@ -10,7 +10,8 @@ declare(strict_types=1);
  *   truyền vào qua biến `$movies`.
  * - Mọi giá trị từ DB đều được escape khi đưa vào HTML/attribute.
  * - KHÔNG hiển thị giá / còn ghế (query hiện tại không kiểm chứng hai thứ đó).
- * - KHÔNG link tới route chi tiết/đặt vé — các route đó chưa tồn tại.
+ * - Card chỉ link `/movies?slug=...` (Task 4.2) khi slug hợp lệ; KHÔNG link
+ *   tới chọn ghế / đặt vé — các route đó chưa tồn tại.
  *
  * @var list<array<string,mixed>> $movies
  */
@@ -56,6 +57,12 @@ $movies = $movies ?? [];
                                 </span>
                             <?php endif; ?>
                         </p>
+                        <?php if ($movie['slug'] !== null) : ?>
+                            <a class="btn btn-sm btn-outline-primary mt-3"
+                               href="/movies?slug=<?= $this->escape(rawurlencode($movie['slug'])) ?>">
+                                Xem lịch chiếu
+                            </a>
+                        <?php endif; ?>
                     </div>
                 </div>
             </div>

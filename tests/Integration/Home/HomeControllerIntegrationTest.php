@@ -15,7 +15,8 @@ use PDO;
 use PHPUnit\Framework\TestCase;
 
 /**
- * Integration test luồng trang chủ (Task 4.1) — MySQL thật.
+ * Integration test luồng trang chủ + trang chi tiết phim (Task 4.1, 4.2)
+ * — MySQL thật.
  *
  * @group integration
  *
@@ -126,6 +127,135 @@ final class HomeControllerIntegrationTest extends TestCase
     }
 
     // ==============================================================
+    // Trang chi tiết phim — GET /movies?slug=... (Task 4.2)
+    // ==============================================================
+
+    public function testMovieDetailPageRendersMovieAndShowtimeFromDatabase(): void
+    {
+        $slug = self::PREFIX . 'detail';
+        $this->createMovie($slug, 'Phim Chi Tiết Thật', 'published', 118, 'PG-13');
+        $this->createOpenShowtime($slug);
+
+        $response = $this->dispatchDetail($slug);
+
+        $this->assertSame(200, $response->getStatus());
+        $body = $response->getBody();
+        $this->assertStringContainsString('Phim Chi Tiết Thật', $body);
+        $this->assertStringContainsString('118', $body);
+        $this->assertStringContainsString('PG-13', $body);
+        // Tên rạp + mã phòng tới từ JOIN rooms/cinemas.
+        $this->assertStringContainsString('Home Test Cinema', $body);
+        $this->assertStringNotContainsString('Hiện chưa có suất chiếu', $body);
+    }
+
+    public function testMovieDetailPageShowsEmptyScheduleForPublishedMovieWithoutShowtime(): void
+    {
+        $slug = self::PREFIX . 'detail-empty';
+        $this->createMovie($slug, 'Phim Chưa Có Suất', 'published', 100, null);
+        // Cố ý KHÔNG tạo suất: phim published vẫn phải mở được (200).
+
+        $response = $this->dispatchDetail($slug);
+
+        $this->assertSame(200, $response->getStatus());
+        $this->assertStringContainsString('Hiện chưa có suất chiếu', $response->getBody());
+    }
+
+    public function testMovieDetailPageExcludesShowtimeThatIsNotBookableYet(): void
+    {
+        $slug = self::PREFIX . 'detail-future';
+        $this->createMovie($slug, 'Phim Lịch Sau', 'published', 100, null);
+        // Cửa sổ bán mở ở tương lai (chưa bán được) dù suất chưa bắt đầu.
+        $this->createCustomShowtime($slug, 'open', '+1 hour', '+2 hours', '+3 hours');
+
+        $body = $this->dispatchDetail($slug)->getBody();
+
+        $this->assertStringContainsString('Hiện chưa có suất chiếu', $body);
+    }
+
+    public function testMovieDetailPageReturns404ForDraftMovie(): void
+    {
+        $slug = self::PREFIX . 'detail-draft';
+        $this->createMovie($slug, 'Phim Nháp Chi Tiết', 'draft', 100, null);
+        $this->createOpenShowtime($slug);
+
+        $this->assertSame(404, $this->dispatchDetail($slug)->getStatus());
+    }
+
+    public function testMovieDetailPageReturns404ForArchivedMovie(): void
+    {
+        $slug = self::PREFIX . 'detail-archived';
+        $this->createMovie($slug, 'Phim Lưu Trữ', 'archived', 100, null);
+        $this->createOpenShowtime($slug);
+
+        $this->assertSame(404, $this->dispatchDetail($slug)->getStatus());
+    }
+
+    public function testMovieDetailPageReturns404ForUnknownSlug(): void
+    {
+        $this->assertSame(404, $this->dispatchDetail(self::PREFIX . 'khong-ton-tai')->getStatus());
+    }
+
+    public function testMovieDetailPageReturns404ForMissingOrInvalidSlug(): void
+    {
+        foreach ([[], ['slug' => ''], ['slug' => ['mang']], ['slug' => 'Phim-Co-Hoa']] as $query) {
+            $response = $this->dispatch('GET', '/movies', $query);
+
+            $this->assertSame(
+                404,
+                $response->getStatus(),
+                'Slug thiếu/rỗng/dạng mảng/sai định dạng phải 404, không phải 500'
+            );
+        }
+    }
+
+    public function testHomePageLinksToMovieDetailForNowShowingMovie(): void
+    {
+        $slug = self::PREFIX . 'detail-link';
+        $this->createMovie($slug, 'Phim Có Link', 'published', 100, null);
+        $this->createOpenShowtime($slug);
+
+        $body = $this->homeBody();
+
+        $this->assertStringContainsString(
+            'href="/movies?slug=' . htmlspecialchars(rawurlencode($slug), ENT_QUOTES, 'UTF-8') . '"',
+            $body
+        );
+    }
+
+    public function testGetMovieDetailDoesNotQuerySessionNorEmitCookie(): void
+    {
+        $slug = self::PREFIX . 'detail-nosession';
+        $this->createMovie($slug, 'Phim Public Chi Tiết', 'published', 100, null);
+        $this->createOpenShowtime($slug);
+
+        $sessionsBefore = $this->countSessions();
+        $this->pdo->sessionQueryCount = 0;
+
+        // Gửi KÈM cookie: nếu `/movies` bị lỡ đưa vào `$identityPaths`, hook sẽ
+        // load session và query `user_sessions` ⇒ test này bắt được. Không có
+        // cookie thì `getSessionSecret()` trả null TRƯỚC khi query ⇒ assertion
+        // 0 query luôn đúng ⇒ không chứng minh được gì.
+        $response = $this->dispatchDetail($slug, ['cinema_session' => self::PREFIX . 'khong-ton-tai']);
+
+        $this->assertSame(200, $response->getStatus());
+        $this->assertSame(
+            0,
+            $this->pdo->sessionQueryCount,
+            'GET /movies KHÔNG được query bảng user_sessions (public, không load session)'
+        );
+        $this->assertArrayNotHasKey(
+            'Set-Cookie',
+            $response->getHeaders(),
+            'GET /movies KHÔNG được set cookie session'
+        );
+        $this->assertSame(
+            $sessionsBefore,
+            $this->countSessions(),
+            'GET /movies KHÔNG được tạo row session mới'
+        );
+    }
+
+    // ==============================================================
     // Luồng GET / không phát sinh session/cookie
     // ==============================================================
 
@@ -138,7 +268,9 @@ final class HomeControllerIntegrationTest extends TestCase
         $sessionsBefore = $this->countSessions();
         $this->pdo->sessionQueryCount = 0;
 
-        $response = $this->dispatchHome();
+        // Gửi KÈM cookie — lý do giống test chi tiết: không có cookie thì
+        // assertion "0 query user_sessions" luôn đúng và không chứng minh gì.
+        $response = $this->dispatchHome(['cinema_session' => self::PREFIX . 'khong-ton-tai']);
 
         $this->assertSame(200, $response->getStatus());
         $this->assertStringContainsString('Phim Public', $response->getBody());
@@ -173,20 +305,26 @@ final class HomeControllerIntegrationTest extends TestCase
     // Helper
     // ==============================================================
 
-    private function homeBody(): string
+    private function homeBody(array $cookies = []): string
     {
-        $response = $this->dispatchHome();
+        $response = $this->dispatchHome($cookies);
         $this->assertSame(200, $response->getStatus());
         return $response->getBody();
     }
 
-    private function dispatchHome(): Response
+    private function dispatchHome(array $cookies = []): Response
     {
-        return $this->dispatch('GET', '/');
+        return $this->dispatch('GET', '/', [], $cookies);
+    }
+
+    /** Dispatch `GET /movies?slug=...` qua Router + `routes/web.php` thật. */
+    private function dispatchDetail(string $slug, array $cookies = []): Response
+    {
+        return $this->dispatch('GET', '/movies', ['slug' => $slug], $cookies);
     }
 
     /** Dispatch qua Router thật + `routes/web.php` thật. */
-    private function dispatch(string $method, string $path): Response
+    private function dispatch(string $method, string $path, array $query = [], array $cookies = []): Response
     {
         $context = new AppContext(
             [
@@ -215,7 +353,7 @@ final class HomeControllerIntegrationTest extends TestCase
         $register = require dirname(__DIR__, 3) . '/routes/web.php';
         $register($router, $context);
 
-        $result = $router->dispatch(Request::forTest($method, $path));
+        $result = $router->dispatch(Request::forTest($method, $path, $query, [], [], $cookies));
 
         return $result instanceof Response
             ? $context->attachSessionCookie($result)
@@ -293,6 +431,54 @@ final class HomeControllerIntegrationTest extends TestCase
         );
         $stmt->execute([$movieId, $this->roomId, $movieSlug]);
         return (int) $this->pdo->lastInsertId();
+    }
+
+    /**
+     * Suất chiếu với cửa sổ bán tương đối so với "bây giờ" của DB
+     * (ví dụ '+1 hour'), dùng khi cần suất chưa mở bán hoặc đã đóng bán.
+     */
+    private function createCustomShowtime(
+        string $movieSlug,
+        string $status,
+        string $salesOpenOffset,
+        string $salesCloseOffset,
+        string $startsOffset
+    ): int {
+        $movieId = (int) $this->pdo->query(
+            'SELECT id FROM movies WHERE slug = ' . $this->pdo->quote($movieSlug)
+        )->fetchColumn();
+        $this->assertGreaterThan(0, $movieId, "Không tìm thấy phim fixture {$movieSlug}");
+
+        // Mốc thời gian tính sẵn ở PHP theo đồng hồ DB rồi bind tham số:
+        // nội suy chuỗi vào `INTERVAL` sẽ sinh SQL sai khi offset có dấu `+`
+        // (`INTERVAL +3 hours` không hợp lệ).
+        $now = new DateTimeImmutable('now', new DateTimeZone('UTC'));
+        $startsAt = $now->modify($startsOffset);
+        $endsAt = $startsAt->modify('+2 hours');
+
+        $stmt = $this->pdo->prepare(
+            'INSERT INTO showtimes (movie_id, room_id, starts_at, ends_at, occupied_until,
+                                    sales_open_at, sales_close_at, movie_title_snapshot,
+                                    duration_minutes_snapshot, status, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, 100, ?, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))'
+        );
+        $stmt->execute([
+            $movieId,
+            $this->roomId,
+            $this->sqlDate($startsAt),
+            $this->sqlDate($endsAt),
+            $this->sqlDate($endsAt->modify('+30 minutes')),
+            $this->sqlDate($now->modify($salesOpenOffset)),
+            $this->sqlDate($now->modify($salesCloseOffset)),
+            $movieSlug,
+            $status,
+        ]);
+        return (int) $this->pdo->lastInsertId();
+    }
+
+    private function sqlDate(DateTimeImmutable $moment): string
+    {
+        return $moment->format('Y-m-d H:i:s.u');
     }
 }
 
