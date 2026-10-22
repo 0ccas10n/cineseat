@@ -245,7 +245,7 @@ final class ShowtimeSeatsIntegrationTest extends TestCase
         $payload = json_decode($response->getBody(), true);
 
         $this->assertSame(
-            ['seat_id', 'code', 'row_label', 'col_index', 'seat_type', 'price_vnd', 'status', 'status_label', 'selectable'],
+            ['seat_id', 'code', 'row_label', 'col_index', 'row_index', 'seat_type', 'price_vnd', 'status', 'status_label', 'selectable'],
             array_keys($payload['seats'][0])
         );
         $body = $response->getBody();
@@ -281,6 +281,86 @@ final class ShowtimeSeatsIntegrationTest extends TestCase
 
         $this->assertFalse($payload['seats'][0]['selectable']);
         $this->assertSame('held', $payload['seats'][0]['status']);
+    }
+
+    // ==============================================================
+    // row_index_snapshot trên MySQL thật
+    // ==============================================================
+
+    public function testSnapshotRowIndexOrdersRowsAgainstLabelOrderOnRealMysql(): void
+    {
+        $showtimeId = $this->createBookableShowtime();
+        // Nhãn tự nhiên ra A, B, C — nhưng vị trí vật lý NGƯỢC lại (C, B, A).
+        // Nếu consumer đọc sai kiểu (chuỗi thay vì int) hoặc bỏ qua CHECK
+        // domain, ca này sẽ ra sai thứ tự.
+        $this->createSeat($showtimeId, 'A1', 'A', 1, 'Standard', 75000, 'available', rowIndex: 3);
+        $this->createSeat($showtimeId, 'B1', 'B', 1, 'Standard', 75000, 'available', rowIndex: 2);
+        $this->createSeat($showtimeId, 'C1', 'C', 1, 'Standard', 75000, 'available', rowIndex: 1);
+
+        $payload = json_decode(
+            $this->dispatch('GET', '/api/showtime-seats', ['showtime_id' => (string) $showtimeId])->getBody(),
+            true
+        );
+
+        $this->assertSame(['C', 'B', 'A'], array_column($payload['seats'], 'row_label'));
+        $this->assertSame([1, 2, 3], array_column($payload['seats'], 'row_index'));
+    }
+
+    public function testLegacySeatWithNullRowIndexKeepsNullInJsonPayload(): void
+    {
+        $showtimeId = $this->createBookableShowtime();
+        // Inventory CŨ: không có snapshot. Payload phải trả `null` thật (JSON
+        // null), KHÔNG phải -1/0/"" — client cần phân biệt "chưa có snapshot".
+        $this->createSeat($showtimeId, 'A1', 'A', 1, 'Standard', 75000, 'available');
+
+        $body = $this->dispatch('GET', '/api/showtime-seats', ['showtime_id' => (string) $showtimeId])->getBody();
+        $payload = json_decode($body, true);
+
+        $this->assertArrayHasKey('row_index', $payload['seats'][0]);
+        $this->assertNull($payload['seats'][0]['row_index']);
+        $this->assertStringContainsString('"row_index":null', $body, 'JSON phải mang null, không phải 0/-1');
+        // Hành vi cũ: sắp theo nhãn.
+        $this->assertSame(['A'], array_column($payload['seats'], 'row_label'));
+    }
+
+    public function testMixedNullAndNonNullSnapshotFallsBackOnRealMysql(): void
+    {
+        $showtimeId = $this->createBookableShowtime();
+        // Một ghế có snapshot, một ghế không ⇒ CẢ suất fallback về nhãn.
+        $this->createSeat($showtimeId, 'A1', 'A', 1, 'Standard', 75000, 'available', rowIndex: 1);
+        $this->createSeat($showtimeId, 'B1', 'B', 1, 'Standard', 75000, 'available', rowIndex: 9);
+
+        $payload = json_decode(
+            $this->dispatch('GET', '/api/showtime-seats', ['showtime_id' => (string) $showtimeId])->getBody(),
+            true
+        );
+
+        $this->assertSame(['A', 'B'], array_column($payload['seats'], 'row_label'), 'Phải theo nhãn, không nhảy B lên trên');
+    }
+
+    public function testMysqlRejectsZeroRowIndexSnapshot(): void
+    {
+        $showtimeId = $this->createBookableShowtime();
+        $this->createSeat($showtimeId, 'A1', 'A', 1, 'Standard', 75000, 'available');
+
+        // CHECK phải chặn 0 ở TẦNG DB, không chỉ ở consumer.
+        $this->expectException(\PDOException::class);
+        $this->pdo->exec(
+            'UPDATE showtime_seats SET row_index_snapshot = 0 WHERE showtime_id = '
+            . (int) $showtimeId
+        );
+    }
+
+    public function testMysqlRejectsNegativeRowIndexSnapshot(): void
+    {
+        $showtimeId = $this->createBookableShowtime();
+        $this->createSeat($showtimeId, 'A1', 'A', 1, 'Standard', 75000, 'available');
+
+        $this->expectException(\PDOException::class);
+        $this->pdo->exec(
+            'UPDATE showtime_seats SET row_index_snapshot = -1 WHERE showtime_id = '
+            . (int) $showtimeId
+        );
     }
 
     // ==============================================================
@@ -498,7 +578,8 @@ final class ShowtimeSeatsIntegrationTest extends TestCase
         string $status,
         ?int $holdId = null,
         ?int $bookingId = null,
-        ?string $expiresAt = null
+        ?string $expiresAt = null,
+        ?int $rowIndex = null
     ): int {
         $seatId = $this->createPhysicalSeat($code, $rowLabel, $colIndex, $seatTypeLabel);
         $seatTypeCode = $this->seatTypeCode($seatTypeLabel);
@@ -535,11 +616,14 @@ final class ShowtimeSeatsIntegrationTest extends TestCase
         $stmt = $this->pdo->prepare(
             'INSERT INTO showtime_seats (showtime_id, seat_id, room_id, seat_type_id,
                     seat_code_snapshot, row_label_snapshot, col_index_snapshot,
-                    seat_type_snapshot, price_vnd, status, hold_id, booking_id,
+                    row_index_snapshot, seat_type_snapshot, price_vnd, status, hold_id, booking_id,
                     expires_at, version, created_at, updated_at)
              VALUES (?, ?, ?, (SELECT id FROM seat_types WHERE code = ? LIMIT 1),
-                     ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))'
+                     ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))'
         );
+        // Mặc định NULL = suất cũ không có snapshot vị trí (hành vi cũ). Ca nào
+        // truyền `$rowIndex` thì mô phỏng inventory ĐÃ publish sau migration
+        // 2026_10_23_006, nên snapshot có giá trị thật.
         $stmt->execute([
             $showtimeId,
             $seatId,
@@ -548,6 +632,7 @@ final class ShowtimeSeatsIntegrationTest extends TestCase
             $code,
             $rowLabel,
             $colIndex,
+            $rowIndex,
             // `seat_type_snapshot` là chuỗi hiển thị tự do, khác `seat_types.code`.
             $seatTypeLabel,
             $price,
