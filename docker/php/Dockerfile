@@ -20,12 +20,23 @@ FROM php:8.4.13-apache
 # download dist: extension `zip`, lệnh `unzip` hoặc `git` để clone source).
 # Thêm libssl-dev (build dep cho pdo_mysql), libzip-dev (build dep cho ext-zip),
 # unzip và git để có 3 đường dự phòng độc lập.
+#
+# `default-mysql-client` — client SQL cho `bin/migrate.php`. Debian 13 (trixie)
+# KHÔNG có gói `mysql-client` của Oracle; `default-mysql-client` (1.1.1) là
+# metapackage trỏ tới **MariaDB client**. Executable `/usr/bin/mysql` là symlink
+# → `/usr/bin/mariadb` (gói `mariadb-client-compat` 11.8.6-0+deb13u1),
+# `mysql --version` = "mysql from 11.8.6-MariaDB, client 15.2 for
+# debian-linux-gnu (x86_64) using EditLine wrapper".
+# Nói rõ để không ai gọi nhầm đây là Oracle MySQL client: nó nói chung với
+# MySQL/MariaDB server qua giao thức client-server, đủ cho chạy file SQL và
+# hiểu directive `DELIMITER` (điều PDO::exec() không hiểu).
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         libssl-dev \
         libzip-dev \
         unzip \
         git \
+        default-mysql-client \
     && docker-php-ext-install pdo_mysql zip \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/*

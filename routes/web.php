@@ -11,6 +11,7 @@ use App\Core\Response;
 use App\Core\Router;
 use App\Core\View;
 use App\Models\HealthModel;
+use App\Models\Movie;
 
 /**
  * routes/web.php — khai báo route cho web.
@@ -32,7 +33,10 @@ return static function (Router $router, AppContext $context): void {
 $view = new View();
 $database = $context->database();
 
-    $homeControllerFactory = static fn(): HomeController => new HomeController($view);
+    $homeControllerFactory = static fn(): HomeController => new HomeController(
+        $view,
+        new Movie($database)
+    );
     $healthControllerFactory = static fn(): HealthController => new HealthController(
         $view,
         new HealthModel($database)
@@ -96,7 +100,7 @@ $database = $context->database();
         return null;
     });
 
-    $router->get('/', static fn(Request $request): string => $homeControllerFactory()->index($request));
+    $router->get('/', static fn(Request $request): Response => $homeControllerFactory()->index($request));
 
     // GET /health: Router → HealthController → HealthModel → View.
     // Model thực hiện SELECT NOW(); controller và view không truy vấn DB.

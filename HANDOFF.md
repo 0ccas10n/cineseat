@@ -6,7 +6,136 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 
 ## Công việc hiện tại (snapshot)
 
-**Phiên đang thực hiện:** Phiên 20 — khép manifest + chuẩn bị index để review 1 commit gộp Identity (chưa commit).
+**Phiên đang thực hiện:** Phiên 27 — **chốt batch Movie + Task 4.1 + migrator/client executor thành MỘT commit local duy nhất** (không push). Batch gồm phiên 21 (Model `Movie`), 22 (Task 4.1 trang chủ), 25 (executor client SQL), 26 (migrate dev + kiểm chứng trang chủ), 27 (3 finding migrator + sửa thông báo partial-stdin). **KHÔNG** seed, **KHÔNG** mở Task 4.2. **Trạng thái task:** **4.1 ✅**; **3.1.5 ⬜**; **3.4.4 🟡 (1/25 Model)**, **3.4.5 ⬜**; đường `down` qua client **chưa** nghiệm thu runtime.
+
+**Phiên 27 — sửa 3 finding migrator + chốt commit local (đã xong):**
+- **Thông báo partial-stdin (đính chính trước commit):** `pumpProcess()` không còn khẳng định *"migration was not applied"* và không nói `$written` là số byte client đã đọc. Thông báo mới nói đúng 4 điều: **chưa ghi đủ SQL vào stdin của client**; **một phần SQL/DDL có thể đã thực thi** (MySQL DDL implicit commit); **không ghi metadata cho version đang thất bại**; **dừng, cần kiểm tra trạng thái DB trước khi thử lại**. `$written` được mô tả là số byte **đã ghi vào stdin**. Test `testClientReadingOnlyPartOfStdinThenExitingZeroIsAFailure` cập nhật theo: assert 4 ý trên + assert **KHÔNG** chứa `was not applied` / `read only`. Test khác của cùng nhóm **không** assert thông báo này ⇒ không ca nào khác bị đụng.
+- **Guard `file_get_contents()` (đã có sẵn, không cần vá thêm):** callback apply trong `runUp()` chặn `false` **trước** khi gọi client — `if ($sql === false) { fail("Cannot read {$upPath}.", 14); }` (`bin/migrate.php`), tương tự `runDown()`; không có cast `false`/`null` thành SQL rỗng ở đâu. Preflight `assertUpFilesReadable()` chặn sớm hơn (trước mọi DDL).
+- **Xác nhận từ code trước khi sửa:** (1) `runDown()` **không** có preflight ⇒ thiếu client chỉ lộ giữa lúc rollback (exit 13), không phải exit 12 trước đó. (2) `discoverMigrations()` cho `up => null` khi version chỉ có `.down.sql`, `selectPendingMigrations()` **không** lọc trường hợp này ⇒ callback apply gửi SQL rỗng, client exit 0, **ghi metadata cho version chưa chạy DDL**. (3) `pumpProcess()` không so `$written < $total` trước `proc_close()`.
+- **Sửa:** `runDown()` gọi `assertClientReady(..., 'down')` **sau** nhánh no-op và **trước** vòng rollback (cấm `down` trên dev + `--to` không đổi). `assertUpFilesReadable()` mới trong `bin/lib/migrate_safety.php`, gọi trong `executeUp()` ngay sau `assertClientReady()` và trước `$ensureMetadata()` ⇒ exit 14 trước mọi DDL; chỉ xét version **pending của lượt đó**. Callback apply có thêm lưới an toàn `$upPath === null || !is_readable($upPath)`. `pumpProcess()` ném `SqlClientFailed` khi `$written < $total && $exit === 0`; khi exit ≠ 0 vẫn trả exit + stderr như cũ (không nuốt chẩn đoán SQL). Cleanup option file và việc tiêu thụ stdout/stderr **giữ nguyên**.
+- **Test (thực tế, container `app`, không kết nối DB):** targeted `vendor/bin/phpunit --no-coverage tests/Unit/Bin/MigrateGuardTest.php` → **`OK (63 tests, 158 assertions)`** exit 0 (lần chạy lại sau khi sửa thông báo partial-stdin — 155 → 158 assertion vì assert thêm 3 ý + assert 2 câu không được có). **Red→green thật:** tắt guard `pumpProcess` ⇒ `testClientReadingOnlyPartOfStdinThenExitingZeroIsAFailure` FAIL (exit 1); tắt `assertUpFilesReadable()` ⇒ 2 ca up-file FAIL/ERROR (exit 2); bật lại ⇒ OK. Full suite `CINEMA_APP_ENV=test CINEMA_DB_NAME=cinema_booking_test vendor/bin/phpunit` → **`Tests: 502, Assertions: 2648, Skipped: 2`**, "OK, but some tests were skipped!", exit **0** (baseline phiên 26: 493 → **+9 test**; 2 skip có sẵn, KHÔNG tính là pass; **KHÔNG** chạy lại ở phiên 27, **KHÔNG** ép assertion count). `php -l` 3 file → OK.
+- **Không mở rộng (đúng giới hạn đã chốt):** không parser SQL, không cơ chế phục hồi DDL; `--sql-client` là executable **do người vận hành tin cậy chọn** (không kiểm chữ ký/allowlist) — đã ghi rõ giới hạn vào `README.md` + docblock `bin/migrate.php`/`migrate_safety.php`/`sql_client.php`; preflight chỉ xác nhận client **chạy được**, KHÔNG dùng chuỗi `--version` làm bằng chứng. **Không** phát hiện credential leak nào trên đường client hợp lệ (mật khẩu chỉ nằm trong option file 0600 ngoài repo, xoá trong `finally`).
+- **Ràng buộc đã tôn trọng:** KHÔNG chạy up/down nghiệm thu trên DB thật, KHÔNG seed/repair/audit/HTTP, KHÔNG đụng `cinema_booking` (dev) lẫn `cinema_booking_test` ngoài full suite đã có; giữ nguyên `.env`, 5 file migration, seed, **6 file untracked cũ**, phần trang chủ. Batch commit chỉ gồm **15 file** (manifest: `HANDOFF.md`, `TASKS.md`, `README.md`, `app/Controllers/HomeController.php`, `app/Views/home/index.php`, `app/Models/Movie.php`, `routes/web.php`, `bin/migrate.php`, `bin/lib/migrate_safety.php`, `bin/lib/sql_client.php`, `docker/php/Dockerfile`, `tests/Unit/Controllers/HomeControllerTest.php`, `tests/Integration/Home/HomeControllerIntegrationTest.php`, `tests/Integration/Models/MovieModelTest.php`, `tests/Unit/Bin/MigrateGuardTest.php`) — 6 file untracked cũ (`docs/plans/*.md` × 3, `scripts/audit_auth_rate_limits_schema.php`, `scripts/create_phase2.php`, `scripts/repair_auth_rate_limits_schema.php`) **KHÔNG** stage. Commit bình thường, **không** bypass hook, **không** push.
+- **Rủi ro còn lại (cần người dùng biết):** (1) `down` mới chỉ có **preflight**, đường `down` qua client trên DB không phải dev **vẫn chưa** nghiệm thu thực tế (giữ nguyên từ phiên 25); (2) partial-stdin chỉ bắt được khi client **exit 0** — nếu client đọc thiếu rồi exit ≠ 0 thì vẫn báo lỗi như trước (đúng, không nuốt chẩn đoán); (3) `assertUpFilesReadable()` kiểm `is_readable()` tại thời điểm preflight, file hỏng **giữa** preflight và apply chỉ bị lưới an toàn trong callback chặn (theo từng version, DDL version trước đó đã chạy); (4) assertion-count full suite vẫn **không ổn định** giữa các lần chạy (2648 vs 2652 ở 2 lần liên tiếp cùng code) — hiện tượng đã ghi từ phiên 19, nguyên nhân chưa xác định.
+
+**Phiên 26 — migrate dev + kiểm chứng Apache (đã xong; Task 4.1 đóng ✅):**
+- **Dọn credential:** `%TEMP%\cinema_verify_pw.txt` **không còn tồn tại** (kiểm tra `Test-Path` = `False`, `Get-ChildItem -Filter "cinema_verify*"` = rỗng) ⇒ **không có gì để xoá**. KHÔNG đọc/in nội dung, KHÔNG tạo bản sao. DB `cinema_booking_migration_verify` + user `cinema_verify` **được giữ lại** (không drop/revoke/reset).
+- **Hồi quy (1 lần, cấu hình test hiện có, guard `cinema_booking_test`):** `docker compose exec -T -e CINEMA_APP_ENV=test -e CINEMA_DB_NAME=cinema_booking_test app vendor/bin/phpunit` → **`Tests: 493, Assertions: 2634, Skipped: 2`**, "OK, but some tests were skipped!", exit **0**. (Baseline phiên 22: 439/2527/2 → **+54 test** do phiên 23–25 thêm guard test; 2 skip là skip có sẵn, **KHÔNG** tính là pass.) **PASS** ⇒ không chẩn đoán, không chạy lại.
+- **Tiền kiện trước DDL (đọc-only, đã xác nhận):** env trong container `app` = `CINEMA_APP_ENV=development` (**tường minh**), `CINEMA_DB_NAME=cinema_booking`, `CINEMA_DB_USER=cinema_app`; target config `config/database.php` đọc từ env ⇒ `cinema_booking`; connection thật `SELECT DATABASE()` = `cinema_booking` (guard `assertConnectedToTarget()` trong migrator chạy trước mọi DDL). **Dev vẫn 0 bảng** (`information_schema.tables` count = **0**, `routines` = 0) ⇒ **khớp mốc đã chốt**, không dừng. Client `mysql` có trong container `app` (`/usr/bin/mysql` → MariaDB 11.8.6). Grant của `cinema_app` trên `cinema_booking` = `ALL PRIVILEGES` ⇒ **không** cần chạy bằng root.
+- **Migrate dev:** `docker compose exec -T app php bin/migrate.php up --allow-dev-db` → **`[up] applied` × 5** (001→005) + `[up] done. applied 5 migration(s).`, exit **0**. Dùng đúng **5 migration hiện tại**, **KHÔNG** sửa file/checksum, **KHÔNG** chạy bằng root. Guard + preflight executor giữ nguyên (chạy qua đường đã nghiệm thu ở phiên 25).
+- **Kiểm chứng read-only sau migrate (toàn bộ PASS):**
+  - **30 bảng** (`information_schema.tables` count = 30).
+  - **5 version** trong `schema_migrations`, checksum **khớp byte-for-byte** với `sha256sum` từng file: `e52632…` / `48fc78…` / `ce1cbc…` / `ba65ca…` / `d80b2b…`.
+  - `auth_rate_limits`: `PRIMARY KEY (id)`; `UNIQUE KEY uq_auth_rate_limits_window (action, scope, scope_key, window_start)` (đúng thứ tự 4 cột, `SEQ_IN_INDEX` 1–4); `KEY idx_auth_rate_limits_window_start (window_start)`.
+  - **Procedure tạm của 005 không còn**: `information_schema.routines` count = **0**.
+  - `php bin/migrate.php status --allow-dev-db` → **5 applied**, exit **0**, **không** báo MISMATCH.
+- **Kiểm chứng Apache (`http://localhost:8080`):**
+  - `GET /` → **200**, `Content-Type: text/html; charset=UTF-8`, body render đúng trạng thái rỗng *"Hiện chưa có phim nào đang chiếu. Vui lòng quay lại sau."* (đúng kết quả của lượt này — **không** seed).
+  - `GET /health` → **200**, badge "OK" + `SELECT NOW()` = `2026-10-22 07:07:56`.
+  - **Cả hai KHÔNG có header `Set-Cookie`** (đã dump toàn bộ response header).
+  - Log Apache (symlink sang stdout/stderr của container `app`): baseline **9 dòng** (toàn bộ là startup noise `AH00558`/`AH00163`/`AH00094` từ lúc container khởi động, **không** phải lỗi 503) → sau 3 request: **12 dòng**, 3 dòng mới **đều là access log 200**, **KHÔNG có dòng error mới**. 503 lịch sử ở phiên 22 **KHÔNG** được tính là lỗi hiện tại.
+- **Ràng buộc đã tôn trọng:** KHÔNG seed, KHÔNG tạo phim/suất chiếu/user, KHÔNG gọi `GET /login`; giữ nguyên `.env`, 5 file migration, seed, **6 file untracked cũ**; **KHÔNG** stage/commit/push; **KHÔNG** mở Task 4.2; **KHÔNG** đóng 3.4.4/3.4.5 (vẫn 1/25 Model) hay các phần Identity + quyền nền (role middleware, `/account`, `/admin`).
+- **Rủi ro còn lại (cần người dùng biết):** (1) trang chủ **rỗng** vì chưa seed — cần seed để thấy card phim thật (thuộc lượt sau, KHÔNG gộp ở đây); (2) `down` trên DB dev **vẫn bị chặn** (đúng thiết kế) ⇒ rollback dev DB phải qua đường khác đã duyệt; (3) DB `cinema_booking_migration_verify` + user `cinema_verify` **vẫn còn** — cần người dùng duyệt mới dọn; (4) assertion-count full suite vẫn **không ổn định** giữa các lần chạy (hiện tượng đã ghi ở phiên 19/20/21) — **nguyên nhân chưa xác định**, KHÔNG sửa test để ép khớp.
+
+**Phiên 25 — executor client SQL + nghiệm thu DB cô lập (đã xong, chờ review; KHÔNG migrate dev):**
+- **Hướng đã chốt:** cài client SQL **trong container `app`** và để migrator gọi trực tiếp. **KHÔNG** dùng Docker socket/CLI trong app.
+- **Dependency (chỉ build/recreate riêng service `app` — image `db`, container `db` và volume `cinema_booking_mysql_data` GIỮ NGUYÊN):** `docker/php/Dockerfile` cài thêm gói **`default-mysql-client`** (Debian 13 trixie). Gói này là metapackage trỏ tới **MariaDB client**, **KHÔNG phải** Oracle MySQL client: executable `/usr/bin/mysql` là symlink → `/usr/bin/mariadb` (gói `mariadb-client-compat` 11.8.6-0+deb13u1), `mysql --version` = `mysql from 11.8.6-MariaDB, client 15.2 for debian-linux-gnu (x86_64) using EditLine wrapper`.
+- **Executor (`bin/lib/sql_client.php` — MỚI):**
+  - MỌI file `.up.sql`/`.down.sql` (kể cả 001–004) chạy qua client — **bỏ** đường `PDO::exec(cả khối)`. Nội dung đi **NGUYÊN VĂN qua stdin**: không sửa migration, không parser/split SQL, không đổi checksum.
+  - Client chạy `--batch`, **không** `--force` ⇒ SQL lỗi thì dừng tại câu đó, câu sau không chạy.
+  - **Metadata chỉ ghi sau khi client exit 0.** Lỗi khởi chạy / ghi stdin / process thất bại ⇒ **chặn** ghi metadata và **chặn** migration tiếp theo.
+  - `proc_open` với **argv dạng array** (không ghép shell command); stdout/stderr bơm bằng `stream_select` để không treo pipe.
+  - **Mật khẩu không nằm trong argv/log:** option file tạm trong `sys_get_temp_dir()` (ngoài repo/public), quyền **0600** (umask lúc ghi), escape đúng định dạng MySQL option file, **cleanup trong `finally`** kể cả khi lỗi. Client dùng **đúng** server/DB/user/password đã được guard xác nhận.
+  - `skip-ssl` trong option file để **khớp** app: PDO hiện **không** dùng TLS (`SHOW STATUS LIKE 'Ssl_cipher'` → rỗng), còn MySQL 8.4 trong compose có chứng thư tự ký (client bật TLS mặc định sẽ fail `TLS/SSL error: self-signed certificate in certificate chain`).
+- **Guard/preflight GIỮ NGUYÊN:** env `development` tường minh + cờ `--allow-dev-db` + kiểm tra connection thật (`SELECT DATABASE()`) + cấm `down` trên dev; `status` chỉ đọc. Preflight đổi từ "từ chối file chứa `DELIMITER`" sang **kiểm tra executor sẵn sàng** (`assertClientReady()`): thiếu client ⇒ exit 12, **trước** tạo bảng metadata và **trước** apply version đầu tiên. Thông báo cũ khuyên *"rewrite migration"* đã **bỏ** (tránh hướng dẫn sửa file đã apply). `assertSqlExecutable()` (không còn caller) đã **xoá**.
+- **Test (thực tế, container `app`):** `tests/Unit/Bin/MigrateGuardTest.php` → **`OK (54 tests, 125 assertions)`** exit 0; **full unit** → **`OK (224 tests, 516 assertions)`** exit 0. Ca mới: thiếu client ⇒ **không DDL/không tạo bảng metadata**; client lỗi ⇒ **không ghi metadata + không chạy version sau**; option file **quyền 0600**; **cleanup khi lỗi** (không sót `cinema_migrate_*.cnf`); SQL đi stdin **byte-for-byte** y hệt file (đối chiếu file 005 thật); `redactSecrets()` che mật khẩu trong output client. `php -l` 4 file → OK.
+- **Nghiệm thu thật — DB MỚI `cinema_booking_migration_verify`** (đã kiểm tra **không tồn tại** trước khi tạo; user `cinema_verify` chỉ có grant **DB-scoped**: `GRANT USAGE ON *.*` + grant trên `cinema_booking_migration_verify.*`, **không** quyền global):
+  - `up` với cấu hình override **tường minh** (`-e CINEMA_DB_NAME=... CINEMA_DB_USER=... CINEMA_DB_PASSWORD=...`), **KHÔNG** sửa `.env` ⇒ **applied 5/5**, exit 0.
+  - **30 bảng**; **5 version**; **checksum khớp byte-for-byte** với `sha256sum` từng file (`e52632…` / `48fc78…` / `ce1cbc…` / `ba65ca…` / `d80b2b…`).
+  - `auth_rate_limits` đúng migration: cột `action/scope/scope_key/window_start/count/created_at/updated_at`, `PRIMARY KEY (id)`, `UNIQUE KEY uq_auth_rate_limits_window (action, scope, scope_key, window_start)`, `KEY idx_auth_rate_limits_window_start (window_start)`, InnoDB/utf8mb4/utf8mb4_0900_ai_ci. Comment UTF-8 đọc đúng (`UTC, đầu window`).
+  - **Procedure tạm của 005 đã bị drop** → `information_schema.routines` count = **0**.
+  - `status` lần 2 ⇒ 5 applied; **`up` lần 2 ⇒ no-op** (`applied 0 migration(s)`), exit 0.
+  - **Client bắt lỗi SQL:** fixture riêng (ngoài thư mục `database/migrations`) trên DB kiểm chứng ⇒ **câu hợp lệ TRƯỚC câu lỗi đã chạy**, **câu hợp lệ SAU câu lỗi KHÔNG chạy** (`rows_after_error` = 0), client exit=1, lỗi 1064 tại đúng dòng 11, **không sót** credential file tạm.
+  - **KHÔNG** tự drop/reset/repair DB khi lỗi. **KHÔNG** chạy integration/full suite dùng DB test hiện tại, **KHÔNG** HTTP smoke, **KHÔNG** `GET /login`.
+- **Ràng buộc đã tôn trọng:** không sửa migration/seed/`.env`/code trang chủ; không đụng `cinema_booking` (dev) và `cinema_booking_test`; không stage/commit/push; Task 4.1 + **6 file untracked cũ** giữ nguyên; **0 file staged**.
+- **Rủi ro còn lại (cần người dùng biết):** (1) `down` hiện cũng chạy qua client ⇒ đường `down` trên DB **không** phải dev **chưa** được nghiệm thu thực tế; (2) `schema_migrations` vẫn ghi bằng PDO prepared statement (1 câu DML đơn lẻ) — không nằm trong phạm vi "chạy file SQL của migration"; (3) DB kiểm chứng `cinema_booking_migration_verify` **được giữ lại** (không xoá) — nếu muốn dọn thì cần bạn duyệt; (4) ~~mật khẩu user `cinema_verify` nằm ở file tạm ngoài repo (`%TEMP%\cinema_verify_pw.txt`) — cần xoá thủ công~~ **ĐÃ XOÁ Ở PHIÊN 26** (file không còn tồn tại).
+
+**Phiên 24 — siết 3 điểm + bằng chứng 005 (đã xong, chờ review; KHÔNG chạy trên DB dev):**
+- **Sửa 2 file / test 1 file:** `bin/lib/migrate_safety.php` (thêm `rawAppEnv()`, `detectMetadataState()`, `resolveAppliedVersions()`, `shouldEnsureMetadataTable()`, `selectPendingMigrations()`, `findUnsupportedMigrations()`, `executeUp()`, `containsDelimiterDirective()`), `bin/migrate.php` (dùng lib; `status`/`down` không tạo bảng metadata; `up` preflight trước mọi DDL), `tests/Unit/Bin/MigrateGuardTest.php` (28 → **46 ca / 102 assertion**).
+- **(A) Env:** `rawAppEnv()` đọc **thẳng** `getenv('CINEMA_APP_ENV')` — `false` (chưa khai báo) → `''`; **KHÔNG** fallback `'development'`. `--allow-dev-db` yêu cầu giá trị **đúng bằng** `development`; thiếu/rỗng/khoảng trắng thừa/sai → exit 3. Đường `cinema_booking_test` **không** đổi hành vi (env không khai báo vẫn chạy được).
+- **(B) `status` chỉ đọc:** bỏ `ensureMigrationsTable()` khỏi luồng `status`/`down`. Trạng thái bảng metadata đọc bằng `metadataTableExists()` (`SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name='schema_migrations'`) — **không DDL/DML**. Bảng chưa có ⇒ `resolveAppliedVersions()` trả `[]` ⇒ **mọi migration là `pending`, không tạo bảng**. Lỗi connection/quyền ⇒ **exit 11** kèm mã lỗi thật, **không** bị nuốt thành "chưa migrate".
+- **(C) Preflight `up`:** `executeUp()` tính danh sách version sẽ apply (bỏ qua version đã apply, tôn trọng `--to`) → kiểm tra **toàn bộ** bằng `assertSqlExecutable()` → **chỉ khi đạt** mới `CREATE TABLE schema_migrations` rồi apply tuần tự. Có file chứa `DELIMITER` (005) ở **cuối** danh sách ⇒ từ chối **toàn lượt** (exit 10): **0 DDL, 0 ghi metadata**. `--to` giới hạn phạm vi ⇒ preflight chỉ xét version trong lượt đó.
+- **Test (thực tế, container `app`):** `vendor/bin/phpunit --no-coverage tests/Unit/Bin/MigrateGuardTest.php` → **`OK (46 tests, 102 assertions)`**, exit 0. `php -l` 3 file → OK. `git diff --check` → exit 0. **KHÔNG** chạy integration/full suite, **KHÔNG** probe DB ở lượt này.
+- **Bằng chứng 005 (đọc file + kiểm tra executable, KHÔNG kết nối DB):** `docker/php/Dockerfile` (base `php:8.4.13-apache`, Debian Trixie) cài `libssl-dev libzip-dev unzip git` — **KHÔNG** có client `mysql`. Kiểm tra thực tế trong container: `app` → `ls /usr/bin/mysql*` không tồn tại, `type mysql` → `mysql: not found` (exit 127). Container `db` (image `mysql:8.4.11`) → **có** client chính thức: `/usr/bin/mysql` (`mysql Ver 8.4.11 for Linux on x86_64`), cùng `mysqladmin`, `mysqldump`, `mysqlsh`. Healthcheck của `db` cũng dùng `mysqladmin` ⇒ client chính thức **chỉ có trong container `db`**, không có trong container `app` (nơi chạy `bin/migrate.php`).
+- **Đề xuất (CHƯA triển khai, cần duyệt):** dùng `mysql` client chính thức **bên trong container `db`** để chạy nguyên file 005 — migrator (trong `app`) truyền **nội dung file** (không sửa file) vào client qua **pipe**, client tự xử lý `DELIMITER` native; chỉ khi client **exit 0** thì migrator mới ghi `schema_migrations`. Chi tiết + rủi ro trong báo cáo phiên này.
+- **Ràng buộc đã tôn trọng:** không sửa migration/`.env`/seed/code trang chủ; không DDL/DML; không tạo/drop/reset DB; không repair/audit/HTTP smoke; không stage/commit/push; Task 4.1 + **6 file untracked cũ** giữ nguyên; **0 file staged**.
+
+**Phiên 23 — patch + test (đã xong, chờ review, chưa chạy trên DB dev):**
+- **Sửa 2 file / thêm mới 2 file:**
+  - `bin/migrate.php` — cờ `--allow-dev-db`; guard tên DB + env chạy **trước khi mở connection**; guard `SELECT DATABASE()` đặt **trước** `ensureMigrationsTable()`; `resolveDbName()` cũ bị thay bằng call vào lib; `applyOne()` chặn file SQL có `DELIMITER` trước khi `exec`.
+  - `bin/lib/migrate_safety.php` (**mới**) — namespace `CinemaBooking\Migrate`: `assertDatabaseAllowed()`, `assertConnectedToTarget()`, `assertSqlExecutable()`, `MigrateRefused` + hằng `FORBIDDEN_DATABASES`, `DEV_DATABASE`, `DEV_ALLOWED_ENV`, `DEV_ALLOWED_COMMANDS`. Tách vì `bin/migrate.php` chạy tuần tự rồi `exit()` ⇒ không `require` được như thư viện.
+  - `tests/Unit/Bin/MigrateGuardTest.php` (**mới**) — 28 ca, không mở kết nối nào.
+  - `TASKS.md` — 3.1.1 ghi cờ dev + **thêm** mốc hiện hành **30 bảng** (giữ nguyên lịch sử 29).
+- **Hợp đồng guard (đã test):** mặc định `cinema_booking` vẫn exit 3; cờ chỉ mở khi (1) có cờ (2) `CINEMA_APP_ENV=development` (3) `SELECT DATABASE()` trên connection thật khớp config; `down` trên dev luôn bị chặn (chỉ `up`, `status`); DB hệ thống không bao giờ mở; `cinema_booking_test` không đổi hành vi. **Cố ý KHÔNG** thêm cơ chế "dirty schema" (thuộc 3.1.5, chưa duyệt).
+- **Runner vs migration 005 (đọc code, không probe DB):** `applyOne()` đưa **cả file** cho `$pdo->exec()`; `DELIMITER` là directive phía client `mysql`, PDO không hiểu ⇒ server coi là SQL. `exec()` trả row của câu cuối, **không** tiêu thụ kết quả từng câu ⇒ không thể chứng minh mọi statement đã chạy, **nhưng** `applyOne()` vẫn ghi `schema_migrations` ngay sau `exec()`. Bản vá nhỏ: `assertSqlExecutable()` **từ chối file chứa `DELIMITER` trước khi exec** (exit 10) — không parser SQL, không split theo `;`, không đổi checksum, không đánh dấu version bằng tay.
+- **Kết quả test (container `app`):** `--filter MigrateGuardTest` → `OK (28 tests, 62 assertions)` exit 0; **full unit** → `OK (198 tests, 453 assertions)` exit 0 (không regression); CLI thật với host cố ý sai (`127.0.0.1:1`): thiếu cờ / sai env / `down`+cờ / lệnh lạ / DB hệ thống+cờ → **đều exit 3**; `php -l` 3 file → OK.
+- **CHƯA chứng minh (cần DB cô lập, chưa tạo):** `up` trên DB thật có tạo đủ 30 bảng / `schema_migrations` 5 version / index `auth_rate_limits` đúng không; `GET /` trên Apache sau khi có schema. **Phương án nghiệm thu (cần duyệt riêng):** tạo DB rỗng ví dụ `cinema_booking_migtest` qua root (theo mẫu `scripts/db_test_prepare.php`) rồi chạy `up` trỏ DB đó — không đụng `cinema_booking` lẫn `cinema_booking_test`; hoặc dùng dev DB thật sau khi bạn duyệt.
+- **Kết luận CTAS** (bảng `auth_rate_limits` từng mất index): **vẫn là suy luận**, không có log DDL chứng minh.
+- **Ràng buộc đã tôn trọng:** `.env` không đổi; `FORBIDDEN_DATABASES` **vẫn chứa** `cinema_booking`; không sửa migration, không đổi checksum/`schema_migrations`; không seed/repair/audit thêm; không tạo DB; Task 4.1 + **6 file untracked cũ** giữ nguyên; **0 file staged**.
+
+**Phiên 22:** triển khai **Task 4.1** (trang chủ) — `HomeController` + view `home/index` + 2 bộ test. **Chưa commit.**
+- **Phạm vi phiên 22 (đã xong, chưa commit):**
+  - `app/Controllers/HomeController.php` — `index()` gọi `Movie::findNowShowing($asOf)` với **mốc UTC tạo MỘT LẦN cho request**; trả `Response` (trước là `string`). Lỗi DB → `error_log` + `Response 503` (tái dùng view `health/unavailable`), **KHÔNG** nuốt lỗi thành danh sách rỗng. Chuẩn hoá dòng phim qua `prepareMovie()` + `safePosterUrl()` (chỉ nhận path nội bộ `/...` hoặc `https://`; loại `javascript:`, `data:`, `//host`, ký tự điều khiển và **backslash**).
+  - `app/Views/home/index.php` — thay 3 card tĩnh bằng danh sách từ DB: card Bootstrap 5 (tên, poster, thời lượng, phân loại tuổi khi có), trạng thái rỗng ("Hiện chưa có phim nào đang chiếu"), placeholder "Không có poster". Mọi giá trị từ DB đều qua `$this->escape()`. **KHÔNG** hiển thị giá / còn ghế, **KHÔNG** link tới route chưa tồn tại.
+  - `routes/web.php` — `GET /` trả `Response`; factory truyền `new Movie($database)` (dùng chung connection của `AppContext`). **Route `GET /` giữ nguyên**, không thêm route mới.
+  - Test: `tests/Unit/Controllers/HomeControllerTest.php` (mở rộng từ 3 ca cũ lên 14 ca: render từ Model, trạng thái rỗng, escape HTML + escape trong attribute, poster thiếu/nguy hiểm/`https`/nội bộ/backslash, 503 khi DB chết, giữ 2 ca 404/405 cũ — dùng SQLite in-memory cô lập) + **thêm** `tests/Integration/Home/HomeControllerIntegrationTest.php` (5 ca, MySQL thật `cinema_booking_test`, đi qua `routes/web.php` thật: dữ liệu từ DB xuất hiện trong HTML, escape, draft bị loại, `GET /` **không** query `user_sessions` + **không** `Set-Cookie` + không tạo session mới, `GET /health` vẫn 200).
+- **Sửa sau review (skill `code-review`, sub-agent) + full suite:**
+  - **(a) Warning thật do view:** `app/Views/home/index.php` giả định `$movies` luôn tồn tại → `ViewTest::testRenderReturnsString` (render không truyền data) báo 3 PHP warning → **full suite exit 1** (`failOnWarning="true"` trong `phpunit.xml`). Đã sửa: `$movies = $movies ?? [];` ở đầu view.
+  - **(b) Bypass poster:** `safePosterUrl()` cho qua `/\evil.com/x.jpg` — trình duyệt quy `\` → `/` thành `//evil.com` (protocol-relative) → gọi ra ngoài. Đã loại **backslash** khỏi nguồn poster hợp lệ + thêm test `testIndexRejectsPosterPathWithBackslashBecauseBrowserNormalisesIt`.
+  - **(c) Chuẩn prepared statement trong test:** `createCinema()/createRoom()` của `MovieModelTest` + `HomeControllerIntegrationTest` chuyển từ `exec()` nội suy chuỗi → `prepare()`/`execute()` (AGENTS.md §3.1).
+  - **(d)** Thêm `@group integration` cho `HomeControllerIntegrationTest` (nhất quán với các file integration khác).
+- **Hợp đồng trang chủ (chốt):**
+  - `HomeController::index(Request): Response` — 1 thời điểm UTC/request → `Movie::findNowShowing($asOf)` → `prepareMovie()` → view. SQL **chỉ** nằm trong Model; view **không** query DB; không query riêng cho từng card (1 query / request).
+  - `GET /` vẫn **public**: không load/refresh session, không query `user_sessions`, không `Set-Cookie`. `/health` giữ nguyên hành vi.
+- **Verification thực tế (chạy trong container `app`, không đụng DB dev):**
+  - `docker compose exec -T app vendor/bin/phpunit --testsuite unit --filter "HomeControllerTest|ViewTest"` → `OK (19 tests, 64 assertions)`, exit 0.
+  - `docker compose exec -T app vendor/bin/phpunit --testsuite integration --filter "HomeControllerIntegrationTest|MovieModelTest"` → `OK (21 tests, 83 assertions)`, exit 0.
+  - Full suite `docker compose exec -T app vendor/bin/phpunit` → `Tests: 439, Assertions: 2527, Skipped: 2`, exit 0, **0 warning / 0 failure / 0 error** (baseline phiên 21: 423/2445/2 → **+16 test**: 14 ca unit `HomeControllerTest` mới + 5 ca integration `HomeControllerIntegrationTest`; 2 skip là skip có sẵn từ trước, không phải do phiên này). Lưu ý: lần chạy đầu của phiên 22 exit **1** vì 3 PHP warning (`Undefined variable $movies`) từ view → đã sửa (xem (a) ở trên); lần chạy này exit 0, không còn warning.
+  - Kiểm chứng không sót dữ liệu: `SELECT COUNT(*) ... LIKE 'hometest-%' / 'movietest-%'` trên `cinema_booking_test` → `movies=0, showtimes=0, cinemas=0, rooms=0`.
+  - `git diff --check` → exit 0. File mới là untracked nên `git diff --check` không soi tới — đã review cả file mới bằng mắt.
+- **Hiện trạng `http://localhost:8080` (Apache, dev) — BIẾT RÕ, CHƯA XÁC NHẬN ĐẠT:** `GET /` trả **503**, **KHÔNG** phải do code trang chủ sai mà vì **dev DB `cinema_booking` chưa có schema** (`SHOW TABLES` → **0 bảng**; `cinema_booking_test` có đủ 29 bảng). Log Apache: `[home] DB failure: SQLSTATE[42S02] … 1146 Table 'cinema_booking.movies' doesn't exist`. Trước Task 4.1, `GET /` là trang tĩnh nên 200 không cần DB; nay cần `movies`/`showtimes` → thiếu bảng → 503 theo đúng hợp đồng (không nuốt lỗi thành danh sách rỗng).
+  - **KHÔNG** tự migrate/khởi tạo DB dev, **KHÔNG** gỡ guard `FORBIDDEN_DATABASES` trong `bin/migrate.php`, **KHÔNG** đổi `.env` (app vẫn trỏ `cinema_booking`), **KHÔNG** chuyển app sang `cinema_booking_test` — quyết định của người dùng.
+  - Đã thử 1 lần (để gỡ mơ hồ) bằng **PHP built-in server** trong container trỏ `cinema_booking_test`: `200 OK`, render đúng 3 card (`Lốc Phương 2026` 120 phút, `Về Sau Cuộc Chiến` 110 phút, `Mật Vương Hầu` 95 phút), **không** `Set-Cookie`, `/health` = 200. Server đã tắt (đếm process = 0). **Đây KHÔNG phải** kiểm chứng Apache (`.htaccess` rewrite vẫn chưa kiểm chứng) và **KHÔNG** phải kiểm chứng dev DB.
+  - ⇒ **Task 4.1 KHÔNG được coi là đã xác nhận hoạt động trên Apache/dev.** Phần đã kiểm chứng chắc chắn: controller/render ở tầng `Router::dispatch()` (unit SQLite + integration MySQL qua `routes/web.php` thật).
+- **Giới hạn còn lại:** (1) trang chủ **chưa** được xác nhận trên Apache/`localhost:8080` vì dev DB chưa có schema (xem mục trên) — cần migrate dev DB bằng pipeline riêng khi nào bạn cho phép; (2) `starts_at > $asOf` ⇒ phim **đã bắt đầu chiếu** không hiện trên trang chủ (hợp đồng lọc của batch 1, giữ nguyên; cần user xác nhận nếu muốn đổi); (3) query **không có LIMIT** → số phim trả về không chặn trên; (4) `HomeController::renderUnavailable()` render `health/unavailable` (tái dùng thay vì tạo `errors/503.php`) — chấp nhận để tránh nhân bản; (5) 24 Model còn lại của 3.4.4 chưa có; 3.4.5 chưa đụng tới; (6) Task 4.2 chưa làm.
+- **Ràng buộc đã tôn trọng:** không sửa core/config/Identity/layout chung/migration/seed; không stage/commit/push; 6 file untracked đã chốt giữ nguyên.
+
+**Phiên 21 (trước đó):** triển khai **3.4.4 batch 1**: `app/Models/Movie.php` (`findNowShowing()`) + integration test MySQL, phục vụ **Task 4.1** (chưa triển khai trang chủ).
+- **Phạm vi phiên 21 (đã xong, chưa commit):**
+  - Thêm `app/Models/Movie.php` — kế thừa `App\Core\Model`, dùng `fetchAll()` có sẵn (prepared statement, không tự mở PDO). 1 method: `findNowShowing(\DateTimeImmutable $asOf): array`.
+  - Thêm `tests/Integration/Models/MovieModelTest.php` — 16 ca / 57 assertion, group `integration`, chạy trên `cinema_booking_test`.
+  - Sửa `TASKS.md` (3.4.4 → 🟡 batch 1; 4.1 ghi rõ phần còn lại) + `HANDOFF.md` (mục này).
+  - **Sửa sau review của sub-agent (phiên 21):** (a) `setUp` bọc DML trong `try/catch` → tự `rollBack()` khi fixture lỗi (PHPUnit **không** gọi `tearDown` khi `setUp` throw ⇒ transaction rò sang test sau); (b) `cinemas.code`/`rooms.code` có hậu tố ngẫu nhiên theo lần chạy → không đụng `uq_cinemas_code` / `uq_rooms_cinema_code` nếu còn dòng sót; (c) ca test thứ tự capture `id` thật + assert `id(ord-a) < id(ord-b)` và assert thứ tự `id` trả về → tiebreak `id ASC` chứng minh bằng dữ liệu, không bằng giả định "thứ tự insert == thứ tự id"; (d) `AS_OF` chuẩn hoá qua `offset()` về `Y-m-d H:i:s.u` → không phụ thuộc hằng số ở hai nơi.
+- **Hợp đồng lọc `findNowShowing($asOf)` (chốt, ghi để phiên sau dùng):**
+  - `movies.status = 'published'` **AND** tồn tại suất: `showtimes.status = 'open'` **AND** `sales_open_at <= $asOf` **AND** `sales_close_at > $asOf` **AND** `starts_at > $asOf`.
+  - Suất có `sales_open_at` **hoặc** `sales_close_at` NULL → **không** đủ điều kiện (chính sách lọc của batch 1; suất `cancelled` trong seed có cả hai NULL).
+  - **KHÔNG** lọc `release_date` (dictionary không có cột kết thúc phát hành; seed đợt 1 cũng không set `release_date` → nếu lọc theo ngày sẽ ra 0 phim và phải sửa seed).
+  - **KHÔNG** kiểm tra tồn ghế / giá → method **không** tuyên bố phim còn ghế.
+  - Truy vấn liên bảng nằm trong `Movie`, dùng `EXISTS` (không `JOIN`) → mỗi phim đúng 1 dòng, không cần `Showtime` Model.
+  - Cột tường minh (không `SELECT *`): `id, slug, title, original_title, overview, duration_minutes, release_date, age_rating, poster_path, backdrop_path, trailer_key`.
+  - `ORDER BY release_date DESC, id ASC` (`id ASC` là tiebreaker ổn định khi trùng ngày / `release_date` NULL).
+  - `$asOf` **do caller truyền vào**, method **không** tự đọc đồng hồ; chuẩn hoá sang UTC khi bind (`Y-m-d H:i:s.u`), **không** đổi timezone toàn cục.
+  - Consumer tương lai: `HomeController::index()` — **chưa** sửa controller/view/route trong batch này.
+- **Verification thực tế (chạy trong container `app`, không đụng DB dev):**
+  - `docker compose exec -T app vendor/bin/phpunit --testsuite integration --filter MovieModelTest` → `OK (16 tests, 57 assertions)`, exit 0.
+  - Full suite `docker compose exec -T app vendor/bin/phpunit` → lần 1 `Tests: 423, Assertions: 2445, Skipped: 2`, lần 2 `Tests: 423, Assertions: 2425, Skipped: 2`, exit 0 (baseline phiên 19/20: 407/2364/2 → **+16 test**; 2 skip là skip có sẵn, không phải do batch này). **Lệch 20 assertion giữa 2 lần chạy** (2445 vs 2425) — cùng hiện tượng assertion-count không ổn định đã ghi ở phiên 19/20 (2366 vs 2364); **nguyên nhân chưa xác định**, KHÔNG sửa test để ép khớp. Số chốt ghi ở đây là `2445` (lần chạy có output đính kèm).
+  - **Mutation check** (chứng minh test thật sự phân biệt được, không tautological): đổi `sales_open_at <= ?` → `< ?` ⇒ 1 failure (`testSalesOpenExactlyAtAsOfIsAccepted`); đổi `EXISTS` → `JOIN` ⇒ 1 failure (`testMovieWithSeveralValidShowtimesIsReturnedOnlyOnce`); đổi `id ASC` → `id DESC` ⇒ 1 failure (`testResultIsOrderedByReleaseDateDescThenIdAsc`). Cả 3 đã khôi phục, targeted test chạy lại xanh.
+  - Kiểm chứng không sót dữ liệu: `SELECT COUNT(*) ... LIKE 'movietest-%'` trên `cinema_booking_test` → `movies=0, showtimes=0, cinemas=0, rooms=0` sau full suite.
+  - `git diff --check` → exit 0 (không whitespace error). File mới là untracked nên `git diff --check` không soi tới — đã review cả 2 file mới bằng mắt.
+- **Giới hạn còn lại:** (1) chưa có HTTP/Apache verification — batch này **không** có HTTP, KHÔNG coi là đã kiểm chứng qua web; (2) 24 Model còn lại của 3.4.4 chưa có; (3) 3.4.5 chưa đụng tới (batch này chỉ có Model **đọc** → không có ràng buộc FK/UQ/CHECK để vi phạm, nên **không** kéo 3.4.5 vào); (4) `HomeController`/`home/index.php` chưa nối Model.
+- **Ràng buộc đã tôn trọng:** không sửa Identity/core/config/route/controller/view/migration/seed; không stage/commit/push; 6 file untracked đã chốt giữ nguyên.
+
+**Phiên 20 (trước đó):** khép manifest + chuẩn bị index để review 1 commit gộp Identity (chưa commit).
 - Phiên 19 giữ nguyên làm lịch sử (kể cả `2366`). Bổ sung mới ở đây:
   - Full suite chạy lại trong container lần này: `Tests: 407, Assertions: 2364, Skipped: 2` (= 405 passed + 2 skipped, 0 failure/error), exit 0. Cùng 407 test, assertions lệch **2364 vs 2366 = −2**; **nguyên nhân chưa xác định** — không gọi là flaky, không sửa test để ép khớp. Số chốt mới nhất là `2364`, giữ `2366` là kết quả lịch sử phiên 19.
   - Manifest kiểm kê read-only từ output NUL: 66 path (11 tracked modified + 55 untracked). 60 đưa vào + 6 để ngoài = 66.
@@ -713,6 +842,8 @@ Không chạy lại repair/DDL chỉ để bổ sung báo cáo.
    - **Kết quả test thật cuối phiên 11 (sau fix test #6 + assertFixturePreserved):** `vendor/bin/phpunit` — **total = 114 = 112 passed + 2 skipped + 0 failed (718 assertion)**. Unit 31/31, integration 83 passed + 2 skipped. **0 warning STDERR**, **0 `[seed] failed: There is already an active transaction`**. DB dev `cinema_booking` không bị ảnh hưởng. `git diff --check` PASS.
    - **Cập nhật tài liệu cuối phiên 11:** `TASKS.md` (3.2.1/3.2.2/3.2.3 ⬜ → ✅; ghi Option A + nguyên tắc publish), `HANDOFF.md` (snapshot → Phiên 11; thêm mục 8 ở "Bước tiếp theo" + "Lịch sử phiên"), `docs/plans/2026-10-18-wave2-scheduling-inventory.md` (chỉnh isolation level order + file list thực tế).
    - **KHÔNG stage / commit / push** (theo lệnh). **KHÔNG triển khai 3.1.5.** **KHÔNG sửa `scripts/create_phase2.php` / `docs/plans/2026-10-18-wave1-seed.md`.**
+
+9. **Phiên 26 (HOÀN TẤT — 2026-10-22, migrate dev + kiểm chứng Apache, đóng Task 4.1):** Xem "Lịch sử phiên" mục Phiên 26.
 
 ---
 
@@ -1841,3 +1972,85 @@ un()).
 - Không rate-limit schema/migration 005, DDL snapshot
 - Không in credential/token
 - Không wire routes/UI/middleware trong Batch B
+
+---
+
+### Phiên 21 (17:20, ngày 21/10/2026) — 3.4.4 batch 1: `Movie` Model đọc danh sách phim đang chiếu
+
+**Bối cảnh:** 3.4.4 (28 Model) chưa triển khai. Đề xuất chia theo nhu cầu tính năng thay vì làm hết 25 Model trước bước 4. Batch 1 chọn tính năng gần nhất sau Identity = **Task 4.1 (trang chủ: danh sách phim đang chiếu)** — read-only public, không cần admin/CSRF/quyền nên không bị chặn bởi phần "quyền nền" của bước 3.
+
+**Phạm vi (theo yêu cầu duyệt):**
+- Thêm `app/Models/Movie.php` — 1 method `findNowShowing(\DateTimeImmutable $asOf): array`.
+- Thêm `tests/Integration/Models/MovieModelTest.php` — 16 ca / 57 assertion.
+- Sửa `TASKS.md` (3.4.4 → 🟡; 4.1 ghi phần còn lại) + `HANDOFF.md`.
+
+**Hợp đồng lọc (đã chốt, xem snapshot đầu file):** `movies.status='published'` AND tồn tại suất `showtimes.status='open'` với `sales_open_at <= $asOf` AND `sales_close_at > $asOf` AND `starts_at > $asOf`. Suất NULL mốc mở/đóng bán → không đủ điều kiện. Không lọc `release_date`, không kiểm tra tồn ghế/giá. `EXISTS` (không `JOIN`) → mỗi phim 1 dòng. Cột tường minh, không `SELECT *`. `ORDER BY release_date DESC, id ASC`. `$asOf` chuẩn hoá UTC khi bind, không tự đọc đồng hồ.
+
+**Quy trình (skill `tdd`):** viết test trước → **red** xác nhận (16 errors, `Class "App\Models\Movie" not found`) → viết Model → **green** (16/16, 55 assertion) → **mutation check** để chứng minh test không tautological: `<=` → `<` ⇒ fail `testSalesOpenExactlyAtAsOfIsAccepted`; `EXISTS` → `JOIN` ⇒ fail `testMovieWithSeveralValidShowtimesIsReturnedOnlyOnce`; cả 2 khôi phục và chạy lại xanh.
+
+**Rà soát bằng sub-agent (sau khi xanh) — 1 finding sai, 3 finding thật, đã sửa:**
+- **Finding sai:** "docs chưa cập nhật" — `git status` thực tế có `M TASKS.md` + `M HANDOFF.md` ngay từ đầu phiên; sub-agent đọc output cũ.
+- **Thật (a) — transaction rò khi `setUp` lỗi:** PHPUnit **không** gọi `tearDown` khi `setUp` throw ⇒ transaction mở còn lại. Đã bọc DML trong `try/catch` → `rollBack()` + rethrow.
+- **Thật (a) — mã cố định dễ đụng UQ:** `cinemas.code = 'MOVIETEST-CIN'` + `rooms.code = 'MR1'` cố định ⇒ lần chạy sau nếu còn dòng sót sẽ vi phạm `uq_cinemas_code` / `uq_rooms_cinema_code` và làm hỏng cả lớp test. Đã thêm hậu tố ngẫu nhiên 8 hex char theo lần chạy (`setUpBeforeClass`).
+- **Thật (c) — tiebreak `id ASC` chưa được chứng minh bằng dữ liệu:** test bỏ qua `id` mà `createMovie` trả về ⇒ assertion chỉ đúng nhờ giả định "thứ tự insert == thứ tự id". Đã capture id thật, assert `id(ord-a) < id(ord-b)`, và assert thứ tự `id` trả về khớp thứ tự slug.
+- **Thật (nhỏ) — `AS_OF` phụ thuộc hằng số ở 2 nơi:** `offset()` nay chuẩn hoá mọi mốc tuyệt đối về `Y-m-d H:i:s.u` (khớp format bind của Model) thay vì trả về nguyên văn.
+- **Không sửa:** finding "column-shape test ngoài spec" — giữ nguyên, rẻ và bảo vệ khỏi `SELECT *`. Finding "danh sách cột chưa được chốt" — cột đã đối chiếu với migration đợt 1 (dòng 158-178), khớp; giữ nguyên.
+- **Mutation check bổ sung:** đổi `id ASC` → `id DESC` ⇒ fail `testResultIsOrderedByReleaseDateDescThenIdAsc`; đã khôi phục, targeted xanh lại.
+
+**Verification thực tế (container `app`):**
+- Targeted: `vendor/bin/phpunit --testsuite integration --filter MovieModelTest` → `OK (16 tests, 57 assertions)`, exit 0.
+- Full suite: `vendor/bin/phpunit` → lần 1 `Tests: 423, Assertions: 2445, Skipped: 2`; lần 2 `Tests: 423, Assertions: 2425, Skipped: 2`; exit 0 (baseline 407/2364/2 → +16 test). **Lệch 20 assertion giữa 2 lần chạy** — cùng hiện tượng assertion-count không ổn định đã ghi ở phiên 19/20 (2366 vs 2364); **nguyên nhân chưa xác định**, không sửa test để ép khớp.
+- Residue: `SELECT COUNT(*) ... LIKE 'movietest-%'` → movies=0, showtimes=0, cinemas=0, rooms=0 (cả 2 lần chạy).
+- `git diff --check` → exit 0. File mới là untracked nên `git diff --check` không soi tới → đã review cả 2 file mới bằng mắt.
+
+**Đối chiếu dictionary ↔ migration đã apply (không sửa migration, không audit DB):**
+- `movies` (migration đợt 1 dòng 158-178): cột dùng trong query khớp; `release_date` NULL cho phép (dùng cho `ORDER BY` + fixture ngày NULL).
+- `showtimes` (migration đợt 2 dòng 31-64): `sales_open_at`/`sales_close_at` NULL cho phép → cần `IS NOT NULL` trong query; CHECK `ck_showtimes_status` allowlist `draft/open/closed/cancelled/completed`; CHECK `ck_showtimes_sales_close_le_starts` cho phép `sales_close_at = starts_at` nhưng điều kiện lọc của batch dùng `starts_at > $asOf` nên vẫn loại đúng suất đã bắt đầu.
+- Khác biệt cần nhớ: dictionary (`database-design.md` dòng 50) **không** có cột kết thúc phát hành, và seed đợt 1 **không** set `release_date` → nếu định nghĩa "đang chiếu" theo ngày sẽ ra 0 phim; batch này định nghĩa theo lịch chiếu nên **không** cần sửa seed.
+- Clock: `config/database.php` không set `time_zone` cho connection của app (chỉ `SET time_zone` trong file migration) → dùng `UTC_TIMESTAMP(6)` khi cần; batch này bind mốc do caller truyền nên không phụ thuộc timezone server.
+
+**Chưa làm (giới hạn):** chưa triển khai trang chủ (`HomeController::index()`, view `home/index.php`, route `GET /`) — đó là **Task 4.1** còn lại, KHÔNG thuộc batch này. KHÔNG có HTTP/Apache verification (batch không có HTTP). 24 Model còn lại của 3.4.4 chưa có. 3.4.5 chưa đụng (batch này chỉ có Model **đọc** → không có ràng buộc FK/UQ/CHECK để vi phạm). **KHÔNG** coi batch này là hoàn thành 3.4.4, 3.4.5, Task 4.1 hay bước Identity + quyền nền.
+
+**Không đụng:** Identity/core/config/route/controller/view/migration/seed; 6 file untracked đã chốt giữ nguyên; DB dev `cinema_booking`; không stage/commit/push.
+
+---
+
+### Phiên 26 (14:0x, ngày 22/10/2026) — Migrate DB dev + kiểm chứng Apache, đóng Task 4.1
+
+**Bối cảnh:** Phiên 22 dựng xong trang chủ nhưng **bị chặn** vì dev DB `cinema_booking` chưa có schema ⇒ `GET /` trả 503. Phiên 23–25 xây xong đường `--allow-dev-db` + executor client SQL và **nghiệm thu trên DB cô lập** `cinema_booking_migration_verify`, nhưng chưa áp lên dev. Lượt này chuyển pipeline đã nghiệm thu lên dev rồi kiểm chứng Apache.
+
+**1. Dọn credential sót:** `%TEMP%\cinema_verify_pw.txt` **không còn tồn tại** (`Test-Path` = `False`; `Get-ChildItem -Filter "cinema_verify*"` = rỗng) ⇒ **không có gì để xoá**. KHÔNG đọc/in nội dung, KHÔNG tạo bản sao. DB `cinema_booking_migration_verify` (30 bảng) + user `cinema_verify` **được giữ lại** nguyên vẹn — không drop/revoke/reset. Đã sửa mục rủi ro cũ ở Phiên 25 (mục 4) để phiên sau không tì nhầm file cần dọn.
+
+**2. Hồi quy (1 lần, guard đúng `cinema_booking_test`):** `docker compose exec -T -e CINEMA_APP_ENV=test -e CINEMA_DB_NAME=cinema_booking_test app vendor/bin/phpunit` → **`Tests: 493, Assertions: 2634, Skipped: 2`**, "OK, but some tests were skipped!", **exit 0**. Baseline phiên 22 = 439/2527/2 ⇒ **+54 test** (guard test phiên 23–25). 2 skip là skip có sẵn, **KHÔNG** tính là pass. PASS ⇒ không chẩn đoán, không chạy lại lần 2.
+
+**3. Tiền kiện trước DDL (đều xác nhận trước khi chạy bất cứ câu DDL nào):**
+- Env container `app`: `CINEMA_APP_ENV=development` (**tường minh** — `rawAppEnv()` đọc thẳng, không fallback), `CINEMA_DB_NAME=cinema_booking`, `CINEMA_DB_USER=cinema_app`.
+- Target config: `config/database.php` đọc từ env ⇒ `cinema_booking`.
+- Connection thật: guard `assertConnectedToTarget()` trong migrator chạy trước mọi DDL (exit 3 nếu lệch).
+- **Dev vẫn 0 bảng**: `information_schema.tables` count = **0**, `routines` = 0 ⇒ **khớp mốc đã chốt** ⇒ đi tiếp (không dừng).
+- Client `mysql` có trong container `app` (`/usr/bin/mysql` → MariaDB 11.8.6).
+- Grant `cinema_app` trên `cinema_booking` = `ALL PRIVILEGES` ⇒ **không** cần chạy bằng root (đúng yêu cầu).
+
+**4. Migrate dev:** `docker compose exec -T app php bin/migrate.php up --allow-dev-db` ⇒ `[up] applied` × 5 (001→005), `[up] done. applied 5 migration(s).`, **exit 0**. Dùng đúng **5 migration hiện tại**; **KHÔNG** sửa file/checksum; **KHÔNG** chạy bằng root; guard + preflight executor giữ nguyên. Không có lỗi giữa chừng ⇒ không phải re-run/down/repair.
+
+**5. Kiểm chứng read-only (toàn bộ PASS):**
+- **30 bảng** trên `cinema_booking`.
+- **5 version** trong `schema_migrations`; checksum **khớp byte-for-byte** với `sha256sum` từng file: `e52632…` / `48fc78…` / `ce1cbc…` / `ba65ca…` / `d80b2b…`.
+- `auth_rate_limits`: `PRIMARY KEY (id)`; `UNIQUE KEY uq_auth_rate_limits_window (action, scope, scope_key, window_start)` (`SEQ_IN_INDEX` 1→4 đúng thứ tự); `KEY idx_auth_rate_limits_window_start (window_start)`.
+- **Procedure tạm của 005 không còn**: `information_schema.routines` count = **0**.
+- `php bin/migrate.php status --allow-dev-db` ⇒ **5 applied**, exit **0**, không MISMATCH.
+
+**6. Kiểm chứng Apache `http://localhost:8080`:**
+- `GET /` ⇒ **200**, `text/html; charset=UTF-8`, render đúng trạng thái rỗng *"Hiện chưa có phim nào đang chiếu. Vui lòng quay lại sau."* — **đúng** kết quả của lượt này vì cố ý KHÔNG seed.
+- `GET /health` ⇒ **200**, badge "OK" + `SELECT NOW()` = `2026-10-22 07:07:56`.
+- **Cả hai KHÔNG có header `Set-Cookie`** (đã dump toàn bộ response header, không chỉ request header).
+- **Log:** Apache ghi ra stdout/stderr container (`/var/log/apache2/error.log` → `/dev/stderr`). Baseline **9 dòng** trước request — toàn bộ là startup noise `AH00558`/`AH00163`/`AH00094` từ lúc container khởi động. Sau 3 request: **12 dòng**, 3 dòng mới **đều là access log 200**, **0 dòng error mới**. 503 lịch sử ở phiên 22 **KHÔNG** tính là lỗi hiện tại.
+
+**7. Ghi nhận + dừng:**
+- `TASKS.md`: 4.1 🟡 → ✅ kèm bằng chứng thực tế; 3.1.1 bổ sung ghi nhận lượt apply trên dev. **KHÔNG** đóng 3.4.4 (vẫn 🟡, 1/25 Model), **KHÔNG** đóng 3.4.5 (⬜), **KHÔNG** đóng bất cứ phần nào của Identity + quyền nền (role middleware, `/account`, `/admin` vẫn ⬜). Ghi rõ DB kiểm chứng + user `cinema_verify` **vẫn được giữ**.
+- **KHÔNG** seed, **KHÔNG** tạo phim/suất chiếu/user, **KHÔNG** gọi `GET /login`.
+- Giữ nguyên `.env`, 5 file migration, seed, **6 file untracked cũ**. **KHÔNG** stage/commit/push. **KHÔNG** mở Task 4.2.
+
+**Lỗi tự gây ra trong phiên (đã sửa trước khi dừng):** khi thêm ghi chú vào `TASKS.md` đã vô tình nuốt mất tiền tố dòng `| 3.1.2 |` làm 2 dòng bảng dính vào nhau; phát hiện qua `Grep` và đã khôi phục — cấu trúc bảng 3.1.1/3.1.2/3.1.3… đã xác minh lại (`Grep '^\| 3\.1\.[1-5] \|'` = 6 match).
+
+**Rủi ro còn lại:** (1) trang chủ rỗng vì chưa seed — cần lượt seed riêng để thấy card phim thật; (2) `down` trên dev **vẫn bị chặn** (đúng thiết kế) ⇒ rollback dev DB phải qua đường khác đã duyệt; (3) DB `cinema_booking_migration_verify` + user `cinema_verify` **vẫn còn** — cần người dùng duyệt mới dọn; (4) assertion-count full suite vẫn **không ổn định** giữa các lần chạy (đã ghi ở phiên 19/20/21) — **nguyên nhân chưa xác định**, KHÔNG sửa test để ép khớp.
