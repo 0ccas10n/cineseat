@@ -184,7 +184,21 @@ Git:
   **Không xóa volume `cinema_booking_mysql_data` để cập nhật schema** —
   xóa volume = mất toàn bộ dữ liệu nghiệp vụ (bookings, payments, ...).
   Cách chuẩn là viết migration thêm/sửa cột/bảng và chạy bằng
-  `docker compose exec app php migrate.php` (sẽ có ở giai đoạn 3).
+  `docker compose exec app php bin/migrate.php` (sẽ có ở giai đoạn 3).
+- **Client SQL của migrator:** `up`/`down` chạy mọi file `.sql` qua client
+  `mysql` mặc định `/usr/bin/mysql` (image `app` cài `default-mysql-client`).
+  Override bằng `--sql-client=<path>` khi cần.
+  - **Giới hạn cần biết:** `--sql-client` là **đường dẫn executable do người
+    vận hành tin cậy chọn** — migrator KHÔNG kiểm chữ ký, không allowlist
+    executable và không chống được binary độc hại. Ai đó có quyền truyền cờ
+    này thì đã có quyền chạy code trong container `app`. Chỉ dùng với binary
+    bạn tin và đã kiểm.
+  - Preflight chỉ xác nhận client **chạy được** (`--version` ra output, exit 0).
+    Việc client có **thật sự là client MySQL** không được xác thực: không
+    dùng chuỗi `--version` làm bằng chứng. Lỗi kết nối thật phát sinh khi
+    apply và vẫn chặn metadata.
+  - Mật khẩu **không** nằm trong argv/log: option file tạm ngoài repo, quyền
+    0600, xoá trong `finally`.
 - **HTTPS:** Phiên bản dev hiện tại dùng HTTP thuần trên `127.0.0.1`.
   Ở môi trường triển khai, **HTTPS là bắt buộc**: TLS có thể terminate
   ở reverse proxy (Nginx/Caddy/Traefik đặt trước Apache) hoặc cấu hình
