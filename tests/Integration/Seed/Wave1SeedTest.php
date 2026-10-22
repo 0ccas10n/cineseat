@@ -697,6 +697,11 @@ final class Wave1SeedTest extends TestCase
         } catch (\PDOException $e) {
             $this->markTestSkipped('Không kết nối được cinema_booking để test mismatch: ' . $e->getMessage());
         }
+        // Nạp runner TRƯỚC khi gọi: `run()` chỉ tồn tại sau khi file này được
+        // require. `setUp()` không require, nên gọi trực tiếp sẽ báo
+        // "Call to undefined function CinemaBooking\Seed\run()" khi test chạy
+        // một mình (khi đó các test khác chưa kịp require trước).
+        require_once __DIR__ . '/../../../database/seeds/dev/seed_runner.php';
         $exit = \CinemaBooking\Seed\run($devPdo, 'cinema_booking_test', 'dev');
         $this->assertSame(1, $exit, 'runner phải trả 1 khi SELECT DATABASE() != cinema_booking_test');
     }

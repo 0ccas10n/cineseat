@@ -650,6 +650,11 @@ function seedShowtimes(PDO $pdo, array $movieIds, int $room1Id, int $room2Id): a
  * trong room tương ứng, gán price_vnd theo seat_type (WAVE2_FIXTURE_PRICE_VND).
  * Suất cancelled/closed KHÔNG seed ghế.
  *
+ * Ghi `row_index_snapshot` từ `seats.row_index` ngay lúc INSERT: đây là
+ * thời điểm tạo inventory nên vị trí hàng vật lý là chân lý. Cột này cần
+ * migration `2026_10_23_006_showtime_seats_row_index_snapshot` đã apply —
+ * KHÔNG backfill hàng đã có (xem file migration).
+ *
  * @param array<string, int> $showtimeIds
  * @param array<string, int> $seatTypeIds
  */
@@ -662,10 +667,10 @@ function seedShowtimeSeats(
 ): void {
     $sql = "INSERT INTO showtime_seats (showtime_id, seat_id, room_id, "
         . "seat_type_id, seat_code_snapshot, row_label_snapshot, "
-        . "col_index_snapshot, seat_type_snapshot, price_vnd, status, "
+        . "col_index_snapshot, row_index_snapshot, seat_type_snapshot, price_vnd, status, "
         . "version, created_at, updated_at) "
         . "SELECT :showtime_id, :seat_id, :room_id, :seat_type_id, "
-        . ":code, :row_label, :col_index, :seat_type_label, :price_vnd, "
+        . ":code, :row_label, :col_index, :row_index, :seat_type_label, :price_vnd, "
         . "'available', 1, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6) "
         . "FROM DUAL "
         . "WHERE NOT EXISTS (SELECT 1 FROM showtime_seats "
@@ -673,8 +678,10 @@ function seedShowtimeSeats(
     $stmt = $pdo->prepare($sql);
 
     // open1: R1, 2 ghế đầu tiên (standard).
+    // `row_index` PHẢI nằm trong danh sách SELECT: chỉ ORDER BY không đưa cột
+    // về kết quả, mà snapshot cần đúng giá trị đó tại thời điểm tạo inventory.
     $open1Seats = $pdo->query(
-        "SELECT id, room_id, code, row_label, col_index, seat_type_id "
+        "SELECT id, room_id, code, row_label, row_index, col_index, seat_type_id "
         . "FROM seats WHERE room_id = {$room1Id} "
         . "ORDER BY row_index ASC, col_index ASC LIMIT 2"
     )->fetchAll(PDO::FETCH_ASSOC);
@@ -688,6 +695,7 @@ function seedShowtimeSeats(
             ':code'          => $s['code'],
             ':row_label'     => $s['row_label'],
             ':col_index'     => (int) $s['col_index'],
+            ':row_index'     => (int) $s['row_index'],
             ':seat_type_label' => $label,
             ':price_vnd'     => WAVE2_FIXTURE_PRICE_VND[$label] ?? 75000,
             ':st_check'      => $showtimeIds['open1'],
@@ -697,7 +705,7 @@ function seedShowtimeSeats(
 
     // open2: R1, 1 ghế standard.
     $open2Seats = $pdo->query(
-        "SELECT id, room_id, code, row_label, col_index, seat_type_id "
+        "SELECT id, room_id, code, row_label, row_index, col_index, seat_type_id "
         . "FROM seats WHERE room_id = {$room1Id} "
         . "ORDER BY row_index ASC, col_index ASC LIMIT 1 OFFSET 2"
     )->fetchAll(PDO::FETCH_ASSOC);
@@ -711,6 +719,7 @@ function seedShowtimeSeats(
             ':code'          => $s['code'],
             ':row_label'     => $s['row_label'],
             ':col_index'     => (int) $s['col_index'],
+            ':row_index'     => (int) $s['row_index'],
             ':seat_type_label' => $label,
             ':price_vnd'     => WAVE2_FIXTURE_PRICE_VND[$label] ?? 75000,
             ':st_check'      => $showtimeIds['open2'],
@@ -720,7 +729,7 @@ function seedShowtimeSeats(
 
     // open3: R2, 1 ghế vip (id = 120 từ seedSeatsR2).
     $open3Seats = $pdo->query(
-        "SELECT id, room_id, code, row_label, col_index, seat_type_id "
+        "SELECT id, room_id, code, row_label, row_index, col_index, seat_type_id "
         . "FROM seats WHERE room_id = {$room2Id} AND seat_type_id IN ("
         . "SELECT id FROM seat_types WHERE code = 'vip') "
         . "ORDER BY row_index ASC, col_index ASC LIMIT 1"
@@ -735,6 +744,7 @@ function seedShowtimeSeats(
             ':code'          => $s['code'],
             ':row_label'     => $s['row_label'],
             ':col_index'     => (int) $s['col_index'],
+            ':row_index'     => (int) $s['row_index'],
             ':seat_type_label' => $label,
             ':price_vnd'     => WAVE2_FIXTURE_PRICE_VND[$label] ?? 120000,
             ':st_check'      => $showtimeIds['open3'],

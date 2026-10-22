@@ -66,7 +66,8 @@ final class ShowtimeControllerTest extends TestCase
             )'
         );
         // Cột đúng tên schema thật: có `hold_id`/`booking_id` để chứng minh
-        // KHÔNG rò ra JSON.
+        // KHÔNG rò ra JSON. `row_index_snapshot` là cột nullable (migration
+        // 2026_10_23_006) — thiếu hẳn cột này thì SELECT của Model nổ.
         $this->pdo->exec(
             'CREATE TABLE showtime_seats (
                 showtime_id INTEGER,
@@ -78,7 +79,8 @@ final class ShowtimeControllerTest extends TestCase
                 price_vnd INTEGER,
                 status TEXT,
                 hold_id INTEGER,
-                booking_id INTEGER
+                booking_id INTEGER,
+                row_index_snapshot INTEGER
             )'
         );
 
@@ -317,7 +319,7 @@ final class ShowtimeControllerTest extends TestCase
         $payload = $this->decode($this->controller()->seatsApi($this->apiRequest((string) $id)));
 
         $this->assertSame(
-            ['seat_id', 'code', 'row_label', 'col_index', 'seat_type', 'price_vnd', 'status', 'status_label', 'selectable'],
+            ['seat_id', 'code', 'row_label', 'col_index', 'row_index', 'seat_type', 'price_vnd', 'status', 'status_label', 'selectable'],
             array_keys($payload['seats'][0]),
             'JSON không được chứa cột ownership/secret'
         );
@@ -452,6 +454,175 @@ final class ShowtimeControllerTest extends TestCase
     }
 
     // ==============================================================
+    // row_index_snapshot — chọn chế độ sắp hàng cho CẢ suất
+    // ==============================================================
+
+    public function testSnapshotRowIndexWinsWhenLabelOrderIsInverted(): void
+    {
+        $id = $this->insertBookableShowtime();
+        // Nhãn và vị trí vật lý NGƯỢC nhau: hàng `A` thực ra đứng sau hàng `C`.
+        // Sắp theo nhãn sẽ ra A,B,C — sai hình hạng phòng.
+        $this->insertSeat($id, 11, 'A1', 'A', 1, 'Standard', 75000, 'available', null, null, null, 3);
+        $this->insertSeat($id, 12, 'B1', 'B', 1, 'Standard', 75000, 'available', null, null, null, 2);
+        $this->insertSeat($id, 13, 'C1', 'C', 1, 'Standard', 75000, 'available', null, null, null, 1);
+
+        $payload = $this->decode($this->controller()->seatsApi($this->apiRequest((string) $id)));
+
+        $this->assertSame(
+            ['C', 'B', 'A'],
+            array_column($payload['seats'], 'row_label'),
+            'Snapshot nhất quán thì thứ tự hàng theo row_index, không theo nhãn'
+        );
+        $this->assertSame([1, 2, 3], array_column($payload['seats'], 'row_index'));
+    }
+
+    public function testSnapshotRowIndexKeepsColumnGapViaColIndex(): void
+    {
+        $id = $this->insertBookableShowtime();
+        // Cột 2 vắng (hành lang) — khoảng trống CỘT phải giữ, độc lập về việc
+        // hàng được sắp bằng snapshot hay bằng nhãn.
+        $this->insertSeat($id, 11, 'A1', 'A', 1, 'Standard', 75000, 'available', null, null, null, 2);
+        $this->insertSeat($id, 13, 'A3', 'A', 3, 'Standard', 75000, 'available', null, null, null, 2);
+
+        $payload = $this->decode($this->controller()->seatsApi($this->apiRequest((string) $id)));
+
+        $this->assertSame([1, 3], array_column($payload['seats'], 'col_index'), 'Cột thiếu phải để lỗ hổng');
+    }
+
+    public function testAllNullSnapshotKeepsPreviousNaturalLabelOrder(): void
+    {
+        $id = $this->insertBookableShowtime();
+        // Toàn NULL = inventory cũ. `row_index` của `seats` không có trong dữ
+        // liệu này, nên hành vi phải y hệt trước batch: tự nhiên theo nhãn.
+        $this->insertSeat($id, 51, 'R10', '10', 1, 'Standard', 75000, 'available');
+        $this->insertSeat($id, 52, 'R11', '11', 1, 'Standard', 75000, 'available');
+        $this->insertSeat($id, 53, 'R2', '2', 1, 'Standard', 75000, 'available');
+
+        $payload = $this->decode($this->controller()->seatsApi($this->apiRequest((string) $id)));
+
+        $this->assertSame(['2', '10', '11'], array_column($payload['seats'], 'row_label'));
+        $this->assertSame(
+            [null, null, null],
+            array_column($payload['seats'], 'row_index'),
+            'NULL phải giữ nguyên null, KHÔNG đổi thành -1 hoặc 0'
+        );
+    }
+
+    public function testMixedNullAndNonNullFallsBackForWholeShowtime(): void
+    {
+        $id = $this->insertBookableShowtime();
+        // Chỉ MỘT ghế thiếu snapshot. Không được so chéo giữa index và nhãn:
+        // cả suất phải theo nhãn (A, B), không được lấy B đứng trước A.
+        $this->insertSeat($id, 11, 'A1', 'A', 1, 'Standard', 75000, 'available', null, null, null, 1);
+        $this->insertSeat($id, 12, 'B1', 'B', 1, 'Standard', 75000, 'available', null, null, null, 5);
+        $this->insertSeat($id, 13, 'C1', 'C', 1, 'Standard', 75000, 'available');
+
+        $payload = $this->decode($this->controller()->seatsApi($this->apiRequest((string) $id)));
+
+        $this->assertSame(
+            ['A', 'B', 'C'],
+            array_column($payload['seats'], 'row_label'),
+            'Trộn NULL/không-NULL ⇒ fallback TOÀN suất về thứ tự nhãn'
+        );
+        $this->assertSame([1, 5, null], array_column($payload['seats'], 'row_index'));
+    }
+
+    public function testSameLabelWithDifferentRowIndexFallsBackForWholeShowtime(): void
+    {
+        $id = $this->insertBookableShowtime();
+        // Cùng nhãn `A` nhưng hai giá trị index khác nhau ⇒ snapshot mâu thuẫn.
+        // Không được tác `A` thành hai hàng, và không được áp một index bừa.
+        $this->insertSeat($id, 11, 'A1', 'A', 1, 'Standard', 75000, 'available', null, null, null, 1);
+        $this->insertSeat($id, 12, 'A2', 'A', 2, 'Standard', 75000, 'available', null, null, null, 2);
+
+        $body = $this->controller()->seatsPage($this->pageRequest(['showtime_id' => (string) $id]))->getBody();
+        $payload = $this->decode($this->controller()->seatsApi($this->apiRequest((string) $id)));
+
+        $this->assertSame(['A1', 'A2'], $this->seatCodesInRenderOrder($body), 'Hành vi cũ: sắp theo cột');
+        $this->assertSame([1, 2], array_column($payload['seats'], 'col_index'));
+        $this->assertSame(
+            1,
+            substr_count($body, 'aria-label="Hàng ghế A"'),
+            'Một nhóm hàng `A` — KHÔNG tách thành hai hàng chỉ vì index lệch'
+        );
+    }
+
+    public function testDifferentLabelsSharingOneRowIndexFallsBackForWholeShowtime(): void
+    {
+        $id = $this->insertBookableShowtime();
+        // Hai NHÓM hàng khác nhãn cùng mang `row_index = 1` ⇒ snapshot mâu
+        // thuẫn. Không được gộp `A` và `B` thành một hàng.
+        $this->insertSeat($id, 11, 'A1', 'A', 1, 'Standard', 75000, 'available', null, null, null, 1);
+        $this->insertSeat($id, 21, 'B1', 'B', 1, 'Standard', 75000, 'available', null, null, null, 1);
+
+        $body = $this->controller()->seatsPage($this->pageRequest(['showtime_id' => (string) $id]))->getBody();
+
+        $this->assertSame(
+            ['A1', 'B1'],
+            $this->seatCodesInRenderOrder($body),
+            'Hai nhãn khác nhau phải là HAI hàng, không gộp chỉ vì cùng row_index'
+        );
+        $this->assertSame(1, substr_count($body, 'aria-label="Hàng ghế A"'));
+        $this->assertSame(1, substr_count($body, 'aria-label="Hàng ghế B"'));
+    }
+
+    public function testHtmlAndJsonUseSameRowOrderWhenSnapshotApplies(): void
+    {
+        $id = $this->insertBookableShowtime();
+        $this->insertSeat($id, 11, 'A1', 'A', 1, 'Standard', 75000, 'available', null, null, null, 3);
+        $this->insertSeat($id, 13, 'A2', 'A', 2, 'Standard', 75000, 'available', null, null, null, 3);
+        $this->insertSeat($id, 21, 'B1', 'B', 1, 'Standard', 75000, 'available', null, null, null, 2);
+        $this->insertSeat($id, 31, 'C1', 'C', 1, 'Standard', 75000, 'available', null, null, null, 1);
+
+        $controller = $this->controller();
+        $body = $controller->seatsPage($this->pageRequest(['showtime_id' => (string) $id]))->getBody();
+        $payload = $this->decode($controller->seatsApi($this->apiRequest((string) $id)));
+
+        $this->assertSame(
+            ['C1', 'B1', 'A1', 'A2'],
+            $this->seatCodesInRenderOrder($body),
+            'DOM order phải khớp thứ tự hiển thị để mũi tên điều hướng đúng'
+        );
+        $this->assertSame(
+            array_column($payload['seats'], 'code'),
+            $this->seatCodesInRenderOrder($body),
+            'HTML và JSON phải cùng một thứ tự'
+        );
+        // Trong hàng `A`: cột 1 rồi cột 2 (row_index giống nhau không được gộp).
+        $this->assertMatchesRegularExpression(
+            '/\bstyle="grid-column:\s*1;\s*"/',
+            $this->buttonTagFor($body, 11),
+            'Khoảng trống cột: ghế ở cột 1 phải giữ grid-column 1'
+        );
+        $this->assertMatchesRegularExpression(
+            '/\bstyle="grid-column:\s*2;\s*"/',
+            $this->buttonTagFor($body, 13),
+            'Khoảng trống cột: ghế ở cột 2 phải giữ grid-column 2'
+        );
+    }
+
+    public function testSnapshotRowOrderIsStableAcrossRepeatedLoads(): void
+    {
+        $id = $this->insertBookableShowtime();
+        // Nhãn tự nhiên và snapshot cho thứ tự KHÁC nhau, để chắc thứ tự ra
+        // là do snapshot chứ không phải do tình cờ trùng với nhãn.
+        $this->insertSeat($id, 11, 'A1', 'A', 1, 'Standard', 75000, 'available', null, null, null, 3);
+        $this->insertSeat($id, 12, 'A2', 'A', 2, 'Standard', 75000, 'available', null, null, null, 3);
+        $this->insertSeat($id, 21, 'B1', 'B', 1, 'Standard', 75000, 'available', null, null, null, 2);
+        $this->insertSeat($id, 31, 'C1', 'C', 1, 'Standard', 75000, 'available', null, null, null, 1);
+
+        $controller = $this->controller();
+        $first = $this->decode($controller->seatsApi($this->apiRequest((string) $id)));
+        $second = $this->decode($controller->seatsApi($this->apiRequest((string) $id)));
+
+        $this->assertSame(
+            $first['seats'],
+            $second['seats'],
+            'Refresh không được nhảy ghế khi thứ tự do snapshot quyết định'
+        );
+    }
+
+    // ==============================================================
     // Lỗi DB
     // ==============================================================
 
@@ -526,6 +697,17 @@ private function seatCodesInRenderOrder(string $html): array
         static fn(string $code): string => html_entity_decode($code, ENT_QUOTES, 'UTF-8'),
         $matches[1] ?? []
     );
+}
+
+/**
+ * Thẻ `<button>` mở chứa `data-seat-id="$seatId"` — dùng để assert thuộc tính
+ * render (vd `grid-column`) mà không phụ thuộc cách xuống dòng/indent trong view.
+ */
+private function buttonTagFor(string $html, int $seatId): string
+{
+    preg_match('/<button\b[^>]*data-seat-id="' . $seatId . '"[^>]*>/', $html, $m);
+
+    return $m[0] ?? '';
 }
 
 private function controller(): ShowtimeController
@@ -629,15 +811,19 @@ private function controller(): ShowtimeController
         string $status,
         ?int $holdId = null,
         ?int $bookingId = null,
-        ?string $expiresAt = null
+        ?string $expiresAt = null,
+        ?int $rowIndex = null
     ): void {
+        // Mặc định NULL = inventory cũ không có snapshot vị trí. Số đông ca
+        // kiểm thử dùng mặc định này để chứng minh fallback toàn suất giữ
+        // nguyên hành vi sắp theo nhãn.
         $stmt = $this->pdo->prepare(
             'INSERT INTO showtime_seats (showtime_id, seat_id, seat_code_snapshot,
                     row_label_snapshot, col_index_snapshot, seat_type_snapshot,
-                    price_vnd, status, hold_id, booking_id)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+                    price_vnd, status, hold_id, booking_id, row_index_snapshot)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
         );
-        $stmt->execute([$showtimeId, $seatId, $code, $rowLabel, $colIndex, $seatType, $price, $status, $holdId, $bookingId]);
+        $stmt->execute([$showtimeId, $seatId, $code, $rowLabel, $colIndex, $seatType, $price, $status, $holdId, $bookingId, $rowIndex]);
 
         if ($expiresAt !== null) {
             $update = $this->pdo->prepare('UPDATE showtime_seats SET hold_id = COALESCE(hold_id, 1) WHERE showtime_id = ? AND seat_id = ?');
