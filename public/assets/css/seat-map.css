@@ -1,0 +1,79 @@
+/*
+ * Sơ đồ ghế (Task 4.3) — chỉ định vị, không chứa logic.
+ *
+ * Mỗi ghế đặt `grid-column` bằng `col_index_snapshot` từ server ⇒ cột thiếu
+ * (hành lang) để lỗ hổng đúng chỗ, KHÔNG dồn ghế sát nhau.
+ */
+
+/* Khoảng cách vừa phải cho ngón tay trên mobile; không cỡ nhỏ cố định. */
+.seat-map {
+    overflow-x: auto;
+    padding-bottom: 0.5rem;
+}
+
+.seat-row {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    margin-bottom: 0.35rem;
+}
+
+.seat-row-label {
+    min-width: 1.5rem;
+    font-weight: 600;
+    color: #6c757d;
+    text-align: center;
+}
+
+.seat-row-seats {
+    display: grid;
+    grid-auto-rows: 2.5rem;
+    gap: 0.35rem;
+}
+
+.seat {
+    width: 2.5rem;
+    min-height: 2.5rem;
+    padding: 0;
+    border: 1px solid #adb5bd;
+    border-radius: 0.35rem;
+    background: #fff;
+    color: #212529;
+    font-size: 0.75rem;
+    line-height: 1;
+    cursor: pointer;
+}
+
+/* Focus phải nhìn thấy sau focus của Bootstrap — không được mặc định ẩn. */
+.seat:focus-visible {
+    outline: 3px solid #0d6efd;
+    outline-offset: 2px;
+}
+
+.seat[aria-pressed="true"] {
+    border-color: #0d6efd;
+    background: #0d6efd;
+    color: #fff;
+    font-weight: 600;
+}
+
+.seat-status-held,
+.seat-status-pending_payment,
+.seat-status-sold,
+.seat-status-blocked {
+    background: #e9ecef;
+    color: #6c757d;
+    border-color: #ced4da;
+    cursor: not-allowed;
+    text-decoration: line-through;
+}
+
+.seat-locked {
+    /* Trạng thái không chọn được vẫn cần đọc được nhãn trạng thái bằng mắt. */
+    opacity: 1;
+}
+
+#seat-selection li {
+    padding: 0.15rem 0;
+    font-size: 0.95rem;
+}

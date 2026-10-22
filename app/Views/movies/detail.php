@@ -12,7 +12,8 @@ declare(strict_types=1);
  * - Mọi giá trị từ DB đều escape theo đúng ngữ cảnh: text ra body, attribute
  *   vào trong `href`/`src`/`alt`.
  * - KHÔNG hiển thị giá / còn ghế — query hiện tại không kiểm chứng hai thứ đó.
- * - KHÔNG link tới chọn ghế/đặt vé — các route đó chưa tồn tại.
+ * - Link "Chọn ghế" chỉ tới `GET /showtimes/seats?showtime_id=N` (Task 4.3),
+ *   route đã tồn tại. KHÔNG link tới xác nhận/đặt vé — route đó chưa có.
  *
  * @var array<string,mixed> $movie
  * @var list<array{date:string,showtimes:list<array<string,mixed>>}> $showtime_days
@@ -95,6 +96,17 @@ $showtimeDays = $showtime_days ?? [];
                         <span class="badge text-bg-light border">
                             <?= $this->escape($showtime['language']) ?>
                         </span>
+                        <?php if ($showtime['id'] > 0) : ?>
+                            <?php
+                            // Link tới sơ đồ ghế (Task 4.3). Id là số nguyên từ
+                            // DB nên không cần encode, vẫn escape như mọi khác.
+                            $seatsHref = '/showtimes/seats?showtime_id=' . $showtime['id'];
+                            ?>
+                            <a class="btn btn-sm btn-outline-primary ms-auto"
+                               href="<?= $this->escape($seatsHref) ?>">
+                                Chọn ghế
+                            </a>
+                        <?php endif; ?>
                     </li>
                 <?php endforeach; ?>
             </ul>
