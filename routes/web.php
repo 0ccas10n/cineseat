@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Controllers\AuthController;
 use App\Controllers\HealthController;
 use App\Controllers\HomeController;
+use App\Controllers\ShowtimeController;
 use App\Core\AppContext;
 use App\Core\Request;
 use App\Core\Response;
@@ -12,6 +13,8 @@ use App\Core\Router;
 use App\Core\View;
 use App\Models\HealthModel;
 use App\Models\Movie;
+use App\Models\Showtime;
+use App\Models\ShowtimeSeat;
 
 /**
  * routes/web.php — khai báo route cho web.
@@ -42,6 +45,11 @@ $database = $context->database();
         new HealthModel($database)
     );
     $authControllerFactory = static fn(): AuthController => new AuthController($context, $view);
+    $showtimeControllerFactory = static fn(): ShowtimeController => new ShowtimeController(
+        $view,
+        new Showtime($database),
+        new ShowtimeSeat($database)
+    );
 
     /**
      * Route Identity — duy nhất tham gia session chain.
@@ -106,6 +114,15 @@ $database = $context->database();
     // Exact-match: `/movies` KHÔNG phải prefix của route khác, nên slug đi qua
     // query string. Route này public: KHÔNG load/refresh session, KHÔNG set cookie.
     $router->get('/movies', static fn(Request $request): Response => $homeControllerFactory()->detail($request));
+
+    // GET /showtimes/seats?showtime_id=N — sơ đồ ghế (Task 4.3 phần consumer).
+    // Exact-match + query string, KHÔNG sửa Router. Public: không nằm trong
+    // `$identityPaths` ⇒ không load/refresh session, không set cookie.
+    $router->get('/showtimes/seats', static fn(Request $request): Response => $showtimeControllerFactory()->seatsPage($request));
+
+    // GET /api/showtime-seats?showtime_id=N — trạng thái ghế JSON cho AJAX.
+    // Cùng bộ kiểm như trang: id sai → JSON 400, suất không bán → 404.
+    $router->get('/api/showtime-seats', static fn(Request $request): Response => $showtimeControllerFactory()->seatsApi($request));
 
     // GET /health: Router → HealthController → HealthModel → View.
     // Model thực hiện SELECT NOW(); controller và view không truy vấn DB.

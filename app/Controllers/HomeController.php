@@ -232,6 +232,7 @@ final class HomeController
 
             $days[$key]['date'] = $local->format('d/m/Y');
             $days[$key]['showtimes'][] = [
+                'id' => (int) ($showtime['id'] ?? 0),
                 'time' => $local->format('H:i'),
                 'cinema_name' => (string) ($showtime['cinema_name'] ?? ''),
                 'room_code' => (string) ($showtime['room_code'] ?? ''),
