@@ -48,6 +48,12 @@ final class AuthControllerIntegrationTest extends TestCase
     /** @var list<array{0:string,1:string,2:string}> [action, scope, scope_key] */
     private array $trackedRows = [];
 
+    /** @var list<string> sid_hash (hex) của guest session controller tự tạo */
+    private array $trackedSessionHashes = [];
+
+    /** @var list<string> email của user do chính POST /register tạo */
+    private array $trackedEmails = [];
+
     private Database $database;
     private SessionManager $sessionManager;
     private UserSession $userSession;
@@ -82,7 +88,48 @@ final class AuthControllerIntegrationTest extends TestCase
                 ->execute($params);
         }
         $this->trackedRows = [];
-        $this->cleanupTracked();
+        // `cleanupUntracked()` có thể ném (lỗi DB) ⇒ `try/finally` để
+        // `cleanupTracked()` luôn chạy, không bỏ sót user/session đã track.
+        // KHÔNG nuốt exception: lỗi cleanup vẫn phải nổi lên cho PHPUnit.
+        try {
+            $this->cleanupUntracked();
+        } finally {
+            $this->cleanupTracked();
+        }
+    }
+
+    // Guest session do CONTROLLER tự tạo (GET không cookie): test chỉ có cookie
+    // trong response, không biết id ⇒ cleanup theo sid_hash suy ra từ secret.
+    private function trackSessionSecret(string $secret): void
+    {
+        $hash = hash('sha256', $secret);
+        if (!in_array($hash, $this->trackedSessionHashes, true)) {
+            $this->trackedSessionHashes[] = $hash;
+        }
+    }
+
+    /**
+     * Dọn 2 loại row mà test KHÔNG biết id ngay lúc tạo:
+     * - guest session do controller tự tạo → tra đúng sid_hash từ cookie;
+     * - user do `POST /register` tự tạo → tra đúng 1 id theo exact email
+     *   (WHERE email = ?, KHÔNG phải pattern), rồi xoá theo id đã track.
+     * Ca register đã assert email chưa tồn tại TRƯỚC request, nên không thể
+     * trỏ nhầm vào user có sẵn. Không xoá theo khoảng id hay toàn bảng.
+     */
+    private function cleanupUntracked(): void
+    {
+        $this->cleanupSessionsBySidHash($this->trackedSessionHashes);
+        $this->trackedSessionHashes = [];
+
+        foreach ($this->trackedEmails as $email) {
+            $stmt = $this->authPdo()->prepare('SELECT id FROM users WHERE email = ?');
+            $stmt->execute([$email]);
+            $id = $stmt->fetchColumn();
+            if ($id !== false) {
+                $this->trackUserId((int) $id);
+            }
+        }
+        $this->trackedEmails = [];
     }
 
     // =================================================================
@@ -288,6 +335,8 @@ final class AuthControllerIntegrationTest extends TestCase
         $this->assertSame($before + 1, $this->countSessions());
         $secret = $this->setCookieSecret($this->setCookieHeader($response));
         $this->assertMatchesRegularExpression('/^[a-f0-9]{64}$/', (string) $secret);
+        // Guest session này do CONTROLLER tạo → chỉ có cookie, không có id.
+        $this->trackSessionSecret((string) $secret);
     }
 
     public function testLookupStorageFailureReturns503WithoutCreatingGuest(): void
@@ -518,7 +567,7 @@ final class AuthControllerIntegrationTest extends TestCase
     public function testPostWithValidCsrfTokenPassesAndHeaderTokenAlsoWorks(): void
     {
         $email = 'ok-' . bin2hex(random_bytes(4)) . '@example.com';
-        $this->seedUserFixture($email, 'Passw0rd!');
+        $this->trackUserId($this->seedUserFixture($email, 'Passw0rd!'));
         [$secret, , $id] = $this->createSession(null);
         $token = $this->csrfFor($id);
         $ip = $this->uniqueIp('csrf_ok');
@@ -546,6 +595,8 @@ final class AuthControllerIntegrationTest extends TestCase
         $response = $this->handle($this->context(), $this->get('/register'));
         $this->assertSame(200, $response->getStatus());
         $this->assertStringContainsString('_csrf_token', $response->getBody());
+        // GET không cookie → controller tự tạo guest; track theo cookie trả về.
+        $this->trackSessionSecret((string) $this->setCookieSecret($this->setCookieHeader($response)));
     }
 
     public function testPostWithMissingSessionReturns403WithoutCreatingGuest(): void
@@ -669,12 +720,14 @@ final class AuthControllerIntegrationTest extends TestCase
         $this->assertSame(200, $response->getStatus());
         $this->assertStringContainsString('_csrf_token', $response->getBody());
         $this->assertStringContainsString('name="email"', $response->getBody());
+        // GET không cookie → controller tự tạo guest; track theo cookie trả về.
+        $this->trackSessionSecret((string) $this->setCookieSecret($this->setCookieHeader($response)));
     }
 
     public function testFailedLoginKeepsSessionIdSecretCsrfAndUserId(): void
     {
         $email = 'wrong-' . bin2hex(random_bytes(4)) . '@example.com';
-        $this->seedUserFixture($email, 'CorrectPass1!');
+        $this->trackUserId($this->seedUserFixture($email, 'CorrectPass1!'));
         [$secret, , $id] = $this->createSession(null);
         $token = $this->csrfFor($id);
         $ip = $this->uniqueIp('login_fail');
@@ -699,7 +752,7 @@ final class AuthControllerIntegrationTest extends TestCase
     public function testSuccessfulLoginRotatesKeepingSessionIdAndSetsCookie(): void
     {
         $email = 'good-' . bin2hex(random_bytes(4)) . '@example.com';
-        $userId = $this->seedUserFixture($email, 'CorrectPass1!');
+        $this->trackUserId($userId = $this->seedUserFixture($email, 'CorrectPass1!'));
         [$secret, , $id] = $this->createSession(null);
         $ip = $this->uniqueIp('login_ok');
         $this->trackRateAll('login', $id, $email, $ip);
@@ -731,6 +784,7 @@ final class AuthControllerIntegrationTest extends TestCase
         // session. Post credentials sai sẽ ra 422, không phải 409 — đó là
         // hợp đồng service, không phải lỗi controller.
         $userId = $this->seedUserFixture($email, 'CorrectPass1!');
+        $this->trackUserId($userId);
         [$secret, , $id] = $this->createSession($userId, json_encode([
             'csrf'            => $this->csrfPayload(),
             'auth_started_at' => gmdate('Y-m-d H:i:s.u'),
@@ -762,6 +816,7 @@ final class AuthControllerIntegrationTest extends TestCase
     {
         $email = 'auth-wrong-' . bin2hex(random_bytes(4)) . '@example.com';
         $userId = $this->seedUserFixture($email, 'CorrectPass1!');
+        $this->trackUserId($userId);
         [$secret, , $id] = $this->createSession($userId, json_encode([
             'csrf'            => $this->csrfPayload(),
             'auth_started_at' => gmdate('Y-m-d H:i:s.u'),
@@ -790,6 +845,7 @@ final class AuthControllerIntegrationTest extends TestCase
     {
         $email = 'locked-' . bin2hex(random_bytes(4)) . '@example.com';
         $userId = $this->seedUserFixture($email, 'CorrectPass1!');
+        $this->trackUserId($userId);
         $this->authPdo()->prepare("UPDATE users SET status = 'locked' WHERE id = ?")->execute([$userId]);
         [$secret, , $id] = $this->createSession(null);
         $ip = $this->uniqueIp('login_locked');
@@ -808,7 +864,7 @@ final class AuthControllerIntegrationTest extends TestCase
     public function testDuplicateEmailRegisterReturns409(): void
     {
         $email = 'dup-' . bin2hex(random_bytes(4)) . '@example.com';
-        $this->seedUserFixture($email, 'CorrectPass1!');
+        $this->trackUserId($this->seedUserFixture($email, 'CorrectPass1!'));
         [$secret, , $id] = $this->createSession(null);
         $ip = $this->uniqueIp('reg_dup');
         $this->trackRateAll('register', $id, $email, $ip);
@@ -830,7 +886,15 @@ final class AuthControllerIntegrationTest extends TestCase
 
     public function testSuccessfulRegisterRedirectsToLoginWithoutAuthSession(): void
     {
-        $email = 'new-' . bin2hex(random_bytes(4)) . '@example.com';
+        $email = 'new-' . bin2hex(random_bytes(16)) . '@example.com';
+        // Chỉ đăng ký email vào danh sách cleanup SAU khi xác nhận email này
+        // chưa tồn tại — để không bao giờ dọn nhầm user có sẵn.
+        $pre = $this->authPdo()->prepare('SELECT COUNT(*) FROM users WHERE email = ?');
+        $pre->execute([$email]);
+        $this->assertSame(0, (int) $pre->fetchColumn(), 'Email fixture phải chưa tồn tại trước request');
+        // `POST /register` tự INSERT user qua AuthService — test không nhận id,
+        // nên tra đúng 1 id theo exact email rồi xoá theo id (FK RESTRICT).
+        $this->trackedEmails[] = $email;
         [$secret, , $id] = $this->createSession(null);
         $ip = $this->uniqueIp('reg_ok');
         $this->trackRateAll('register', $id, $email, $ip);
