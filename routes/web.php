@@ -102,6 +102,11 @@ $database = $context->database();
 
     $router->get('/', static fn(Request $request): Response => $homeControllerFactory()->index($request));
 
+    // GET /movies?slug=... — trang chi tiết phim + lịch chiếu (Task 4.2).
+    // Exact-match: `/movies` KHÔNG phải prefix của route khác, nên slug đi qua
+    // query string. Route này public: KHÔNG load/refresh session, KHÔNG set cookie.
+    $router->get('/movies', static fn(Request $request): Response => $homeControllerFactory()->detail($request));
+
     // GET /health: Router → HealthController → HealthModel → View.
     // Model thực hiện SELECT NOW(); controller và view không truy vấn DB.
     $router->get('/health', static function (Request $request) use ($healthControllerFactory): Response {
