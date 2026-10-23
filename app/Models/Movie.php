@@ -69,6 +69,31 @@ final class Movie extends Model
     }
 
     /**
+     * Lấy 1 phim theo id, bất kể `status`.
+     *
+     * Dành cho `ShowtimeCreator` khi chụp snapshot: creator phải đọc nguồn MỘT
+     * lần rồi tự quyết định `published` hay không, và phải báo RIÊNG "không tồn
+     * tại" với "tồn tại nhưng không published" (hai quyết định khác nhau, người
+     * gọi cần phân biệt). `findPublishedBySlug()` không dùng được cho việc đó:
+     * nó lọc sẵn `published` nên `null` gộp mất cả hai nguyên nhân.
+     *
+     * `PLAIN SELECT`, KHÔNG `FOR UPDATE`: creator chỉ cần một ảnh chụp tại thời
+     * điểm đọc, không cần giữ khóa phim tới commit (xem docblock `ShowtimeCreator`).
+     *
+     * @return array<string,mixed>|null
+     */
+    public function findById(int $movieId): ?array
+    {
+        return $this->fetchOne(
+            'SELECT id, title, duration_minutes, status
+             FROM movies
+             WHERE id = ?
+             LIMIT 1',
+            [$movieId]
+        );
+    }
+
+    /**
      * Lấy 1 phim theo slug, CHỈ khi `status = 'published'`.
      *
      * `draft` / `archived` được coi như không tồn tại với người dùng (trả

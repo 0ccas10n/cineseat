@@ -206,6 +206,36 @@ Replay phải phân nhánh trước vì lần publish đầu **đã chốt** nh�
 
 **Lý do nghiệp vụ** (`PublishException::reason()`): `NOT_FOUND`, `INCONSISTENT_STATE`, `ROOM_CHANGED`, `CALLER_TRANSACTION`, `ROOM_BUSY`, `MOVIE_NOT_PUBLISHED`, `CINEMA_INACTIVE`, `ROOM_INACTIVE`, `STARTS_IN_PAST`, `INVALID_TIME_WINDOW`, `NO_SEATS`, `NO_ACTIVE_SEAT`, `INVALID_ROW_MAPPING`, `SEAT_TYPE_INACTIVE`, `COMMIT_OUTCOME_UNKNOWN`.
 
+### A.3. Tạo suất chiếu (`ShowtimeCreator::createDraft()`) — đã hiện thực
+
+Hiện thực trong `app/Services/ShowtimeCreator.php` + `app/Services/CreateShowtimeException.php`. Đây là **nửa đầu** của cặp tạo/công bố A.2, KHÔNG phải một lát dọc HTTP hoàn chỉnh — chưa có route/controller/UI nào gọi tới nó.
+
+API: `createDraft(movieId, roomId, startsAt, salesOpenAt, salesCloseAt, format, language, cleanupMinutes): int` ⇒ `showtimes.id` mới. Không DTO/interface mới. Mọi mốc thời gian là `DateTimeImmutable`, **tường minh** (không có default ẩn cho cửa sổ bán); chuẩn hoá sang UTC `DATETIME(6)` khi bind, giữ microsecond, KHÔNG suy diễn từ `date_default_timezone_get()` và không đổi timezone toàn cục.
+
+**Phạm vi:** chỉ ghi MỘT dòng `showtimes` ở trạng thái `draft` + snapshot `movie_title_snapshot`/`duration_minutes_snapshot`/`layout_version`. **KHÔNG** tạo `showtime_seats` — inventory là việc của publisher ở lời gọi kế tiếp.
+
+**Trình tự transaction và khóa (đúng thứ tự này):**
+
+1. Validate input (`movieId`/`roomId` > 0, `format`/`language` khác rỗng và vừa `VARCHAR(20)`, `0 <= cleanupMinutes <= 65535`) — chặn **trước mọi SQL**, kể cả trước kiểm tra `inTransaction()`; lỗi ở bước này không mở transaction.
+2. Kiểm tra `$pdo->inTransaction()` ⇒ `CALLER_TRANSACTION`, **không** đụng transaction của caller.
+3. `SET TRANSACTION ISOLATION LEVEL READ COMMITTED` ngay trước `BEGIN` — isolation của transaction này, **KHÔNG** đổi isolation toàn hệ thống.
+4. **Khóa phòng** (`rooms.lockById()`, `FOR UPDATE`) — phòng là mutex xếp lịch. Khóa **trước** khi kiểm tra overlap và trước khi INSERT. Đây là bước duy nhất giữ khóa: creator **không** khóa `movies`/`cinemas` (publisher hiện cũng không khóa `movies`), nên **không** mô tả "room → movie" là lock order chung đã có của publisher.
+5. Đọc `cinemas` bằng truy vấn rõ ràng, **không JOIN, không `FOR UPDATE`**; đọc `movies` **đúng một lần** (`Movie::findById()`) rồi dùng chính dữ liệu đó cho cả kiểm tra `published`, kiểm tra duration và chụp snapshot.
+6. Tính `ends_at = starts_at + duration_minutes_snapshot`, rồi `occupied_until = ends_at + cleanup_minutes` — từ **snapshot**, không từ runtime metadata.
+7. `starts_at > DB now`, đọc bằng statement **mới** sau khi đã có khóa.
+8. Overlap bằng **cùng query** của publisher (`Showtime::findOverlapping()` với `$showtimeId = 0`, vì suất mới chưa có id nên không có dòng nào để loại trừ) — **KHÔNG** sao chép thuật toán overlap. Có xung đột ⇒ `ROOM_BUSY`, **không** INSERT.
+9. INSERT một dòng `showtimes` rồi commit và trả id.
+
+**Overlap:** cùng phòng; mọi status trừ `cancelled`; khoảng chiếm **nửa mở**; hai khoảng **tiếp giáp được phép**, lấn 1 micro thì trùng. **Không** thêm unique constraint thay thế việc kiểm tra khoảng thời gian.
+
+**Giới hạn bảo đảm (nói đúng, không nói quá):** cơ chế này tuần tự hoá **giữa các writer tuân thủ protocol khóa phòng**. Nó **KHÔNG** chặn được writer ghi thẳng bảng `showtimes` mà không khóa phòng — writer đó có thể chen suất trùng giữa lần đọc overlap và lúc commit. Tương tự, việc đọc `movies`/`cinemas` là **plain SELECT dưới READ COMMITTED** nên mỗi statement có read view riêng: nguồn **KHÔNG** được bảo đảm bất biến tới commit, chỉ là ảnh chụp tại thời điểm đọc.
+
+**Tách create và publish (có chủ đích, không phải sơ suất):** `createDraft()` **commit xong trả về** rồi caller mới gọi `publish()`. Creator **KHÔNG** gọi publisher bên trong transaction của mình (publisher từ chối chạy khi connection đang có transaction). Nếu `createDraft()` thành công mà `publish()` sau đó hỏng (thiếu giá, layout hỏng…), **draft hợp lệ vẫn tồn tại** và publish lại được. **KHÔNG** hứa rollback chung hai lời gọi và **KHÔNG** tự xoá draft. Lỗi trước commit của creator + rollback được xác nhận ⇒ không để lại draft nào.
+
+**Lý do nghiệp vụ** (`CreateShowtimeException::reason()`): `CALLER_TRANSACTION`, `INVALID_INPUT`, `ROOM_NOT_FOUND`, `ROOM_INACTIVE`, `CINEMA_INACTIVE`, `MOVIE_NOT_FOUND`, `MOVIE_NOT_PUBLISHED`, `INVALID_DURATION`, `STARTS_IN_PAST`, `INVALID_TIME_WINDOW`, `ROOM_BUSY`, `COMMIT_OUTCOME_UNKNOWN`. Dùng exception riêng chứ không dùng `PublishException`: đây là hai quyết định nghiệp vụ khác nhau trên hai đối tượng khác nhau; gộp sẽ khiến caller phải đoán lý do từ chối thuộc bước nào. `COMMIT_OUTCOME_UNKNOWN` nghĩa là **chưa biết** draft đã được ghi hay chưa — không phải "chưa có draft"; không retry.
+
+**Chưa làm trong batch này:** route/controller/UI quản trị, `RoleMiddleware`, seed admin, wire `AppContext`, `HoldService`/`active_session_id`/`ExpiryService`, migration/backfill. Các draft trùng lịch **đã tồn tại từ trước** vẫn do publisher xử lý theo hợp đồng cũ (mục A.2); creator **không** backfill và **không** tự sửa chúng.
+
 ### B. Giữ và thay một tập ghế nguyên tử
 
 1. Session server còn hiệu lực, không lấy owner từ JSON. Giới hạn một hold active/session/suất, max 8 ghế; thêm rate limit. Nhiều guest session vẫn có thể được tạo nên quota không phải biện pháp chống bot hoàn chỉnh.

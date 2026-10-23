@@ -183,4 +183,61 @@ final class Showtime extends Model
             ['open', $showtimeId, 'draft']
         );
     }
+
+    // ==============================================================
+    // Creator (ShowtimeCreator)
+    // ==============================================================
+
+    /**
+     * Chèn một suất `draft`, trả `showtimes.id` mới.
+     *
+     * Danh sách cột tường minh; mọi mốc thời gian đã là UTC `DATETIME(6)`
+     * do `ShowtimeCreator` chuẩn hoá — ở đây KHÔNG dịch timezone lần nữa.
+     *
+     * `status` ghi tường minh `'draft'`: hợp đồng của creator là "tạo draft",
+     * nên phải nói ra chứ không im lặng nhờ DEFAULT của cột.
+     *
+     * `created_at`/`updated_at` lấy `UTC_TIMESTAMP(6)` của DB để cùng múi giờ
+     * với các mốc caller truyền vào (đều UTC).
+     *
+     * `layout_version` chụp từ `rooms.layout_version` dưới khóa: suất gắn với
+     * layout phòng tại lúc tạo, đúng như `movie_title_snapshot`.
+     *
+     * @param array<string,mixed> $row
+     */
+    public function insertDraft(array $row): int
+    {
+        $this->execute(
+            'INSERT INTO showtimes (
+                 movie_id, room_id, starts_at, ends_at, occupied_until,
+                 sales_open_at, sales_close_at,
+                 movie_title_snapshot, duration_minutes_snapshot,
+                 cleanup_minutes, layout_version, format, language, status,
+                 created_at, updated_at
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))',
+            [
+                $row['movie_id'],
+                $row['room_id'],
+                $row['starts_at'],
+                $row['ends_at'],
+                $row['occupied_until'],
+                $row['sales_open_at'],
+                $row['sales_close_at'],
+                $row['movie_title_snapshot'],
+                $row['duration_minutes_snapshot'],
+                $row['cleanup_minutes'],
+                $row['layout_version'],
+                $row['format'],
+                $row['language'],
+                self::draftStatus(),
+            ]
+        );
+
+        return (int) $this->lastInsertId();
+    }
+
+    private static function draftStatus(): string
+    {
+        return 'draft';
+    }
 }
