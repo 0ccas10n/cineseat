@@ -84,6 +84,17 @@ services:
 
   db:
     image: mysql:8.4.11
+    # Cho phép tạo trigger/function khi binary log BẬT. Mặc định mysqld đặt
+    # FALSE và image này bật `log_bin=1`, nên fixture trigger của
+    # `ShowtimePublisherTest` fail với `SQLSTATE[HY000] 1419`.
+    #
+    # Vì sao ở đây chứ không phải `SET GLOBAL` thủ công: `SET GLOBAL` là biến
+    # runtime, KHÔNG ghi vào `mysqld-auto.cnf` ⇒ mất sau mỗi lần Docker
+    # restart và verify trở lại 5 error y hệt. Truyền bằng `command` ⇒ mọi
+    # lần `up -d` đều có, kể cả sau restart. Đặt ở đây (chứ không
+    # `compose.yaml`) vì đây là nhu cầu riêng của server verify.
+    command:
+      - --log-bin-trust-function-creators=1
     environment:
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?MYSQL_ROOT_PASSWORD is required}
       # MYSQL_DATABASE tạo sẵn `cinema_booking_test` + grant cho MYSQL_USER —
