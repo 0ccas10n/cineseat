@@ -146,11 +146,21 @@ Sau khi lấy được khóa showtime, đọc DB UTC clock bằng một statemen
 11. Service KHÔNG begin/commit/rollback transaction của caller. `ShowtimePublisher` tương lai sở hữu transaction và tự rollback khi gặp `IndeterminatePriceException`.
 12. DB không có UNQ nào trên `price_rules` và không thêm trong giai đoạn này: việc chống hai rule chèn đồng thời cùng khoảng ở tầng admin là việc của batch quản trị, không phải của resolver.
 
+**Quy trình công bố một suất** — sau khi đã chốt được giá ở hợp đồng trên:
+
 1. Khóa room; tính ends_at và occupied_until từ duration snapshot + cleanup, không từ runtime metadata sẽ bị sửa sau này.
 2. Query mọi lịch chưa cancelled trong cùng phòng: overlap nếu new_start < existing_occupied_until và new_occupied_until > existing_start. Xét cả lịch qua nửa đêm, cả hai ngày và lịch đã closed nhưng chưa chiếu xong.
 3. Validate format, cửa sổ bán, thời gian tương lai, layout/seat active và giá đủ cho mỗi ghế. Hai request cùng phòng phải dùng cùng mutex room.
 4. Tạo showtime và toàn bộ showtime_seats trong cùng transaction; chuyển open khi đủ inventory. Một số ghế inactive thành blocked hoặc không được đưa vào tồn bán theo chính sách đã chọn; MVP đưa vào blocked để hiển thị rõ.
 5. Hủy/đổi lịch đã có confirmed booking hoặc vé issued/checked_in bị chặn ở MVP; chưa có quy trình refund thì không release ghế paid bằng một API admin thông thường.
+
+#### A.1. Chốt giá nhiều loại ghế cùng lúc (`PriceRuleService::resolveForSeatTypes()`)
+
+1. Đầu vào: `cinemaId`, danh sách `seatTypeIds`, `format`, `startsAt`, `cinemaTimezone`. Đầu ra: map `seat_type_id => price_vnd` (`int` VND). Danh sách ID chỉ nhận số nguyên dương; trùng bị loại, sắp tăng dần. Danh sách rỗng trả map rỗng mà **không** query.
+2. Đọc candidate bằng **MỘT** `SELECT ... WHERE cinema_id = ? AND seat_type_id IN (...) AND is_active = 1` (`PriceRule::findActiveCandidatesForSeatTypes()`). KHÔNG lọc `format`/thời gian/weekday/giờ địa phương ở SQL — giữ nguyên nguyên tắc "không lọc mất rule hỏng". Chia nhóm theo `seat_type_id` **trong service**, không query lại từng loại ghế.
+3. Thuật toán chọn giá được tách ra helper private `resolveFromCandidates()` để `resolve()` và API batch dùng **chung** — không nhân bản logic, không có public `resolveFromCandidates()`.
+4. Loại ghế **không có candidate** vẫn phải ném `MISSING` (không bị âm thầm bỏ khỏi map). Bất kỳ loại ghế nào lỗi (`MISSING`/`TIE`/`BROKEN_RULE`) ⇒ **toàn lời gọi** ném exception, KHÔNG trả kết quả một phần. Nhiều loại ghế cùng lỗi ⇒ xử lý theo ID tăng dần nên lỗi báo ra là xác định.
+5. **Mức nhất quán thực tế:** mọi loại ghế trong một lời gọi batch dùng chung read view của **một** statement đọc `price_rules`. Đây KHÔNG phải snapshot chung với `showtime_seats`/`movies`/`cinemas`/`rooms` hay với `price_rules` ngoài lời gọi đó. KHÔNG `FOR UPDATE`, KHÔNG đổi isolation của hệ thống, KHÔNG sở hữu transaction của caller (caller tự rollback).
 
 ### B. Giữ và thay một tập ghế nguyên tử
 

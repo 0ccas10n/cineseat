@@ -49,12 +49,17 @@ use Throwable;
  *
  * Transaction: service KHÔNG begin/commit/rollback của caller. Publisher tương
  * lai sở hữu transaction và tự rollback khi gặp exception giá ở đây.
+ *
+ * API batch (`resolveForSeatTypes()`): chốt giá cho NHIỀU loại ghế của cùng
+ * một rạp bằng MỘT SELECT candidate. Thuật toán chọn giá được TÁCH ra helper
+ * private `resolveFromCandidates()` để `resolve()` và API batch dùng CHUNG —
+ * không nhân bản logic. Mức bảo đảm của batch: mọi loại ghế trong một lời
+ * gọi dùng chung read view của MỘT statement đọc `price_rules`; KHÔNG phải
+ * snapshot chung với seats/movie/cinema/rules khác; KHÔNG `FOR UPDATE`; KHÔNG
+ * đổi isolation; KHÔNG sở hữu transaction của caller.
  */
 final class PriceRuleService
 {
-    /** Định dạng bind cho cột DATETIME(6) lưu UTC. */
-    private const SQL_DATETIME = 'Y-m-d H:i:s.u';
-
     /** Miền hợp lệ của weekday_mask (7 bit, bit 0 = Thứ Hai). */
     private const WEEKDAY_MASK_MAX = 127;
 
@@ -97,13 +102,145 @@ final class PriceRuleService
 
         // Mốc so sánh khoảng hiệu lực luôn ở UTC, giữ microsecond.
         $startsAtUtc = $startsAt->setTimezone(new DateTimeZone('UTC'));
-        $startsAtSql = $startsAtUtc->format(self::SQL_DATETIME);
         $startsAtLabel = $startsAtUtc->format('Y-m-d H:i:s.u T');
 
         // Ngày/giờ địa phương để xét weekday_mask và cặp giờ.
         $local = $startsAt->setTimezone($timezone);
 
         $candidates = $this->rules->findActiveCandidates($cinemaId, $seatTypeId);
+
+        return $this->resolveFromCandidates(
+            $candidates,
+            $cinemaId,
+            $seatTypeId,
+            $format,
+            $startsAtUtc,
+            $local,
+            $startsAtLabel
+        );
+    }
+
+    /**
+     * Chốt giá cho NHIỀU loại ghế của cùng một rạp — MỘT SELECT candidate.
+     *
+     * Dùng khi publisher cần giá của mọi loại ghế trong một suất (vd ghế
+     * thường + VIP): một lần đọc `price_rules`, rồi resolve từng loại ghế từ
+     * tập candidate đã lấy.
+     *
+     * Hợp đồng (khác `resolve()` ở 2 điểm, còn lại GIỐNG HỆT):
+     * - Output là map `seat_type_id => price_vnd` (int VND).
+     * - Loại ghế KHÔNG có candidate vẫn có mặt trong map và ném `MISSING` —
+     *   không bị âm thầm bỏ khỏi map.
+     * - Bất kỳ loại ghế nào lỗi ⇒ TOÀN LỜI GỌI ném exception, KHÔNG trả kết
+     *   quả một phần. Nhiều loại ghế cùng lỗi ⇒ xử lý theo ID tăng dần nên
+     *   lỗi được báo là xác định.
+     *
+     * Mức bảo đảm: MỌI loại ghế trong lời gọi này dùng chung read view của
+     * MỘT statement đọc `price_rules`. KHÔNG phải snapshot chung với seats /
+     * movie / cinema / rules khác, KHÔNG `FOR UPDATE`, KHÔNG đổi isolation.
+     *
+     * @param list<int> $seatTypeIds Chỉ nhận ID dương; trùng bị loại, sắp tăng dần.
+     *
+     * @return array<int,int> Map `seat_type_id => price_vnd`.
+     *
+     * @throws IndeterminatePriceException Không xác định được duy nhất một giá.
+     * @throws InvalidArgumentException   Tham số đầu vào không hợp lệ.
+     */
+    public function resolveForSeatTypes(
+        int $cinemaId,
+        array $seatTypeIds,
+        string $format,
+        DateTimeImmutable $startsAt,
+        string $cinemaTimezone
+    ): array {
+        if ($cinemaId <= 0) {
+            throw new InvalidArgumentException('cinemaId phải là số nguyên dương.');
+        }
+
+        if ($format === '') {
+            throw new InvalidArgumentException('format không được rỗng.');
+        }
+
+        $timezone = $this->timezone($cinemaTimezone);
+
+        // Validate TỪNG ID trước khi query: ID không hợp lệ phải bị chặn
+        // TRƯỚC khi đọc DB, không phải sau.
+        $ids = [];
+        foreach ($seatTypeIds as $seatTypeId) {
+            if (!is_int($seatTypeId)) {
+                throw new InvalidArgumentException('seatTypeIds chỉ chứa số nguyên.');
+            }
+
+            if ($seatTypeId <= 0) {
+                throw new InvalidArgumentException('seatTypeId phải là số nguyên dương.');
+            }
+
+            $ids[$seatTypeId] = $seatTypeId;
+        }
+
+        // Danh sách rỗng ⇒ trả map rỗng, KHÔNG query.
+        if ($ids === []) {
+            return [];
+        }
+
+        // ID tăng dần ⇒ thứ tự xử lý xác định khi nhiều loại ghế cùng lỗi.
+        $ids = array_values($ids);
+        sort($ids);
+
+        $startsAtUtc = $startsAt->setTimezone(new DateTimeZone('UTC'));
+        $startsAtLabel = $startsAtUtc->format('Y-m-d H:i:s.u T');
+        $local = $startsAt->setTimezone($timezone);
+
+        // MỘT SELECT cho toàn bộ loại ghế.
+        $rows = $this->rules->findActiveCandidatesForSeatTypes($cinemaId, $ids);
+
+        // Chia nhóm trong service — không query lại theo từng loại ghế.
+        $bySeatType = [];
+        foreach ($rows as $row) {
+            $bySeatType[(int) $row['seat_type_id']][] = $row;
+        }
+
+        $prices = [];
+        foreach ($ids as $seatTypeId) {
+            $prices[$seatTypeId] = $this->resolveFromCandidates(
+                $bySeatType[$seatTypeId] ?? [],
+                $cinemaId,
+                $seatTypeId,
+                $format,
+                $startsAtUtc,
+                $local,
+                $startsAtLabel
+            );
+        }
+
+        return $prices;
+    }
+
+    /**
+     * Thuật toán chọn giá từ tập candidate — dùng CHUNG cho `resolve()` và
+     * `resolveForSeatTypes()`.
+     *
+     * Thứ tự xử lý (GIỮ NGUYÊN so với `resolve()` trước khi tách):
+     * 1. `format` khớp CHÍNH XÁC → bỏ qua nếu lệch.
+     * 2. Kiểm cấu hình TRƯỚC khi xét thời gian → hỏng thì `BROKEN_RULE`.
+     * 3. Lọc khoảng hiệu lực → weekday_mask → cặp giờ địa phương.
+     * 4. Không còn ứng viên nào ⇒ `MISSING`.
+     * 5. `priority` lớn nhất thắng; từ hai ứng viên ở đỉnh ⇒ `TIE`.
+     * 6. Trả `price_vnd` (int VND).
+     *
+     * @param list<array<string,mixed>> $candidates
+     *
+     * @throws IndeterminatePriceException
+     */
+    private function resolveFromCandidates(
+        array $candidates,
+        int $cinemaId,
+        int $seatTypeId,
+        string $format,
+        DateTimeImmutable $startsAtUtc,
+        DateTimeImmutable $local,
+        string $startsAtLabel
+    ): int {
         $ids = array_map(static fn (array $r): int => (int) $r['id'], $candidates);
 
         $matching = [];
