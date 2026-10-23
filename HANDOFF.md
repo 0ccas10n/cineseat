@@ -6,7 +6,171 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 
 ## Công việc hiện tại (snapshot)
 
-**Phiên đang thực hiện:** Phiên 31 — **Hoàn thiện 2 điểm kiểm chứng còn thiếu của batch Pricing + sửa trình bày `docs/database-design.md`**. Xong, đã verify thật trên `cbpverify1`; **CHƯA** stage/commit/push, **CHƯA** teardown `cbpverify1`. **Trạng thái task:** **4.1 ✅**, **4.2 ✅**; **4.3 🟡** (chỉ phần CONSUMER — **KHÔNG** đóng); **3.1.5 ⬜**; **3.4.4 🟡** (**KHÔNG** đóng); **3.4.5 ⬜**. **KHÔNG** báo `ShowtimePublisher` đã triển khai — **CHƯA** implement publisher.
+**Phiên đang thực hiện:** Phiên 32 — **Triển khai `ShowtimePublisher`** (service + lock protocol + batch pricing + test rollback/concurrency). Xong, đã verify thật trên MySQL server MỚI cô lập `cbpverify2`; **CHƯA** stage/commit/push, **CHƯA** teardown `cbpverify2` (và `cbpverify1`). **Trạng thái task:** **4.1 ✅**, **4.2 ✅**; **4.3 🟡** (chỉ phần CONSUMER — **KHÔNG** đóng); **3.1.5 ⬜**; **3.4.4 🟡** (**KHÔNG** đóng); **3.4.5 ⬜**. `ShowtimePublisher` **ĐÃ** triển khai (xem mục Phiên 32 bên dưới).
+
+---
+
+## Phiên 32 — Triển khai `ShowtimePublisher` (XONG, CHƯA stage/commit/push)
+
+**Phạm vi:** implement `ShowtimePublisher` theo hợp đồng đã chốt — service tự sở hữu transaction, protocol khóa phòng→suất, nhánh replay/state, validate nguồn, chốt giá batch, ghi inventory. **KHÔNG** tạo endpoint/UI/CLI, **KHÔNG** đụng HoldService/booking/payment, **KHÔNG** viết migration/backfill, **KHÔNG** tính lại duration/snapshot phim, **KHÔNG** retry deadlock/commit. **KHÔNG** stage/commit/push. **KHÔNG** teardown stack nào.
+
+### Manifest thực tế
+
+**Sửa file tracked (2):**
+
+| File | Thay đổi |
+|---|---|
+| `app/Models/Showtime.php` | +126/−3: thêm `findRoomId()`, `lockById()`, `countInventory()`, `findOverlapping()`, `markOpen()` |
+| `app/Models/ShowtimeSeat.php` | +62: thêm `insertSnapshot()` (multi-row INSERT) |
+
+`git diff --stat` ⇒ `2 files changed, 185 insertions(+), 3 deletions(-)`.
+
+**File mới (6):**
+
+| File | Dòng | Vai trò |
+|---|---|---|
+| `app/Services/ShowtimePublisher.php` | 775 | Service chính |
+| `app/Services/PublishException.php` | 95 | Lý do nghiệp vụ (reason + context) |
+| `app/Models/Room.php` | 56 | `findById()` / `lockById()` (`FOR UPDATE`) |
+| `app/Models/Seat.php` | 51 | `findByRoom()` — toàn bộ ghế kể cả inactive, ép kiểu int |
+| `tests/Integration/Showtime/ShowtimePublisherTest.php` | 1414 | 39 test integration |
+| `tests/Support/showtime_publish_worker.php` | 82 | Worker CLI cho test 2-process |
+
+### API / result / reason lỗi
+
+`ShowtimePublisher::publish(int $showtimeId): array` ⇒ `['outcome' => 'created'|'already_open', 'showtimeId' => int, 'totalSeats' => int]`. Không DTO/interface mới (theo convention repo). `IndeterminatePriceException` **giữ nguyên** reason gốc (MISSING/TIE/BROKEN_RULE) — re-emit, không blanket-wrap.
+
+`PublishException` reasons: `NOT_FOUND`, `INCONSISTENT_STATE`, `ROOM_CHANGED`, `CALLER_TRANSACTION`, `ROOM_BUSY`, `MOVIE_NOT_PUBLISHED`, `CINEMA_INACTIVE`, `ROOM_INACTIVE`, `STARTS_IN_PAST`, `INVALID_TIME_WINDOW`, `NO_SEATS`, `NO_ACTIVE_SEAT`, `INVALID_ROW_MAPPING`, `SEAT_TYPE_INACTIVE`, `COMMIT_OUTCOME_UNKNOWN`.
+
+### Transaction / lock sequence
+
+1. `$pdo->inTransaction()` ⇒ từ chối `CALLER_TRANSACTION` **trước mọi SQL**.
+2. Pre-read `findRoomId()` **ngoài** transaction; `NOT_FOUND` xử lý **trước** `SET TRANSACTION`.
+3. `SET TRANSACTION ISOLATION LEVEL READ COMMITTED` **ngay trước** `BEGIN` (không đổi isolation toàn hệ thống — đã đo: `@@global.transaction_isolation` vẫn `REPEATABLE-READ` sau full suite).
+4. Khóa **phòng** (`SELECT … FROM rooms WHERE id = ? FOR UPDATE`), rồi khóa **suất** (`SELECT … FROM showtimes WHERE id = ? FOR UPDATE`) — 2 truy vấn RIÊNG, không JOIN khóa ngoài ý muốn.
+5. Đọc lại `room_id` sau khi khóa suất; khác ⇒ `ROOM_CHANGED` + rollback (không tiếp tục dưới khóa phòng cũ).
+6. **Phân nhánh replay/state TRƯỚC validate nguồn**: `open`+inventory>0 ⇒ `already_open` (commit transaction rỗng, ghi 0 dòng); `open`+0 ⇒ `INCONSISTENT_STATE`; `draft`+>0 ⇒ `INCONSISTENT_STATE`; `draft`+0 ⇒ tạo mới; `closed`/`cancelled`/`completed` ⇒ `INCONSISTENT_STATE`.
+7. Validate lịch + nguồn, kiểm tra overlap, resolve giá **một lần** cho tập loại ghế active, rồi mới ghi inventory.
+
+**Overlap query là plain consistent SELECT, KHÔNG phải locking read.** Công thức nửa mở: `other.starts_at < current.occupied_until AND other.occupied_until > current.starts_at` ⇒ 2 khoảng tiếp giáp **được** phép, lấn 1 micro thì **trùng**. Tuần tự hoá đến từ X-lock trên `rooms` **trong protocol này**, KHÔNG phải từ constraint DB: writer không khóa phòng vẫn có thể chen suất trùng. Publisher **không** đặt quy định cho writer khác.
+
+**Ranh giới mức bảo đảm (nói rõ, không nói quá):** mỗi tập nguồn (`rooms`/`showtimes`/`seats`/`cinemas`/`movies`/`price_rules`) đọc **đúng một lần** và dùng lại. Dưới READ COMMITTED mỗi statement có read view riêng ⇒ các tập **KHÔNG phải** một snapshot chung. Batch giá dùng chung read view của **một** statement đọc `price_rules`; **không** `FOR UPDATE` `price_rules`.
+
+### Bằng chứng rollback — 2 tầng, phân biệt rõ phạm vi mỗi tầng
+
+**Tầng 1 — fault GIỮA multi-row INSERT** (trigger `trg_pubtest_fail_nth_seat`, BEFORE INSERT trên `showtime_seats`): trigger chỉ SIGNAL khi **đã thấy** dòng ghế trước trong chính transaction đó (đếm bằng dữ liệu, không đếm số lần gọi). Test đối xứng: phòng 2 ghế + trigger im lặng ⇒ publish **thành công** ⇒ chứng minh test trên không pass chỉ vì trigger luôn nổ.
+
+> **GIỚI HẠN CỦA TẦNG 1 (đã ghi rõ trong docblock test):** lỗi nổ **giữa** statement INSERT ⇒ MySQL tự hủy câu đó. Tầng 1 chứng minh "rollback ghi đè được phần đã insert", **CHƯA** chứng minh "publisher rollback được cả khi statement ghi đã hoàn tất 100%". Không được đọc tầng 1 thành bằng chứng cho tầng 2.
+
+**Tầng 2 — fault SAU khi statement INSERT đã HOÀN TẤT** (trigger `trg_pubtest_fail_mark_open`, BEFORE UPDATE trên `showtimes`): điểm nổ là `UPDATE showtimes` (chuyển `draft` → `open`), tức là **multi-row INSERT đã trả về thành công**, mọi dòng ghế đã nằm trong transaction. Trigger **tự kiểm tra** điều kiện: chỉ SIGNAL khi inventory của suất đã ĐỦ số dòng dự kiến; nếu không đủ thì **im lặng** ⇒ publish thành công ⇒ test **KHÔNG THỂ** pass chỉ vì trigger luôn nổ. Test đối xứng: cài trigger đòi 99 dòng trong khi phòng chỉ có 2 ghế ⇒ im lặng ⇒ publish thành công.
+
+Kết quả tầng 2: sau exception, đọc bằng **connection độc lập** ⇒ `inventory = 0`, `status = 'draft'`, connection publisher `inTransaction() = false`. Đây là bằng chứng **rollback toàn transaction** của publisher, không chỉ rollback của một statement.
+
+**Tầng 3 — `markOpen()` ảnh hưởng 0 dòng** (trigger `trg_pubtest_neutralize_status`): xem mục "Rà production" bên dưới.
+
+### Bằng chứng `COMMIT_OUTCOME_UNKNOWN` (mô phỏng lỗi xác nhận ở TẦNG CLIENT)
+
+Seam: `Database` cho phép inject PDO ⇒ test dùng PDO con `CommitSucceedsThenLosesAckPdo` ghi đè `commit()`: gọi `parent::commit()` **thật** (server commit xong) rồi ném `PDOException` (client mất xác nhận). **KHÔNG** thêm interface hay nhánh nghiệp vụ nào vào production code chỉ để test.
+
+Kết quả (`testCommitThatLosesAcknowledgementIsReportedAsUnknownAndDataIsActuallyPublished`):
+- Publisher báo `COMMIT_OUTCOME_UNKNOWN` (KHÔNG phải lỗi thường ⇒ không bị hiểu nhầm là "chắc chắn chưa publish").
+- `realCommitSucceeded = true` (commit thật đã thành công ở server), `commitAttempts = 1` ⇒ **KHÔNG retry**.
+- Connection **độc lập** thấy `status = 'open'` + `inventory` đủ 3 dòng ⇒ dữ liệu **ĐÃ** publish.
+- Publish lại bằng connection **dùng được** ⇒ `already_open`, `totalSeats = 3`, inventory **không đổi** ⇒ không ghi lại snapshot.
+
+> **GIỚI HẠN MÔ PHỎNG (nói rõ):** đây là mô phỏng lỗi **xác nhận ở tầng client** (ví dụ TCP đứt sau khi server đã ghi WAL). **KHÔNG** phải tuyên bố đã gây mất mạng thật, và **KHÔNG** phải lỗi commit của server — server đã nhận và commit thành công. Test không dựng lại đường mạng thật.
+
+### Bằng chứng concurrency (2 process / 2 connection độc lập)
+
+Worker CLI mỗi process một connection riêng, báo sẵn sàng bằng file `ready`, chờ file `barrier` có nội dung `go` (timeout 30s). **Điều kiện mở barrier rõ ràng: MỌI worker phải có file `ready`** — KHÔNG dùng sleep để suy đoán thứ tự; thu exit code từng worker.
+
+| Ca | Kết quả |
+|---|---|
+| Cùng 1 suất | đúng **1 `created`** + **1 `already_open`**; inventory 2 dòng, không chèn trùng |
+| 2 draft trùng phòng + trùng lịch | cả 2 ⇒ `ROOM_BUSY` |
+| 2 draft không trùng lịch | cả 2 ⇒ `created` |
+| 2 khoảng chiếm tiếp giáp | cả 2 ⇒ `created` |
+
+### Lỗi thật tìm được trong batch này (đã sửa)
+
+- `app/Models/Room.php` + `app/Models/Seat.php`: thiếu `use App\Core\Model;` ⇒ `Class "App\Models\Model" not found` (35/35 error).
+- `app/Models/ShowtimeSeat.php::insertSnapshot()`: bind thêm 4 tham số cho `version`/`hold_id`/`booking_id`/`expires_at` **nhưng** SQL ghi chúng bằng literal **ngoài** tuple ⇒ `Invalid parameter number` + `SQL syntax error`. Sửa: literal nằm TRONG từng tuple, không bind.
+- `ShowtimePublisher::seatTypeLabels()`: bắt buộc `seat_types.is_active = 1` cho **mọi** loại, kể cả loại chỉ dùng cho ghế **inactive** ⇒ chặn oát suất chỉ dùng ghế đã bán dứt. Sửa: chỉ loại của ghế **active** mới bắt buộc `is_active = 1`; loại của ghế inactive vẫn được ghi `blocked`/`price_vnd = 0`.
+
+### Rà production (phiên 32, lượt 2) — 2 lỗi thật đã sửa
+
+Rà lại toàn bộ diff production theo checklist người dùng đưa. Hai lỗi thật:
+
+**(1) `markOpen()` trả affected-row count nhưng publisher BỎ QUA ⇒ có thể commit trạng thái hỏng.**
+
+`Showtime::markOpen()` (`app/Models/Showtime.php:174-189`) cố ý trả số dòng bị ảnh hưởng, comment ghi rõ "0 = không còn draft". Nhưng publisher gọi nó rồi **bỏ qua kết quả**, rồi `$pdo->commit()` và báo `created`. Nếu `markOpen()` ảnh hưởng 0 dòng (writer lạ đã đổi status), publisher commit ⇒ suất vẫn `draft` **nhưng đã có inventory**. Lần publish sau rơi vào nhánh `draft` + inventory > 0 ⇒ `INCONSISTENT_STATE` **vĩnh viễn**, và suất có inventory nhưng không bao giờ mở bán.
+
+Sửa: `app/Services/ShowtimePublisher.php` — kiểm `markOpen() !== 1` thì ném `INCONSISTENT_STATE` để **rollback cả inventory**, không commit.
+
+Bằng chứng red→green thật: tắt guard (đổi thành `if (false)`) ⇒ `testMarkOpenAffectingNoRowAbortsInsteadOfCommittingInventory` **FAIL** (`publish(1443) phải bị từ chối.`); bật lại ⇒ `OK (1 test, 5 assertions)`. Khôi phục file ⇒ `RESTORED_IDENTICAL`.
+
+Cách tạo "affected rows = 0" trong test mà không sửa production code: trigger `BEFORE UPDATE` trả lại **cả** `status` **và** `updated_at` về giá trị cũ. Phải trả cả hai — `markOpen()` luôn ghi `updated_at = UTC_TIMESTAMP(6)`, nên nếu chỉ giữ `status` thì dòng vẫn BỊ THAY ĐỔI và MySQL vẫn tính là 1 dòng bị ảnh hưởng (đã gặp đúng lỗi này lần đầu, test FAIL với thông báo "phải bị từ chối").
+
+**(2) Commit lỗi bị báo như lỗi thường ⇒ caller dễ hiểu nhầm là "chắc chắn chưa publish".**
+
+Cũ: `$pdo->commit()` nằm trong `try`, lỗi commit rơi vào `catch` ⇒ ném lại `PDOException` nguyên vẹn. Nhưng lỗi commit **không** cho biết server đã ghi WAL hay chưa: server có thể đã nhận và commit xong rồi mất xác nhận qua mạng (⇒ dữ liệu ĐÃ publish) hoặc chưa nhận gì (⇒ chưa publish). Báo lỗi thường khiến caller hiểu là "chắc chắn chưa publish" và publish lại — nếu cơ chế lần lại không idempotent thì sẽ sinh trùng.
+
+Sửa: thêm `commitOrReportUnknown()` (`app/Services/ShowtimePublisher.php`) ⇒ commit lỗi thì ném `PublishException` với reason `COMMIT_OUTCOME_UNKNOWN`, nêu rõ "chưa biết suất đã được công bố hay chưa", **không retry**. Hai đường commit (tạo mới / `already_open`) đều dùng chung; đường `already_open` (transaction rỗng, không có DML) ghi rõ trong context `has_writes = false` và nói rõ dữ liệu suất không đổi.
+
+Kèm sửa nhỏ: `$opened = false` được đặt **trước** `$pdo->commit()` ở cả hai đường — nếu commit nổ lỗi thì transaction có thể ĐÃ kết thúc ở server, và `catch` không được cố rollback trên connection có thể đã hỏng.
+
+Các điểm đã rà và **KHÔNG** phát hiện lỗi (giữ nguyên): guard caller transaction trước mọi SQL; `SET TRANSACTION` sát `BEGIN`; khóa room → showtime bằng 2 truy vấn riêng; kiểm `ROOM_CHANGED`; replay trước validation nguồn; overlap (status `<> 'cancelled'`, loại chính suất, nửa mở); đủ trường snapshot; inactive → `blocked`/`0`; pricing batch đúng MỘT lần; INSERT + `markOpen` cùng transaction; `IndeterminatePriceException` giữ nguyên reason gốc; không commit/rollback transaction của caller.
+
+### Fixture test — lỗi fixture, KHÔNG phải lỗi code
+
+Ghi lại vì dễ tái lập: `seats.code` là `varchar(16)` (fixture cũ sinh code dài hơn); `(room_id, row_index, col_index)` là **UNIQUE** (fixture cũ để `col_index` cố định ⇒ đụng key); `(room_id, code)` UNIQUE ⇒ 2 suất trùng phòng **phải dùng chung phòng** chứ không tạo ghế mới. Nhiều fixture cũ khai 2 nhãn hàng khác nhau ở **cùng** `row_index` — đúng thứ validate ánh xạ `row_label ⇄ row_index` phải chặn.
+
+### Môi trường kiểm chứng
+
+MySQL server **MỚI** cô lập bằng `compose.verify.yaml`, project `cbpverify2` (stack `cbpverify1` **giữ nguyên**, không teardown). Không publish port ra host, network/volume riêng theo project (không `external`, không dùng lại volume `cbpverify1_mysql_data`).
+
+Identity đã che bí mật: image `mysql:8.4.11`, container `cbpverify2-db-1`, `server_uuid = 4445c615-ceac-11f1-beb3-12313da8f4f9`, `hostname = ad6b4aef5bcc`, `port 3306`, `DATABASE() = cinema_booking_test`, `log_bin = 1`, `log_bin_trust_function_creators = 1` (bật để tạo trigger fixture).
+
+Cấu hình subprocess (bắt buộc vào server mới): `scripts/verify_run.sh` tự kiểm `CINEMA_VERIFY_STACK=1` + `CINEMA_DB_NAME=cinema_booking_test` trước mọi lệnh DB; worker concurrency nối bằng DSN `db:3306/cinema_booking_test` + `CINEMA_DB_PASSWORD` từ env, **không** truyền password qua argv.
+
+### Kết quả chạy
+
+| Lần | Lệnh | Kết quả | Log |
+|---|---|---|---|
+| Baseline (trước batch) | `sh scripts/verify_run.sh` | `Tests: 728, Assertions: 3271, Skipped: 2`, exit 0 | phiên trước |
+| Targeted (lượt 1) | `vendor/bin/phpunit --filter ShowtimePublisherTest` | `OK (35 tests, 199 assertions)`, exit 0 | `storage/logs/verify/publisher_targeted_clean.txt` |
+| Full suite (lượt 1) | `sh scripts/verify_run.sh` | `Tests: 763`, `Assertions: 3480/3490/3472` (biến động, xem mục dưới), `Skipped: 2`, exit 0 | `storage/logs/verify/full_suite.txt` |
+| Targeted (lượt 2, +4 test) | `vendor/bin/phpunit --filter ShowtimePublisherTest` | `OK (39 tests, 223 assertions)`, exit 0 | `storage/logs/verify/publisher_targeted_round2.txt` |
+| Full suite (lượt 2) | `sh scripts/verify_run.sh` | `Tests: 767`, `Assertions: 3482`, `Skipped: 2`, exit 0 | `storage/logs/verify/full_suite_round2.txt` |
+
+767 = 763 (lượt 1) + 4 test mới của lượt 2. Lượt 2 **không** có failure, **không** có error, **không** có warning; 2 skip y hệt các lần trước (xem dưới).
+
+763 = 728 (baseline) + 35 (batch này). **2 skip y hệt lần trước, cùng lý do, cùng tên** — `Wave1Test::testDownAndUpCycleRequiresEmptyDatabase` (cần DB rỗng) và `SeedCliGuardTest::testRefusesWhenSchemaNotMigratedYet` (schema đợt 1 đã có sẵn): điều kiện môi trường có sẵn từ trước batch, **KHÔNG** liên quan thay đổi lần này, **KHÔNG** sửa `markTestSkipped`, **KHÔNG** tính là pass.
+
+Dòng `[health] DB failure: … Connection refused` trong log full suite là các test **cố tình** mô phỏng lỗi storage, **KHÔNG** phải server sập: `cbpverify2-db-1` `Up (healthy)` suốt 37 phút, `UPTIME = 2310s` (không restart), `server_uuid` **không đổi** sau full suite.
+
+Dọn dẹp fixture: xoá **theo ID** (không theo điều kiện mơ hồ). Sau lần chạy xanh, đếm lại trên cả 8 bảng (`cinemas`/`rooms`/`movies`/`seat_types`/`showtimes`/`price_rules`/`seats`/`showtime_seats`) ⇒ **0 dòng sót**, trigger đã được gỡ. (4 rạp + 2 phòng còn sót lúc đầu là từ các lần chạy **FAIL** trước khi sửa thứ tự FK — đã dọn đúng ID rồi xác nhận lại.)
+
+### Phát hiện ngoài phạm vi: assertion count của full suite KHÔNG tất định (có sẵn từ trước batch)
+
+Đo được khi đối chiếu 3 lần chạy full suite trên **cùng** code: `3480` → `3490` → `3472` assertions, **763 test không đổi**, exit 0 cả 3 lần. Đã truy nguyên tới tận test gây ra:
+
+- Tập của tôi **tất định**: `--filter ShowtimePublisherTest` ⇒ `OK (35 tests, 199 assertions)` giữ nguyên qua nhiều lần chạy.
+- Biến động nằm ở suite có sẵn: `tests/Integration/Auth/RateLimitTest.php::testCleanupFailureAfterCommitDoesNotBecome503` — chạy lại 3 lần cho `96` → `29` → `28` assertions.
+- Nguyên nhân: `awaitCleanupTrigger()` (dòng 688–700) đặt **`assertInstanceOf` BÊN TRONG** vòng lặp chờ `unix % 10 === 0`. Vì vậy **số assertion = số lần quay vòng**, mà số lần quay vòng phụ thuộc vị trí đồng hồ DB lúc bắt đầu. Test vẫn **pass** — vấn đề chỉ là bộ đếm không ổn định, **KHÔNG** phải test sai.
+- **KHÔNG sửa** trong batch này: nằm ngoài phạm vi, thuộc `RateLimitTest` (session trước), và sửa nó sẽ thêm diff ngoài yêu cầu. Ghi lại để người dùng quyết định batch sau (di chuyển assert ra khỏi vòng lặp là fix một dòng).
+
+### Git state
+
+HEAD `fa074c7e4e94b58b7806c4822376d901c5f35352`, parent `60553650326f260126244ebadd2c0a71f74bc49d` — **khớp** mốc đã báo. Index **rỗng**, **không** stage/commit/push. 6 untracked cũ **còn nguyên**: `docs/plans/2026-10-18-wave1-seed.md`, `docs/plans/2026-10-19-wave4-payments-tickets-operations.md`, `docs/plans/2026-10-19-wave5-identity-auth-foundation.md`, `scripts/audit_auth_rate_limits_schema.php`, `scripts/create_phase2.php`, `scripts/repair_auth_rate_limits_schema.php`.
+
+### Còn lại / giới hạn
+
+- Task **4.3** vẫn 🟡 (phần CONSUMER chưa làm) và **3.1.5** vẫn ⬜ — **giữ nguyên**, không đổi phạm vi.
+- Publisher **chưa** được wire vào `AppContext`/route/UI — đúng phạm vi batch này.
+- Đường `COMMIT_OUTCOME_UNKNOWN` **đã có test** (lượt 2). Chưa có test cho **rollback thất bại** (`rollback()` ném `COMMIT_OUTCOME_UNKNOWN` khi `$pdo->rollBack()` lỗi) — mô phỏng an toàn cần PDO con ghi đè `rollBack()`, chưa làm vì không nằm trong yêu cầu lượt 2.
+- Đường `COMMIT_OUTCOME_UNKNOWN` của đường `already_open` (transaction rỗng, `has_writes = false`) có **đường code + docblock**, chưa có test riêng — cùng lý do: cần thêm một PDO con nữa mà lượt này không yêu cầu.
+- Hai stack `cbpverify1` + `cbpverify2` **đang chạy**, **chưa** teardown.
 
 ---
 

@@ -40,4 +40,66 @@ final class ShowtimeSeat extends Model
             [$showtimeId]
         );
     }
+
+    /**
+     * Ghi snapshot inventory cho cả phòng — MỘT INSERT nhiều VALUES.
+     *
+     * Một câu thay vì N câu: inventory đúng bằng số ghế trong phòng và có thể
+     * vài trăm ghế; N câu còn làm test "rollback sau insert thành công" khó diễn
+     * giải vì lỗi có thể rơi vào câu đầu tiên. Ưu tiên sự chắc chắn hơn số lượng
+     * câu.
+     *
+     * Thứ tự `seat_id` tăng dần là thứ tự chuẩn của repo cho dòng ghế
+     * (`docs/database-design.md` mục 6) và cũng là thứ tự `Room`/`Seat`
+     * trả về ⇒ thứ tự insert là tất định, test fault trigger biết chính xác
+     * dòng nào là dòng thứ N.
+     *
+     * Giá trị `status`/`price_vnd`/`hold_id`/`booking_id`/`expires_at` do
+     * caller đưa vào: `available` và `blocked` đều bắt buộc ba cột null theo
+     * CHECK `ck_showtime_seats_{available,blocked}_nulls`.
+     *
+     * @param list<array{showtime_id:int,seat_id:int,room_id:int,seat_type_id:int,
+     *                   seat_code:string,row_label:string,col_index:int,row_index:int,
+     *                   seat_type:string,price_vnd:int,status:string}> $rows
+     */
+    public function insertSnapshot(array $rows): int
+    {
+        if ($rows === []) {
+            return 0;
+        }
+
+        $columns = [
+            'showtime_id', 'seat_id', 'room_id', 'seat_type_id',
+            'seat_code_snapshot', 'row_label_snapshot', 'col_index_snapshot',
+            'row_index_snapshot', 'seat_type_snapshot', 'price_vnd', 'status',
+        ];
+
+        // available/blocked: CHECK bắt buộc `hold_id`/`booking_id`/`expires_at`
+        // NULL. Ghi thẳng bằng literal TRONG mỗi tuple ⇒ KHÔNG bind cho chúng,
+        // tránh lệch số placeholder với số tham số.
+        $tuple = '(' . implode(', ', array_fill(0, count($columns), '?'))
+            . ', 1, NULL, NULL, NULL, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))';
+
+        $params = [];
+
+        foreach ($rows as $row) {
+            // Đọc theo TÊN cột, không theo thứ tự key của caller ⇒ sai thứ tự
+            // key trong mảng không tạo ra inventory lệch cột âm thầm.
+            foreach ($columns as $column) {
+                if (!array_key_exists($column, $row)) {
+                    throw new \InvalidArgumentException(
+                        "insertSnapshot thiếu cột '{$column}'."
+                    );
+                }
+                $params[] = $row[$column];
+            }
+        }
+
+        $sql = 'INSERT INTO showtime_seats
+                    (' . implode(', ', $columns) . ', version, hold_id, booking_id, expires_at,
+                     created_at, updated_at)
+                VALUES ' . implode(', ', array_fill(0, count($rows), $tuple));
+
+        return $this->execute($sql, $params);
+    }
 }

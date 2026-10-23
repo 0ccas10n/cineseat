@@ -143,7 +143,7 @@ Sau khi lấy được khóa showtime, đọc DB UTC clock bằng một statemen
 8. Trong các rule khớp, `priority` **lớn nhất thắng**. Từ hai rule ở mức cao nhất trở lên → `IndeterminatePriceException` (`TIE`), kể cả chúng có cùng giá; KHÔNG tie-break bằng `valid_from`/`id`. Rule đồng hạng ở mức thấp hơn không làm mất hiệu lực của rule thắng duy nhất ở mức cao nhất.
 9. Mọi ứng viên đã khớp chiều cơ bản được kiểm tra cấu hình **trước** khi xét khớp thời gian; ứng viên hỏng → `IndeterminatePriceException` (`BROKEN_RULE`) chứ KHÔNG âm thầm bị bỏ để rơi xuống giá khác. Rule `is_active = 0` hoặc thuộc chiều cơ bản khác không bao giờ chặn resolve. Ba nguyên nhân được phân biệt qua `IndeterminatePriceException::reason()`: `MISSING` (thiếu giá) / `TIE` (đồng hạng) / `BROKEN_RULE` (cấu hình hỏng).
 10. Tiền trả về là `int` VND, không float. `price_vnd = 0` từ rule hợp lệ là một **giá hợp lệ**, khác với "thiếu giá" (`MISSING`). Giá trị phải là số nguyên không âm trong miền `int` PHP, kiểm trước khi cast để không cắt phần thập phân hay tràn im lặng.
-11. Service KHÔNG begin/commit/rollback transaction của caller. `ShowtimePublisher` tương lai sở hữu transaction và tự rollback khi gặp `IndeterminatePriceException`.
+11. Service KHÔNG begin/commit/rollback transaction của caller. `ShowtimePublisher` (đã hiện thực, xem A.2) sở hữu transaction và tự rollback khi gặp `IndeterminatePriceException`, **giữ nguyên** reason gốc của exception đó.
 12. DB không có UNQ nào trên `price_rules` và không thêm trong giai đoạn này: việc chống hai rule chèn đồng thời cùng khoảng ở tầng admin là việc của batch quản trị, không phải của resolver.
 
 **Quy trình công bố một suất** — sau khi đã chốt được giá ở hợp đồng trên:
@@ -161,6 +161,50 @@ Sau khi lấy được khóa showtime, đọc DB UTC clock bằng một statemen
 3. Thuật toán chọn giá được tách ra helper private `resolveFromCandidates()` để `resolve()` và API batch dùng **chung** — không nhân bản logic, không có public `resolveFromCandidates()`.
 4. Loại ghế **không có candidate** vẫn phải ném `MISSING` (không bị âm thầm bỏ khỏi map). Bất kỳ loại ghế nào lỗi (`MISSING`/`TIE`/`BROKEN_RULE`) ⇒ **toàn lời gọi** ném exception, KHÔNG trả kết quả một phần. Nhiều loại ghế cùng lỗi ⇒ xử lý theo ID tăng dần nên lỗi báo ra là xác định.
 5. **Mức nhất quán thực tế:** mọi loại ghế trong một lời gọi batch dùng chung read view của **một** statement đọc `price_rules`. Đây KHÔNG phải snapshot chung với `showtime_seats`/`movies`/`cinemas`/`rooms` hay với `price_rules` ngoài lời gọi đó. KHÔNG `FOR UPDATE`, KHÔNG đổi isolation của hệ thống, KHÔNG sở hữu transaction của caller (caller tự rollback).
+
+#### A.2. Công bố suất chiếu (`ShowtimePublisher::publish()`) — đã hiện thực
+
+Hiện thực trong `app/Services/ShowtimePublisher.php` + `app/Services/PublishException.php`. API: `publish(int $showtimeId): array` ⇒ `['outcome' => 'created'|'already_open', 'showtimeId' => int, 'totalSeats' => int]`. Không DTO/interface mới.
+
+**Trình tự transaction và khóa (đúng thứ tự này):**
+
+1. Kiểm tra `$pdo->inTransaction()` **trước mọi SQL** — đang có transaction của caller thì từ chối (`CALLER_TRANSACTION`) và **không** đụng transaction đó.
+2. Pre-read `showtimes.room_id` **ngoài transaction** (không khóa). Không tồn tại ⇒ `NOT_FOUND`, xử lý **trước** `SET TRANSACTION` ⇒ không mở transaction cho suất không có.
+3. `SET TRANSACTION ISOLATION LEVEL READ COMMITTED` **ngay trước** `BEGIN` — isolation của transaction này, **KHÔNG** đổi isolation toàn hệ thống (đã đo: `@@global.transaction_isolation` vẫn `REPEATABLE-READ` sau khi chạy).
+4. Khóa **phòng** (`SELECT id, … FROM rooms WHERE id = ? FOR UPDATE`), rồi khóa **suất** (`SELECT … FROM showtimes WHERE id = ? FOR UPDATE`) — **hai truy vấn riêng**, không JOIN khóa cinema/movie ngoài ý muốn.
+5. Đọc lại `room_id` **sau** khi khóa suất. Khác giá trị ban đầu ⇒ `ROOM_CHANGED` + rollback, **không** tiếp tục dưới khóa phòng cũ.
+
+**Nhánh replay / state — PHẢI phân nhánh TRƯỚC mọi validation dành cho tạo mới:**
+
+| `status` | inventory | Kết quả |
+|---|---|---|
+| `draft` | 0 | tạo mới ⇒ `created` |
+| `draft` | > 0 | `INCONSISTENT_STATE` (lần publish trước đã chết giữa chừng — publisher **không** tự sửa, **không** xoá dòng cũ) |
+| `open` | > 0 | `already_open` — commit transaction rỗng, ghi **0** dòng, giữ nguyên mọi dòng `held`/`sold` |
+| `open` | 0 | `INCONSISTENT_STATE` |
+| `closed` / `completed` / `cancelled` | bất kỳ | `INCONSISTENT_STATE` |
+
+Replay phải phân nhánh trước vì lần publish đầu **đã chốt** những thứ đó rồi và inventory đã tồn tại là chân lý: phim `archived`, rạp/phòng `inactive`, suất đã bắt đầu, giá đã đổi hay layout đã đổi đều **KHÔNG** làm replay thất bại. Nếu validate nguồn trước, một lần publish lại sau khi phim bị archive sẽ hỏng suất đang bán.
+
+`already_open` chỉ bảo đảm **"suất đang open và có ≥ 1 dòng inventory"** — **KHÔNG** bảo đảm inventory đầy đủ, **KHÔNG** so với layout vật lý hiện tại.
+
+**Điều kiện cho lần publish đầu:** phim `published`; rạp + phòng `active`; `starts_at > DB now` (đọc bằng statement mới **sau** khi đã có khóa); `starts_at < ends_at <= occupied_until`; `sales_open_at < sales_close_at <= starts_at` (cột sales NULL ⇒ không đủ điều kiện); phòng có ghế và có **ít nhất một** ghế active; ánh xạ `row_label ⇄ row_index` nhất quán trên **TOÀN BỘ** tập ghế, gồm cả inactive (mỗi nhãn hàng chỉ có **một** `row_index`, và một `row_index` không đại diện cho nhiều nhãn hàng khác nhau) — vì ghế inactive vẫn hiện trên sơ đồ và làm hỏng chế độ sắp hàng của cả suất.
+
+**Snapshot:** ghi **toàn bộ** ghế trong phòng. Ghế active ⇒ trạng thái ban đầu `available` + giá từ API batch. Ghế inactive ⇒ `blocked` + `price_vnd = 0` (MVP đưa vào `blocked` để hiển thị rõ). `row_index_snapshot` bắt buộc phải có. `seat_type_snapshot` lấy `seat_types.name` (chuỗi hiển thị tự do, schema không chốt phải là `code`).
+
+**Snapshot phim (`movie_title_snapshot`, `duration_minutes_snapshot`) đã được ghi lúc TẠO suất** — publisher **KHÔNG** tính lại từ `movies.duration_minutes` hiện tại và **không** sửa hai cột đó. Tính lại sẽ phá đúng tính chất snapshot mà bán vé dựa vào.
+
+**Overlap:** cùng phòng; mọi status trừ `cancelled`; loại chính showtime đang publish; khoảng chiếm **nửa mở**: `other.starts_at < current.occupied_until AND other.occupied_until > current.starts_at`. Hai khoảng **tiếp giáp được phép**; lấn 1 micro thì trùng. Query này là **plain consistent SELECT**, **KHÔNG phải locking read** — đọc dưới READ COMMITTED nên thấy trạng thái commit mới nhất tại thời điểm statement chạy. Tuần tự hoá đến từ X-lock trên `rooms` **trong protocol này**, **KHÔNG** phải từ constraint của DB: writer không khóa phòng vẫn có thể chen suất trùng giữa lần đọc và lúc commit. Publisher **không** đặt quy định cho writer khác.
+
+**Mức bảo đảm nguồn (nói rõ, không nói quá):** mỗi tập nguồn (`rooms`/`showtimes`/`seats`/`cinemas`/`movies`/`price_rules`) được đọc **đúng một lần** và dùng lại. Dưới READ COMMITTED mỗi statement có read view riêng ⇒ các tập **KHÔNG phải** một snapshot chung; writer không tuân thủ protocol vẫn có thể đổi nguồn giữa các statement. Giá: `resolveForSeatTypes()` dùng chung read view của **một** statement đọc `price_rules` cho **mọi** loại ghế active (KHÔNG gọi `resolve()` trong vòng lặp từng ghế); **KHÔNG** `FOR UPDATE` `price_rules`.
+
+**Lỗi:** `IndeterminatePriceException` **giữ nguyên** reason gốc (`MISSING`/`TIE`/`BROKEN_RULE`) — re-emit, **KHÔNG** blanket-wrap mọi lỗi thành một mã. Chỉ rollback transaction publisher **đã mở** và còn active; **không** commit/rollback transaction của caller. Phân biệt 4 tình huống: lỗi trước commit và rollback được xác nhận; **rollback thất bại**; lỗi tại commit khiến kết quả **chưa xác định** (`COMMIT_OUTCOME_UNKNOWN`); dữ liệu bất nhất **đã tồn tại từ trước** (`INCONSISTENT_STATE`). Không retry khi commit chưa rõ kết quả; không khuyên dùng lại connection đã hỏng để phân giải.
+
+**Affected-row của `markOpen()` phải được kiểm:** `markOpen()` trả số dòng bị ảnh hưởng. 0 ⇒ dòng không còn ở `draft` ⇒ KHÔNG được commit: nếu commit thì suất vẫn `draft` **nhưng đã có inventory** ⇒ lần publish sau rơi vào nhánh `draft` + inventory > 0 và bị từ chối **vĩnh viễn**. Phải ném `INCONSISTENT_STATE` để rollback cả inventory.
+
+**Lỗi commit phải báo là "chưa biết", không phải "chắc chắn chưa publish":** lỗi commit **không** cho biết server đã ghi WAL hay chưa (server có thể đã nhận và commit xong rồi mất xác nhận qua mạng ⇒ dữ liệu ĐÃ publish; hoặc chưa nhận gì ⇒ chưa publish). Vì vậy commit lỗi phải ném `COMMIT_OUTCOME_UNKNOWN` với thông điệp "chưa biết", **không** phải lỗi thường — nếu báo lỗi thường, caller dễ hiểu là "chưa publish" rồi publish lại, và nếu cơ chế lần lại không idempotent thì sẽ sinh trùng. **Không retry** commit. Với đường `already_open` (transaction rỗng, không có DML) thì dữ liệu suất không đổi, nhưng connection vẫn không còn tin được ⇒ vẫn `COMMIT_OUTCOME_UNKNOWN` và nói rõ là không có thay đổi dữ liệu nào.
+
+**Lý do nghiệp vụ** (`PublishException::reason()`): `NOT_FOUND`, `INCONSISTENT_STATE`, `ROOM_CHANGED`, `CALLER_TRANSACTION`, `ROOM_BUSY`, `MOVIE_NOT_PUBLISHED`, `CINEMA_INACTIVE`, `ROOM_INACTIVE`, `STARTS_IN_PAST`, `INVALID_TIME_WINDOW`, `NO_SEATS`, `NO_ACTIVE_SEAT`, `INVALID_ROW_MAPPING`, `SEAT_TYPE_INACTIVE`, `COMMIT_OUTCOME_UNKNOWN`.
 
 ### B. Giữ và thay một tập ghế nguyên tử
 
