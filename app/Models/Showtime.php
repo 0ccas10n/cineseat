@@ -9,10 +9,9 @@ use DateTimeImmutable;
 use DateTimeZone;
 
 /**
- * Showtime — tra 1 suất chiếu theo id, áp đúng điều kiện "người dùng được
- * phép xem sơ đồ ghế" (Task 4.3 phần consumer).
+ * Showtime — truy vấn suất chiếu.
  *
- * Quy tắc:
+ * Quy tắc cho `findBookableById()` (Task 4.3 phần consumer):
  * - Điều kiện khớp `Movie::findBookableShowtimes()` (Task 4.2) để suất hiện
  *   ở lịch chiếu thì mở được sơ đồ: `status = 'open'`,
      `sales_open_at <= $asOf < sales_close_at`, `starts_at > $asOf`.
@@ -61,6 +60,127 @@ final class Showtime extends Model
                AND s.sales_close_at > ?
                AND s.starts_at > ?',
             [$showtimeId, 'published', 'open', $asOfUtc, $asOfUtc, $asOfUtc]
+        );
+    }
+
+    // ==============================================================
+    // Publisher (ShowtimePublisher)
+    // ==============================================================
+
+    /**
+     * Pre-read suất: chỉ cần `room_id` để biết khóa phòng nào.
+     *
+     * Cố ý đọc TỐI THIỂU và KHÔNG khóa: bước này chạy TRƯỚC `SET TRANSACTION`
+     * / `BEGIN` để xử lý `NOT_FOUND` mà không mở transaction, và để không giữ
+     * khóa nào vô ích. Đây chỉ là dữ kiện định vị; mọi quyết định thật đều đọc
+     * lại dưới khóa ở `lockById()`.
+     *
+     * @return array<string,mixed>|null
+     */
+    public function findRoomId(int $showtimeId): ?array
+    {
+        return $this->fetchOne(
+            'SELECT id, room_id
+             FROM showtimes
+             WHERE id = ?
+             LIMIT 1',
+            [$showtimeId]
+        );
+    }
+
+    /**
+     * Khóa dòng suất và đọc lại nguồn cần validate + dùng cho overlap.
+     *
+     * `FOR UPDATE` là **locking read** thật, giữ X-lock tới hết transaction —
+     * đây là điều làm `publish()` idempotent khi hai request cùng suất chạy
+     * song song. Truy vấn RIÊNG, không JOIN `rooms`/`movies`/`cinemas`: khóa
+     * phòng đã làm riêng và khóa thêm ngoài ý muốn sẽ mở đường deadlock.
+     *
+     * Cột `updated_at` đọc kèm để caller có thể phát hiện writer lạ đã đụng
+     * dòng (dùng cho thông điệp khi phòng bị đổi).
+     *
+     * @return array<string,mixed>|null
+     */
+    public function lockById(int $showtimeId): ?array
+    {
+        return $this->fetchOne(
+            'SELECT id, room_id, movie_id, status,
+                    starts_at, ends_at, occupied_until,
+                    sales_open_at, sales_close_at,
+                    movie_title_snapshot, duration_minutes_snapshot,
+                    cleanup_minutes, layout_version, format, language
+             FROM showtimes
+             WHERE id = ?
+             LIMIT 1
+             FOR UPDATE',
+            [$showtimeId]
+        );
+    }
+
+    /**
+     * Số dòng inventory đã có của suất.
+     *
+     * Dùng cho nhánh replay: `draft` có dòng là dữ liệu bất nhất (lần publish
+     * trước đã chết giữa chừng), `open` không có dòng thì cũng bất nhất.
+     */
+    public function countInventory(int $showtimeId): int
+    {
+        return (int) $this->fetchOne(
+            'SELECT COUNT(*) AS n
+             FROM showtime_seats
+             WHERE showtime_id = ?',
+            [$showtimeId]
+        )['n'];
+    }
+
+    /**
+     * Suất khác TRÙNG khoảng chiếm trong cùng phòng.
+     *
+     * Công thức nửa mở đúng hợp đồng (`docs/database-design.md` mục A.2):
+     * `other.starts_at < current.occupied_until AND other.occupied_until > current.starts_at`.
+     * ⇒ Hai khoảng TIẾP GIÁP (`current.ends_at == other.starts_at`, hoặc
+     * `current.occupied_until == other.starts_at`) KHÔNG trùng.
+     *
+     * `status <> 'cancelled'` — `closed`/`completed`/`open`/`draft` đều vẫn
+     * chiếm phòng. Bỏ chính showtime đang publish khỏi tập ứng viên.
+     *
+     * Đây là **plain consistent SELECT**, KHÔNG phải locking read: đọc dưới
+     * READ COMMITTED nên thấy đúng trạng thái commit mới nhất tại thời điểm
+     * statement chạy. Tuần tự hoá tới đâu là do khóa phòng bên ngoài quyết
+     * định, KHÔNG phải do câu này. Vì vậy writer không tuân thủ protocol
+     * (không khóa phòng) vẫn có thể chen một suất trùng giữa lần đọc này và
+     * lúc commit — đó là giới hạn đã biết, ghi ở docblock publisher.
+     *
+     * @return list<array<string,mixed>>
+     */
+    public function findOverlapping(int $showtimeId, int $roomId, string $occupiedUntil, string $startsAt): array
+    {
+        return $this->fetchAll(
+            'SELECT id, status, starts_at, occupied_until
+             FROM showtimes
+             WHERE room_id = ?
+               AND id <> ?
+               AND status <> ?
+               AND starts_at < ?
+               AND occupied_until > ?
+             ORDER BY starts_at ASC, id ASC',
+            [$roomId, $showtimeId, 'cancelled', $occupiedUntil, $startsAt]
+        );
+    }
+
+    /**
+     * Chuyển `draft` → `open`. Trả số dòng bị ảnh hưởng (0 = không còn draft).
+     *
+     * KHÔNG `FOR UPDATE` ở đây: dòng đã bị khóa X bởi `lockById()` trong
+     * cùng transaction, khóa lần nữa là thừa.
+     */
+    public function markOpen(int $showtimeId): int
+    {
+        return $this->execute(
+            'UPDATE showtimes
+             SET status = ?, updated_at = UTC_TIMESTAMP(6)
+             WHERE id = ? AND status = ?',
+            ['open', $showtimeId, 'draft']
         );
     }
 }
