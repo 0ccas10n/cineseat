@@ -48,4 +48,52 @@ final class PriceRule extends Model
             [$cinemaId, $seatTypeId]
         );
     }
+
+    /**
+     * Rule ứng viên cho NHIỀU loại ghế của cùng một rạp — MỘT SELECT.
+     *
+     * Cùng bộ chiều cơ bản như `findActiveCandidates()`: chỉ lọc
+     * `cinema_id`, `seat_type_id IN (...)`, `is_active = 1`. KHÔNG lọc `format`,
+     * KHÔNG lọc thời gian/weekday/giờ địa phương — service quyết định, để
+     * rule hỏng vẫn nổi lên thay vì bị lọc mất ở tầng SQL.
+     *
+     * Cột `seat_type_id` được lấy kèm để service chia nhóm. Thứ tự
+     * `ORDER BY id ASC` GIỐNG query cũ ⇒ trong từng nhóm, thứ tự candidate
+     * tương thích hoàn toàn với đường `findActiveCandidates()`.
+     *
+     * @param list<int> $seatTypeIds Chỉ ID dương; trùng bị loại. Rỗng ⇒ KHÔNG query.
+     *
+     * @return list<array<string,mixed>>
+     */
+    public function findActiveCandidatesForSeatTypes(int $cinemaId, array $seatTypeIds): array
+    {
+        // Chuẩn hoá: chỉ giữ ID dương, loại trùng. Rỗng ⇒ không query.
+        $ids = [];
+        foreach ($seatTypeIds as $seatTypeId) {
+            $seatTypeId = (int) $seatTypeId;
+            if ($seatTypeId > 0) {
+                $ids[$seatTypeId] = $seatTypeId;
+            }
+        }
+
+        if ($ids === []) {
+            return [];
+        }
+
+        $ids = array_values($ids);
+        $placeholders = implode(', ', array_fill(0, count($ids), '?'));
+
+        return $this->fetchAll(
+            'SELECT id, seat_type_id, format,
+                    valid_from, valid_until,
+                    weekday_mask, local_start_time, local_end_time,
+                    price_vnd, priority
+             FROM price_rules
+             WHERE cinema_id = ?
+               AND seat_type_id IN (' . $placeholders . ')
+               AND is_active = 1
+             ORDER BY id ASC',
+            array_merge([$cinemaId], $ids)
+        );
+    }
 }

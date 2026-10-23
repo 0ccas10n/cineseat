@@ -48,8 +48,25 @@ final class PriceRuleServiceTest extends TestCase
         // Host/credential đọc từ env; chỉ TÊN DB cố định theo convention repo.
         $config = require __DIR__ . '/../../../config/database.php';
         $config['name'] = self::TEST_DB;
-        $database = new Database($config);
-        $this->pdo = $database->pdo();
+
+        // PDO đếm query đi qua CHÍNH connection của test ⇒ service dùng đúng
+        // connection này (giữ được tính chất "caller transaction" của test).
+        $this->pdo = new PriceRuleQueryCountingPdo(
+            sprintf(
+                'mysql:host=%s;port=%d;dbname=%s;charset=utf8mb4',
+                (string) $config['host'],
+                (int) $config['port'],
+                self::TEST_DB
+            ),
+            (string) $config['user'],
+            (string) $config['password'],
+            [
+                PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+                PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+            ]
+        );
+
+        $database = new Database($config, $this->pdo);
 
         // Fail-loud nếu chạy nhầm DB — KHÔNG fallback, KHÔNG skip.
         $actual = (string) $this->pdo->query('SELECT DATABASE()')->fetchColumn();
@@ -83,6 +100,8 @@ final class PriceRuleServiceTest extends TestCase
     /**
      * FK bắt buộc: rule chỉ tồn tại được khi cinema + seat_type đã có.
      * Gọi MỘT LẦN cho mỗi test (nhiều rule chung bộ cha đã có sẵn).
+     *
+     * Tạo thêm 2 loại ghế (id +1, +2) cho các ca batch nhiều loại ghế.
      */
     private function seedParents(): void
     {
@@ -93,6 +112,16 @@ final class PriceRuleServiceTest extends TestCase
         $this->pdo->prepare(
             'INSERT INTO seat_types (id, code, name) VALUES (?, ?, ?)'
         )->execute([self::SEAT_TYPE, 'pricetest-st', 'Price Test Type']);
+
+        foreach ([1, 2] as $offset) {
+            $this->pdo->prepare(
+                'INSERT INTO seat_types (id, code, name) VALUES (?, ?, ?)'
+            )->execute([
+                self::SEAT_TYPE + $offset,
+                'pricetest-st-' . $offset,
+                'Price Test Type ' . $offset,
+            ]);
+        }
     }
 
     private function rule(array $overrides = []): void
@@ -418,5 +447,396 @@ final class PriceRuleServiceTest extends TestCase
         } catch (IndeterminatePriceException $e) {
             $this->assertSame(IndeterminatePriceException::MISSING, $e->reason());
         }
+    }
+
+    // ================= API batch trên MySQL thật =================
+
+    /**
+     * Batch phải đọc candidate bằng MỘT SELECT cho mọi loại ghế.
+     *
+     * Seam ở TẦNG KẾT NỐI (đếm `prepare` trên câu chứa `FROM price_rules`),
+     * không thêm hook vào production code.
+     */
+    public function testBatchFetchesCandidatesWithASingleSelect(): void
+    {
+        $this->rule(['seat_type_id' => self::SEAT_TYPE, 'price_vnd' => 75000]);
+        $this->rule(['seat_type_id' => self::SEAT_TYPE + 1, 'price_vnd' => 120000]);
+        $this->rule(['seat_type_id' => self::SEAT_TYPE + 2, 'price_vnd' => 0]);
+
+        $this->pdo->priceRuleSelectCount = 0;
+
+        $prices = $this->service->resolveForSeatTypes(
+            self::CINEMA,
+            [self::SEAT_TYPE, self::SEAT_TYPE + 1, self::SEAT_TYPE + 2],
+            self::FORMAT,
+            $this->local('2026-06-01 10:00:00'),
+            self::TZ
+        );
+
+        $this->assertSame(
+            1,
+            $this->pdo->priceRuleSelectCount,
+            'Batch phải đọc candidate bằng ĐÚNG MỘT SELECT cho mọi loại ghế'
+        );
+        $this->assertSame([
+            self::SEAT_TYPE => 75000,
+            self::SEAT_TYPE + 1 => 120000,
+            self::SEAT_TYPE + 2 => 0,
+        ], $prices);
+    }
+
+    /**
+     * Batch với MỘT loại ghế phải cho kết quả tương đương `resolve()`.
+     */
+    public function testBatchSingleSeatTypeMatchesResolveOnRealRows(): void
+    {
+        $this->rule(['price_vnd' => 75000]);
+        $startsAt = $this->local('2026-06-01 10:00:00');
+
+        $batch = $this->service->resolveForSeatTypes(
+            self::CINEMA,
+            [self::SEAT_TYPE],
+            self::FORMAT,
+            $startsAt,
+            self::TZ
+        );
+        $single = $this->service->resolve(
+            self::CINEMA,
+            self::SEAT_TYPE,
+            self::FORMAT,
+            $startsAt,
+            self::TZ
+        );
+
+        $this->assertSame([self::SEAT_TYPE => $single], $batch);
+        $this->assertSame(75000, $single);
+    }
+
+    /**
+     * Loại ghế không có candidate ⇒ MISSING, cả batch fail.
+     */
+    public function testBatchSeatTypeWithoutCandidateIsMissing(): void
+    {
+        $this->rule(['price_vnd' => 75000]);
+
+        try {
+            $this->service->resolveForSeatTypes(
+                self::CINEMA,
+                [self::SEAT_TYPE, self::SEAT_TYPE + 99],
+                self::FORMAT,
+                $this->local('2026-06-01 10:00:00'),
+                self::TZ
+            );
+            $this->fail('Loại ghế thiếu candidate phải ném MISSING');
+        } catch (IndeterminatePriceException $e) {
+            $this->assertSame(IndeterminatePriceException::MISSING, $e->reason());
+            $this->assertSame(self::SEAT_TYPE + 99, $e->context()['seat_type_id']);
+        }
+    }
+
+    /**
+     * TIE ở một loại ghế ⇒ cả batch fail (không trả kết quả một phần).
+     */
+    public function testBatchTieInOneSeatTypeFailsWholeCall(): void
+    {
+        $this->rule(['seat_type_id' => self::SEAT_TYPE, 'price_vnd' => 75000, 'priority' => 5]);
+        $this->rule(['seat_type_id' => self::SEAT_TYPE, 'price_vnd' => 90000, 'priority' => 5]);
+        $this->rule(['seat_type_id' => self::SEAT_TYPE + 1, 'price_vnd' => 120000]);
+
+        try {
+            $this->service->resolveForSeatTypes(
+                self::CINEMA,
+                [self::SEAT_TYPE, self::SEAT_TYPE + 1],
+                self::FORMAT,
+                $this->local('2026-06-01 10:00:00'),
+                self::TZ
+            );
+            $this->fail('TIE ở một loại ghế phải làm hỏng cả batch');
+        } catch (IndeterminatePriceException $e) {
+            $this->assertSame(IndeterminatePriceException::TIE, $e->reason());
+            $this->assertSame(self::SEAT_TYPE, $e->context()['seat_type_id']);
+        }
+    }
+
+    /**
+     * Rule hỏng của một loại ghế KHÔNG nhiễu nhóm đang resolve.
+     */
+    public function testBatchRuleOfOtherSeatTypeDoesNotDisturbResolvingGroup(): void
+    {
+        $this->rule(['seat_type_id' => self::SEAT_TYPE, 'price_vnd' => 75000]);
+        // Rule hỏng cấu hình (weekday_mask ngoài 0..127) của loại ghế KHÁC.
+        $this->rule(['seat_type_id' => self::SEAT_TYPE + 1, 'weekday_mask' => 255]);
+
+        $prices = $this->service->resolveForSeatTypes(
+            self::CINEMA,
+            [self::SEAT_TYPE],
+            self::FORMAT,
+            $this->local('2026-06-01 10:00:00'),
+            self::TZ
+        );
+
+        $this->assertSame([self::SEAT_TYPE => 75000], $prices);
+    }
+
+    /**
+     * Rule hỏng NGOÀI khoảng thời gian vẫn phải báo lỗi đúng hợp đồng.
+     *
+     * Cấu hình được kiểm TRƯỚC khi xét khớp thời gian ⇒ rule hỏng không được
+     * lọc mất ở tầng SQL.
+     */
+    public function testBatchBrokenRuleOutsideTimeWindowStillFails(): void
+    {
+        $this->rule(['seat_type_id' => self::SEAT_TYPE, 'price_vnd' => 75000]);
+        $this->rule([
+            'seat_type_id' => self::SEAT_TYPE + 1,
+            'valid_from' => '2026-06-01 04:00:00.000000',
+            'valid_until' => '2026-06-01 03:00:00.000000',
+        ]);
+
+        try {
+            $this->service->resolveForSeatTypes(
+                self::CINEMA,
+                [self::SEAT_TYPE, self::SEAT_TYPE + 1],
+                self::FORMAT,
+                $this->local('2026-07-01 10:00:00'),
+                self::TZ
+            );
+            $this->fail('Rule hỏng ngoài khoảng thời gian vẫn phải báo lỗi');
+        } catch (IndeterminatePriceException $e) {
+            $this->assertSame(IndeterminatePriceException::BROKEN_RULE, $e->reason());
+            $this->assertSame(self::SEAT_TYPE + 1, $e->context()['seat_type_id']);
+        }
+    }
+
+    /**
+     * Format so khớp CHÍNH XÁC trên collation `utf8mb4_0900_ai_ci` của MySQL thật.
+     */
+    public function testBatchKeepsExactFormatMatchOnRealCollation(): void
+    {
+        $this->rule(['seat_type_id' => self::SEAT_TYPE, 'format' => '2D', 'price_vnd' => 75000]);
+        $this->rule(['seat_type_id' => self::SEAT_TYPE, 'format' => '2d', 'price_vnd' => 11111]);
+        $this->rule(['seat_type_id' => self::SEAT_TYPE + 1, 'format' => '2D', 'price_vnd' => 120000]);
+
+        $prices = $this->service->resolveForSeatTypes(
+            self::CINEMA,
+            [self::SEAT_TYPE, self::SEAT_TYPE + 1],
+            self::FORMAT,
+            $this->local('2026-06-01 10:00:00'),
+            self::TZ
+        );
+
+        $this->assertSame([
+            self::SEAT_TYPE => 75000,
+            self::SEAT_TYPE + 1 => 120000,
+        ], $prices);
+    }
+
+    /**
+     * Biên thời gian nửa mở `[from, until)` giữ nguyên ở đường batch.
+     */
+    public function testBatchKeepsHalfOpenTimeBoundaryOnRealDatetime6(): void
+    {
+        $this->rule([
+            'valid_from' => '2026-06-01 03:00:00.000000',
+            'valid_until' => '2026-06-01 04:00:00.000000',
+            'price_vnd' => 90000,
+        ]);
+
+        $atOpen = $this->local('2026-06-01 10:00:00.000000');
+        $atClose = $this->local('2026-06-01 11:00:00.000000');
+
+        $this->assertSame(
+            [self::SEAT_TYPE => 90000],
+            $this->service->resolveForSeatTypes(
+                self::CINEMA,
+                [self::SEAT_TYPE],
+                self::FORMAT,
+                $atOpen,
+                self::TZ
+            )
+        );
+
+        try {
+            $this->service->resolveForSeatTypes(
+                self::CINEMA,
+                [self::SEAT_TYPE],
+                self::FORMAT,
+                $atClose,
+                self::TZ
+            );
+            $this->fail('Cận đóng là nửa mở');
+        } catch (IndeterminatePriceException $e) {
+            $this->assertSame(IndeterminatePriceException::MISSING, $e->reason());
+        }
+    }
+
+    /**
+     * ID trùng bị loại, ID không hợp lệ bị từ chối, danh sách rỗng trả map rỗng
+     * mà KHÔNG query.
+     */
+    public function testBatchDeduplicatesSortsAndRejectsInvalidIds(): void
+    {
+        $this->rule(['seat_type_id' => self::SEAT_TYPE, 'price_vnd' => 75000]);
+        $this->rule(['seat_type_id' => self::SEAT_TYPE + 1, 'price_vnd' => 120000]);
+
+        $prices = $this->service->resolveForSeatTypes(
+            self::CINEMA,
+            [self::SEAT_TYPE + 1, self::SEAT_TYPE, self::SEAT_TYPE + 1],
+            self::FORMAT,
+            $this->local('2026-06-01 10:00:00'),
+            self::TZ
+        );
+        $this->assertSame([
+            self::SEAT_TYPE => 75000,
+            self::SEAT_TYPE + 1 => 120000,
+        ], $prices);
+
+        foreach ([0, -1] as $invalid) {
+            try {
+                $this->service->resolveForSeatTypes(
+                    self::CINEMA,
+                    [$invalid],
+                    self::FORMAT,
+                    $this->local('2026-06-01 10:00:00'),
+                    self::TZ
+                );
+                $this->fail('seatTypeId không hợp lệ phải bị từ chối');
+            } catch (\InvalidArgumentException $e) {
+                $this->assertStringContainsString('seatTypeId', $e->getMessage());
+            }
+        }
+
+        // Danh sách rỗng ⇒ map rỗng, KHÔNG query.
+        $this->pdo->priceRuleSelectCount = 0;
+        $this->assertSame(
+            [],
+            $this->service->resolveForSeatTypes(
+                self::CINEMA,
+                [],
+                self::FORMAT,
+                $this->local('2026-06-01 10:00:00'),
+                self::TZ
+            )
+        );
+        $this->assertSame(0, $this->pdo->priceRuleSelectCount, 'Danh sách rỗng không được query');
+    }
+
+    /**
+     * Batch KHÔNG sở hữu transaction của caller: thành công lẫn ném lỗi đều
+     * không commit/rollback transaction đó.
+     */
+    public function testBatchDoesNotOwnCallerTransaction(): void
+    {
+        $this->assertTrue($this->pdo->inTransaction(), 'Caller phải tự begin');
+
+        $this->rule(['price_vnd' => 75000]);
+
+        $this->service->resolveForSeatTypes(
+            self::CINEMA,
+            [self::SEAT_TYPE],
+            self::FORMAT,
+            $this->local('2026-06-01 10:00:00'),
+            self::TZ
+        );
+        $this->assertTrue($this->pdo->inTransaction(), 'Batch OK không được commit im lặng');
+
+        try {
+            $this->service->resolveForSeatTypes(
+                self::CINEMA,
+                [self::SEAT_TYPE + 99],
+                self::FORMAT,
+                $this->local('2026-06-01 10:00:00'),
+                self::TZ
+            );
+            $this->fail('Loại ghế không có candidate phải ném');
+        } catch (IndeterminatePriceException $e) {
+            $this->assertSame(IndeterminatePriceException::MISSING, $e->reason());
+        }
+
+        $this->assertTrue(
+            $this->pdo->inTransaction(),
+            'Batch ném lỗi không được rollback transaction của caller'
+        );
+    }
+
+    /**
+     * Hợp đồng chọn lỗi xác định trên dữ liệu thật: nhiều loại ghế cùng lỗi
+     * ⇒ exception LUÔN thuộc loại ghế ID nhỏ nhất, bất kể thứ tự input.
+     *
+     * Fixture dùng ID tăng dần thật (SEAT_TYPE, +1, +2):
+     *   SEAT_TYPE     — BROKEN_RULE (weekday_mask=255 ngoài miền 0..127)
+     *   SEAT_TYPE + 1 — MISSING (không có candidate)
+     *   SEAT_TYPE + 2 — TIE (hai rule cùng priority)
+     */
+    public function testBatchReportsSmallestFailingSeatTypeIdRegardlessOfInputOrder(): void
+    {
+        $this->rule(['seat_type_id' => self::SEAT_TYPE, 'weekday_mask' => 255]);
+        $this->rule(['seat_type_id' => self::SEAT_TYPE + 2, 'price_vnd' => 120000, 'priority' => 5]);
+        $this->rule(['seat_type_id' => self::SEAT_TYPE + 2, 'price_vnd' => 130000, 'priority' => 5]);
+
+        $startsAt = $this->local('2026-06-01 10:00:00');
+
+        $report = function (array $order) use ($startsAt): IndeterminatePriceException {
+            try {
+                $this->service->resolveForSeatTypes(
+                    self::CINEMA,
+                    $order,
+                    self::FORMAT,
+                    $startsAt,
+                    self::TZ
+                );
+                $this->fail('Batch có nhiều loại ghế lỗi phải ném exception');
+            } catch (IndeterminatePriceException $e) {
+                return $e;
+            }
+        };
+
+        foreach ([
+            [self::SEAT_TYPE, self::SEAT_TYPE + 1, self::SEAT_TYPE + 2],
+            [self::SEAT_TYPE + 2, self::SEAT_TYPE + 1, self::SEAT_TYPE],
+            [self::SEAT_TYPE + 2, self::SEAT_TYPE, self::SEAT_TYPE + 1],
+            [self::SEAT_TYPE + 1, self::SEAT_TYPE + 2, self::SEAT_TYPE],
+        ] as $order) {
+            $e = $report($order);
+            $this->assertSame(
+                self::SEAT_TYPE,
+                $e->context()['seat_type_id'],
+                'Lỗi phải thuộc seat type nhỏ nhất, input [' . implode(', ', $order) . ']'
+            );
+            $this->assertSame(
+                IndeterminatePriceException::BROKEN_RULE,
+                $e->reason(),
+                'Reason phải theo seat type nhỏ nhất, input [' . implode(', ', $order) . ']'
+            );
+        }
+
+        // Bỏ seat type nhỏ nhất ⇒ lỗi chuyển sang loại ghế nhỏ nhất còn lại.
+        $e = $report([self::SEAT_TYPE + 2, self::SEAT_TYPE + 1]);
+        $this->assertSame(self::SEAT_TYPE + 1, $e->context()['seat_type_id']);
+        $this->assertSame(IndeterminatePriceException::MISSING, $e->reason());
+
+        $e = $report([self::SEAT_TYPE + 2]);
+        $this->assertSame(self::SEAT_TYPE + 2, $e->context()['seat_type_id']);
+        $this->assertSame(IndeterminatePriceException::TIE, $e->reason());
+    }
+}
+
+/**
+ * PDO đếm số lần SELECT trên `price_rules` — seam test cho bằng chứng "batch
+ * chỉ fetch candidate một lần". Seam ở TẦNG KẾT NỐI (đếm `prepare`),
+ * không thêm hook vào production code.
+ */
+final class PriceRuleQueryCountingPdo extends PDO
+{
+    public int $priceRuleSelectCount = 0;
+
+    #[\ReturnTypeWillChange]
+    public function prepare(string $query, array $options = []): \PDOStatement|false
+    {
+        if (str_contains($query, 'FROM price_rules')) {
+            $this->priceRuleSelectCount++;
+        }
+
+        return parent::prepare($query, $options);
     }
 }

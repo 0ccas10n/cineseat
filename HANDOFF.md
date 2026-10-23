@@ -6,7 +6,135 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 
 ## Công việc hiện tại (snapshot)
 
-**Phiên đang thực hiện:** Phiên 28 — **Task 4.2: trang chi tiết phim + lịch chiếu** (`GET /movies?slug=...`). Code + test xong, verification thật đã chạy; **CHƯA** stage/commit/push, đang chờ duyệt. **Trạng thái task:** **4.1 ✅**, **4.2 ✅ (chờ commit)**; **3.1.5 ⬜**; **3.4.4 🟡 (vẫn 1/25 Model — chỉ `Movie` được mở rộng, KHÔNG đóng)**, **3.4.5 ⬜**; đường `down` qua client **chưa** nghiệm thu runtime. **KHÔNG** đóng 3.4.4 / 3.4.5 / Identity.
+**Phiên đang thực hiện:** Phiên 31 — **Hoàn thiện 2 điểm kiểm chứng còn thiếu của batch Pricing + sửa trình bày `docs/database-design.md`**. Xong, đã verify thật trên `cbpverify1`; **CHƯA** stage/commit/push, **CHƯA** teardown `cbpverify1`. **Trạng thái task:** **4.1 ✅**, **4.2 ✅**; **4.3 🟡** (chỉ phần CONSUMER — **KHÔNG** đóng); **3.1.5 ⬜**; **3.4.4 🟡** (**KHÔNG** đóng); **3.4.5 ⬜**. **KHÔNG** báo `ShowtimePublisher` đã triển khai — **CHƯA** implement publisher.
+
+---
+
+## Phiên 31 — 2 điểm kiểm chứng còn thiếu + sửa trình bày docs (XONG, CHƯA stage/commit/push)
+
+**Phạm vi (đúng như đã duyệt):** (1) tách khối "API batch" trong `docs/database-design.md` thành mục riêng, sửa danh sách đánh số bị đứt đoạn; (2) làm `compose.verify.yaml` **chạy lại được** (không phụ thuộc export thủ công chưa ghi lại) + ghi bằng chứng tạo database rỗng guard; (3) regression test thứ tự lỗi batch. **KHÔNG** đổi hợp đồng Pricing, quy tắc overlap hay lock protocol; **KHÔNG** sửa `.env`, **KHÔNG** nối DB dev/test cũ; **KHÔNG** thêm hook vào production code; **KHÔNG** chỉnh charset/`ATTR_TIMEOUT`/newline chỉ để dọn code; **KHÔNG** teardown `cbpverify1`; **KHÔNG** triển khai `ShowtimePublisher`.
+
+### 1. Tài liệu (`docs/database-design.md`)
+
+Trước: khối "API batch" nằm chen giữa mục 12 của hợp đồng `resolve()` và danh sách "1. Khóa room…" của phần A ⇒ **hai danh sách đánh số trùng số cạnh nhau**, đọc như 1 list bị đứt đoạn. Sau:
+
+- Đặt nhãn cho danh sách cũ thành "**Quy trình công bố một suất** — sau khi đã chốt được giá ở hợp đồng trên" (cùng nội dung 5 mục, nguyên văn).
+- Chuyển khối API batch xuống thành mục riêng `#### A.1. Chốt giá nhiều loại ghế cùng lúc (PriceRuleService::resolveForSeatTypes())`, đặt SAU danh sách "Quy trình công bố một suất", nguyên văn 5 ý cũ.
+- **Nội dung hợp đồng KHÔNG đổi 1 ký tự** (input/output, một SELECT + không lọc ở SQL, helper dùng chung, MISSING + fail-cả-batch + thứ tự ID tăng dần, mức nhất quán thực tế). `git diff` xác nhận chỉ dịch chuyển vị trí + thêm nhãn.
+
+### 2. Cấu hình verify chạy lại được (2 file MỚI — nêu lý do vì ngoài manifest cũ)
+
+**Vấn đề thật đã tái hiện trong lượt này:** `.env` trong repo khai `CINEMA_DB_NAME=cinema_booking` + `CINEMA_APP_ENV=development`. Container `app` của `compose.verify.yaml` đã có env đúng (`cinema_booking_test`/`db`/`3306`/`test`), nhưng `set -a; . .env; set +a` **ghi đè đè lên** ⇒ đo lại thực tế trong container: `NAME=[cinema_booking] ENV=[development]`, và `bin/seed.php` **exit 4** (`CINEMA_APP_ENV must be one of dev|test; got 'development'`) — trước đó từng ghi nhận exit 3 (`Refusing to seed against forbidden database`). Cả hai đều do `.env`, KHÔNG phải do code.
+
+- **`scripts/verify_run.sh`** (MỚI) — chạy trong container `app`: (1) ghi lại `CINEMA_DB_NAME/HOST/PORT/APP_ENV` **trước** khi đọc `.env`; (2) `set -a; . /var/www/html/.env; set +a` để lấy MẬT KHẨU; (3) **export lại** `CINEMA_DB_*`/`CINEMA_APP_ENV` theo giá trị verify; (4) `migrate status` → `migrate up` → `seed seed` → `phpunit --display-skipped` (có thể truyền path/filter qua `$@`). `set -e` ⇒ dừng ngay khi 1 bước fail, exit code = exit của bước đó. **KHÔNG** in mật khẩu. Nhờ vậy **không còn** phụ thuộc export thủ công chưa được ghi lại ở đâu.
+- **`scripts/verify_guard_db.sql`** (MỚI) — thay 2 script tạm trong `storage/logs/verify/` (`create_guard_db.sql`/`.sh`, gitignored, **không** ai đọc lại được). `CREATE DATABASE IF NOT EXISTS cinema_booking` (charset `utf8mb4`/`utf8mb4_0900_ai_ci`) + `GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, DROP, INDEX, REFERENCES` cho `'cinema_app'@'%'` + `FLUSH PRIVILEGES`. Idempotent, **KHÔNG** chứa mật khẩu, **KHÔNG** đụng DB nào khác. Vì sao cần: 3 test `…SeedTest::testRunnerRefusesWrongActualDatabaseOnPdo` mở PDO trỏ `cinema_booking` để chứng minh runner từ chối khi `SELECT DATABASE()` lệch; server MỚI không có DB đó ⇒ PDO ném `Access denied` ⇒ test ERROR thay vì assert đúng hành vi. Database này **rỗng, không schema, không seed, không dữ liệu** — test chỉ cần kết nối được rồi runner phải từ chối.
+- **`compose.verify.yaml`** — thay khối "Dùng:" bằng hướng dẫn thật: 1 lệnh tạo guard DB (PowerShell + POSIX, mật khẩu qua `MYSQL_PWD` trong container `db`, **không** đưa lên argv) rồi chu trình `up -d --build` → `exec -T app sh scripts/verify_run.sh` → `down -v`. Nêu rõ `.env` không phải nguồn env chung.
+
+**Đã kiểm chứng từng lệnh thật trên `cbpverify1`:**
+- Guard DB qua SQL file mới: `EXIT=0`. Đo lại: `tbl_cnt=0` (rỗng đúng ý), `grant_cnt=9`. Chạy lại lần 2 vẫn `EXIT=0` (idempotent). `cinema_booking_test`: 30 bảng, 17 grant.
+- `sh scripts/verify_run.sh <2 file test>` ⇒ `OK (86 tests, 217 assertions)`, `EXIT=0`. Log đầu: `[verify] env: db=cinema_booking_test host=db port=3306 app_env=test`, `migrate status` = `Total: 6 file(s); 6 applied`, `[up] done. applied 0 migration(s).`, `[seed] done. db=cinema_booking_test env=test`.
+- Đối chiếu lỗi: chạy `source .env` **không** qua script ⇒ `SEED_EXIT=4`, chứng minh đoạn export lại trong script là chỗ sửa đúng.
+- File mới đều **LF thuần** (đếm byte: `CRLF_count=0`), `compose.verify.yaml` cũng vậy ⇒ `sh` chạy được trong container Linux.
+
+### 3. Regression test thứ tự lỗi batch (+2 test, cùng fixture)
+
+`testBatchReportsSmallestFailingSeatTypeIdRegardlessOfInputOrder` ở **cả** unit (SQLite) và integration (MySQL thật) — tận dụng sẵn fixture/seam hiện có, **KHÔNG** thêm hook production.
+
+- Fixture: **3 loại ghế cùng lỗi, 3 kiểu lỗi khác nhau** — seat type nhỏ nhất = `BROKEN_RULE` (`weekday_mask=255` ngoài miền 0..127), giữa = `MISSING` (không có candidate), lớn nhất = `TIE` (hai rule cùng `priority`). Nếu service chỉ "chạy theo thứ tự mảng" thì kết quả đổi theo input ⇒ test bắt được.
+- Truyền **4 thứ tự input không tăng dần** (`[3,5,7]`, `[7,5,3]`, `[7,3,5]`, `[5,7,3]`), assert exception thuộc `seat_type_id` nhỏ nhất **và** `reason()` tương ứng. Thêm 2 assert nữa: bỏ loại ghế nhỏ nhất ⇒ lỗi chuyển sang loại ghế nhỏ nhất **còn lại** (`MISSING`), rồi chỉ còn TIE ⇒ `TIE` ⇒ chứng minh không hard-code ID.
+- **Đây là kiểm tra hợp đồng chọn lỗi xác định** (publisher rollback + log phải xác định được), **KHÔNG** phải test hàm `sort()` — bình luận test ghi rõ, và fixture dùng 3 reason khác nhau để test fail nếu ai đó đảo thứ tự ưu tiên xử lý.
+
+**Red→green thật (bằng chứng dán nguyên output):**
+- Tạm bỏ `sort($ids)` trong `resolveForSeatTypes()` ⇒ `vendor/bin/phpunit --filter testBatchReportsSmallestFailingSeatTypeIdRegardlessOfInputOrder tests/Unit/… tests/Integration/…` ⇒ **2 FAILURES**, `Failed asserting that 7 is identical to 3.` (unit) và `Failed asserting that 5 is identical to 3.` (integration), `Tests: 2, Assertions: 7, Failures: 2.`, **exit 1**.
+- Khôi phục (`diff` với backup trong container ⇒ `RESTORED_IDENTICAL`) ⇒ `OK (2 tests, 25 assertions)`, **exit 0**.
+
+### Kết quả chạy (phân biệt rõ với lần trước)
+
+| Lần | Lệnh | Kết quả | Log |
+|---|---|---|---|
+| Trước batch (`6055365`) | `phpunit` | `Tests: 702, Assertions: 3156, Skipped: 2`, exit 0 | `storage/logs/verify/baseline_phpunit.txt` |
+| Sau triển khai batch (phiên 30) | `phpunit` | `Tests: 726, Assertions: 3235, Skipped: 2`, exit 0 | `storage/logs/verify/full_phpunit.txt` |
+| Sau bổ sung regression (phiên 31) | `sh scripts/verify_run.sh` | `Tests: 728, Assertions: 3305, Skipped: 2`, exit 0 | `storage/logs/verify/full_phpunit_round2.txt` |
+
+Chạy lại full suite vì đã **thêm test vào suite** (2 file test đổi). **2 skip y hệt lần trước, cùng lý do, cùng tên** — `Wave1Test::testDownAndUpCycleRequiresEmptyDatabase` (cần DB rỗng) và `SeedCliGuardTest::testRefusesWhenSchemaNotMigratedYet` (schema đợt 1 có sẵn): điều kiện môi trường có sẵn từ trước batch, **KHÔNG** liên quan thay đổi lượt này, **KHÔNG** sửa `markTestSkipped`, **KHÔNG** tính là pass.
+
+**Targeted (phiên 31):** `sh scripts/verify_run.sh tests/Unit/Services/PriceRuleServiceTest.php tests/Integration/Pricing/PriceRuleServiceTest.php` ⇒ `OK (86 tests, 217 assertions)`, exit 0 (84 → 86: +2 regression test).
+
+**Số assertions KHÔNG ổn định giữa các lần chạy giống nhau** (đo thật, không suy đoán): 3 lần full suite cùng code, cùng DB, đều `Tests: 728, Skipped: 2`, exit 0, nhưng `Assertions` = **3305 / 3251 / 3289**. Nguyên nhân là các test seed chèn dữ liệu mới theo ID tăng dần và có nhánh chọn theo số bản ghi hiện có. Vì vậy chỉ so **số test** (ổn định) chứ đừng so assertion count giữa 2 lần chạy. Log: `full_phpunit_round2.txt` (3305), `password_read_run.txt` (3251), `full_phpunit_round3.txt` (3289).
+
+### Rà cuối 3 file hạ tầng (phiên 31, trước commit) — đã SỬA 3 lỗi thật
+
+Rà từng yêu cầu bằng đọc code + đo trên `cbpverify1` đang chạy. **3 file sửa, không mở rộng manifest.**
+
+| Yêu cầu | Kết quả | Bằng chứng |
+|---|---|---|
+| a. Hướng dẫn dựng từ đầu: dựng db + đợi healthy **trước** khi exec SQL guard DB; không phụ thuộc stack đang chạy | **SỬA** | Bản cũ liệt kê `exec … db mysql` **trước** `up -d` ⇒ chạy trên máy mới là fail vì MySQL chưa sẵn sàng. Đã sắp lại thành 5 bước có số thứ tự: (1) `up -d --build`, (2) `ps` chờ `db` healthy — nêu rõ `depends_on: service_healthy` **chỉ** áp dụng lúc khởi động `app`, **KHÔNG** canh cho `exec`, (3) SQL guard DB, (4) `verify_run.sh`, (5) `down -v`. |
+| b. `verify_run.sh` từ chối cấu hình ngoài verify **trước mọi lệnh DB**; không chỉ tin hostname `db` | **SỬA** | Bản cũ **không có** guard nào — chạy nhầm trong container dev (cũng tên `db`) sẽ `migrate up` + `seed` vào DB `cinema_booking` thật. Đã thêm: `compose.verify.yaml` truyền cờ **`CINEMA_VERIFY_STACK=1`** (chỉ file này có), script từ chối nếu thiếu cờ, `CINEMA_APP_ENV` ∉ {`dev`,`test`}, hoặc `CINEMA_DB_NAME` ≠ `cinema_booking_test` — hết cả 3 đều **trước** `migrate status`. Đo thật: `exec -e CINEMA_VERIFY_STACK=` ⇒ `REFUSED` exit **2**; `-e CINEMA_APP_ENV=development` ⇒ `REFUSED`; `-e CINEMA_DB_NAME=cinema_booking` ⇒ `REFUSED`. Đủ cả 3 giá trị đều là giá trị của stack dev ⇒ đúng ý đồ. |
+| c. Đọc mật khẩu không vô tình source cả `.env`, giữ được mật khẩu có ký tự đặc biệt, không lộ bí mật | **SỬA** | Bản cũ dùng `set -a; . .env; set +a` rồi export lại 4 biến. Đổi sang `grep -m1 '^CINEMA_DB_PASSWORD=' \| cut -d= -f2-` — **không** source file. `cut -d= -f2-` giữ phần sau dấu `=` đầu tiên nên mật khẩu chứa `=` không bị cắt; đo `.env` hiện tại: mật khẩu **dài 23**, chứa `-`, không quote ⇒ lấy đúng (`password_len=23`). Có `verify_password_is_sane()` từ chối giá trị có space/quote/`#` thay vì âm thầm dùng sai. Chỉ in **độ dài**, không in giá trị. Ưu tiên env của container, `.env` chỉ là fallback. Đo thật: `exec -e CINEMA_DB_PASSWORD=` (ép đọc từ `.env`) ⇒ full suite `Tests: 728, Skipped: 2`, exit **0**, mà `CINEMA_DB_NAME` **không** bị `.env` ghi đè. |
+| d. SQL chỉ tạo guard DB rỗng + đúng quyền test cần; không thao tác phá dữ liệu | **SỬA** | Bản cũ cấp **9** quyền gồm `CREATE/ALTER/DROP/INSERT/UPDATE/DELETE` — thừa. Đo để chốt tối thiểu: `REVOKE ALL` ⇒ 2 test ERROR `1044 Access denied`; chỉ grant `SELECT` ⇒ **`OK (3 tests, 21 assertions)`**. Đã sửa thành `GRANT SELECT` và ghi lại lý do. Không có `DROP`/`TRUNCATE`/`DELETE`/`ALTER`; chạy 2 lần liên tiếp exit **0**, sau đó grant còn đúng **1** dòng `SELECT`, `guard_tbl_count=0` (rỗng đúng ý). |
+| e. Mọi lệnh compose đều chỉ rõ file verify + project | **ĐẠT (không sửa)** | Grep `docker compose` trong 3 file: **12** lần xuất hiện, **100%** có `-f compose.verify.yaml` **và** `-p <project>` (hoặc `cbpverify1` trong HANDOFF). |
+
+Ngoài 4 yêu cầu: `compose.verify.yaml` dùng `${CINEMA_DB_PASSWORD:?…}` / `${MYSQL_ROOT_PASSWORD:?…}` y hệt `compose.yaml` ⇒ không secret nào nằm trong 3 file. Kiểm tra bằng `git diff --cached` bên dưới.
+
+### `TASKS.md`
+
+**KHÔNG** đóng/đổi task nào. 4.3 vẫn 🟡 (batch vẫn là library-level, chưa có consumer), 3.1.5 vẫn ⬜, 3.4.4 vẫn 🟡, 3.4.5 vẫn ⬜.
+
+### Còn lại / chưa làm trong lượt này
+
+`ShowtimePublisher` **CHƯA** triển khai; chưa có Model Room/Seat/Cinema/ShowtimeSeat đầy đủ cho publisher; chưa có quy tắc overlap/layout; chưa có endpoint/UI nào dùng API batch; `compose.verify.yaml` **chưa** commit, `cbpverify1` **chưa** teardown (đúng như yêu cầu) — teardown đúng phạm vi: `docker compose -f compose.verify.yaml -p cbpverify1 down -v` (KHÔNG `docker prune`, KHÔNG `down` stack khác).
+
+---
+
+## Phiên 30 — Batch Pricing nhiều loại ghế + môi trường kiểm chứng (XONG, CHƯA stage/commit/push)
+
+**Phạm vi (đúng như đã duyệt):** `PriceRuleService::resolveForSeatTypes()` (API batch) + `PriceRule::findActiveCandidatesForSeatTypes()` (một SELECT cho nhiều `seat_type_id`) + `compose.verify.yaml` (môi trường kiểm chứng cô lập). **KHÔNG** implement `ShowtimePublisher`; **KHÔNG** thêm Model Room/Seat chỉ để phục vụ publisher; **KHÔNG** endpoint/UI/CLI mới; **KHÔNG** wire `AppContext`; **KHÔNG** migration/backfill; **KHÔNG** sửa dữ liệu dev/test hiện hữu; **KHÔNG** sửa `compose.yaml`; **KHÔNG** merge `compose.verify.yaml` vào stack dev; **KHÔNG** chỉnh plan wave2 hay quy tắc overlap/layout.
+
+**File production (2):**
+- `app/Models/PriceRule.php` — thêm `findActiveCandidatesForSeatTypes(int $cinemaId, array $seatTypeIds)`: **MỘT** SELECT, lọc `cinema_id` + `seat_type_id IN (...)` + `is_active = 1`, **KHÔNG** lọc `format`/thời gian/weekday/giờ địa phương; placeholder `?` cho từng ID (không nối giá trị input vào SQL); cột `seat_type_id` lấy kèm để service chia nhóm; `ORDER BY id ASC` GIỐNG query cũ ⇒ trong từng nhóm, thứ tự candidate tương thích hoàn toàn với `findActiveCandidates()`. Danh sách rỗng ⇒ **không query**.
+- `app/Services/PriceRuleService.php` — thêm public `resolveForSeatTypes(int $cinemaId, array $seatTypeIds, string $format, DateTimeImmutable $startsAt, string $cinemaTimezone): array` trả map `seat_type_id => int price_vnd`. Validate tham số chung (cinemaId/format/timezone) **và từng seatTypeId** trước khi query; ID trùng bị loại, sắp tăng dần; danh sách rỗng trả `[]` không query; fetch **một lần** rồi chia nhóm trong service; loại ghế không có candidate ⇒ `MISSING` (không bị bỏ khỏi map); **bất kỳ** loại ghế lỗi ⇒ **toàn lời gọi** ném exception, KHÔNG trả kết quả một phần; nhiều loại ghế cùng lỗi ⇒ xử lý theo ID tăng dần (xác định).
+
+**Refactor giữ hành vi cũ bằng cách nào:** thuật toán chọn giá được **tách nguyên văn** ra helper **private** `resolveFromCandidates(array $candidates, int $cinemaId, int $seatTypeId, string $format, DateTimeImmutable $startsAtUtc, DateTimeImmutable $local, string $startsAtLabel): int`. `resolve()` giữ **nguyên** chữ ký, **nguyên** thứ tự validation (cinemaId → seatTypeId → format → timezone) và **nguyên** thứ tự xử lý trong vòng lặp candidate (format → kiểm cấu hình → khoảng hiệu lực → weekday → cặp giờ → `priority` → giá); nó chỉ thay đoạn "gọi model + xử lý candidate" bằng "gọi model + **gọi helper**". API batch gọi **cùng** helper ⇒ không nhân bản thuật toán, không có public `resolveFromCandidates()`, không thêm interface chỉ để spy. Hằng `SQL_DATETIME` thành dead code sau khi tách ⇒ **xoá**.
+
+**Bằng chứng "batch chỉ fetch candidate một lần" + giới hạn bảo đảm:** seam test ở **TẦNG KẾT NỐI** (PDO bọc đếm `prepare` trên câu chứa `FROM price_rules`) — KHÔNG thêm hook vào production code. Cả 2 ca (unit + integration) assert đúng `1` SELECT cho 3 loại ghế. **Red→green thật:** tạm sửa batch để query từng loại ghế ⇒ **2 FAIL** (`Failed asserting that 3 is identical to 1`, exit **1**) ở cả unit lẫn integration ⇒ test có sức phân biệt; đã khôi phục ⇒ xanh.
+**Mức nhất quán thực tế (KHÔNG nói quá):** mọi loại ghế trong một lời gọi batch dùng chung read view của **một** statement đọc `price_rules`. Đây KHÔNG phải snapshot chung với `showtime_seats`/`movies`/`cinemas`/`rooms`, cũng KHÔNG phải snapshot với `price_rules` ngoài lời gọi đó. KHÔNG `FOR UPDATE price_rules`; KHÔNG đổi isolation hệ thống (server verify đang `REPEATABLE-READ`, không đổi); batch KHÔNG sở hữu transaction của caller (cả lúc thành công lẫn lúc ném lỗi) — có test chứng minh. Batch này **KHÔNG** đặt quy định writer phải khóa nhiều rooms.
+
+**Môi trường kiểm chứng cô lập — `compose.verify.yaml` (file MỚI):**
+- MySQL `mysql:8.4.11` + app `cinema_booking_app:dev`, project `cbpverify1`, network `cbpverify1_verify_net` (bridge), volume `cbpverify1_mysql_data`.
+- **KHÔNG** `container_name`, **KHÔNG** `volumes.name`, **KHÔNG** `networks.name` ⇒ mọi tài nguyên mang tiền tố project ⇒ không dùng nhầm tài nguyên, teardown chỉ cần `down -v` của đúng project này.
+- **KHÔNG** publish cổng nào ra host (kể cả app) ⇒ không có đường tới server verify từ ngoài network. App chỉ nối network verify.
+- Service tên `db` + alias `db` trên network verify ⇒ test hiện có fallback hostname `db` chạy được **không cần sửa test**.
+- `compose.yaml` (dev) **KHÔNG** bị sửa; 2 file **KHÔNG** merge.
+- Secret: `CINEMA_DB_PASSWORD`/`MYSQL_ROOT_PASSWORD` lấy từ `.env` qua `${…}` y hệt `compose.yaml`; **KHÔNG** ghi secret vào file; **KHÔNG** in password/DSN có password. `.env` đã bị copy vào container ở `/tmp/verify.env` (ngoài repo, **không** commit) để truyền password cho `scripts/db_test_prepare.php` mà không đưa password lên command line.
+
+**Bằng chứng server MỚI (đã che bí mật):** container `8a0d198df468` (db) / `2855f2154014` (app); project `cbpverify1`; network `cbpverify1_verify_net`; volume `cbpverify1_mysql_data`; `VERSION()` = **8.4.11**; `@@server_uuid` = `45374918-ce95-11f1-9a63-c6cc2e73b524`; `@@hostname` = `8a0d198df468`; `SELECT DATABASE()` = `cinema_booking_test`; `SELECT USER()` = `cinema_app@172.20.0.3`; `SELECT CURRENT_USER()` = `cinema_app@%`; đường kết nối: `mysql:host=db;port=3306;dbname=cinema_booking_test;charset=utf8mb4` (không kèm password); `CINEMA_DB_PASSWORD` = `<masked len=23>`; `@@transaction_isolation` = `REPEATABLE-READ` (không đổi); `@@autocommit` = 1. **Trước migrate: `information_schema.tables` = 0** ⇒ server thật sự MỚI.
+
+**Các đường subprocess/env đã audit (không chỉ test mới):** `config/database.php`, `app/Core/Database.php`, `bin/migrate.php`, `bin/seed.php`, `bin/lib/migrate_safety.php`, `scripts/db_test_prepare.php`, `scripts/db_check.php`, `scripts/audit_auth_rate_limits_schema.php`, `scripts/repair_auth_rate_limits_schema.php`, `scripts/serve_health_fail.php`, `tests/Support/http_smoke_guard.php`, `tests/Support/rate_limit_worker.php`, `tests/Integration/Seed/SeedCliGuardTest.php` (env truyền vào `proc_open`), `tests/Integration/Database/Wave1Test.php` (`buildMigrateEnv()`), `tests/Integration/Auth/RateLimitTest.php` (worker subprocess), `tests/Integration/Seed/Wave1SeedTest.php`, `Wave2SeedTest.php`, `Wave3SeedTest.php`, `tests/Integration/{Home,Showtime,Auth}/*`, `tests/Unit/Bin/MigrateGuardTest.php`. Tất cả đều đọc `CINEMA_DB_HOST`/`CINEMA_DB_PORT`/`CINEMA_DB_USER`/`CINEMA_DB_PASSWORD` từ env với fallback `db`/`3306` ⇒ **không** có đường nào hard-code host khác. `scripts/serve_health_fail.php` cố ý `putenv()` cổng `1` để chứng minh lỗi ⇒ **không** nối server verify.
+
+**Phát hiện thật khi chạy (KHÔNG đoán):** lần `bin/seed.php seed` ĐẦU TIÊN **thất bại exit 3** — `[seed] Refusing to seed against forbidden database: cinema_booking.` Nguyên nhân: `.env` khai `CINEMA_DB_NAME=cinema_booking` và `source .env` trong container **ghi đè** giá trị `CINEMA_DB_NAME=cinema_booking_test` của compose. Đây chính là lý do `.env` **không** được dùng làm nguồn env chung; fix: export lại `CINEMA_DB_NAME`/`CINEMA_DB_HOST`/`CINEMA_DB_PORT` **sau** khi source ⇒ seed chạy OK (`cinemas: 1, genres: 3, movie_genres: 4, movies: 3, roles: 3, rooms: 2, seat_types: 2, seats: 126`).
+
+**Baseline vs sau sửa (đều trên server verify MỚI, `docker compose -f compose.verify.yaml -p cbpverify1 exec -T app vendor/bin/phpunit`):**
+- **Baseline (code chưa sửa nghiệp vụ):** lần chạy **ĐẦU** ⇒ `Tests: 702, Assertions: 3219, Errors: 2, Skipped: 3`, exit **2**. 2 lỗi **LÀ LỖI MÔI TRƯỜNG, KHÔNG PHẢI LỖI CODE**: `Wave2SeedTest::testRunnerRefusesWrongActualDatabaseOnPdo` + `Wave3SeedTest::testRunnerRefusesWrongActualDatabaseOnPdo` mở PDO trỏ database `cinema_booking` để chứng minh runner từ chối khi `DATABASE()` lệch; trên server MỚI database đó **không tồn tại** ⇒ PDO ném `Access denied` ⇒ ERROR. Fix **thuộc verify env**: tạo database rỗng tên `cinema_booking` (không schema, không seed, không dữ liệu) + grant cho `cinema_app` trên server verify ⇒ các test guardrail chạy được đúng ý nghĩa. **KHÔNG** sửa test ngoài phạm vi.
+- **Baseline sau fix môi trường (đây là baseline hợp lệ):** `Tests: 702, Assertions: 3156, Skipped: 2`, exit **0**, `OK, but some tests were skipped!`.
+- **Targeted sau sửa:** `vendor/bin/phpunit tests/Unit/Services/PriceRuleServiceTest.php tests/Integration/Pricing/PriceRuleServiceTest.php` ⇒ `OK (84 tests, 192 assertions)`, exit **0**.
+- **Full suite sau sửa:** `Tests: 726, Assertions: 3235, Skipped: 2`, exit **0**. 726 = 702 + 24 test mới (14 unit + 10 integration). **KHÔNG** xoá/skip/giảm assertion của test cũ.
+- **2 skip — tên + lý do, lấy từ output thật (`--display-skipped`):** (1) `Wave1Test::testDownAndUpCycleRequiresEmptyDatabase` — "Cần database rỗng để xác minh down + up cycle mà không phá dữ liệu… CHƯA kiểm chứng tự động"; (2) `SeedCliGuardTest::testRefusesWhenSchemaNotMigratedYet` — "Schema đợt 1 đã có sẵn; test này chỉ chạy khi schema rỗng". Cả hai là **điều kiện môi trường có sẵn từ trước batch này**, **không** liên quan batch này, **không** tính là pass, **không** sửa `markTestSkipped`.
+
+**Test mới (24):** unit `tests/Unit/Services/PriceRuleServiceTest.php` (+14) — map nhiều loại ghế **kể cả giá 0**; loại ghế thiếu candidate ⇒ `MISSING`; `TIE`/`BROKEN_RULE` ở một loại ghế ⇒ **cả batch fail**; rule hỏng của loại ghế khác **không** nhiễu nhóm đang resolve; rule hỏng **ngoài** khoảng thời gian vẫn báo lỗi đúng hợp đồng; giữ exact `format`; giữ biên thời gian nửa mở; ID trùng/ID không hợp lệ/danh sách rỗng; batch 1 loại ghế ≡ `resolve()`; bằng chứng **1 SELECT**; batch **không** sở hữu transaction caller. Integration `tests/Integration/Pricing/PriceRuleServiceTest.php` (+10) — lặp lại các ca trên trên **MySQL thật** (`utf8mb4_0900_ai_ci`, `DATETIME(6)`, `TIME`, `BIGINT`), thêm `weekday_mask=255` hỏng, cột `seat_type_id` thật, và 1 SELECT thật. Fixture: thêm 2 `seat_types` (id +1, +2) trong `seedParents()`.
+
+**Tài liệu:** `docs/database-design.md` mục 6A thêm mục "API batch (`PriceRuleService::resolveForSeatTypes()`)" — 5 ý (input/output, một SELECT + không lọc ở SQL, helper dùng chung, MISSING + fail-cả-batch + thứ tự ID tăng dần, **mức nhất quán thực tế** + những gì KHÔNG đảm bảo). `TASKS.md` **KHÔNG** đóng/đổi task nào (4.3 vẫn 🟡, 3.1.5 vẫn ⬜, 3.4.4 vẫn 🟡) — batch này không hoàn thành tiêu chí nào của các task đó.
+
+**Artifact (gitignored, KHÔNG commit):** `storage/logs/verify/` — `baseline_phpunit.txt`, `full_phpunit.txt`, `collect_server_evidence.php`, `create_guard_db.sql`, `create_guard_db.sh`, `PriceRuleService.php.bak`. `.gitignore` đã ignore `storage/logs/*` (kiểm bằng `git check-ignore -v`).
+
+**Git state cuối:** branch `main`, HEAD vẫn `60553650326f260126244ebadd2c0a71f74bc49d` ("feat: add deterministic price rule resolution"), **index rỗng**, **chưa stage, chưa commit, chưa push**. 6 file untracked cũ được **bảo toàn nguyên vẹn**: `docs/plans/2026-10-18-wave1-seed.md`, `docs/plans/2026-10-19-wave4-payments-tickets-operations.md`, `docs/plans/2026-10-19-wave5-identity-auth-foundation.md`, `scripts/audit_auth_rate_limits_schema.php`, `scripts/create_phase2.php`, `scripts/repair_auth_rate_limits_schema.php`.
+
+**Còn lại / chưa làm trong batch này (nêu rõ để phiên sau không hiểu nhầm):** `ShowtimePublisher` **CHƯA** triển khai; chưa có Model Room/Seat/Cinema/ShowtimeSeat đầy đủ cho publisher; chưa có quy tắc overlap/layout; chưa có quy tắc writer khóa nhiều rooms; chưa có endpoint/UI nào dùng API batch (batch là **library-level**, chưa có consumer); `compose.verify.yaml` **chưa** được teardown (còn `cbpverify1` chạy) — teardown đúng phạm vi: `docker compose -f compose.verify.yaml -p cbpverify1 down -v` (KHÔNG `docker prune`, KHÔNG `down` stack khác).
+
+---
+
+## Công việc hiện tại (snapshot) — LỊCH SỬ (phiên 28)
+
+**Phiên 28 — Task 4.2: trang chi tiết phim + lịch chiếu** (`GET /movies?slug=...`). Code + test xong, verification thật đã chạy; **CHƯA** stage/commit/push, đang chờ duyệt. **Trạng thái task:** **4.1 ✅**, **4.2 ✅ (chờ commit)**; **3.1.5 ⬜**; **3.4.4 🟡 (vẫn 1/25 Model — chỉ `Movie` được mở rộng, KHÔNG đóng)**, **3.4.5 ⬜**; đường `down` qua client **chưa** nghiệm thu runtime. **KHÔNG** đóng 3.4.4 / 3.4.5 / Identity.
 
 **Phiên 28 — Task 4.2 trang chi tiết phim + lịch chiếu (đã xong, chờ review; CHƯA commit):**
 - **Phạm vi (đúng như đã chốt, không mở rộng):** `GET /movies?slug=...` (exact-match, **không** thêm `/movies/{slug}`); `Movie::findPublishedBySlug()` + `Movie::findBookableShowtimes()`; action `HomeController::detail()`; view `app/Views/movies/detail.php`; link từ card trang chủ. **KHÔNG** chọn ghế / đặt vé / giá / tồn ghế / form lọc ngày.
