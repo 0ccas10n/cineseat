@@ -6,14 +6,17 @@ namespace App\Controllers;
 
 use App\Core\Request;
 use App\Core\Response;
+use App\Models\Showtime;
 use App\Services\CreateShowtimeException;
 use App\Services\Pricing\IndeterminatePriceException;
 use App\Services\PublishException;
 use App\Services\ShowtimeCreator;
 use App\Services\ShowtimePublisher;
 use DateTimeImmutable;
+use DateTimeZone;
 use InvalidArgumentException;
 use PDOException;
+use RuntimeException;
 use Throwable;
 
 /**
@@ -29,8 +32,45 @@ final class AdminShowtimeController
 
     public function __construct(
         private readonly ShowtimeCreator $creator,
-        private readonly ShowtimePublisher $publisher
+        private readonly ShowtimePublisher $publisher,
+        private readonly Showtime $showtimes
     ) {
+    }
+
+    public function index(Request $request): Response
+    {
+        try {
+            $page = $this->positiveQueryInteger($request, 'page', 1);
+            $perPage = $this->positiveQueryInteger($request, 'per_page', 20);
+            if ($perPage > 100 || ($page - 1) > intdiv(PHP_INT_MAX, $perPage)) {
+                throw new InvalidArgumentException('Pagination is outside the supported range.');
+            }
+
+            $rows = $this->showtimes->findAdminPage($perPage + 1, ($page - 1) * $perPage);
+            $hasMore = count($rows) > $perPage;
+            if ($hasMore) {
+                array_pop($rows);
+            }
+            $items = array_map(fn(array $row): array => $this->adminListItem($row), $rows);
+        } catch (InvalidArgumentException) {
+            return $this->jsonError(400, 'invalid_request');
+        } catch (PDOException $e) {
+            error_log('[admin.showtimes.index] persistence failure: ' . $e->getMessage());
+            return $this->jsonError(503, 'service_unavailable');
+        } catch (Throwable $e) {
+            error_log('[admin.showtimes.index] unexpected failure: ' . $e->getMessage());
+            return $this->jsonError(503, 'service_unavailable');
+        }
+
+        return $this->json(200, [
+            'ok' => true,
+            'items' => $items,
+            'pagination' => [
+                'page' => $page,
+                'per_page' => $perPage,
+                'has_more' => $hasMore,
+            ],
+        ]);
     }
 
     public function create(Request $request): Response
@@ -181,6 +221,75 @@ final class AdminShowtimeController
         }
 
         return $value;
+    }
+
+    private function positiveQueryInteger(Request $request, string $field, int $default): int
+    {
+        $value = $request->getQuery($field);
+        if ($value === null) {
+            return $default;
+        }
+        if (!is_string($value) || preg_match('/^[1-9][0-9]*$/D', $value) !== 1) {
+            throw new InvalidArgumentException("{$field} must be a positive integer.");
+        }
+
+        $parsed = filter_var($value, FILTER_VALIDATE_INT);
+        if ($parsed === false) {
+            throw new InvalidArgumentException("{$field} is outside the supported integer range.");
+        }
+        return $parsed;
+    }
+
+    /** @param array<string,mixed> $row @return array<string,mixed> */
+    private function adminListItem(array $row): array
+    {
+        return [
+            'id' => (int) $row['id'],
+            'movie_id' => (int) $row['movie_id'],
+            'movie_title_snapshot' => (string) $row['movie_title_snapshot'],
+            'room_id' => (int) $row['room_id'],
+            'cinema_name' => (string) $row['cinema_name'],
+            'room_code' => (string) $row['room_code'],
+            'starts_at' => $this->utcDateTime($row['starts_at']),
+            'ends_at' => $this->utcDateTime($row['ends_at']),
+            'occupied_until' => $this->utcDateTime($row['occupied_until']),
+            'sales_open_at' => $this->nullableUtcDateTime($row['sales_open_at']),
+            'sales_close_at' => $this->nullableUtcDateTime($row['sales_close_at']),
+            'format' => (string) $row['format'],
+            'language' => (string) $row['language'],
+            'status' => (string) $row['status'],
+            'updated_at' => $this->nullableUtcDateTime($row['updated_at']),
+        ];
+    }
+
+    private function utcDateTime(mixed $value): string
+    {
+        $formatted = $this->nullableUtcDateTime($value);
+        if ($formatted === null) {
+            throw new RuntimeException('Required UTC datetime is missing.');
+        }
+        return $formatted;
+    }
+
+    private function nullableUtcDateTime(mixed $value): ?string
+    {
+        if ($value === null) {
+            return null;
+        }
+        if (!is_string($value)) {
+            throw new RuntimeException('UTC datetime has an unexpected type.');
+        }
+
+        $utc = new DateTimeZone('UTC');
+        foreach (['!Y-m-d H:i:s.u', '!Y-m-d H:i:s'] as $format) {
+            $dateTime = DateTimeImmutable::createFromFormat($format, $value, $utc);
+            $errors = DateTimeImmutable::getLastErrors();
+            if ($dateTime !== false && ($errors === false || ($errors['warning_count'] === 0 && $errors['error_count'] === 0))) {
+                return $dateTime->setTimezone($utc)->format('Y-m-d\TH:i:s.u\Z');
+            }
+        }
+
+        throw new RuntimeException('UTC datetime has an unexpected format.');
     }
 
     private function integer(Request $request, string $field): int
