@@ -7,14 +7,17 @@ namespace App\Controllers;
 use App\Core\Request;
 use App\Core\Response;
 use App\Services\CreateShowtimeException;
+use App\Services\Pricing\IndeterminatePriceException;
+use App\Services\PublishException;
 use App\Services\ShowtimeCreator;
+use App\Services\ShowtimePublisher;
 use DateTimeImmutable;
 use InvalidArgumentException;
 use PDOException;
 use Throwable;
 
 /**
- * Chuyển request quản trị thành lời gọi tạo draft; nghiệp vụ nằm ở Creator.
+ * Chuyển request quản trị thành lời gọi tạo/publish suất; nghiệp vụ nằm ở service.
  */
 final class AdminShowtimeController
 {
@@ -24,8 +27,10 @@ final class AdminShowtimeController
         . '(?<offset>Z|[+-][0-9]{2}:[0-9]{2})\z/D';
     private const RFC3339_BASE_FORMAT = 'Y-m-d\TH:i:s';
 
-    public function __construct(private readonly ShowtimeCreator $creator)
-    {
+    public function __construct(
+        private readonly ShowtimeCreator $creator,
+        private readonly ShowtimePublisher $publisher
+    ) {
     }
 
     public function create(Request $request): Response
@@ -60,6 +65,34 @@ final class AdminShowtimeController
         ]);
     }
 
+    public function publish(Request $request): Response
+    {
+        try {
+            $showtimeId = $this->positiveInteger($request, 'showtime_id');
+            $result = $this->publisher->publish($showtimeId);
+        } catch (InvalidArgumentException) {
+            return $this->jsonError(422, 'invalid_request');
+        } catch (PublishException $e) {
+            return $this->publisherError($e);
+        } catch (IndeterminatePriceException $e) {
+            return $this->pricingError($e);
+        } catch (PDOException $e) {
+            error_log('[admin.showtimes.publish] persistence failure: ' . $e->getMessage());
+            return $this->jsonError(503, 'service_unavailable');
+        } catch (Throwable $e) {
+            error_log('[admin.showtimes.publish] unexpected failure: ' . $e->getMessage());
+            return $this->jsonError(503, 'service_unavailable');
+        }
+
+        return $this->json(200, [
+            'ok' => true,
+            'outcome' => $result['outcome'],
+            'showtime_id' => $result['showtimeId'],
+            'status' => 'open',
+            'total_seats' => $result['totalSeats'],
+        ]);
+    }
+
     private function creatorError(CreateShowtimeException $e): Response
     {
         return match ($e->reason()) {
@@ -86,6 +119,68 @@ final class AdminShowtimeController
     {
         error_log('[admin.showtimes.create] creator unavailable: ' . $e->getMessage());
         return $this->jsonError(503, 'service_unavailable');
+    }
+
+    private function publisherError(PublishException $e): Response
+    {
+        return match ($e->reason()) {
+            PublishException::NOT_FOUND => $this->jsonError(404, 'showtime_not_found'),
+            PublishException::INCONSISTENT_STATE => $this->jsonError(409, 'inconsistent_showtime_state'),
+            PublishException::ROOM_CHANGED => $this->jsonError(409, 'room_changed'),
+            PublishException::ROOM_BUSY => $this->jsonError(409, 'room_busy'),
+            PublishException::MOVIE_NOT_PUBLISHED => $this->jsonError(409, 'movie_not_published'),
+            PublishException::CINEMA_INACTIVE => $this->jsonError(409, 'cinema_inactive'),
+            PublishException::ROOM_INACTIVE => $this->jsonError(409, 'room_inactive'),
+            PublishException::STARTS_IN_PAST => $this->jsonError(409, 'starts_in_past'),
+            PublishException::INVALID_TIME_WINDOW => $this->jsonError(409, 'invalid_time_window'),
+            PublishException::NO_SEATS => $this->jsonError(409, 'no_seats'),
+            PublishException::NO_ACTIVE_SEAT => $this->jsonError(409, 'no_active_seat'),
+            PublishException::INVALID_ROW_MAPPING => $this->jsonError(409, 'invalid_row_mapping'),
+            PublishException::SEAT_TYPE_INACTIVE => $this->jsonError(409, 'seat_type_inactive'),
+            PublishException::COMMIT_OUTCOME_UNKNOWN => $this->publishCommitOutcomeUnknown($e),
+            PublishException::CALLER_TRANSACTION => $this->publisherUnavailable($e),
+            default => $this->jsonError(409, 'showtime_not_publishable'),
+        };
+    }
+
+    private function pricingError(IndeterminatePriceException $e): Response
+    {
+        $error = match ($e->reason()) {
+            IndeterminatePriceException::MISSING => 'price_missing',
+            IndeterminatePriceException::TIE => 'price_conflict',
+            IndeterminatePriceException::BROKEN_RULE => 'invalid_price_rule',
+            default => 'pricing_indeterminate',
+        };
+
+        return $this->jsonError(409, $error);
+    }
+
+    private function publishCommitOutcomeUnknown(PublishException $e): Response
+    {
+        error_log('[admin.showtimes.publish] commit outcome unknown: ' . $e->getMessage());
+        $payload = ['ok' => false, 'error' => 'commit_outcome_unknown'];
+        $showtimeId = $e->context()['showtime_id'] ?? null;
+        if (is_int($showtimeId) && $showtimeId > 0) {
+            $payload['showtime_id'] = $showtimeId;
+        }
+
+        return $this->json(503, $payload);
+    }
+
+    private function publisherUnavailable(PublishException $e): Response
+    {
+        error_log('[admin.showtimes.publish] publisher unavailable: ' . $e->getMessage());
+        return $this->jsonError(503, 'service_unavailable');
+    }
+
+    private function positiveInteger(Request $request, string $field): int
+    {
+        $value = $this->integer($request, $field);
+        if ($value <= 0) {
+            throw new InvalidArgumentException("{$field} must be a positive integer.");
+        }
+
+        return $value;
     }
 
     private function integer(Request $request, string $field): int

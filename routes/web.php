@@ -18,6 +18,7 @@ use App\Models\Movie;
 use App\Models\Showtime;
 use App\Models\ShowtimeSeat;
 use App\Services\ShowtimeCreator;
+use App\Services\ShowtimePublisher;
 
 /**
  * routes/web.php — khai báo route cho web.
@@ -54,7 +55,8 @@ $database = $context->database();
         new ShowtimeSeat($database)
     );
     $adminShowtimeControllerFactory = static fn(): AdminShowtimeController => new AdminShowtimeController(
-        new ShowtimeCreator($database)
+        new ShowtimeCreator($database),
+        new ShowtimePublisher($database)
     );
 
     /**
@@ -152,6 +154,12 @@ $database = $context->database();
     $router->post(
         '/api/admin/showtimes',
         static fn(Request $request): Response => $adminShowtimeControllerFactory()->create($request)
+    );
+
+    // Publish draft; dùng cùng admin/CSRF guard, Publisher tự quản lý transaction.
+    $router->post(
+        '/api/admin/showtimes/publish',
+        static fn(Request $request): Response => $adminShowtimeControllerFactory()->publish($request)
     );
 
     $router->setNotFoundHandler(

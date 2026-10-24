@@ -6,7 +6,43 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 
 ## Công việc hiện tại (snapshot)
 
-**Phiên đang thực hiện:** Phiên 35 — batch `POST /api/admin/showtimes` tạo suất `draft` đã triển khai và kiểm thử, **CHƯA stage/commit/push**. Branch `main`, HEAD hiện tại `69732c32ea332fc62f96ab587cd75015177e5e49` (`69732c3`, admin guard + regression fixes của phiên 34 đã commit). Manifest batch hiện tại gồm đúng 5 file ở mục phiên 35 bên dưới. Task 5.4 mới hoàn thành lát tạo draft; Task 5.1, CRUD suất chiếu đầy đủ và các bước Admin trong integration plan vẫn mở. Nội dung phiên 34/33/32 bên dưới là lịch sử tại thời điểm từng phiên.
+**Phiên đang thực hiện:** Phiên 36 — batch `POST /api/admin/showtimes/publish` đã triển khai và kiểm thử, **CHƯA stage/commit/push**. Branch `main`, HEAD hiện tại `7a6c4175899aeec6d52e6e231e197d5f5f64c241` (`7a6c417`, batch create draft của Phiên 35 đã commit). Manifest batch hiện tại gồm đúng 5 file ở mục Phiên 36 bên dưới. Task 5.4 tiếp tục 🟡; chưa có read/update/delete và CRUD/dashboard/UI Admin đầy đủ. Nội dung Phiên 35 trở về trước bên dưới là lịch sử tại thời điểm từng phiên.
+
+---
+
+## Phiên 36 — API admin publish suất chiếu (đã kiểm thử, CHƯA commit)
+
+### Manifest batch hiện tại (5 file)
+
+- Sửa `app/Controllers/AdminShowtimeController.php`.
+- Sửa `routes/web.php`.
+- Thêm `tests/Integration/Admin/AdminShowtimePublishTest.php`.
+- Cập nhật `TASKS.md` và `HANDOFF.md` trong lượt tài liệu này.
+- HEAD vẫn `7a6c4175899aeec6d52e6e231e197d5f5f64c241`; index rỗng, chưa stage/commit/push batch publish.
+- 6 untracked legacy được giữ nguyên, không thuộc manifest batch.
+
+### Contract HTTP và side effect
+
+- `POST /api/admin/showtimes/publish` tái sử dụng guard `/api/admin/*` và CSRF hiện hữu: guest `401`; user không phải admin hoặc CSRF sai `403`.
+- Form field `showtime_id` phải là integer dương; input sai trả `422` với `error=invalid_request`.
+- Controller gọi `ShowtimePublisher::publish()`. Thành công trả `200` với `outcome=created|already_open`, `showtime_id`, `status=open`, `total_seats`.
+- `created` publish suất chiếu và tạo inventory ghế trong transaction. Replay trên suất đã open trả `already_open` và không ghi lại inventory.
+- `NOT_FOUND` được map thành `404 showtime_not_found`. Các reason trạng thái/nghiệp vụ/pricing của Publisher được map thành `409` theo mã machine-readable tương ứng. Lỗi persistence, caller transaction và lỗi bất ngờ trả `503 service_unavailable` mà không lộ SQL/exception.
+- `COMMIT_OUTCOME_UNKNOWN` được giữ riêng ở `503 commit_outcome_unknown`, bảo toàn `showtime_id` từ context; controller không retry và không khẳng định transaction đã commit hay rollback.
+
+### Bằng chứng test mới nhất
+
+- Targeted publish integration suite: `14 tests`, `248 assertions`, exit `0`.
+- Full suite: `875 tests`, `4975 assertions`, `2 skipped`, exit `0`.
+- Hai skip vẫn là các điều kiện môi trường đã biết: Wave 1 down/up cần DB rỗng và SeedCliGuard cần schema chưa migrate.
+- Đây là output lịch sử từ lượt triển khai; lượt cập nhật tài liệu này không chạy lại test, DB hoặc Docker.
+
+### Giới hạn coverage và phạm vi còn lại
+
+- HTTP integration đã phủ guard, nhóm ID sai, not found, một nhánh conflict, publish thành công, replay và mất ACK `COMMIT_OUTCOME_UNKNOWN`; chưa phủ riêng toàn bộ reason `409`, các mapping pricing, persistence/caller-transaction/rollback-unknown.
+- Replay ở tầng HTTP chưa trực tiếp chứng minh ghế `held`/`sold` được giữ nguyên; contract này hiện có bằng chứng ở test service của `ShowtimePublisher`.
+- Chưa mở rộng concurrency/pricing phức tạp theo đúng phạm vi batch.
+- Chưa có read/update/delete suất chiếu, dashboard hoặc UI Admin; không đóng toàn bộ Task 5.4 hay bước Admin trong integration plan.
 
 ---
 
