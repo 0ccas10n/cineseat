@@ -157,6 +157,12 @@ $database = $context->database();
         static fn(Request $request): Response => $adminShowtimeControllerFactory()->index($request)
     );
 
+    // Chi tiết quản trị; GET chỉ cần admin guard, không yêu cầu CSRF.
+    $router->get(
+        '/api/admin/showtimes/detail',
+        static fn(Request $request): Response => $adminShowtimeControllerFactory()->detail($request)
+    );
+
     // Tạo draft; guard `/api/admin/` đã xác thực admin + CSRF trước handler.
     $router->post(
         '/api/admin/showtimes',
