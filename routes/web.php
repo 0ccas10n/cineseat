@@ -56,7 +56,8 @@ $database = $context->database();
     );
     $adminShowtimeControllerFactory = static fn(): AdminShowtimeController => new AdminShowtimeController(
         new ShowtimeCreator($database),
-        new ShowtimePublisher($database)
+        new ShowtimePublisher($database),
+        new Showtime($database)
     );
 
     /**
@@ -149,6 +150,12 @@ $database = $context->database();
     $router->get('/register', static fn(Request $request): Response => $authControllerFactory()->registerForm($request));
     $router->post('/register', static fn(Request $request): Response => $authControllerFactory()->registerSubmit($request));
     $router->post('/logout', static fn(Request $request): Response => $authControllerFactory()->logoutSubmit($request));
+
+    // Danh sách quản trị; GET chỉ cần admin guard, không yêu cầu CSRF.
+    $router->get(
+        '/api/admin/showtimes',
+        static fn(Request $request): Response => $adminShowtimeControllerFactory()->index($request)
+    );
 
     // Tạo draft; guard `/api/admin/` đã xác thực admin + CSRF trước handler.
     $router->post(

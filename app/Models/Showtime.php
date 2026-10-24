@@ -7,6 +7,8 @@ namespace App\Models;
 use App\Core\Model;
 use DateTimeImmutable;
 use DateTimeZone;
+use InvalidArgumentException;
+use PDO;
 
 /**
  * Showtime — truy vấn suất chiếu.
@@ -28,6 +30,42 @@ final class Showtime extends Model
 {
     /** Format bind cho cột DATETIME(6). */
     private const SQL_DATETIME = 'Y-m-d H:i:s.u';
+
+    /**
+     * Trang danh sách quản trị, không áp dụng điều kiện bán/public.
+     *
+     * `$limit` có thể lớn hơn `per_page` một đơn vị để controller dò
+     * `has_more`. Bind LIMIT/OFFSET bằng PDO::PARAM_INT để MySQL không nhận
+     * chúng như chuỗi và để giữ toàn bộ input ngoài câu SQL.
+     *
+     * @return list<array<string,mixed>>
+     */
+    public function findAdminPage(int $limit, int $offset): array
+    {
+        if ($limit < 1 || $offset < 0) {
+            throw new InvalidArgumentException('Admin showtime pagination is outside the supported range.');
+        }
+
+        $statement = $this->pdo()->prepare(
+            'SELECT s.id, s.movie_id, s.movie_title_snapshot, s.room_id,
+                    c.name AS cinema_name, r.code AS room_code,
+                    s.starts_at, s.ends_at, s.occupied_until,
+                    s.sales_open_at, s.sales_close_at,
+                    s.format, s.language, s.status, s.updated_at
+             FROM showtimes s
+             JOIN rooms r ON r.id = s.room_id
+             JOIN cinemas c ON c.id = r.cinema_id
+             ORDER BY s.starts_at DESC, s.id DESC
+             LIMIT :limit OFFSET :offset'
+        );
+        $statement->bindValue(':limit', $limit, PDO::PARAM_INT);
+        $statement->bindValue(':offset', $offset, PDO::PARAM_INT);
+        $statement->execute();
+
+        /** @var list<array<string,mixed>> $rows */
+        $rows = $statement->fetchAll();
+        return $rows;
+    }
 
     /**
      * Suất chiếu đang bán được theo id, hoặc null nếu không hợp lệ.

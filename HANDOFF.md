@@ -6,7 +6,43 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 
 ## Công việc hiện tại (snapshot)
 
-**Snapshot Git đã xác minh:** branch `main`, HEAD `e9a27ca412e525040209fe91d66139d003835f51`. Batch create draft của Phiên 35 đã commit local tại `7a6c417`; batch publish của Phiên 36 đã commit local tại `e9a27ca`; cả hai chưa push. Task 5.4 tiếp tục 🟡; chưa có read/update/delete và CRUD/dashboard/UI Admin đầy đủ. Nội dung các phiên bên dưới giữ vai trò lịch sử tại thời điểm từng phiên, trừ các ghi chú trạng thái hậu commit được nêu rõ.
+**Phiên đang thực hiện:** Phiên 37 — `GET /api/admin/showtimes` đã triển khai và kiểm thử, **CHƯA stage/commit/push**. Branch `main`, HEAD `d13b039928ca4dd1f5bc24fc25b86ceb73a6692a`; working batch hiện tại phải đúng manifest 6 file bên dưới (5 tracked modifications + 1 test mới untracked). Task 5.4 tiếp tục 🟡; chưa có detail/update/delete và CRUD/dashboard/UI Admin đầy đủ. Nội dung Phiên 36 trở về trước bên dưới là lịch sử tại thời điểm từng phiên.
+
+---
+
+## Phiên 37 — API admin đọc danh sách suất chiếu (đã kiểm thử, CHƯA commit)
+
+### Manifest batch hiện tại (6 file)
+
+- Sửa `app/Models/Showtime.php`.
+- Sửa `app/Controllers/AdminShowtimeController.php`.
+- Sửa `routes/web.php`.
+- Thêm `tests/Integration/Admin/AdminShowtimeListTest.php`.
+- Cập nhật `TASKS.md` và `HANDOFF.md`.
+- 6 untracked legacy được giữ nguyên, không thuộc manifest batch.
+
+### Contract và hành vi
+
+- `GET /api/admin/showtimes` dùng admin guard hiện hữu; guest `401`, user không phải admin `403`, GET không yêu cầu CSRF.
+- `page` mặc định `1`; `per_page` mặc định `20`, miền `1..100`. Parser chỉ nhận chuỗi số nguyên dương trước khi cast; array, decimal, scientific notation, overflow và offset tràn trả `400 invalid_request`.
+- Model bind `LIMIT`/`OFFSET` bằng `PDO::PARAM_INT`, đọc `per_page + 1` dòng theo `starts_at DESC, id DESC`; controller bỏ dòng probe và trả `has_more`, không `COUNT(*)`.
+- Response chỉ có whitelist đã duyệt, dùng `movie_title_snapshot`, không lọc theo trạng thái public. Mốc DB được parse dưới UTC rồi serialize RFC 3339 microsecond; cột nullable giữ `null`.
+- Trang rỗng/ngoài dữ liệu trả `200`, `items=[]`, `has_more=false`. Lỗi persistence/bất ngờ trả `503 service_unavailable`, không lộ SQL/exception.
+
+### Bằng chứng kiểm thử mới nhất
+
+- TDD red trước production wiring: targeted `19 tests` / `223 assertions` / `17 failures`, exit `1`; hai ca guard guest/customer đã đạt, 17 ca còn lại dừng ở route GET chưa tồn tại.
+- Targeted green mới nhất sau review: `19 tests` / `300 assertions`, exit `0`.
+- Full suite mới nhất sau review: `894 tests` / `5325 assertions` / `2 skipped`, exit `0`. Hai lượt full trước cùng batch là `894` / `5287` / `2 skipped` và `894` / `5316` / `2 skipped`, đều exit `0`; assertion count tiếp tục biến động như giới hạn đã biết của suite, không suy đoán nguyên nhân từ các output này.
+- Hai skip giữ nguyên: Wave 1 down/up cần DB rỗng và SeedCliGuard cần schema chưa migrate; không tính skip là pass.
+- Test dùng production route/wiring. Fixture có inventory không rỗng, snapshot toàn bộ cột theo `(showtime_id, seat_id)` và so sánh nguyên dữ liệu trước/sau GET; cleanup xóa inventory theo đúng tracked showtime IDs trước các parent và luôn cleanup auth trong `finally`. Không migrate/reset DB, không thay đổi lifecycle Docker.
+
+### Giới hạn coverage và phạm vi còn lại
+
+- Offset pagination có thể dịch trang khi writer đồng thời thêm/sửa suất; chưa có cursor hoặc snapshot pagination.
+- Chưa có filter/search/total count; chưa smoke qua Apache/dev và chưa có UI consumer.
+- Lỗi DB được kiểm bằng PDO seam tại đúng SELECT danh sách, không gây outage mạng thật.
+- Không có detail/update/delete/UI; Task 5.4 và bước 4 integration plan tiếp tục chưa đóng.
 
 ---
 
