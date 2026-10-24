@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Tài liệu hướng dẫn chung cho AI agent (Cursor, Antigravity và các agent tương đương) khi làm việc với dự án `cinema_booking`. Mục tiêu: mọi agent đọc file này là hiểu công nghệ, nguyên tắc và cách kiểm tra dự án.
+Tài liệu hướng dẫn chung cho AI agent (Cursor, Codex, Claude Code, Antigravity và các agent tương đương) khi làm việc với dự án `cinema_booking`. Đây là **nguồn quy tắc chung duy nhất**; file cấu hình riêng của từng công cụ chỉ được trỏ về đây hoặc bổ sung phần thật sự đặc thù cho công cụ đó.
 
 ---
 
@@ -180,6 +180,17 @@ docker compose exec mysql mysql -uroot -p
 7. **Khi không chắc, hỏi người dùng** trước khi đoán. Tuyệt đối không bịa kết quả kiểm tra.
 8. **Mỗi phiên kết thúc, cập nhật `HANDOFF.md`** để phiên sau (agent khác) tiếp tục được.
 
+### 6.1. Phạm vi và thay đổi tối thiểu nhưng đầy đủ
+
+1. Trước khi sửa, đọc yêu cầu và code liên quan; tìm các caller, test, fixture, config và export mà thay đổi có thể chạm tới. Kiểm tra nguy cơ làm mất/lộ dữ liệu hoặc phá caller hiện có.
+2. Chọn giải pháp nhỏ nhất giải quyết **đầy đủ** yêu cầu: ưu tiên pattern/helper sẵn có, sau đó tới standard library hoặc tính năng nền tảng, rồi mới tới dependency đã cài. Không thêm dependency cho vài dòng code.
+3. Không thêm abstraction, wrapper, option, config, boilerplate hoặc khả năng “để sau” khi chưa có yêu cầu. Giữ nguyên layer, interface và convention của codebase; diff ngắn nhưng khó đọc không được coi là tối giản.
+4. Bug fix phải tìm các caller trước, dựng bằng chứng tái hiện và sửa root cause một lần ở code dùng chung. Không che triệu chứng bằng fallback ở caller nếu root cause đã xác định.
+5. Không cắt validation tại trust boundary, xử lý lỗi chống mất dữ liệu, bảo mật hoặc accessibility. Code được di chuyển/hợp nhất phải giữ validation và error handling hiện có.
+6. Comment chỉ giải thích lý do mà code không tự thể hiện. Shortcut có giới hạn đã biết phải ghi một dòng theo mẫu `shortcut: <giới hạn>, <khi nào cần nâng cấp>`.
+7. Logic mới không tầm thường (branch, loop, parser, tiền, bảo mật hoặc script/app mới) cần test nhỏ hoặc self-check phù hợp. Chỉ chạy lệnh nằm trong phạm vi người dùng cho phép và không được dùng kết quả cũ như bằng chứng mới.
+8. Khi báo cáo, nêu ngắn phần đã bỏ qua/chưa kiểm tra và rủi ro còn lại. Không tuyên bố đã dùng skill, hook, harness hoặc sub-agent nếu runtime không thực sự chạy cơ chế đó.
+
 ---
 
 ## 7. Tài liệu liên quan
@@ -198,19 +209,22 @@ docker compose exec mysql mysql -uroot -p
 
 ## 8. AI Skills đã cài trong workspace
 
-Workspace có **3 skill** trong `.agents/skills/` (theo Agent Skills open standard, Cursor tự động nạp khi khởi động). Chi tiết đầy đủ ở `docs/ai-tooling.md`.
+Workspace có đúng **6 skill** trong `.agents/skills/`. Chỉ đọc `SKILL.md` phù hợp với tình huống hiện tại; **không nạp cả sáu trong mọi lượt**. Việc một công cụ có tự discovery/invoke skill hay không phụ thuộc runtime và phải được xác minh trong phiên mới; luôn có thể làm theo skill bằng cách đọc file tương ứng.
 
-| Skill | Đường dẫn | Khi nào dùng |
-|---|---|---|
-| `tdd` | `.agents/skills/tdd/SKILL.md` | Trước khi viết Model/Service/Controller mới ở giai đoạn 2–7; đặc biệt bước 5 (giữ ghế), 7 (payment contract), 11 (TMDB importer) theo `docs/integration-plan.md`. |
-| `diagnosing-bugs` | `.agents/skills/diagnosing-bugs/SKILL.md` | Khi gặp bug khó (race, callback trùng, IPN sai chữ ký, suất chiếu overlap); dùng cho các ca test ở `docs/integration-plan.md` mục 4. |
-| `code-review` | `.agents/skills/code-review/SKILL.md` | Trước khi merge nhánh vào `main`, hoặc khi người dùng yêu cầu "review branch/PR/commit X". Hai trục: Standards (chuẩn dự án + smell baseline Fowler) + Spec (so với issue/spec gốc). |
+| Tình huống | Skill cần đọc |
+|---|---|
+| Xây tính năng/fix bug theo test-first, integration test hoặc red–green | `.agents/skills/tdd/SKILL.md` |
+| Bug khó, failure chưa rõ nguyên nhân hoặc regression hiệu năng | `.agents/skills/diagnosing-bugs/SKILL.md` |
+| Review branch/PR/WIP hoặc thay đổi từ một mốc Git | `.agents/skills/code-review/SKILL.md` |
+| Nhận finding/review feedback và cần kiểm chứng trước khi sửa | `.agents/skills/receiving-code-review/SKILL.md` |
+| Trước khi tuyên bố hoàn tất/fixed/passing hoặc trước commit/PR | `.agents/skills/verification-before-completion/SKILL.md` |
+| Có spec cho task nhiều bước và cần lập implementation plan trước code | `.agents/skills/writing-plans/SKILL.md` |
 
 **Quy tắc dùng skill trong dự án:**
 
-1. **Lệnh PHP/Composer/test phải chạy trong Docker** — `php` chưa cài trên host. Mọi test command đều qua `docker compose exec php …` (xem mục 5.1–5.2). Hiện tại (16/10/2026) `docker compose` chưa dựng, nên `tdd` chưa chạy được test thật.
+1. **Lệnh PHP/Composer/test phải chạy trong Docker** — `php` chưa cài trên host. Chọn đúng service và compose project của task hiện tại; không tự dựng, dừng hoặc đổi stack khi người dùng chưa cho phép.
 2. **Mọi kết quả kiểm tra phải ghi đúng thực tế** — xem mục 6.7. Khi skill yêu cầu "watch it fail" / "regression test passes", phải dán output thật, không diễn tả suông.
-3. **Khi kết thúc một task có dùng skill, cập nhật `TASKS.md` (đổi trạng thái) và `HANDOFF.md` (snapshot + lịch sử phiên)** — xem mục 6.3 + 6.8.
+3. **Khi kết thúc một task có dùng skill, cập nhật `TASKS.md` (đổi trạng thái) và `HANDOFF.md` (snapshot + lịch sử phiên)** nếu phạm vi lượt làm việc cho phép — xem mục 6.3 + 6.8.
 4. **Không tự ý cài thêm skill** — mục 6.6. Bộ hiện tại là tối thiểu. Cài thêm chỉ khi người dùng yêu cầu rõ.
 5. **Không copy `AGENTS.md` / `CLAUDE.md` / config riêng của repo nguồn** vào workspace. Repo nguồn ở `research/mattpocock-skills/`, đã gitignore.
 6. **Skill `diagnosing-bugs` có script `scripts/hitl-loop.template.sh`** — chỉ là template. Copy rồi sửa khi cần, không chạy nguyên bản.
