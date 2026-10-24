@@ -6,7 +6,39 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 
 ## Công việc hiện tại (snapshot)
 
-**Phiên đang thực hiện:** Phiên 37 — `GET /api/admin/showtimes` đã triển khai và kiểm thử, **CHƯA stage/commit/push**. Branch `main`, HEAD `d13b039928ca4dd1f5bc24fc25b86ceb73a6692a`; working batch hiện tại phải đúng manifest 6 file bên dưới (5 tracked modifications + 1 test mới untracked). Task 5.4 tiếp tục 🟡; chưa có detail/update/delete và CRUD/dashboard/UI Admin đầy đủ. Nội dung Phiên 36 trở về trước bên dưới là lịch sử tại thời điểm từng phiên.
+**Phiên đang thực hiện:** Phiên 38 — `GET /api/admin/showtimes/detail?showtime_id=...` đã triển khai và kiểm thử, **CHƯA stage/commit/push**. Branch `main`, HEAD `e940f1645b7963611f74fc16272e233741e1b1d1`; working batch hiện tại đúng manifest 6 file bên dưới (5 tracked modifications + 1 test mới untracked), ngoài 6 untracked legacy phải bảo toàn. Endpoint list đã commit tại chính HEAD `e940f16`. Task 5.4 tiếp tục 🟡; chưa có update/delete và CRUD/dashboard/UI Admin đầy đủ. Nội dung Phiên 37 trở về trước bên dưới là lịch sử tại thời điểm từng phiên.
+
+---
+
+## Phiên 38 — API admin đọc chi tiết suất chiếu (đã kiểm thử, CHƯA commit)
+
+### Manifest batch hiện tại (6 file)
+
+- Sửa `app/Models/Showtime.php`.
+- Sửa `app/Controllers/AdminShowtimeController.php`.
+- Sửa `routes/web.php`.
+- Thêm `tests/Integration/Admin/AdminShowtimeDetailTest.php`.
+- Cập nhật `TASKS.md` và `HANDOFF.md`.
+- 6 untracked legacy được giữ nguyên, không thuộc manifest batch.
+
+### Contract và hành vi
+
+- `GET /api/admin/showtimes/detail?showtime_id=...` dùng admin guard hiện hữu; guest `401`, user không phải admin `403`, GET không yêu cầu CSRF.
+- `showtime_id` bắt buộc là chuỗi integer dương canonical trong miền PHP integer. Thiếu, array, rỗng, 0, âm, decimal, scientific notation, leading zero hoặc overflow trả `400 invalid_request`; ID hợp lệ không tồn tại trả `404 showtime_not_found`.
+- Thành công trả `200 {ok:true,showtime:{...}}`: whitelist của list cộng `duration_minutes_snapshot`, `cleanup_minutes`, `layout_version`, `created_at`; dùng `movie_title_snapshot`, đọc mọi status. Thời gian parse dưới UTC rồi serialize RFC 3339 microsecond; cột nullable giữ `null`. Ba integer detail bắt buộc không được âm thầm cast `null` thành `0`.
+- Model chỉ SELECT `showtimes` và JOIN `rooms`/`cinemas` cho dữ liệu hiển thị; không query inventory/giá/hold/booking. Lỗi persistence/bất ngờ trả `503 service_unavailable`, không lộ nội bộ.
+
+### Bằng chứng kiểm thử mới nhất
+
+- TDD red trước production wiring: targeted `15 tests` / `184 assertions` / `13 failures`, exit `1`; hai ca guard guest/customer đạt, 13 ca còn lại dừng ở route detail chưa tồn tại.
+- Targeted green cuối sau khi bổ sung ca query value kiểu integer: `16 tests` / `250 assertions`, exit `0`.
+- Full suite cuối: `910 tests` / `5500 assertions` / `2 skipped`, exit `0`. Hai skip giữ nguyên: Wave 1 down/up cần DB rỗng và SeedCliGuard cần schema chưa migrate; không tính skip là pass. Assertion count tiếp tục biến động như giới hạn đã biết của suite.
+- Test đi qua production route/wiring. Fixture gồm `draft` và `cancelled`; inventory của suất cancelled có một dòng và được snapshot đầy đủ trước/sau GET. Cleanup xóa inventory theo đúng tracked showtime IDs trước parent, auth cleanup trong `finally`; baseline dữ liệu có sẵn được giữ nguyên sau từng test.
+
+### Giới hạn và phạm vi còn lại
+
+- Chưa smoke qua Apache/dev; kiểm chứng HTTP hiện tại là integration qua production router trong process PHPUnit.
+- Không có inventory detail/count, update/delete/UI hoặc hardening ngoài contract. Task 5.4 và bước 4 integration plan tiếp tục chưa đóng.
 
 ---
 

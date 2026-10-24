@@ -73,6 +73,31 @@ final class AdminShowtimeController
         ]);
     }
 
+    public function detail(Request $request): Response
+    {
+        try {
+            $showtimeId = $this->positiveQueryInteger($request, 'showtime_id');
+            $row = $this->showtimes->findAdminById($showtimeId);
+            if ($row === null) {
+                return $this->jsonError(404, 'showtime_not_found');
+            }
+            $showtime = $this->adminDetailItem($row);
+        } catch (InvalidArgumentException) {
+            return $this->jsonError(400, 'invalid_request');
+        } catch (PDOException $e) {
+            error_log('[admin.showtimes.detail] persistence failure: ' . $e->getMessage());
+            return $this->jsonError(503, 'service_unavailable');
+        } catch (Throwable $e) {
+            error_log('[admin.showtimes.detail] unexpected failure: ' . $e->getMessage());
+            return $this->jsonError(503, 'service_unavailable');
+        }
+
+        return $this->json(200, [
+            'ok' => true,
+            'showtime' => $showtime,
+        ]);
+    }
+
     public function create(Request $request): Response
     {
         try {
@@ -223,10 +248,13 @@ final class AdminShowtimeController
         return $value;
     }
 
-    private function positiveQueryInteger(Request $request, string $field, int $default): int
+    private function positiveQueryInteger(Request $request, string $field, ?int $default = null): int
     {
         $value = $request->getQuery($field);
         if ($value === null) {
+            if ($default === null) {
+                throw new InvalidArgumentException("{$field} is required.");
+            }
             return $default;
         }
         if (!is_string($value) || preg_match('/^[1-9][0-9]*$/D', $value) !== 1) {
@@ -260,6 +288,33 @@ final class AdminShowtimeController
             'status' => (string) $row['status'],
             'updated_at' => $this->nullableUtcDateTime($row['updated_at']),
         ];
+    }
+
+    /** @param array<string,mixed> $row @return array<string,mixed> */
+    private function adminDetailItem(array $row): array
+    {
+        $item = $this->adminListItem($row);
+        $item['duration_minutes_snapshot'] = $this->requiredDatabaseInteger($row['duration_minutes_snapshot'] ?? null);
+        $item['cleanup_minutes'] = $this->requiredDatabaseInteger($row['cleanup_minutes'] ?? null);
+        $item['layout_version'] = $this->requiredDatabaseInteger($row['layout_version'] ?? null);
+        $item['created_at'] = $this->nullableUtcDateTime($row['created_at'] ?? null);
+        return $item;
+    }
+
+    private function requiredDatabaseInteger(mixed $value): int
+    {
+        if (is_int($value)) {
+            return $value;
+        }
+        if (!is_string($value) || preg_match('/^-?(?:0|[1-9][0-9]*)$/D', $value) !== 1) {
+            throw new RuntimeException('Required database integer has an unexpected value.');
+        }
+
+        $parsed = filter_var($value, FILTER_VALIDATE_INT);
+        if ($parsed === false) {
+            throw new RuntimeException('Required database integer is outside the supported range.');
+        }
+        return $parsed;
     }
 
     private function utcDateTime(mixed $value): string
