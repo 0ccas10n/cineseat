@@ -1,6 +1,27 @@
-# AI Tooling — bộ skill đã cài cho dự án
+# AI Tooling — hướng dẫn chung, skill và harness
 
-Tài liệu này ghi lại các skill AI mà dự án `cinema_booking` cài trong workspace, kèm nguồn, giấy phép và cách xác minh IDE nạp skill.
+Tài liệu này ghi lại lớp hướng dẫn dùng chung, sáu skill trong workspace, nguồn/giấy phép và cách xác minh từng công cụ thực sự nhận diện chúng.
+
+## 0. Ba lớp cần phân biệt
+
+| Lớp | Nguồn trong repo | Ý nghĩa |
+|---|---|---|
+| Hướng dẫn chung | `AGENTS.md` | Nguồn quy tắc duy nhất cho Cursor, Codex, Claude Code và agent tương đương. `.cursor/rules/ponytail.mdc` và `CLAUDE.md` chỉ trỏ về đây, không giữ bản sao. |
+| Skill discovery | `.agents/skills/<name>/SKILL.md` | Sáu workflow theo tình huống. Agent chỉ đọc skill phù hợp, không nạp cả sáu mỗi lượt. Có file trên disk hoặc đọc được `SKILL.md` không đồng nghĩa runtime đã tự discovery/invoke skill. |
+| Harness/cơ chế thực thi | Tool/sub-agent/hook/script do runtime cung cấp | Ví dụ sub-agent của `code-review` hoặc template HITL của `diagnosing-bugs`. Skill chỉ mô tả workflow; nếu runtime thiếu tool/hook tương ứng thì phải làm phần được hỗ trợ và báo giới hạn, không tuyên bố harness đã chạy. |
+
+### Bảng chọn đúng sáu skill
+
+| Khi nào cần | Đọc file |
+|---|---|
+| Test-first, integration test, red–green | `.agents/skills/tdd/SKILL.md` |
+| Failure/bug khó chưa rõ nguyên nhân, performance regression | `.agents/skills/diagnosing-bugs/SKILL.md` |
+| Review branch/PR/WIP hoặc diff từ một mốc Git | `.agents/skills/code-review/SKILL.md` |
+| Xử lý feedback review trước khi sửa | `.agents/skills/receiving-code-review/SKILL.md` |
+| Trước khi báo completed/fixed/passing | `.agents/skills/verification-before-completion/SKILL.md` |
+| Lập kế hoạch cho spec nhiều bước trước khi code | `.agents/skills/writing-plans/SKILL.md` |
+
+Không cài plugin/hook bootstrap chung. Không có cơ sở để giả định Cursor, Codex và Claude Code tự nạp hoặc tự invoke skill theo cùng một cách; phần discovery phải được kiểm tra trong phiên mới của từng công cụ.
 
 ---
 
@@ -96,7 +117,7 @@ Cài từ `research/mattpocock-skills/skills/engineering/<ten-skill>/` sang `.ag
   - `code-review/SKILL.md` — chính.
   - `code-review/agents/openai.yaml` — metadata OpenAI.
 - **Trường hợp sử dụng điển hình:** trước khi merge nhánh `feature/<ten-tinh-nang>` vào `main` (theo `AGENTS.md` mục 3.5), hoặc khi người dùng nói "review branch này", "review PR", "review từ commit X". Đặc biệt hữu ích khi review triển khai bước 7–12 của `docs/integration-plan.md` vì các bước này có spec rõ từ `docs/architecture.md` + `docs/database-design.md`.
-- **Lưu ý:** skill dùng sub-agent để song song hóa 2 trục. Cursor hiện tại có `Task` tool — sử dụng `subagent_type=generalPurpose` hoặc `explore` tùy nhu cầu.
+- **Lưu ý harness:** skill yêu cầu hai sub-agent để song song hóa hai trục. Chỉ tuyên bố đã chạy đúng workflow khi runtime hiện tại thật sự cung cấp và đã gọi cơ chế sub-agent; nếu không, phải báo giới hạn thay vì suy ra từ `SKILL.md`.
 
 ### 3.4. Bộ 3 skill bổ sung từ `obra/superpowers` (phiên 10)
 
@@ -170,7 +191,7 @@ Cài từ `https://github.com/obra/superpowers` commit `bb92a77741419a4ab5f06e71
 | `affaan-m/ECC` (repo ngoài) | Đã chốt **không cài ECC** trong MVP — README đã đọc 18/10/2026 (xem HĐ6). Cursor chỉ có adapter capability-limited; bộ 311 skills của ECC không có use case thực trong giai đoạn này. Xét lại khi có gap cụ thể mà 3 skill hiện tại không cover. |
 | `obra/superpowers/brainstorming` | Đã đánh giá phiên 10: dự án đã có 4 file spec do người dùng duyệt ở `docs/` (`requirements.md`, `architecture.md`, `database-design.md`, `feature-mapping.md`, `integration-plan.md`); quy trình hiện không qua bước interview spec. **Hiện chưa cần bổ sung.** Cài khi có sub-project mới cần thu thập ý tưởng trước khi viết spec, hoặc khi người dùng yêu cầu. |
 | `obra/superpowers/using-git-worktrees` | Dự án dùng nhánh `feature/<ten-tinh-nang>` (AGENTS.md mục 3.5) nhưng chưa có worktree workflow chính thức; chưa cần. Cài khi người dùng yêu cầu review parallel branches. |
-| `obra/superpowers/subagent-driven-development` / `executing-plans` | Phụ thuộc `writing-plans` đã sinh plan với header + review focus; kết hợp với `Task` tool của Cursor để dispatch. **Chưa cài** ở phiên 10 — task chính của dự án vẫn là người dùng trực tiếp chỉ đạo agent chính (không qua sub-agent). Cài khi người dùng yêu cầu cụ thể. |
+| `obra/superpowers/subagent-driven-development` / `executing-plans` | Phụ thuộc `writing-plans` đã sinh plan với header + review focus và cần harness dispatch riêng. **Chưa cài** ở phiên 10 — task chính của dự án vẫn là người dùng trực tiếp chỉ đạo agent chính. Cài khi người dùng yêu cầu cụ thể. |
 | `obra/superpowers/systematic-debugging` | Có chỗ **trùng ý** với `diagnosing-bugs` (cũ) — cả hai đều yêu cầu "build feedback loop trước khi hypothesize". `diagnosing-bugs` đã được dùng ở phiên 5 (Composer zip extension), chứng minh đủ. **Chưa cài** ở phiên 10 để tránh hai skill cùng kích hoạt. Cài khi có case mà `diagnosing-bugs` chưa cover (vd: bug có tương quan với quy trình phối hợp). |
 | `obra/superpowers/requesting-code-review` | Dùng kèm subagent-driven-development; **chưa cài** vì chưa dùng sub-agent trong dự án. |
 | `obra/superpowers/finishing-a-development-branch` | Có giá trị nhưng dự án hiện không dùng nhánh `feature/*` cho mỗi task (chỉ `main` + các phiên theo HANDOFF); **chưa cần**. |
@@ -211,7 +232,7 @@ Cài từ `https://github.com/obra/superpowers` commit `bb92a77741419a4ab5f06e71
             └── LICENSE        (MIT — Copyright (c) 2025 Jesse Vincent)
 ```
 
-Tất cả 12 file đều được copy từ nguồn, **không sửa nội dung** (giữ nguyên frontmatter + body). 9 file đầu giữ nguyên từ phiên 2 (mattpocock/skills). 3 file cuối copy mới ở phiên 10 (obra/superpowers).
+Mười hai file nội dung skill/metadata được copy từ nguồn, **không sửa nội dung** (giữ nguyên frontmatter + body); artifact thứ 13 là LICENSE của Superpowers. Chín file đầu giữ nguyên từ phiên 2 (mattpocock/skills), ba file `SKILL.md` bổ sung ở phiên 10 (obra/superpowers).
 
 **Xác minh byte-identity đối với upstream (Superpowers HEAD `bb92a777`, branch `main`):**
 
@@ -237,7 +258,7 @@ Verify bằng `git hash-object` ở cả 2 phía (sparse clone `obra/superpowers
 
 ---
 
-## 6. Cách Cursor/Antigravity phát hiện `.agents/skills/`
+## 6. Skill discovery theo từng công cụ
 
 ### 6.1. Cursor (đã xác minh qua tài liệu chính thức)
 
@@ -245,7 +266,7 @@ Tài liệu chính thức của Cursor (https://cursor.com/docs/skills, đọc 1
 
 > "Skills are automatically loaded from these locations: `.agents/skills/`, `.cursor/skills/`, `~/.agents/skills/`, `~/.cursor/skills/`. For compatibility, Cursor also loads skills from Claude and Codex directories: `.claude/skills/`, `.codex/skills/`, `~/.claude/skills/`, and `~/.codex/skills/`."
 
-Vậy `.agents/skills/` là vị trí project-level **hợp lệ**, song song với `.cursor/skills/`. Khi Cursor khởi động, nó tự động quét các thư mục này và liệt kê skill trong **Customize → Skills** (sidebar).
+Vậy `.agents/skills/` là vị trí project-level được tài liệu Cursor hỗ trợ, song song với `.cursor/skills/`. Đây là khả năng theo tài liệu; dự án vẫn phải mở một phiên Cursor mới và kiểm tra **Customize → Skills** trước khi khẳng định runtime đã nhận diện.
 
 **Cách kiểm tra skill đã xuất hiện trong Cursor** (thực hiện trong UI, KHÔNG cần shell):
 
@@ -287,14 +308,24 @@ Vậy dự án này dùng `./.agents/skills/` là workspace-specific cho **cả 
 | Tài liệu tham chiếu | `references/` | `examples/` |
 | Tài nguyên tĩnh | `assets/` | `resources/` |
 
-Trong 3 skill đã cài: `tdd` dùng file phụ ở root (`mocking.md`, `tests.md`) — vẫn hợp lệ với cả hai vì đều là file markdown tham chiếu từ `SKILL.md`. `diagnosing-bugs` có `scripts/hitl-loop.template.sh` — hợp lệ với cả hai. **Không cần đổi tên** bất kỳ file nào.
+Trong ba skill nguồn Matt Pocock: `tdd` dùng file phụ ở root (`mocking.md`, `tests.md`) — vẫn hợp lệ với cả hai vì đều là file markdown tham chiếu từ `SKILL.md`. `diagnosing-bugs` có `scripts/hitl-loop.template.sh` — hợp lệ với cả hai. **Không cần đổi tên** bất kỳ file nào.
 
-### 6.3. Phân biệt rõ hai trạng thái
+### 6.3. Codex
 
-- **File đã cài** = file đã được tạo/sao chép trong workspace (đã làm, 12 file ở phiên 10).
-- **Đã xác minh IDE nạp skill** = IDE thực sự liệt kê skill trong UI Customize/Customizations (chưa xác minh bằng thao tác UI; cần người dùng tự kiểm tra theo mục 6.1 hoặc 6.2).
+Phiên Codex ngày 24/10/2026 đã liệt kê đúng sáu skill project từ `.agents/skills/`, nhưng đây chỉ là bằng chứng cho runtime của phiên đó. Trong phiên Codex mới cần kiểm tra catalog skill hiện tại và xác nhận `AGENTS.md` đã được nạp trước khi dựa vào auto-discovery. Nếu catalog không có skill cần dùng, agent vẫn có thể đọc trực tiếp `SKILL.md` và làm theo trong phạm vi tool hiện có.
 
-Việc **đọc file SKILL.md** chỉ chứng minh nội dung file đúng, **không chứng minh** IDE tự phát hiện.
+### 6.4. Claude Code
+
+`CLAUDE.md` ở root dùng một dòng `@AGENTS.md` để import nguồn quy tắc chung, không import ngược từ `AGENTS.md` nên không có vòng. Chưa xác minh trong một phiên Claude Code mới rằng import và sáu skill trong `.agents/skills/` đều được nhận diện; cần mở phiên mới, hỏi agent nêu nguồn instruction đã nạp và yêu cầu đọc thử một skill cụ thể.
+
+### 6.5. Phân biệt rõ các trạng thái
+
+- **File đã cài** = artifact đã có trong workspace (hiện có 13 file dưới `.agents/skills/`: 12 file skill/metadata và 1 LICENSE).
+- **Agent đọc được skill** = agent mở đúng `SKILL.md` và có thể làm theo nội dung trong phạm vi tool hiện có.
+- **Đã xác minh runtime nạp skill** = IDE/CLI thực sự liệt kê skill trong catalog/UI của phiên hiện tại. Cursor, Claude Code và phiên Codex mới vẫn cần kiểm chứng riêng; không suy rộng kết quả giữa các công cụ.
+- **Harness đã chạy** = hook, sub-agent, script hoặc tool riêng thực sự được gọi và có output. Không suy ra trạng thái này chỉ từ việc thấy thư mục cấu hình.
+
+Việc **đọc file SKILL.md** chỉ chứng minh agent có thể làm theo tài liệu, **không chứng minh** IDE tự phát hiện hoặc harness đã thực thi.
 
 ---
 
