@@ -6,7 +6,45 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 
 ## Công việc hiện tại (snapshot)
 
-**Phiên đang thực hiện:** Phiên 34 — **admin guard + regression fixes** đang được chốt thành batch local trên parent `ed14a5db94e12e99ac63e8d822024d61703680b8`; cấu hình AI đã được commit riêng ở parent này. Admin guard nền đã triển khai và full suite đã xanh ở lượt trước, nhưng **CHƯA có business admin endpoint/controller/UI** nên Task 5.1 và các task admin lớn vẫn mở. Xem manifest và giới hạn ngay bên dưới; lịch sử `ShowtimeCreator`/`ShowtimePublisher` vẫn giữ nguyên ở Phiên 33/32.
+**Phiên đang thực hiện:** Phiên 35 — batch `POST /api/admin/showtimes` tạo suất `draft` đã triển khai và kiểm thử, **CHƯA stage/commit/push**. Branch `main`, HEAD hiện tại `69732c32ea332fc62f96ab587cd75015177e5e49` (`69732c3`, admin guard + regression fixes của phiên 34 đã commit). Manifest batch hiện tại gồm đúng 5 file ở mục phiên 35 bên dưới. Task 5.4 mới hoàn thành lát tạo draft; Task 5.1, CRUD suất chiếu đầy đủ và các bước Admin trong integration plan vẫn mở. Nội dung phiên 34/33/32 bên dưới là lịch sử tại thời điểm từng phiên.
+
+---
+
+## Phiên 35 — API admin tạo suất draft (đã kiểm thử, CHƯA commit)
+
+### Manifest batch hiện tại (5 file)
+
+- Mới: `app/Controllers/AdminShowtimeController.php`.
+- Sửa: `routes/web.php`.
+- Mới: `tests/Integration/Admin/AdminShowtimeCreateTest.php`.
+- Sửa: `TASKS.md`.
+- Sửa: `HANDOFF.md`.
+
+HEAD vẫn `69732c3`; không gán SHA mới cho batch chưa commit. Index rỗng khi bắt đầu lượt tài liệu. Sáu untracked legacy vẫn phải bảo toàn: ba plan `2026-10-18-wave1-seed.md`, `2026-10-19-wave4-payments-tickets-operations.md`, `2026-10-19-wave5-identity-auth-foundation.md` trong `docs/plans/` và `scripts/audit_auth_rate_limits_schema.php`, `scripts/create_phase2.php`, `scripts/repair_auth_rate_limits_schema.php`.
+
+### Hành vi và phạm vi đã triển khai
+
+- `POST /api/admin/showtimes` qua guard admin/CSRF hiện hữu, nhận POST form qua `Request`, gọi đúng `ShowtimeCreator::createDraft()`; thành công trả JSON 201 với `showtime_id` và `status=draft`. Không gọi Publisher, không tạo `showtime_seats`.
+- Guard trả 401/403; input HTTP sai trả `422 invalid_request`; lỗi nghiệp vụ Creator thông thường trả `422 invalid_showtime`; overlap trả `409 room_busy`; persistence trả `503 service_unavailable`. Response không lộ exception/SQL.
+- `COMMIT_OUTCOME_UNKNOWN` trả riêng `503 commit_outcome_unknown`; chỉ giữ candidate `showtime_id` khi service cung cấp int dương. Không retry, không khẳng định commit/rollback, không tự mở connection đối soát. Test PDO commit thật rồi mất ACK chứng minh đúng một commit attempt và candidate ID được giữ.
+- Parser nhận `Z`, offset như `+07:00`/`-05:30`, fraction 1–6 chữ số; kiểm ngày/giờ/offset và round-trip để chặn PHP normalize input sai. Test đọc giá trị UTC thực lưu để kiểm instant/microsecond. Fraction quá 6 chữ số và leap second hiện bị từ chối theo giới hạn biểu diễn PHP/`DATETIME(6)`.
+- Test mới nhất `testInvalidSalesWindowReturnsInvalidShowtime422WithoutCreatingDraft()` dùng admin/CSRF và nguồn hợp lệ, mốc tương lai, đặt sales open bằng sales close. Cùng payload được Creator thật xác nhận `INVALID_TIME_WINDOW` với context sales window rồi endpoint trả `422 invalid_showtime`; số draft không tăng sau cả hai lời gọi.
+
+### Bằng chứng kiểm thử mới nhất (đã chạy ở lượt trước)
+
+- Stack đã xác minh trước khi test: project `cbguardverify1`, MySQL 8.4.11, UUID `87542772-cf75-11f1-904b-4247dd0471a0`, schema `cinema_booking_test`, `CINEMA_APP_ENV=test`, `CINEMA_VERIFY_STACK=1`. Không suy rộng rằng stack hiện vẫn chạy; lượt tài liệu này không kiểm Docker/DB.
+- Targeted: `docker compose -f compose.verify.yaml -p cbguardverify1 exec -T app vendor/bin/phpunit --display-skipped tests/Integration/Admin/AdminShowtimeCreateTest.php` → **25 tests, 460 assertions, exit 0**.
+- Full suite trực tiếp bằng `vendor/bin/phpunit --display-skipped` trong cùng app container → **861 tests, 4702 assertions, 2 skipped, exit 0**. Không chạy script migrate/seed để chuẩn bị; suite tự chạy fixture/seed tests hiện hữu trên DB verify.
+- Hai skip cũ: `Wave1Test::testDownAndUpCycleRequiresEmptyDatabase` cần DB rỗng; `SeedCliGuardTest::testRefusesWhenSchemaNotMigratedYet` cần schema chưa migrate. Không tính skip là pass.
+- Đối chiếu output trước/sau bổ sung test sales window: targeted `24/438` → `25/460` (+1 test, +22 assertions); full `860/4709/2 skipped` → `861/4702/2 skipped` (+1 test, −7 assertions), cả hai full exit 0. Phần assertion ngoài targeted theo phép trừ giảm 29. Lịch sử phiên 32 đã ghi nhận assertion count không tất định ở `RateLimitTest::awaitCleanupTrigger()`, nhưng **chưa có breakdown từng test cho hai lượt 4709/4702 để quy chênh lệch này cho nguyên nhân cụ thể**; không khẳng định đã giải thích chính xác hoặc mất test.
+- Một lượt full trước đó (844 tests, 4453 assertions, 2 skipped) exit 1 do `ShowtimeControllerTest::testSeatsPageDoesNotEnableSelectionForNonAvailableStatus` tìm chuỗi thô `55`, va vào giờ render `12:55`; chạy riêng sau đó xanh, full kế tiếp `844/4478/2 skipped` exit 0. Không sửa flaky test ngoài batch.
+
+### Còn lại / bàn giao
+
+- Task 5.4 chỉ tiến triển một phần; chưa có API publish/read/update/delete, dashboard/UI admin hoặc CRUD đầy đủ. Không đóng bước 4 hoặc bước Admin trong `docs/integration-plan.md` chỉ vì endpoint tạo draft đã có.
+- Endpoint chưa có coverage riêng cho missing field, array input, integer overflow và toàn bộ lỗi nguồn/past của Creator; đã có một ca service-level 422 sales window. Nhánh unknown không có candidate ID chưa có test endpoint riêng.
+- Các giới hạn parser, flaky assertion chuỗi `55` và bộ đếm assertion biến động giữ nguyên; không tự mở rộng scope.
+- Lượt chốt tài liệu chỉ sửa `TASKS.md` và `HANDOFF.md`; không chạy test/DB/Docker, không stage/commit/push. Chờ review trước commit.
 
 ---
 

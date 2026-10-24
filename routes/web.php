@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Controllers\AdminShowtimeController;
 use App\Controllers\AuthController;
 use App\Controllers\HealthController;
 use App\Controllers\HomeController;
@@ -16,6 +17,7 @@ use App\Models\HealthModel;
 use App\Models\Movie;
 use App\Models\Showtime;
 use App\Models\ShowtimeSeat;
+use App\Services\ShowtimeCreator;
 
 /**
  * routes/web.php — khai báo route cho web.
@@ -50,6 +52,9 @@ $database = $context->database();
         $view,
         new Showtime($database),
         new ShowtimeSeat($database)
+    );
+    $adminShowtimeControllerFactory = static fn(): AdminShowtimeController => new AdminShowtimeController(
+        new ShowtimeCreator($database)
     );
 
     /**
@@ -142,6 +147,12 @@ $database = $context->database();
     $router->get('/register', static fn(Request $request): Response => $authControllerFactory()->registerForm($request));
     $router->post('/register', static fn(Request $request): Response => $authControllerFactory()->registerSubmit($request));
     $router->post('/logout', static fn(Request $request): Response => $authControllerFactory()->logoutSubmit($request));
+
+    // Tạo draft; guard `/api/admin/` đã xác thực admin + CSRF trước handler.
+    $router->post(
+        '/api/admin/showtimes',
+        static fn(Request $request): Response => $adminShowtimeControllerFactory()->create($request)
+    );
 
     $router->setNotFoundHandler(
         static function (Request $request) use ($homeControllerFactory): string {
