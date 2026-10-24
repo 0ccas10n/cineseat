@@ -268,8 +268,9 @@ final class UserSession extends Model
      * `? > UTC_TIMESTAMP(6)` (MySQL) / `? > ?` (SQLite) vào WHERE.
      * `$absoluteDeadline` là `auth_started_at + ttl_auth_absolute_seconds`
      * do SessionManager truyền xuống, đã được verify hợp lệ ở pre-check.
-     * Tránh khoảng hở khi idle còn hạn nhưng absolute đã qua (idle trượt
-     * theo refresh — `expires_at` luôn = `last_refresh + idle_ttl`).
+     * Tránh khoảng hở khi idle còn hạn nhưng absolute đã qua. Với auth,
+     * `expires_at` mới đồng thời được cap tại absolute deadline; guest không
+     * có deadline nên vẫn trượt theo `last_refresh + idle_ttl`.
      *
      * @return bool true = refreshed; false = row không đủ điều kiện
      */
@@ -283,6 +284,9 @@ final class UserSession extends Model
         $whereExpected = $this->renderSidHashCompare($driver, 'sid_hash', $expectedSidHash);
         $now = self::utcNow();
         $newExpires = $now->modify('+' . $idleTtlSeconds . ' seconds');
+        if ($absoluteDeadline !== null && $newExpires > $absoluteDeadline) {
+            $newExpires = $absoluteDeadline;
+        }
         $extra = '';
         $extraParams = [];
         if ($absoluteDeadline !== null) {

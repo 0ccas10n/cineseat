@@ -53,6 +53,23 @@ require_once dirname(__DIR__, 3) . '/bin/lib/sql_client.php';
  */
 final class MigrateGuardTest extends TestCase
 {
+    private string|false $originalAppEnv = false;
+
+    protected function setUp(): void
+    {
+        $this->originalAppEnv = getenv('CINEMA_APP_ENV');
+    }
+
+    protected function tearDown(): void
+    {
+        if ($this->originalAppEnv === false) {
+            putenv('CINEMA_APP_ENV');
+            return;
+        }
+
+        putenv('CINEMA_APP_ENV=' . $this->originalAppEnv);
+    }
+
     // ==============================================================
     // 1. Mặc định vẫn chặn dev DB
     // ==============================================================

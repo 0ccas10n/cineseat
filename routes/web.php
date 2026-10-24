@@ -11,6 +11,7 @@ use App\Core\Request;
 use App\Core\Response;
 use App\Core\Router;
 use App\Core\View;
+use App\Middleware\RoleMiddleware;
 use App\Models\HealthModel;
 use App\Models\Movie;
 use App\Models\Showtime;
@@ -30,7 +31,7 @@ use App\Models\ShowtimeSeat;
  * Phạm vi session (chốt wave5c):
  * - `/` và `/health` KHÔNG load session, KHÔNG refresh, KHÔNG set cookie →
  *   giữ nguyên hành vi hiện có, thêm 0 query `user_sessions`.
- * - 5 route Identity mới là nơi duy nhất chạy session chain.
+ * - Route Identity và API quản trị chạy session chain riêng, không chạy trùng.
  */
 return static function (Router $router, AppContext $context): void {
 $view = new View();
@@ -52,13 +53,19 @@ $database = $context->database();
     );
 
     /**
-     * Route Identity — duy nhất tham gia session chain.
+     * Route Identity — giữ nguyên session chain cho các form public.
      *
      * @var list<string> $identityPaths
      */
     $identityPaths = ['/login', '/register', '/logout'];
 
     $router->before(static function (Request $request) use ($context, $identityPaths): ?Response {
+        // Guard quản trị chạy đúng một lần và không rơi xuống chuỗi Identity.
+        $path = $request->getPath();
+        if ($path === '/api/admin' || str_starts_with($path, '/api/admin/')) {
+            return (new RoleMiddleware($context))->handle($request);
+        }
+
         if (!in_array($request->getPath(), $identityPaths, true)) {
             return null;
         }
