@@ -175,7 +175,7 @@ Bảng `user_sessions` cần phân biệt rõ **4 tình huống** ảnh hưởng
 | 5.1 | Trang dashboard admin | ⬜ | **Phiên 34 — mới hoàn thành guard nền, KHÔNG đóng task.** `RoleMiddleware` + `routes/web.php` bảo vệ đúng `/api/admin` và `/api/admin/` theo chuỗi session → refresh → user active → role admin → CSRF; JSON 401/403/503 fail-closed, không nhận CSRF từ query. Integration test dùng routes thật/probe test-only và full suite ở lượt trước đạt `836 tests, 4296 assertions, 2 skipped`, exit 0 sau hai regression fix (cap auth expiry tại absolute deadline; restore `CINEMA_APP_ENV` trong `MigrateGuardTest`). **Chưa có business admin endpoint/controller/dashboard/UI**; PATCH mới chỉ chứng minh guard tới test-only before probe vì Router chưa có `patch()`. |
 | 5.2 | CRUD phim | ⬜ | |
 | 5.3 | CRUD phòng + sơ đồ ghế | ⬜ | |
-| 5.4 | CRUD suất chiếu | ⬜ | |
+| 5.4 | CRUD suất chiếu | 🟡 | **Phiên 35 — chỉ lát tạo draft đã triển khai/kiểm thử, CHƯA commit.** `POST /api/admin/showtimes` qua admin guard + CSRF, gọi `ShowtimeCreator`, trả 201 + ID + `draft`, không publish/tạo inventory. Input HTTP sai → 422 `invalid_request`; nghiệp vụ sai → 422 `invalid_showtime`; overlap → 409; persistence → 503. `COMMIT_OUTCOME_UNKNOWN` có mã 503 riêng và candidate ID nếu service cung cấp, không retry/đối soát tự động. Parser hỗ trợ `Z`, offset, fraction 1–6 chữ số và chặn normalization sai. Targeted mới nhất **25 tests, 460 assertions, exit 0**; full suite **861 tests, 4702 assertions, 2 skipped, exit 0** (output lượt trước, không chạy lại trong lượt tài liệu). HEAD `69732c3`; manifest 5 file: controller, route, integration test, `TASKS.md`, `HANDOFF.md`. **Chưa có API publish/read/update/delete hoặc UI; KHÔNG đóng Task 5.4 hay bước Admin/integration plan.** Chi tiết bằng chứng, chênh lệch assertions 4709 → 4702 và giới hạn coverage ở `HANDOFF.md`, phiên 35. |
 | 5.5 | Xem danh sách đặt vé | ⬜ | |
 
 ## Giai đoạn 6 — Thanh toán (mock)
@@ -200,6 +200,8 @@ Bảng `user_sessions` cần phân biệt rõ **4 tình huống** ảnh hưởng
 ---
 
 ## Ghi chú tiến độ
+
+- **Phiên 35 (24/10/2026) — API admin tạo draft, chưa commit:** hoàn thành lát `POST /api/admin/showtimes`; giữ nguyên service/production ngoài manifest. Test sales window mới xác nhận Creator thật trả `INVALID_TIME_WINDOW`, endpoint trả `422 invalid_showtime`, draft count không tăng. Targeted `24/438` → `25/460` (+22 assertions); full `860/4709/2 skipped` → `861/4702/2 skipped` (−7 assertions), cả hai full exit 0. Chưa có breakdown từng test để quy chênh lệch cụ thể; lịch sử đã ghi assertion count biến động, không suy đoán nguyên nhân cho hai lượt này. Hai skip cũ giữ nguyên. Task 5.4 mới 🟡; Task 5.1 và các bước Admin chưa hoàn thành. Ghi chú phiên 34 về chưa có business endpoint là trạng thái lịch sử trước batch này. Lượt tài liệu không chạy test/DB/Docker, không stage/commit/push; bảo toàn 6 untracked legacy.
 
 - **Phiên 1 (15:50):** Kiểm tra công cụ, chốt phạm vi.
 - **Phiên 2 (17:00):** Docker Engine, git init, tài liệu, nghiên cứu repo, gộp `New folder/` vào `docs/`, cài 3 skill AI (chưa xác minh UI).
