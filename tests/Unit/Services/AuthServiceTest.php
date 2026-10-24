@@ -464,4 +464,172 @@ final class AuthServiceTest extends TestCase
             $auth->logout($this->makeRequestWithCookie('nonexistent_secret'))
         );
     }
+
+    // ---- requireRoleByCode -----------------------------------------------
+    //
+    // requireRoleByCode(int $userId, string $roleCode): void
+    // — nhận userId trực tiếp (caller — RoleMiddleware — đã xác thực session
+    //   trước). Không kiểm tra guest tại đây; guest bị chặn ở tầng session.
+    //
+    // "Guest bị AuthRequiredException trước khi lookup role":
+    //   Đây là trách nhiệm của RoleMiddleware (session chain ①②③), KHÔNG của
+    //   requireRoleByCode. Gọi requireRoleByCode với userId không có role →
+    //   ForbiddenException — không phải AuthRequiredException. Test bên dưới
+    //   xác nhận hành vi thực tế của method, không mặc định chữ ký.
+    //
+    // "Danh sách role yêu cầu rỗng":
+    //   API chỉ nhận 1 string roleCode, không có list. roleCode='' → findByCode('')
+    //   → null → ServiceUnavailableException (fail-closed). Test cuối xác nhận.
+
+    /**
+     * Admin có role 'admin' → requireRoleByCode trả void (không throw).
+     */
+    public function testRequireRoleByCodeAllowsAdminUser(): void
+    {
+        $pdo = $this->pdo();
+        // Seed role 'admin' (pdo() chỉ seed 'customer' mặc định).
+        $pdo->exec("INSERT INTO roles (code, name) VALUES ('admin', 'Admin')");
+        $adminRoleId = (int) $pdo->lastInsertId();
+
+        $userId = $this->seedUser($pdo, 'admin@test.local');
+        $pdo->prepare('INSERT INTO user_roles (user_id, role_id) VALUES (?, ?)')
+            ->execute([$userId, $adminRoleId]);
+
+        $auth = $this->makeAuthService($pdo);
+        // Không throw → void. PHPUnit sẽ fail nếu có exception nào nổi lên.
+        $auth->requireRoleByCode($userId, 'admin');
+        $this->addToAssertionCount(1); // explicit: đã vào tới đây là PASS
+    }
+
+    /**
+     * User chỉ có role 'staff' → thiếu 'admin' → ForbiddenException.
+     */
+    public function testRequireRoleByCodeForbidsStaffWhenAdminRequired(): void
+    {
+        $pdo = $this->pdo();
+        $pdo->exec("INSERT INTO roles (code, name) VALUES ('admin', 'Admin')");
+        $pdo->exec("INSERT INTO roles (code, name) VALUES ('staff', 'Staff')");
+        $staffRoleId = (int) $pdo->query("SELECT id FROM roles WHERE code = 'staff'")->fetchColumn();
+
+        $userId = $this->seedUser($pdo, 'staff@test.local');
+        $pdo->prepare('INSERT INTO user_roles (user_id, role_id) VALUES (?, ?)')
+            ->execute([$userId, $staffRoleId]);
+
+        $auth = $this->makeAuthService($pdo);
+        $this->expectException(ForbiddenException::class);
+        $auth->requireRoleByCode($userId, 'admin');
+    }
+
+    /**
+     * User chỉ có role 'customer' → thiếu 'admin' → ForbiddenException.
+     */
+    public function testRequireRoleByCodeForbidsCustomerWhenAdminRequired(): void
+    {
+        $pdo = $this->pdo();
+        $pdo->exec("INSERT INTO roles (code, name) VALUES ('admin', 'Admin')");
+        $customerId = (int) $pdo->query("SELECT id FROM roles WHERE code = 'customer'")->fetchColumn();
+
+        $userId = $this->seedUser($pdo, 'customer@test.local');
+        $pdo->prepare('INSERT INTO user_roles (user_id, role_id) VALUES (?, ?)')
+            ->execute([$userId, $customerId]);
+
+        $auth = $this->makeAuthService($pdo);
+        $this->expectException(ForbiddenException::class);
+        $auth->requireRoleByCode($userId, 'admin');
+    }
+
+    /**
+     * User có cả 'admin' và 'staff' → vẫn được phép (admin match).
+     */
+    public function testRequireRoleByCodeAllowsUserWithMultipleRolesIncludingAdmin(): void
+    {
+        $pdo = $this->pdo();
+        $pdo->exec("INSERT INTO roles (code, name) VALUES ('admin', 'Admin')");
+        $pdo->exec("INSERT INTO roles (code, name) VALUES ('staff', 'Staff')");
+        $adminRoleId = (int) $pdo->query("SELECT id FROM roles WHERE code = 'admin'")->fetchColumn();
+        $staffRoleId = (int) $pdo->query("SELECT id FROM roles WHERE code = 'staff'")->fetchColumn();
+
+        $userId = $this->seedUser($pdo, 'superuser@test.local');
+        $pdo->prepare('INSERT INTO user_roles (user_id, role_id) VALUES (?, ?)')
+            ->execute([$userId, $adminRoleId]);
+        $pdo->prepare('INSERT INTO user_roles (user_id, role_id) VALUES (?, ?)')
+            ->execute([$userId, $staffRoleId]);
+
+        $auth = $this->makeAuthService($pdo);
+        $auth->requireRoleByCode($userId, 'admin');
+        $this->addToAssertionCount(1);
+    }
+
+    /**
+     * Role yêu cầu không tồn tại trong DB → ServiceUnavailableException
+     * (fail-closed: không phải ForbiddenException).
+     *
+     * Ghi chú: API dùng ServiceUnavailableException cho lỗi cấu hình.
+     * Phân biệt "admin chưa seed" (503) vs. "user thiếu quyền" (403).
+     */
+    public function testRequireRoleByCodeThrowsServiceUnavailableWhenRoleNotSeeded(): void
+    {
+        $pdo = $this->pdo(); // không seed 'admin'
+        $userId = $this->seedUser($pdo, 'any@test.local');
+
+        $auth = $this->makeAuthService($pdo);
+        $this->expectException(ServiceUnavailableException::class);
+        $auth->requireRoleByCode($userId, 'admin');
+    }
+
+    /**
+     * Lỗi storage khi đọc bảng roles → ServiceUnavailableException,
+     * KHÔNG biến thành ForbiddenException.
+     *
+     * Fault injection: DROP TABLE roles sau khi PDO object đã được tạo.
+     */
+    public function testRequireRoleByCodeWrapsRoleStorageErrorAsServiceUnavailable(): void
+    {
+        $pdo = $this->pdo();
+        $userId = $this->seedUser($pdo, 'storagerole@test.local');
+
+        // DROP roles sau khi PDO object tạo → findByCode() sẽ throw PDOException.
+        $pdo->exec('DROP TABLE roles');
+
+        $auth = $this->makeAuthService($pdo);
+        $this->expectException(ServiceUnavailableException::class);
+        $auth->requireRoleByCode($userId, 'admin');
+    }
+
+    /**
+     * Lỗi storage khi đọc user_roles → ServiceUnavailableException,
+     * KHÔNG biến thành ForbiddenException.
+     *
+     * Fault injection: seed role 'admin' OK, sau đó DROP user_roles.
+     * findByCode() thành công, nhưng User::getRoles() throw PDOException.
+     */
+    public function testRequireRoleByCodeWrapsUserRolesStorageErrorAsServiceUnavailable(): void
+    {
+        $pdo = $this->pdo();
+        $pdo->exec("INSERT INTO roles (code, name) VALUES ('admin', 'Admin')");
+        $userId = $this->seedUser($pdo, 'storageuserroles@test.local');
+
+        // DROP user_roles sau khi seed role → User::getRoles() fail.
+        $pdo->exec('DROP TABLE user_roles');
+
+        $auth = $this->makeAuthService($pdo);
+        $this->expectException(ServiceUnavailableException::class);
+        $auth->requireRoleByCode($userId, 'admin');
+    }
+
+    /**
+     * roleCode rỗng ('') → findByCode('') → null → ServiceUnavailableException.
+     *
+     * "Danh sách role yêu cầu rỗng": API chỉ nhận 1 string. roleCode='' tương
+     * đương gọi với code không tồn tại — fail-closed, không cấp quyền.
+     */
+    public function testRequireRoleByCodeTreatsEmptyCodeAsServiceUnavailable(): void
+    {
+        $pdo = $this->pdo();
+        $userId = $this->seedUser($pdo, 'emptycode@test.local');
+
+        $auth = $this->makeAuthService($pdo);
+        $this->expectException(ServiceUnavailableException::class);
+        $auth->requireRoleByCode($userId, '');
+    }
 }

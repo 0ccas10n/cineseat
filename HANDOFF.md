@@ -6,7 +6,63 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 
 ## Công việc hiện tại (snapshot)
 
-**Phiên đang thực hiện:** Phiên 33 — **Triển khai `ShowtimeCreator`** (nửa đầu của cặp tạo/công bố: tạo suất `draft` hợp lệ + snapshot phim + tính `ends_at`/`occupied_until`, không tạo inventory). Xong, đã verify thật trên MySQL server cô lập `cbpverify2`; **ĐÃ** commit local (chưa push), **CHƯA** teardown `cbpverify2` (và `cbpverify1`). **Trạng thái task:** **4.1 ✅**, **4.2 ✅**; **4.3 🟡** (**KHÔNG** đóng); **3.1.5 ⬜**; **3.4.4 🟡** (**KHÔNG** đóng); **3.4.5 ⬜**. Cả `ShowtimeCreator` **và** `ShowtimePublisher` (đã commit `c5bc8eb`) **ĐÃ** triển khai (xem mục Phiên 33 và Phiên 32 bên dưới).
+**Phiên đang thực hiện:** Phiên 34 — **admin guard + regression fixes** đang được chốt thành batch local trên parent `ed14a5db94e12e99ac63e8d822024d61703680b8`; cấu hình AI đã được commit riêng ở parent này. Admin guard nền đã triển khai và full suite đã xanh ở lượt trước, nhưng **CHƯA có business admin endpoint/controller/UI** nên Task 5.1 và các task admin lớn vẫn mở. Xem manifest và giới hạn ngay bên dưới; lịch sử `ShowtimeCreator`/`ShowtimePublisher` vẫn giữ nguyên ở Phiên 33/32.
+
+---
+
+## Phiên 34 — Admin guard, regression fixes và cấu hình AI
+
+### Manifest hiện tại
+
+Commit cấu hình AI `ed14a5db94e12e99ac63e8d822024d61703680b8` có parent `971f8b57a878c7ee37ea4f9664de149435e4b018`. Batch admin guard/regression tiếp theo gồm đúng 9 file:
+
+**Admin guard, regression fixes và bàn giao (9 file):**
+
+- `HANDOFF.md`
+- `TASKS.md`
+- `app/Models/UserSession.php`
+- `app/Services/AuthService.php`
+- `routes/web.php`
+- `tests/Unit/Bin/MigrateGuardTest.php`
+- `tests/Unit/Services/AuthServiceTest.php`
+- `app/Middleware/RoleMiddleware.php` (mới)
+- `tests/Integration/Admin/AdminRouteGuardTest.php` (mới)
+
+**Cấu hình/hướng dẫn AI đã commit riêng trong `ed14a5db94e12e99ac63e8d822024d61703680b8` (4 file):**
+
+- `AGENTS.md`
+- `CLAUDE.md` (mới)
+- `.cursor/rules/ponytail.mdc`
+- `docs/ai-tooling.md`
+
+**Sáu untracked legacy phải bảo toàn:** ba file trong `docs/plans/` (`2026-10-18-wave1-seed.md`, `2026-10-19-wave4-payments-tickets-operations.md`, `2026-10-19-wave5-identity-auth-foundation.md`) và ba file trong `scripts/` (`audit_auth_rate_limits_schema.php`, `create_phase2.php`, `repair_auth_rate_limits_schema.php`).
+
+### Hành vi admin guard đã triển khai
+
+- Wire đúng ranh giới `/api/admin` và `/api/admin/`; không nhận nhầm `/api/administrator` hoặc `/api/admin-other`, không chạy trùng chuỗi Identity/public.
+- Thứ tự guard: load session → refresh → user tồn tại/active → role `admin` → CSRF cho `POST`/`PUT`/`PATCH`/`DELETE`.
+- Guest/session expired/revoked/user inactive → JSON `401 unauthenticated`; thiếu quyền → JSON `403 forbidden`; CSRF thiếu/sai → JSON `403 invalid_csrf`; lỗi storage ở session/refresh/role → JSON `503 service_unavailable` và không lộ SQL/token/raw exception.
+- CSRF chỉ nhận body POST hoặc header, không lấy từ query URL. Không tạo guest session hoặc `Set-Cookie` khi guard chặn.
+- Integration test nạp `routes/web.php` thật, mỗi request dùng `AppContext` mới, probe/fault PDO chỉ tồn tại trong test và cleanup theo ID fixture.
+
+### Hai regression fix trong batch
+
+1. `UserSession::refreshActive()` trước đây chỉ kiểm tra absolute deadline còn hiệu lực nhưng vẫn ghi `expires_at = now + idle TTL`; auth session sát deadline có thể lưu expiry vượt deadline. Đã cap expiry auth tại absolute deadline; guest vẫn giữ idle sliding vì không có deadline.
+2. `MigrateGuardTest` gọi `putenv('CINEMA_APP_ENV')` mà không restore, làm `AdminRouteGuardTest` thất bại khi chạy sau nó trong cùng tiến trình. Đã capture/restore đúng trạng thái env ban đầu trong `setUp()`/`tearDown()`, kể cả trạng thái ban đầu là `false`.
+
+### Verification đã có
+
+Kết quả sau đây được chạy ở **lượt trước**, không phải chạy lại trong lượt chốt manifest này:
+
+- Stack `cbguardverify1`, MySQL 8.4.11, UUID `87542772-cf75-11f1-904b-4247dd0471a0`, schema `cinema_booking_test`, `CINEMA_APP_ENV=test`, `CINEMA_VERIFY_STACK=1`.
+- Full suite đúng một lượt: `836 tests, 4296 assertions, 2 skipped`, **0 failure, 0 error, exit 0**. Hai skip giữ nguyên: `Wave1Test::testDownAndUpCycleRequiresEmptyDatabase` và `SeedCliGuardTest::testRefusesWhenSchemaNotMigratedYet`.
+- Log ignored: `storage/logs/cbguardverify1_full_suite_after_env_fix_20261024.log`.
+
+### Giới hạn / chưa làm
+
+- Router chưa có API `patch()`; ca PATCH dùng test-only `before` probe chạy sau production guard. Ca này chứng minh guard chặn/cho qua tới hook kế tiếp, **không** chứng minh dispatch một PATCH route handler production.
+- Chưa có business admin endpoint, controller, Creator/Publisher wiring, dashboard hoặc UI admin. Không coi việc có prefix guard là hoàn thành Task 5.1 hay các task admin khác.
+- Cấu hình AI mới **đã có trên đĩa**: `AGENTS.md` là nguồn chung; `CLAUDE.md` import `@AGENTS.md`; rule Cursor chỉ trỏ về nguồn chung; `.agents/skills/` có sáu skill. Phiên Codex hiện tại đã liệt kê sáu skill, nhưng auto-load/invoke trong phiên Cursor, Claude Code hoặc Codex mới **chưa được suy rộng**; phải kiểm chứng riêng ở phiên mới của từng công cụ. Có file/đọc được `SKILL.md` không đồng nghĩa hook/sub-agent/harness đã chạy.
 
 ---
 

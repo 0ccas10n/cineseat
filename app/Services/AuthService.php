@@ -420,4 +420,47 @@ final class AuthService
         }
         return ['user' => $user, 'roles' => $userRoles];
     }
+
+    /**
+     * Phân quyền theo MÃ role (vd 'admin') thay vì `role_id` cụ thể.
+     *
+     * Vì sao cần: `role_id` là AUTO_INCREMENT — hard-code id trong code/route
+     * là rò rỉ coupling với thứ tự insert. `Role::findByCode()` tra theo mã
+     * nghiệp vụ (`admin`/`staff`/`customer` — đã seed ở đợt 1).
+     *
+     * Fail-closed: role yêu cầu CHƯA được seed ⇒ `ServiceUnavailableException`
+     * (503), KHÔNG coi như "user không có quyền" (403) — phân biệt được
+     * "cấu hình sai" với "user sai quyền", và KHÔNG mở đường cho user
+     * thường đi qua khi role admin bị thiếu.
+     *
+     * @param int    $userId   user đang xác thực
+     * @param string $roleCode mã role nghiệp vụ
+     *
+     * @throws ForbiddenException         user không có role này
+     * @throws ServiceUnavailableException role chưa seed / lỗi storage
+     */
+    public function requireRoleByCode(int $userId, string $roleCode): void
+    {
+        try {
+            $role = $this->roleModel->findByCode($roleCode);
+        } catch (PDOException $e) {
+            throw new ServiceUnavailableException('Role lookup failed: storage error');
+        }
+
+        if ($role === null) {
+            throw new ServiceUnavailableException(
+                "role '{$roleCode}' not seeded"
+            );
+        }
+
+        $roleId = (int) $role['id'];
+        try {
+            $userRoles = $this->userModel->getRoles($userId);
+        } catch (PDOException $e) {
+            throw new ServiceUnavailableException('Role lookup failed: storage error');
+        }
+        if (!in_array($roleId, $userRoles, true)) {
+            throw new ForbiddenException();
+        }
+    }
 }

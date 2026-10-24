@@ -172,7 +172,7 @@ Bảng `user_sessions` cần phân biệt rõ **4 tình huống** ảnh hưởng
 
 | # | Task | Trạng thái | Ghi chú |
 |---|---|---|---|
-| 5.1 | Trang dashboard admin | ⬜ | |
+| 5.1 | Trang dashboard admin | ⬜ | **Phiên 34 — mới hoàn thành guard nền, KHÔNG đóng task.** `RoleMiddleware` + `routes/web.php` bảo vệ đúng `/api/admin` và `/api/admin/` theo chuỗi session → refresh → user active → role admin → CSRF; JSON 401/403/503 fail-closed, không nhận CSRF từ query. Integration test dùng routes thật/probe test-only và full suite ở lượt trước đạt `836 tests, 4296 assertions, 2 skipped`, exit 0 sau hai regression fix (cap auth expiry tại absolute deadline; restore `CINEMA_APP_ENV` trong `MigrateGuardTest`). **Chưa có business admin endpoint/controller/dashboard/UI**; PATCH mới chỉ chứng minh guard tới test-only before probe vì Router chưa có `patch()`. |
 | 5.2 | CRUD phim | ⬜ | |
 | 5.3 | CRUD phòng + sơ đồ ghế | ⬜ | |
 | 5.4 | CRUD suất chiếu | ⬜ | |
