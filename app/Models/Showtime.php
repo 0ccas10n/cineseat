@@ -126,7 +126,7 @@ final class Showtime extends Model
     }
 
     // ==============================================================
-    // Publisher (ShowtimePublisher)
+    // Publisher / Canceller
     // ==============================================================
 
     /**
@@ -243,6 +243,17 @@ final class Showtime extends Model
              SET status = ?, updated_at = UTC_TIMESTAMP(6)
              WHERE id = ? AND status = ?',
             ['open', $showtimeId, 'draft']
+        );
+    }
+
+    /** Chuyển đúng một suất `draft` sang `cancelled`. */
+    public function markCancelled(int $showtimeId): int
+    {
+        return $this->execute(
+            'UPDATE showtimes
+             SET status = ?, updated_at = UTC_TIMESTAMP(6)
+             WHERE id = ? AND status = ?',
+            ['cancelled', $showtimeId, 'draft']
         );
     }
 
