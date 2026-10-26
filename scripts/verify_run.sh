@@ -57,6 +57,19 @@ esac
 [ "${CINEMA_DB_NAME:-}" = "cinema_booking_test" ] \
     || fail "CINEMA_DB_NAME must be 'cinema_booking_test'; got '${CINEMA_DB_NAME:-<empty>}'."
 
+[ -n "${CINEMA_VERIFY_SERVER_UUID:-}" ] \
+    || fail "CINEMA_VERIFY_SERVER_UUID must be explicitly set."
+
+case "$CINEMA_VERIFY_SERVER_UUID" in
+    *[!0-9a-f-]*)
+        fail "CINEMA_VERIFY_SERVER_UUID must be a canonical lowercase UUID."
+        ;;
+esac
+
+printf '%s\n' "$CINEMA_VERIFY_SERVER_UUID" \
+    | grep -Eq '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' \
+    || fail "CINEMA_VERIFY_SERVER_UUID must be a canonical lowercase UUID."
+
 # --- 2. Lấy mật khẩu, KHÔNG source toàn bộ .env --------------------------
 read_app_password() {
     # Ưu tiên env của container; không có thì đọc đúng 1 dòng từ .env.
@@ -93,19 +106,80 @@ export CINEMA_DB_PASSWORD
 
 echo "[verify] ok: db=$CINEMA_DB_NAME host=$CINEMA_DB_HOST port=$CINEMA_DB_PORT app_env=$CINEMA_APP_ENV password_len=${#CINEMA_DB_PASSWORD}"
 
-# --- 3. Trạng thái schema (chỉ đọc) ---------------------------------
+# --- 3. Xác nhận identity trên đúng connection của migrate/seed (chỉ đọc) ---
+if ! identity=$(php <<'PHP'
+<?php
+
+declare(strict_types=1);
+
+require 'vendor/autoload.php';
+
+try {
+    $config = require 'config/database.php';
+    $database = new \App\Core\Database($config);
+    $identity = $database->pdo()->query(
+        'SELECT DATABASE() AS database_name,
+                CURRENT_USER() AS `current_user`,
+                VERSION() AS version,
+                @@server_uuid AS server_uuid'
+    )->fetch(PDO::FETCH_ASSOC);
+
+    if (!is_array($identity)) {
+        exit(3);
+    }
+
+    foreach (['database_name', 'current_user', 'version', 'server_uuid'] as $field) {
+        if (!isset($identity[$field]) || !is_string($identity[$field])) {
+            exit(3);
+        }
+    }
+
+    echo implode('|', [
+        $identity['database_name'],
+        $identity['current_user'],
+        $identity['version'],
+        $identity['server_uuid'],
+    ]);
+} catch (Throwable $exception) {
+    exit(3);
+}
+PHP
+); then
+    echo "[verify] REFUSED: database identity connection/query failed." >&2
+    exit 3
+fi
+
+previous_ifs=$IFS
+IFS='|'
+read -r actual_database actual_user actual_version actual_server_uuid <<EOF
+$identity
+EOF
+IFS=$previous_ifs
+
+[ "$actual_database" = "cinema_booking_test" ] \
+    || fail "Connected database identity does not match cinema_booking_test."
+[ "$actual_user" = "cinema_app@%" ] \
+    || fail "Authenticated database account does not match cinema_app@%."
+[ "$actual_version" = "8.4.11" ] \
+    || fail "Database server version does not match 8.4.11."
+[ "$actual_server_uuid" = "$CINEMA_VERIFY_SERVER_UUID" ] \
+    || fail "Database server UUID does not match CINEMA_VERIFY_SERVER_UUID."
+
+echo "[verify] ok: database identity matched explicit verify target"
+
+# --- 4. Trạng thái schema (chỉ đọc) ---------------------------------
 echo "[verify] === migrate status ==="
 php bin/migrate.php status
 
-# --- 4. Migrate up ----------------------------------------------------
+# --- 5. Migrate up ----------------------------------------------------
 echo "[verify] === migrate up ==="
 php bin/migrate.php up
 
-# --- 5. Seed ----------------------------------------------------------
+# --- 6. Seed ----------------------------------------------------------
 echo "[verify] === seed ==="
 php bin/seed.php seed
 
-# --- 6. Test ----------------------------------------------------------
+# --- 7. Test ----------------------------------------------------------
 echo "[verify] === phpunit ==="
 if [ "$#" -gt 0 ]; then
     vendor/bin/phpunit --display-skipped "$@"

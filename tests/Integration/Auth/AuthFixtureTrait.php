@@ -65,6 +65,36 @@ trait AuthFixtureTrait
     }
 
     /**
+     * Fail-closed guard for tests that may write admin fixtures.
+     */
+    protected function assertVerifyDatabaseIdentity(): void
+    {
+        $expectedServerUuid = getenv('CINEMA_VERIFY_SERVER_UUID');
+        if (!is_string($expectedServerUuid) || $expectedServerUuid === '') {
+            $this->fail('CINEMA_VERIFY_SERVER_UUID must be explicitly set to the verify server UUID.');
+        }
+
+        $this->assertMatchesRegularExpression(
+            '/\A[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\z/D',
+            $expectedServerUuid,
+            'CINEMA_VERIFY_SERVER_UUID must be a canonical lowercase UUID.'
+        );
+
+        $identity = $this->authPdo()->query(
+            'SELECT DATABASE() AS database_name,
+                    CURRENT_USER() AS `current_user`,
+                    VERSION() AS version,
+                    @@server_uuid AS server_uuid'
+        )->fetch(PDO::FETCH_ASSOC);
+
+        $this->assertIsArray($identity);
+        $this->assertSame('cinema_booking_test', $identity['database_name']);
+        $this->assertSame('cinema_app@%', $identity['current_user']);
+        $this->assertSame('8.4.11', $identity['version']);
+        $this->assertSame($expectedServerUuid, $identity['server_uuid']);
+    }
+
+    /**
      * Read-only check: bảng `auth_rate_limits` + UNIQUE KEY 4-cột đã có.
      * KHÔNG ALTER/CREATE. Throw exception mô tả nếu thiếu.
      */

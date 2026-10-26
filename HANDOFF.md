@@ -6,7 +6,38 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 
 ## Công việc hiện tại (snapshot)
 
-**Phiên đang thực hiện:** Phiên 38 — `GET /api/admin/showtimes/detail?showtime_id=...` đã triển khai và kiểm thử, **CHƯA stage/commit/push**. Branch `main`, HEAD `e940f1645b7963611f74fc16272e233741e1b1d1`; working batch hiện tại đúng manifest 6 file bên dưới (5 tracked modifications + 1 test mới untracked), ngoài 6 untracked legacy phải bảo toàn. Endpoint list đã commit tại chính HEAD `e940f16`. Task 5.4 tiếp tục 🟡; chưa có update/delete và CRUD/dashboard/UI Admin đầy đủ. Nội dung Phiên 37 trở về trước bên dưới là lịch sử tại thời điểm từng phiên.
+**Phiên đang thực hiện:** Phiên 39 — triển khai `ShowtimeCanceller` service-only và verify DB UUID guard trên branch `main`, nền HEAD `344ac719de1cfab8db30755ef5fd2dd916dc0062` (`feat: add admin showtime detail endpoint`). Batch 14 file chưa stage/commit/push; không có route/controller/UI cancel. Identity, migration status, fixture precheck, targeted Admin, targeted Canceller và full PHPUnit suite đã được chạy trên verify stack cô lập; bằng chứng chi tiết ở dưới. Task 5.4 tiếp tục 🟡; 6 untracked legacy ngoài batch phải được giữ nguyên. Nội dung Phiên 38 trở về trước bên dưới là lịch sử tại thời điểm từng phiên.
+
+---
+
+## Phiên 39 — ShowtimeCanceller service-only (đang chờ review)
+
+### Manifest batch hiện tại (14 file)
+
+- **Canceller/docs — 7 file:** sửa `app/Models/Showtime.php`, `TASKS.md`, `HANDOFF.md`; thêm `app/Services/CancelShowtimeException.php`, `app/Services/ShowtimeCanceller.php`, `tests/Integration/Showtime/ShowtimeCancellerTest.php`, `tests/Support/showtime_cancel_publish_worker.php`.
+- **Verify Guard — 7 file:** sửa `scripts/verify_run.sh`, `tests/Integration/Auth/AuthFixtureTrait.php`, `tests/Integration/Admin/AdminRouteGuardTest.php`, `tests/Integration/Admin/AdminShowtimeCreateTest.php`, `tests/Integration/Admin/AdminShowtimeDetailTest.php`, `tests/Integration/Admin/AdminShowtimeListTest.php`, `tests/Integration/Admin/AdminShowtimePublishTest.php`.
+- **10 tracked modified:** `HANDOFF.md`, `TASKS.md`, `app/Models/Showtime.php`, `scripts/verify_run.sh`, năm file Admin test nêu trên và `tests/Integration/Auth/AuthFixtureTrait.php`.
+- **4 untracked mới thuộc batch:** `app/Services/CancelShowtimeException.php`, `app/Services/ShowtimeCanceller.php`, `tests/Integration/Showtime/ShowtimeCancellerTest.php`, `tests/Support/showtime_cancel_publish_worker.php`.
+- **6 untracked legacy ngoài batch, phải giữ nguyên và không stage:** `docs/plans/2026-10-18-wave1-seed.md`, `docs/plans/2026-10-19-wave4-payments-tickets-operations.md`, `docs/plans/2026-10-19-wave5-identity-auth-foundation.md`, `scripts/audit_auth_rate_limits_schema.php`, `scripts/create_phase2.php`, `scripts/repair_auth_rate_limits_schema.php`.
+- Không sửa Publisher, route/controller/UI; batch chưa được commit.
+
+### Contract và giới hạn xác minh
+
+- Chỉ `draft` không inventory được chuyển `cancelled`; replay `cancelled` không inventory trả `already_cancelled` và không DML. `draft`/`cancelled` có inventory là `INCONSISTENT_STATE`; `open`/`closed`/`completed` là `NOT_CANCELLABLE`.
+- Service sở hữu transaction READ COMMITTED, khóa `room → showtime`, và chỉ `Showtime::markCancelled()` được phép ghi. Conditional UPDATE phải ảnh hưởng đúng một dòng.
+- Phân biệt `COMMIT_OUTCOME_UNKNOWN`, `TRANSACTION_CLOSE_FAILED` và `ROLLBACK_FAILED`; kiểm cả trường hợp PDO trả `false`, giữ lỗi gốc cùng lỗi rollback, không retry/phân giải trên connection lỗi.
+- Test bao phủ persistence failure, affected-row 0, replay không ghi, commit mất ACK/trả false, rollback mất ACK/trả false và race cancel–publish. Snapshot toàn row theo khóa ổn định chứng minh các nhánh từ chối không đổi showtime/inventory; cancel thành công chỉ đổi `status`/`updated_at` của suất đích và giữ nguyên suất đối chứng; nhánh Publisher thắng so toàn bộ inventory với seat IDs/snapshot fixture. `tearDown()` chỉ chạy DDL/DML sau khi xác nhận transaction đã đóng, chỉ drop trigger đã được chính test hiện tại tạo thành công, rồi cleanup đúng tracked IDs/FK; nếu không xác nhận được rollback thì dừng cleanup trên connection và báo lại toàn bộ ID/trigger đang track. Race giữ trước đúng room record rồi quan sát hai requester trong `performance_schema.data_lock_waits`; nhánh abort chỉ rollback coordinator sau khi mọi worker được xác nhận đã thoát. Nếu worker còn chạy hoặc trạng thái không xác định, test không chủ động rollback/nhả khóa coordinator, đánh dấu cleanup bị chặn để `tearDown()` không chạy rollback/DDL/DML, và báo role/PID, tracked IDs, trigger, lỗi gốc cùng tài nguyên chưa dọn.
+
+### Bằng chứng kiểm chứng mới nhất trên verify stack
+
+- Identity precheck: MATCH `4/4` (`DATABASE()`, `CURRENT_USER()`, `VERSION()`, `@@server_uuid`), exit `0`.
+- Migration status: `6/6` migration applied, checksum hợp lệ, không pending/mismatch/metadata thừa, exit `0`.
+- Fixture precheck: MATCH cho identity, 8 bảng Wave 1 và fixture `w2show-open-1`, exit `0`.
+- Targeted Admin (đúng 5 file): `103 tests` / `2168 assertions`, exit `0`.
+- Canceller non-race: `21 tests` / `121 assertions`, exit `0`.
+- Race cancel–publish: `1 test` / `12 assertions`, exit `0`.
+- Full suite: `932 tests` / `5930 assertions` / `2 skipped` / `0 failures` / `0 errors`, exit `0`. Hai skip không tính là pass: `Wave1Test::testDownAndUpCycleRequiresEmptyDatabase` và `SeedCliGuardTest::testRefusesWhenSchemaNotMigratedYet`.
+- Giới hạn bằng chứng: suite đã chạy luồng race/cleanup bình thường, nhưng chưa fault-inject độc lập mọi nhánh lỗi cleanup như worker không thoát, trạng thái worker không xác định hoặc cleanup observation thất bại; không diễn giải full-suite pass thành bằng chứng riêng cho các nhánh này.
 
 ---
 

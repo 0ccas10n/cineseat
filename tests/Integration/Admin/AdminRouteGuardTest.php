@@ -26,7 +26,6 @@ final class AdminRouteGuardTest extends TestCase
 {
     use AuthFixtureTrait;
 
-    private const SERVER_UUID = '87542772-cf75-11f1-904b-4247dd0471a0';
     private const PROBE_PATH = '/api/admin/guard-test-probe';
 
     private Database $database;
@@ -49,12 +48,7 @@ final class AdminRouteGuardTest extends TestCase
         $this->assertTrue(is_string(getenv('CINEMA_DB_PASSWORD')) && getenv('CINEMA_DB_PASSWORD') !== '');
 
         $this->initAuthPdo();
-        $identity = $this->authPdo()->query(
-            'SELECT @@server_uuid AS server_uuid, VERSION() AS version, DATABASE() AS database_name'
-        )->fetch(PDO::FETCH_ASSOC);
-        $this->assertSame(self::SERVER_UUID, $identity['server_uuid']);
-        $this->assertSame('8.4.11', $identity['version']);
-        $this->assertSame('cinema_booking_test', $identity['database_name']);
+        $this->assertVerifyDatabaseIdentity();
 
         $this->database = new Database(null, $this->authPdo());
         $this->appConfig = require dirname(__DIR__, 3) . '/config/app.php';
