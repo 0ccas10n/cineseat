@@ -16,7 +16,7 @@ Tài liệu hướng dẫn chung cho AI agent (Cursor, Codex, Claude Code, Antig
 | CSS framework | Bootstrap 5 |
 | Công cụ phụ | Composer (chạy trong container PHP), Node.js trên host (chỉ khi cần build asset) |
 | Môi trường phát triển | Docker Compose |
-| Git | Bắt buộc — mỗi phiần commit rõ ràng |
+| Git | Bắt buộc — chỉ commit khi được người dùng phê duyệt; mỗi commit rõ ràng |
 
 **Không cài PHP, Composer, XAMPP, Laragon trên Windows host.** Toàn bộ chạy trong container.
 
@@ -173,12 +173,12 @@ docker compose exec mysql mysql -uroot -p
 
 1. **Trước khi sửa code, đọc** file liên quan để hiểu ngữ cảnh. Không sửa mù.
 2. **Trước khi thêm file mới, kiểm tra** xem đã có file cùng chức năng chưa.
-3. **Mỗi thay đổi lớn, cập nhật** `HANDOFF.md` (mục "Công việc hiện tại") và `TASKS.md` (đổi trạng thái).
+3. **Mỗi thay đổi lớn, cập nhật** `HANDOFF.md` (mục "Công việc hiện tại") và `TASKS.md` (đổi trạng thái) nếu lượt làm việc có quyền ghi các file này.
 4. **Khi tạo file mới, dùng tiếng Việt trong comment** giải thích mục đích. Tên biến/hàm bằng tiếng Anh.
 5. **Không tự ý chạy** `docker compose down -v` (mất dữ liệu) — phải hỏi người dùng.
 6. **Không tự ý cài** skill, hook, MCP mới — phải hỏi.
 7. **Khi không chắc, hỏi người dùng** trước khi đoán. Tuyệt đối không bịa kết quả kiểm tra.
-8. **Mỗi phiên kết thúc, cập nhật `HANDOFF.md`** để phiên sau (agent khác) tiếp tục được.
+8. **Mỗi phiên kết thúc, cập nhật `HANDOFF.md`** để phiên sau (agent khác) tiếp tục được, nếu lượt làm việc có quyền ghi file này.
 
 ### 6.1. Phạm vi và thay đổi tối thiểu nhưng đầy đủ
 
@@ -190,6 +190,17 @@ docker compose exec mysql mysql -uroot -p
 6. Comment chỉ giải thích lý do mà code không tự thể hiện. Shortcut có giới hạn đã biết phải ghi một dòng theo mẫu `shortcut: <giới hạn>, <khi nào cần nâng cấp>`.
 7. Logic mới không tầm thường (branch, loop, parser, tiền, bảo mật hoặc script/app mới) cần test nhỏ hoặc self-check phù hợp. Chỉ chạy lệnh nằm trong phạm vi người dùng cho phép và không được dùng kết quả cũ như bằng chứng mới.
 8. Khi báo cáo, nêu ngắn phần đã bỏ qua/chưa kiểm tra và rủi ro còn lại. Không tuyên bố đã dùng skill, hook, harness hoặc sub-agent nếu runtime không thực sự chạy cơ chế đó.
+
+### 6.2. Phối hợp Claude Code và Codex
+
+1. **Quyền thực thi chỉ có hiệu lực trong lượt được duyệt.** Quyền đã cấp ở lượt trước không tự kế thừa sang lượt sau.
+2. Đọc source/tài liệu, ghi file và chạy lệnh phải đúng phạm vi được cấp trong lượt hiện tại.
+3. **Cần phê duyệt riêng** cho: Docker lifecycle/exec, DB query/migration/seed, PHPUnit và mọi Git mutation (stage, commit, push, reset, restore, clean, checkout, merge, rebase…).
+4. **Vai trò mặc định:** Claude Code là writer; Codex là reviewer read-only, chỉ báo finding và không tự sửa.
+5. **Chỉ một agent được ghi working tree tại một thời điểm.** Bảo toàn file untracked legacy và mọi thay đổi ngoài phạm vi task; không xóa, ghi đè hoặc dọn dẹp chúng.
+6. Đọc `HANDOFF.md`/`TASKS.md` khi được phép và khi cần cho task hiện tại.
+7. **Writer bàn giao rõ trạng thái trước review** (file đã đổi, lệnh đã chạy và kết quả, phần chưa kiểm tra). Reviewer phải báo nếu working tree thay đổi sau snapshot bàn giao.
+8. **Không tự stage/commit/push khi kết thúc phiên.**
 
 ---
 
