@@ -6,7 +6,49 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 
 ## Công việc hiện tại (snapshot)
 
-**Phiên gần nhất:** Phiên 41 — Wave3 seed test safety đã **commit local** tại `cad495c62ed3f21441d4a996ea7cdcca606f2730` (`test(seed): make Wave3 fixture cleanup ownership-safe`) trên branch `main`, parent `6ba03ee1fcd3d865d75aec09db7c6b3498f07235`; **chưa push**. Commit gồm đúng 1 file `tests/Integration/Seed/Wave3SeedTest.php`. Targeted PHPUnit trước commit `10 tests / 399 assertions`, exit 0; full suite **chưa** chạy cho batch này và vẫn bị chặn bởi rủi ro Wave1/Wave2. Task 5.4 tiếp tục 🟡; 6 untracked legacy được giữ nguyên. Chi tiết ở mục Phiên 41; Phiên 40 trở về trước là lịch sử tại thời điểm từng phiên.
+**Phiên gần nhất:** Phiên 42 — Wave2 seed test safety đã **commit local** tại `f408578f897787d339e16e8118a3e753da0bbc3e` (`test(seed): make Wave2 fixture cleanup ownership-safe`) trên branch `main`, parent `2850f14008f584a1b09c469b87d1d77471762b19`; **chưa push**. Commit gồm đúng 1 file `tests/Integration/Seed/Wave2SeedTest.php` (+513/−114). Runtime verification diễn ra **trước** commit: Case A `13 tests / 496 assertions`, Case B `13 tests / 405 assertions`, đều exit 0; **không** chạy lại sau commit; full suite **chưa** chạy và chưa được nghiệm thu an toàn (còn rủi ro Wave1 migrate subprocess). Task 5.4 tiếp tục 🟡; 6 untracked legacy được giữ nguyên. Chi tiết ở mục Phiên 42; Phiên 41 trở về trước là lịch sử tại thời điểm từng phiên.
+
+---
+
+## Phiên 42 — Wave2 seed test an toàn theo ownership (đã commit local `f408578f`, chưa push)
+
+### Manifest commit (1 file)
+
+- Commit `f408578f897787d339e16e8118a3e753da0bbc3e`, parent `2850f14008f584a1b09c469b87d1d77471762b19`, subject `test(seed): make Wave2 fixture cleanup ownership-safe`.
+- Sửa `tests/Integration/Seed/Wave2SeedTest.php` (+513/−114); sha256 của `git diff HEAD^ HEAD` = `e582758a601c8558dc4fee875390a60d4bd86404d26b3c820404fe840f6e9cb7`, khớp byte với diff đã verify. Không sửa `database/seeds/dev/seed_runner.php` hay test nào khác.
+- 6 untracked legacy (`docs/plans/2026-10-18-wave1-seed.md`, `docs/plans/2026-10-19-wave4-payments-tickets-operations.md`, `docs/plans/2026-10-19-wave5-identity-auth-foundation.md`, `scripts/audit_auth_rate_limits_schema.php`, `scripts/create_phase2.php`, `scripts/repair_auth_rate_limits_schema.php`) không stage, không sửa.
+
+### Nội dung chính
+
+- Bỏ cleanup theo prefix (`movie_title_snapshot LIKE 'w2show-%'`) và theo giá tiền (`price_rules WHERE price_vnd IN (75000, 120000)`), bỏ `DELETE … IN (…)` hàng loạt và `catch` nuốt lỗi chỉ ghi STDERR.
+- Ownership theo đúng khóa fixture (`FIXTURE_SHOWTIMES` 5 `movie_title_snapshot`, `FIXTURE_SEAT_TYPES` `standard`/`vip`) + diff PK trước/sau lời gọi runner; chỉ row mới xuất hiện mới thuộc test. Inventory `showtime_seats` ghi ownership theo composite PK `(showtime_id, seat_id)`.
+- Guard DB: env verify + identity `DATABASE()`, `CURRENT_USER()`, `@@server_uuid` so với `CINEMA_VERIFY_SERVER_UUID` trên cả PDO chính và PDO observer, trước mọi DML.
+- Cleanup một transaction: precheck `FOR UPDATE` (ghế phải `available`, không `hold_id`/`booking_id`, không ghế ngoài fixture) trước DELETE; xóa con trước (`showtime_seats` → `showtimes` → `price_rules`) theo PK + điều kiện khóa, mỗi DELETE yêu cầu `rowCount() === 1`; commit phải trả `true` và `!inTransaction()`.
+- Mọi lời gọi `runWave2` qua `callRunner()`: bắt throw/transaction còn mở/commit không rõ → đặt `cleanupBlocked`, không cleanup/retry.
+- Cleanup lỗi hoặc snapshot/count lệch làm PHPUnit **FAIL** (`fail()` trong `tearDown`) thay vì chỉ ghi STDERR. Giữ đủ 13 test method.
+
+### Bằng chứng kiểm chứng trước commit (writer báo cáo, không chạy lại trong lượt docs)
+
+- Codex independent review: `SAFE_TO_REQUEST_WAVE2_VERIFY`, không có blocker.
+- `php -l tests/Integration/Seed/Wave2SeedTest.php`: PASS.
+- **Case A** — verify stack cũ `cbcancelapiverify20261030a` (đã có sẵn fixture Wave2): `13 tests / 496 assertions`, exit 0; fixture Wave2 có sẵn được bảo toàn (test không sở hữu, không xóa); snapshot DB trước/sau giống hệt.
+- **Case B** — verify stack mới `cbwave2caseb20261103a` (baseline: Wave1 có, bảng Wave2 rỗng, có guard DB): `13 tests / 405 assertions`, exit 0. Bộ đếm `performance_schema` cho thấy INSERT/DELETE cân bằng theo ownership: `showtimes` 45/45, `price_rules` 18/18, `showtime_seats` 36/36; snapshot row của toàn bộ bảng trước/sau giống hệt, không residue. Ghi nhận: `Innodb_rows_inserted` tăng thêm 2 so với tổng trên, chưa quy nguyên nhân (không ảnh hưởng snapshot).
+- Runtime verification diễn ra **trước** commit; **không** chạy lại sau commit. **Không có full suite mới.**
+
+### Trạng thái môi trường verify (không phải thay đổi source)
+
+- Case B stack `cbwave2caseb20261103a` **vẫn còn chạy** tại thời điểm bàn giao; chưa được phê duyệt xóa (`down -v` cần phê duyệt riêng).
+- Verify stack cũ `cbcancelapiverify20261030a` giữ fixture Wave2 + guard DB như Phiên 41. DB dev không bị đụng. Không khẳng định stack còn chạy ở phiên sau.
+
+### WARNING và giới hạn còn mở
+
+1. Case C (fixture Wave2 có một phần) chưa có runtime verification.
+2. Các nhánh cleanup lỗi của Wave2SeedTest chưa được fault-inject.
+3. `seed_runner.php` (`runWave2`, `runWave3`) chưa kiểm đầy đủ kết quả `commit()`/`rollBack()`.
+4. Wave2SeedTest chỉ hỗ trợ verify DB isolated/độc quyền; không an toàn khi chạy song song.
+5. Wave1: `testBinMigrateUpIsIdempotentOnAlreadyAppliedVersion` gọi `bin/migrate.php up` qua subprocess — cần xem xét trước full suite.
+6. Full suite safety chưa được nghiệm thu lại; chưa chạy full suite.
+7. Các WARNING của Phiên 40/41 chưa xử lý vẫn mở. Task 5.4 vẫn 🟡.
 
 ---
 
