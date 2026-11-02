@@ -6,7 +6,54 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 
 ## Công việc hiện tại (snapshot)
 
-**Phiên đang thực hiện:** Phiên 39 — triển khai `ShowtimeCanceller` service-only và verify DB UUID guard trên branch `main`, nền HEAD `344ac719de1cfab8db30755ef5fd2dd916dc0062` (`feat: add admin showtime detail endpoint`). Batch 14 file chưa stage/commit/push; không có route/controller/UI cancel. Identity, migration status, fixture precheck, targeted Admin, targeted Canceller và full PHPUnit suite đã được chạy trên verify stack cô lập; bằng chứng chi tiết ở dưới. Task 5.4 tiếp tục 🟡; 6 untracked legacy ngoài batch phải được giữ nguyên. Nội dung Phiên 38 trở về trước bên dưới là lịch sử tại thời điểm từng phiên.
+**Phiên gần nhất:** Phiên 40 — API admin hủy suất `POST /api/admin/showtimes/cancel` đã **commit local** tại `19d65293fc9cd27f48ba980ccf941f69dac8d5d8` (`feat: add admin showtime cancellation endpoint`) trên branch `main`, parent `634a070248cbde20cec6d343dea898e4241d8d51`; **chưa push** (branch không có upstream). Batch service-only Phiên 39 đã được commit trước đó tại `bdf6360`. Commit Phiên 40 gồm đúng 3 file; full suite **chưa** được chạy lại cho batch này. Task 5.4 tiếp tục 🟡; 6 untracked legacy được giữ nguyên. Chi tiết ở mục Phiên 40; Phiên 39 trở về trước là lịch sử tại thời điểm từng phiên.
+
+---
+
+## Phiên 40 — API admin hủy suất (đã commit local `19d65293`, chưa push)
+
+### Manifest commit (3 file)
+
+- Sửa `app/Controllers/AdminShowtimeController.php`: thêm `cancel()` và mapping lỗi `CancelShowtimeException`; parser dùng chung `integer()` đổi regex sang absolute anchors `/\A-?(?:0|[1-9][0-9]*)\z/`.
+- Sửa `routes/web.php`: inject `ShowtimeCanceller` vào factory, thêm route POST cancel.
+- Thêm `tests/Integration/Admin/AdminShowtimeCancelTest.php`.
+- 6 untracked legacy (`docs/plans/2026-10-18-wave1-seed.md`, `docs/plans/2026-10-19-wave4-payments-tickets-operations.md`, `docs/plans/2026-10-19-wave5-identity-auth-foundation.md`, `scripts/audit_auth_rate_limits_schema.php`, `scripts/create_phase2.php`, `scripts/repair_auth_rate_limits_schema.php`) không stage, không sửa.
+
+### Contract
+
+- Dùng admin guard + CSRF hiện hữu như publish: guest `401 unauthenticated`, không phải admin `403 forbidden`, CSRF sai `403 invalid_csrf`.
+- `showtime_id` bắt buộc là integer dương canonical; thiếu, array, 0, âm, decimal, overflow, `"1\n"`, `"1\r\n"`, `"1 "`, `" 1"`, `"+1"`, `"01"` trả `422 invalid_request`.
+- Thành công `200 {ok, outcome: cancelled|already_cancelled, showtime_id, status: cancelled}`; không tồn tại `404 showtime_not_found`; `409` cho `room_changed`, `showtime_not_cancellable`, `inconsistent_showtime_state`.
+- `COMMIT_OUTCOME_UNKNOWN` trả `503 {error: commit_outcome_unknown, showtime_id}`, **không retry**; lỗi transaction/storage khác trả `503 service_unavailable`, không lộ chi tiết nội bộ.
+- Lý do đổi regex: `$` không có modifier `D` khớp trước newline cuối, rồi `filter_var` cắt khoảng trắng nên `"1\n"` lọt qua thành `1`. Ảnh hưởng hành vi: Create (`movie_id`, `room_id`, `cleanup_minutes`) và Publish giờ cũng trả 422 cho `"N\n"`; List/Detail dùng `positiveQueryInteger()` (đã có `/D`) không đổi. Contract hiện hành: List/Detail `400`, Create/Publish/Cancel `422`.
+
+### Bằng chứng kiểm chứng (writer báo cáo, chưa được kiểm chứng độc lập)
+
+- Verify stack cuối cùng được dùng: project `cbcancelapiverify20261030a` (`compose.verify.yaml`), db `19ef1b38ac77`, app `dfcac205779f`, volume `cbcancelapiverify20261030a_mysql_data`. Hai container được `start` lại ngày 02/11/2026 sau khi `Exited (255)`, không recreate. Lần kiểm tra cuối trong phiên thấy stack đang chạy; **không khẳng định stack hiện còn chạy**.
+- Identity MATCH 4/4: `cinema_booking_test`, `cinema_app@%`, `8.4.11`, `@@server_uuid = ac980b57-d44b-11f1-bed6-eea7761b6d84`. Nguồn expected UUID: stdout thật của `SELECT @@server_uuid` trên đúng project này lúc 2026-10-30T10:22:51Z (transcript phiên Claude `b536422a-…`). Migration `6/6` applied, checksum dài 64.
+- `php -l` 3 file: không lỗi.
+- Targeted `vendor/bin/phpunit --display-skipped tests/Integration/Admin/AdminShowtimeCancelTest.php`: `20 tests / 503 assertions`, exit 0 (chạy 2 lần trong phiên, cùng kết quả).
+- Admin regression `tests/Integration/Admin`: `123 tests / 2671 assertions`, exit 0.
+- Baseline 12 bảng và marker `admin-%` giống nhau trước/sau test; không phát hiện residue.
+- Codex independent source review: `READY_FOR_COMMIT_APPROVAL`, 0 BLOCKER, 2 WARNING; Codex không tìm thấy log artifact để kiểm chứng độc lập các lượt PHPUnit.
+- **Không có full-suite verification mới cho batch này.** Không dùng full suite Phiên 39 làm bằng chứng cho Cancel API.
+
+### WARNING còn mở (chưa khắc phục)
+
+1. Create/Publish chưa có regression test riêng cho terminal LF (`"N\n"`).
+2. Cancel API chưa phủ đầy đủ HTTP error matrix, ví dụ `ROOM_CHANGED`, `INCONSISTENT_STATE` và một số lỗi transaction/storage.
+
+### Rủi ro full-suite audit còn mở (chưa xử lý)
+
+- Wave1: `testBinMigrateUpIsIdempotentOnAlreadyAppliedVersion` gọi `bin/migrate.php up` qua subprocess, có thể apply pending migration.
+- Wave2: seed cleanup có phạm vi có thể ảnh hưởng dữ liệu không thuộc test.
+- Wave3: seed cleanup có broad UPDATE lên inventory held/sold.
+- Vì vậy full suite đã bị `BLOCKED — SUITE SAFETY` trong phiên này; chạy full suite cần phê duyệt riêng hoặc sửa test trước.
+
+### Lưu ý cho phiên sau
+
+- `scripts/verify_run.sh` chạy migrate + seed; khi chỉ được phép test, gọi thẳng `vendor/bin/phpunit` và truyền `CINEMA_VERIFY_SERVER_UUID` qua `docker compose ... exec -e`.
+- Chưa có update/UI/dashboard admin suất chiếu; Task 5.4 tiếp tục 🟡.
 
 ---
 
