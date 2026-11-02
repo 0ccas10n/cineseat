@@ -7,9 +7,11 @@ namespace App\Controllers;
 use App\Core\Request;
 use App\Core\Response;
 use App\Models\Showtime;
+use App\Services\CancelShowtimeException;
 use App\Services\CreateShowtimeException;
 use App\Services\Pricing\IndeterminatePriceException;
 use App\Services\PublishException;
+use App\Services\ShowtimeCanceller;
 use App\Services\ShowtimeCreator;
 use App\Services\ShowtimePublisher;
 use DateTimeImmutable;
@@ -20,7 +22,7 @@ use RuntimeException;
 use Throwable;
 
 /**
- * Chuyển request quản trị thành lời gọi tạo/publish suất; nghiệp vụ nằm ở service.
+ * Chuyển request quản trị thành lời gọi tạo/publish/cancel suất; nghiệp vụ nằm ở service.
  */
 final class AdminShowtimeController
 {
@@ -33,7 +35,8 @@ final class AdminShowtimeController
     public function __construct(
         private readonly ShowtimeCreator $creator,
         private readonly ShowtimePublisher $publisher,
-        private readonly Showtime $showtimes
+        private readonly Showtime $showtimes,
+        private readonly ShowtimeCanceller $canceller
     ) {
     }
 
@@ -158,6 +161,31 @@ final class AdminShowtimeController
         ]);
     }
 
+    public function cancel(Request $request): Response
+    {
+        try {
+            $showtimeId = $this->positiveInteger($request, 'showtime_id');
+            $result = $this->canceller->cancel($showtimeId);
+        } catch (InvalidArgumentException) {
+            return $this->jsonError(422, 'invalid_request');
+        } catch (CancelShowtimeException $e) {
+            return $this->cancellerError($e, $showtimeId);
+        } catch (PDOException $e) {
+            error_log('[admin.showtimes.cancel] persistence failure: ' . $e->getMessage());
+            return $this->jsonError(503, 'service_unavailable');
+        } catch (Throwable $e) {
+            error_log('[admin.showtimes.cancel] unexpected failure: ' . $e->getMessage());
+            return $this->jsonError(503, 'service_unavailable');
+        }
+
+        return $this->json(200, [
+            'ok' => true,
+            'outcome' => $result['outcome'],
+            'showtime_id' => $result['showtimeId'],
+            'status' => 'cancelled',
+        ]);
+    }
+
     private function creatorError(CreateShowtimeException $e): Response
     {
         return match ($e->reason()) {
@@ -235,6 +263,41 @@ final class AdminShowtimeController
     private function publisherUnavailable(PublishException $e): Response
     {
         error_log('[admin.showtimes.publish] publisher unavailable: ' . $e->getMessage());
+        return $this->jsonError(503, 'service_unavailable');
+    }
+
+    private function cancellerError(CancelShowtimeException $e, int $showtimeId): Response
+    {
+        return match ($e->reason()) {
+            CancelShowtimeException::NOT_FOUND => $this->jsonError(404, 'showtime_not_found'),
+            CancelShowtimeException::ROOM_CHANGED => $this->jsonError(409, 'room_changed'),
+            CancelShowtimeException::NOT_CANCELLABLE => $this->jsonError(409, 'showtime_not_cancellable'),
+            CancelShowtimeException::INCONSISTENT_STATE => $this->jsonError(409, 'inconsistent_showtime_state'),
+            CancelShowtimeException::COMMIT_OUTCOME_UNKNOWN => $this->cancelCommitOutcomeUnknown(
+                $e,
+                $showtimeId
+            ),
+            CancelShowtimeException::CALLER_TRANSACTION,
+            CancelShowtimeException::TRANSACTION_CLOSE_FAILED,
+            CancelShowtimeException::ROLLBACK_FAILED => $this->cancellerUnavailable($e),
+            default => $this->cancellerUnavailable($e),
+        };
+    }
+
+    private function cancelCommitOutcomeUnknown(CancelShowtimeException $e, int $showtimeId): Response
+    {
+        error_log('[admin.showtimes.cancel] commit outcome unknown: ' . $e->getMessage());
+
+        return $this->json(503, [
+            'ok' => false,
+            'error' => 'commit_outcome_unknown',
+            'showtime_id' => $showtimeId,
+        ]);
+    }
+
+    private function cancellerUnavailable(CancelShowtimeException $e): Response
+    {
+        error_log('[admin.showtimes.cancel] canceller unavailable: ' . $e->getMessage());
         return $this->jsonError(503, 'service_unavailable');
     }
 
@@ -353,7 +416,7 @@ final class AdminShowtimeController
         if (is_int($value)) {
             return $value;
         }
-        if (!is_string($value) || preg_match('/^-?(?:0|[1-9][0-9]*)$/', $value) !== 1) {
+        if (!is_string($value) || preg_match('/\A-?(?:0|[1-9][0-9]*)\z/', $value) !== 1) {
             throw new InvalidArgumentException("{$field} must be an integer.");
         }
 

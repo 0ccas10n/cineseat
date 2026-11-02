@@ -17,6 +17,7 @@ use App\Models\HealthModel;
 use App\Models\Movie;
 use App\Models\Showtime;
 use App\Models\ShowtimeSeat;
+use App\Services\ShowtimeCanceller;
 use App\Services\ShowtimeCreator;
 use App\Services\ShowtimePublisher;
 
@@ -57,7 +58,8 @@ $database = $context->database();
     $adminShowtimeControllerFactory = static fn(): AdminShowtimeController => new AdminShowtimeController(
         new ShowtimeCreator($database),
         new ShowtimePublisher($database),
-        new Showtime($database)
+        new Showtime($database),
+        new ShowtimeCanceller($database)
     );
 
     /**
@@ -173,6 +175,12 @@ $database = $context->database();
     $router->post(
         '/api/admin/showtimes/publish',
         static fn(Request $request): Response => $adminShowtimeControllerFactory()->publish($request)
+    );
+
+    // Hủy suất; dùng cùng admin/CSRF guard như publish.
+    $router->post(
+        '/api/admin/showtimes/cancel',
+        static fn(Request $request): Response => $adminShowtimeControllerFactory()->cancel($request)
     );
 
     $router->setNotFoundHandler(
