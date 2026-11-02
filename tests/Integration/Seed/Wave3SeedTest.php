@@ -4,8 +4,11 @@ declare(strict_types=1);
 
 namespace App\Tests\Integration\Seed;
 
+use App\Tests\Integration\Auth\AuthFixtureTrait;
 use PDO;
 use PHPUnit\Framework\TestCase;
+use RuntimeException;
+use Throwable;
 
 /**
  * @group integration
@@ -26,14 +29,26 @@ use PHPUnit\Framework\TestCase;
  *   - Rollback: PDOException trong transaction → rollback toàn bộ.
  *
  * Cô lập:
- *   - Verify SELECT DATABASE() = cinema_booking_test trong setUp.
- *   - KHÔNG xóa dữ liệu fixture đợt 1+2.
- *   - Track id do chính test tạo (capture before/after) → chỉ xóa id đó
- *     theo thứ tự FK (con trước, cha sau) trong tearDown.
- *   - Sanity: row count các bảng đợt 1+2 không được giảm sau test.
+ *   - setUp kiểm env verify + identity (gồm @@server_uuid) trước mọi DML.
+ *   - Fixture đợt 1+2 là prerequisite: thiếu thì fail, KHÔNG tự seed.
+ *   - setUp từ chối chạy nếu đã có row w3fix-* từ trước, nên row mang đúng khóa
+ *     fixture của runWave3 sau đó do test tạo → chỉ xóa id đó theo thứ tự FK.
+ *     Trước DELETE kiểm mọi bảng phụ thuộc (kể cả booking_access_tokens CASCADE);
+ *     có row ngoài fixture thì fail, không xóa.
+ *   - Không UPDATE showtime_seats (runWave3 không ghi bảng này). Một ghế control
+ *     'held' do test sở hữu chứng minh inventory được giữ nguyên theo từng row.
+ *   - Giả định DB verify được dùng độc quyền trong lúc test chạy; không an toàn
+ *     khi chạy song song với writer khác.
  */
 final class Wave3SeedTest extends TestCase
 {
+    use AuthFixtureTrait;
+
+    /** Khóa ổn định mà runWave3 dùng để tạo fixture (xem seed_runner.php). */
+    private const FIXTURE_CONCESSION_SKUS = ['w3fix-bap', 'w3fix-pepsi'];
+    private const FIXTURE_HOLD_CODES = ['w3fix-hold-1', 'w3fix-hold-2'];
+    private const FIXTURE_BOOKING_CODES = ['w3fix-bk-1', 'w3fix-bk-2'];
+
     /** @var int[] concession ids do test này tạo. */
     private array $concessionIds = [];
     /** @var int[] seat_hold ids do test này tạo. */
@@ -43,107 +58,470 @@ final class Wave3SeedTest extends TestCase
 
     private PDO $pdo;
     private array $beforeCounts = [];
+    /** @var array<string,array<string,mixed>> showtime_seats theo PK, chụp sau khi tạo ghế control. */
+    private array $inventoryBefore = [];
+    /** Chỉ true khi setUp đã xác nhận DB chưa có row w3fix-* nào từ trước. */
+    private bool $ownershipVerified = false;
+    private bool $baselineCaptured = false;
+    /** True khi trạng thái DB chưa xác định; tearDown không được chạy DML nữa. */
+    private bool $cleanupBlocked = false;
+    private ?int $controlHoldId = null;
+    private ?int $controlShowtimeId = null;
+    private ?int $controlSeatId = null;
 
     protected function setUp(): void
     {
-        $dsn = sprintf(
-            'mysql:host=%s;port=%s;dbname=cinema_booking_test;charset=utf8mb4',
-            getenv('CINEMA_DB_HOST') ?: 'db',
-            getenv('CINEMA_DB_PORT') ?: '3306'
-        );
-        $this->pdo = new PDO(
-            $dsn,
-            getenv('CINEMA_DB_USER') ?: 'cinema_app',
-            getenv('CINEMA_DB_PASSWORD') ?: '',
-            [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]
-        );
+        // Kiểm env trước khi kết nối, không cho dùng giá trị fallback.
+        $this->assertSame('1', getenv('CINEMA_VERIFY_STACK'));
+        $this->assertSame('test', getenv('CINEMA_APP_ENV'));
+        $this->assertSame('db', getenv('CINEMA_DB_HOST'));
+        $this->assertSame('3306', getenv('CINEMA_DB_PORT'));
+        $this->assertSame('cinema_booking_test', getenv('CINEMA_DB_NAME'));
 
-        $actual = (string) $this->pdo->query('SELECT DATABASE()')->fetchColumn();
-        $this->assertSame(
-            'cinema_booking_test',
-            $actual,
-            "Phải chạy trên cinema_booking_test, đang ở '{$actual}'"
-        );
+        $this->initAuthPdo();
+        $this->assertVerifyDatabaseIdentity();
+        $this->pdo = $this->authPdo();
 
         $tables = $this->pdo->query('SHOW TABLES')->fetchAll(PDO::FETCH_NUM);
         $existing = array_map(static fn($r) => $r[0], $tables);
-        foreach (['concessions', 'seat_holds', 'bookings',
-                  'booking_items', 'booking_concessions'] as $t) {
+        foreach (['concessions', 'seat_holds', 'bookings', 'booking_items', 'booking_concessions',
+                  'booking_access_tokens', 'payment_transactions', 'tickets'] as $t) {
             $this->assertContains(
                 $t, $existing,
-                "Bảng đợt 3 '{$t}' chưa có. Chạy migrate trước."
+                "Bảng '{$t}' chưa có. Chạy migrate trước."
             );
         }
 
-        // Bắt buộc đã seed đợt 2 (cần w2show-open-1). Gọi run() + runWave2()
-        // để đảm bảo có, bất kể test order. Nếu test trước đó đã xóa
-        // fixture (vd Wave1SeedTest re-seed movies) thì showtime cũ đã
-        // mất theo FK cascade; ta chạy lại từ đầu.
-        $open1Count = (int) $this->pdo->query(
-            "SELECT COUNT(*) FROM showtimes WHERE movie_title_snapshot = 'w2show-open-1'"
+        // Fixture đợt 2 là prerequisite; test không tự seed để không tạo dữ liệu
+        // ngoài quyền sở hữu rồi coi nhầm là baseline.
+        $open1Ids = $this->pdo->query(
+            "SELECT id FROM showtimes WHERE movie_title_snapshot = 'w2show-open-1'"
+        )->fetchAll(PDO::FETCH_COLUMN);
+        $this->assertCount(
+            1,
+            $open1Ids,
+            'Cần đúng một showtime w2show-open-1 (fixture đợt 2); seed đợt 1+2 có phê duyệt trước khi chạy test.'
+        );
+        $open1Id = (int) $open1Ids[0];
+        $open1Seats = (int) $this->pdo->query(
+            "SELECT COUNT(*) FROM showtime_seats WHERE showtime_id = {$open1Id}"
         )->fetchColumn();
-        if ($open1Count === 0) {
-            require_once __DIR__ . '/../../../database/seeds/dev/seed_runner.php';
-            $rc1 = \CinemaBooking\Seed\run(
-                $this->pdo,
-                'cinema_booking_test',
-                'dev'
+        $this->assertGreaterThanOrEqual(2, $open1Seats, 'w2show-open-1 cần ≥2 ghế inventory cho runWave3.');
+
+        // runWave3 idempotent theo khóa w3fix-*: nếu row đã có từ trước, test
+        // không phân biệt được row nào do mình tạo, nên dừng thay vì xóa nhầm.
+        foreach ([
+            'concessions' => 'sku',
+            'seat_holds' => 'public_code',
+            'bookings' => 'public_code',
+        ] as $table => $column) {
+            $existingFixture = (int) $this->pdo->query(
+                "SELECT COUNT(*) FROM {$table} WHERE {$column} LIKE 'w3fix-%'"
+            )->fetchColumn();
+            $this->assertSame(
+                0,
+                $existingFixture,
+                "Bảng {$table} đã có row w3fix-* từ trước; dọn thủ công sau khi xác minh rồi chạy lại."
             );
-            $this->assertSame(0, $rc1, 'run() phải chạy thành công trước runWave2');
-            $rc2 = \CinemaBooking\Seed\runWave2(
-                $this->pdo,
-                'cinema_booking_test',
-                'dev'
-            );
-            $this->assertSame(0, $rc2, 'runWave2() phải chạy thành công trước runWave3');
         }
+        // Ghế control sót từ lần chạy trước không phải baseline; chỉ báo, không tự dọn.
+        $staleControls = (int) $this->pdo->query(
+            "SELECT COUNT(*) FROM seat_holds WHERE public_code LIKE 'w3ctl-hold-%'"
+        )->fetchColumn();
+        $this->assertSame(
+            0,
+            $staleControls,
+            'Còn seat_hold w3ctl-hold-* từ lần chạy trước; xác minh và dọn thủ công rồi chạy lại.'
+        );
 
         $this->beforeCounts = $this->snapshotTableCounts();
+        $this->ownershipVerified = true;
+
+        $this->createInventoryControl($open1Id);
+        // Không dựa vào việc PHPUnit gọi tearDown sau lỗi setUp: ghế control đã commit
+        // thì dọn ngay tại đây rồi mới báo lỗi gốc.
+        try {
+            $this->inventoryBefore = $this->snapshotInventory();
+            // Không có ghế control 'held' thì so sánh inventory không chứng minh được gì.
+            $controlKey = $this->controlShowtimeId . ':' . $this->controlSeatId;
+            $this->assertArrayHasKey($controlKey, $this->inventoryBefore);
+            $this->assertSame('held', $this->inventoryBefore[$controlKey]['status']);
+            $this->assertSame((string) $this->controlHoldId, (string) $this->inventoryBefore[$controlKey]['hold_id']);
+        } catch (Throwable $e) {
+            $controlDescription = $this->describeControl();
+            $controlError = $this->deleteInventoryControl();
+            // tearDown không dọn lại: hoặc đã dọn xong, hoặc cần điều tra thủ công.
+            $this->cleanupBlocked = true;
+            $this->fail(sprintf(
+                'setUp lỗi sau khi tạo ghế control (%s: %s)%s',
+                get_class($e),
+                $e->getMessage(),
+                $controlError === null
+                    ? ' | đã dọn ghế control.'
+                    : ' | cleanup ghế control: ' . $controlError . $controlDescription . '.'
+            ));
+        }
+        $this->baselineCaptured = true;
     }
 
     protected function tearDown(): void
     {
-        if (!$this->pdo instanceof PDO) {
+        if (!$this->ownershipVerified || $this->cleanupBlocked) {
             return;
         }
-        $this->pdo->beginTransaction();
-        try {
-            if ($this->bookingIds) {
-                $in = implode(',', array_map('intval', $this->bookingIds));
-                // Con trước: booking_concessions, booking_items.
-                $this->pdo->exec("DELETE FROM booking_concessions WHERE booking_id IN ({$in})");
-                $this->pdo->exec("DELETE FROM booking_items WHERE booking_id IN ({$in})");
-                $this->pdo->exec("DELETE FROM bookings WHERE id IN ({$in})");
-            }
-            if ($this->seatHoldIds) {
-                $in = implode(',', array_map('intval', $this->seatHoldIds));
-                $this->pdo->exec("DELETE FROM seat_holds WHERE id IN ({$in})");
-            }
-            if ($this->concessionIds) {
-                $in = implode(',', array_map('intval', $this->concessionIds));
-                $this->pdo->exec("DELETE FROM concessions WHERE id IN ({$in})");
-            }
-            // Reset hold_id/booking_id trên showtime_seats mà fixture có
-            // thể đã gắn (runWave3 KHÔNG gắn trên showtime_seats — nó chỉ
-            // dùng existing showtime_seats). Vẫn reset phòng lỗi.
-            $this->pdo->exec("UPDATE showtime_seats SET hold_id = NULL, booking_id = NULL, "
-                . "status = 'available' WHERE hold_id IS NOT NULL OR booking_id IS NOT NULL");
-            $this->pdo->commit();
-        } catch (\Throwable $e) {
-            $this->pdo->rollBack();
-            fwrite(STDERR, '[test] cleanup failed: ' . $e->getMessage() . "\n");
+
+        // Gom lỗi để lỗi gốc không bị che, và ghế control vẫn được dọn khi transaction đã an toàn.
+        $errors = [];
+
+        // runWave3 chỉ rollback khi PDOException; RuntimeException để lại transaction mở.
+        $rollbackError = $this->rollbackIfOpen();
+        if ($rollbackError !== null) {
+            $this->cleanupBlocked = true;
+            $this->fail('Không xác nhận được rollback, đã bỏ qua cleanup: ' . $rollbackError . $this->describeControl() . '.');
         }
 
-        $after = $this->snapshotTableCounts();
-        foreach (['cinemas', 'rooms', 'seats', 'movies', 'genres', 'roles',
-                  'seat_types', 'showtimes', 'price_rules', 'showtime_seats'] as $t) {
-            $before = $this->beforeCounts[$t] ?? 0;
-            $afterN = $after[$t] ?? 0;
-            if ($afterN < $before) {
-                fwrite(STDERR, "[test] WARNING: row count for {$t} dropped from "
-                    . "{$before} to {$afterN} — cleanup may have removed pre-existing data.\n");
+        $owned = ['bookings' => [], 'holds' => [], 'concessions' => []];
+        try {
+            $owned = $this->captureOwnedFixture();
+            $wave3Error = $this->deleteOwnedFixture($owned);
+        } catch (Throwable $e) {
+            $wave3Error = $this->describeCleanupFailure($e, false);
+        }
+        if ($wave3Error !== null) {
+            $errors[] = sprintf(
+                'Cleanup fixture đợt 3 chưa hoàn tất (%s); còn lại bookings=[%s] seat_holds=[%s] concessions=[%s]',
+                $wave3Error,
+                implode(',', $owned['bookings']),
+                implode(',', $owned['holds']),
+                implode(',', $owned['concessions'])
+            );
+        }
+
+        // Commit/rollback không xác định: không chạy thêm gì trên connection này.
+        if (!$this->cleanupBlocked && $this->baselineCaptured) {
+            // Trước khi dọn ghế control: inventory phải giữ nguyên từng row, kể cả ghế 'held'.
+            try {
+                $inventoryAfter = $this->snapshotInventory();
+                if ($inventoryAfter !== $this->inventoryBefore) {
+                    $errors[] = 'Inventory regression: ' . $this->describeInventoryDiff($this->inventoryBefore, $inventoryAfter);
+                }
+            } catch (Throwable $e) {
+                $errors[] = 'Không chụp được inventory sau test: ' . get_class($e) . ': ' . $e->getMessage();
             }
         }
+
+        $controlDescription = $this->describeControl();
+        if (!$this->cleanupBlocked) {
+            $controlError = $this->deleteInventoryControl();
+            if ($controlError !== null) {
+                $errors[] = 'Cleanup ghế control chưa hoàn tất (' . $controlError . ')' . $controlDescription;
+            }
+        }
+
+        // Số row chỉ là kiểm tra cho đường thành công; khi đã có lỗi thì các lỗi trên đủ để điều tra.
+        if ($errors === [] && !$this->cleanupBlocked) {
+            if ($this->baselineCaptured) {
+                $expectedInventory = $this->inventoryBefore;
+                unset($expectedInventory[$this->controlShowtimeId . ':' . $this->controlSeatId]);
+                $this->assertSame($expectedInventory, $this->snapshotInventory());
+            }
+            $this->assertSame(
+                $this->beforeCounts,
+                $this->snapshotTableCounts(),
+                'Cleanup phải trả mọi bảng về đúng số row trước test.'
+            );
+        }
+
+        if ($errors !== [] || $this->cleanupBlocked) {
+            $this->fail(implode(' | ', $errors ?: ['Trạng thái transaction không xác định']) . $this->describeControl() . '.');
+        }
+    }
+
+    /**
+     * Ghế 'held' trên một seat_hold riêng của test: broad UPDATE cũ sẽ reset ghế này,
+     * nên so sánh inventory theo row mới có ý nghĩa.
+     */
+    private function createInventoryControl(int $showtimeId): void
+    {
+        $runnerSeats = $this->pdo->query(
+            "SELECT s.row_index, s.col_index
+               FROM showtime_seats ss
+               JOIN seats s ON s.id = ss.seat_id
+              WHERE ss.showtime_id = {$showtimeId}
+              ORDER BY s.row_index ASC, s.col_index ASC
+              LIMIT 2"
+        )->fetchAll(PDO::FETCH_ASSOC);
+        $this->assertCount(2, $runnerSeats);
+
+        // Ghế control phải xếp sau 2 ghế runWave3 chọn, để không đổi booking_items của fixture.
+        $stmt = $this->pdo->prepare(
+            'SELECT s.id, s.room_id, s.seat_type_id, s.code, s.row_label, s.row_index, s.col_index,
+                    st.code AS seat_type_code
+               FROM showtimes sh
+               JOIN seats s ON s.room_id = sh.room_id
+               JOIN seat_types st ON st.id = s.seat_type_id
+              WHERE sh.id = ?
+                AND (s.row_index, s.col_index) > (?, ?)
+                AND NOT EXISTS (SELECT 1 FROM showtime_seats x WHERE x.showtime_id = sh.id AND x.seat_id = s.id)
+              ORDER BY s.row_index DESC, s.col_index DESC
+              LIMIT 1'
+        );
+        $stmt->execute([$showtimeId, (int) $runnerSeats[1]['row_index'], (int) $runnerSeats[1]['col_index']]);
+        $seat = $stmt->fetch(PDO::FETCH_ASSOC);
+        $this->assertIsArray($seat, 'Không còn ghế trống sau 2 ghế fixture để tạo ghế control.');
+
+        $holdCode = 'w3ctl-hold-' . bin2hex(random_bytes(8));
+        $commitAttempted = false;
+        $holdId = null;
+        try {
+            $this->pdo->beginTransaction();
+            $this->pdo->prepare(
+                "INSERT INTO seat_holds (public_code, session_id, showtime_id, status, expires_at,
+                                         hard_expires_at, created_at, updated_at)
+                 VALUES (?, NULL, ?, 'active', UTC_TIMESTAMP(6) + INTERVAL 10 MINUTE,
+                         UTC_TIMESTAMP(6) + INTERVAL 30 MINUTE, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))"
+            )->execute([$holdCode, $showtimeId]);
+            $holdId = (int) $this->pdo->lastInsertId();
+            $this->pdo->prepare(
+                "INSERT INTO showtime_seats (showtime_id, seat_id, room_id, seat_type_id, seat_code_snapshot,
+                                             row_label_snapshot, col_index_snapshot, row_index_snapshot,
+                                             seat_type_snapshot, price_vnd, status, hold_id, booking_id,
+                                             expires_at, version, created_at, updated_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'held', ?, NULL,
+                         UTC_TIMESTAMP(6) + INTERVAL 10 MINUTE, 7, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))"
+            )->execute([
+                $showtimeId,
+                (int) $seat['id'],
+                (int) $seat['room_id'],
+                (int) $seat['seat_type_id'],
+                $seat['code'],
+                $seat['row_label'],
+                (int) $seat['col_index'],
+                (int) $seat['row_index'],
+                $seat['seat_type_code'],
+                $holdId,
+            ]);
+            $commitAttempted = true;
+            if ($this->pdo->commit() !== true || $this->pdo->inTransaction()) {
+                throw new RuntimeException('commit() không xác nhận được.');
+            }
+        } catch (Throwable $e) {
+            // Commit đã gửi đi thì không biết row có tồn tại không: không rollback/retry, chặn cleanup.
+            $error = $commitAttempted ? 'commit không xác định' : $this->rollbackIfOpen();
+            if ($commitAttempted || $error !== null) {
+                $this->cleanupBlocked = true;
+            }
+            $this->fail(sprintf(
+                'Tạo ghế control thất bại (%s: %s; %s); có thể còn seat_hold public_code=%s, showtime_seats (%d,%d).',
+                get_class($e),
+                $e->getMessage(),
+                $error ?? 'đã rollback',
+                $holdCode,
+                $showtimeId,
+                (int) $seat['id']
+            ));
+        }
+
+        $this->controlHoldId = $holdId;
+        $this->controlShowtimeId = $showtimeId;
+        $this->controlSeatId = (int) $seat['id'];
+    }
+
+    private function deleteInventoryControl(): ?string
+    {
+        if ($this->controlHoldId === null) {
+            return null;
+        }
+
+        $commitAttempted = false;
+        try {
+            $this->pdo->beginTransaction();
+            $bookingRefs = $this->pdo->prepare('SELECT COUNT(*) FROM bookings WHERE hold_id = ?');
+            $bookingRefs->execute([$this->controlHoldId]);
+            $itemRefs = $this->pdo->prepare('SELECT COUNT(*) FROM booking_items WHERE showtime_id = ? AND seat_id = ?');
+            $itemRefs->execute([$this->controlShowtimeId, $this->controlSeatId]);
+            if ((int) $bookingRefs->fetchColumn() !== 0 || (int) $itemRefs->fetchColumn() !== 0) {
+                throw new RuntimeException('ghế/hold control đang bị tham chiếu bởi dữ liệu ngoài test');
+            }
+
+            // PK do test INSERT thành công (chưa tồn tại trước) + hold_id riêng của test chứng minh
+            // đây là row control. Nếu row đã bị gắn booking thì quyền sở hữu không còn rõ: không xóa.
+            $seatDelete = $this->pdo->prepare(
+                'DELETE FROM showtime_seats
+                  WHERE showtime_id = ? AND seat_id = ? AND hold_id = ? AND booking_id IS NULL'
+            );
+            $seatDelete->execute([$this->controlShowtimeId, $this->controlSeatId, $this->controlHoldId]);
+            $holdDelete = $this->pdo->prepare('DELETE FROM seat_holds WHERE id = ?');
+            $holdDelete->execute([$this->controlHoldId]);
+            if ($seatDelete->rowCount() !== 1 || $holdDelete->rowCount() !== 1) {
+                throw new RuntimeException('số row control bị xóa khác 1');
+            }
+
+            $commitAttempted = true;
+            if ($this->pdo->commit() !== true || $this->pdo->inTransaction()) {
+                throw new RuntimeException('commit() không xác nhận được.');
+            }
+        } catch (Throwable $e) {
+            return $this->describeCleanupFailure($e, $commitAttempted);
+        }
+
+        $this->controlHoldId = null;
+        return null;
+    }
+
+    /**
+     * Chỉ lấy row mang đúng khóa fixture của runWave3; setUp đã chứng minh chúng
+     * chưa tồn tại trước test, nên đây là row do test tạo.
+     *
+     * @return array{bookings:int[],holds:int[],concessions:int[]}
+     */
+    private function captureOwnedFixture(): array
+    {
+        $ids = function (string $table, string $column, array $keys): array {
+            $in = implode(',', array_map(fn(string $key): string => $this->pdo->quote($key), $keys));
+            return array_map(
+                'intval',
+                $this->pdo->query("SELECT id FROM {$table} WHERE {$column} IN ({$in})")->fetchAll(PDO::FETCH_COLUMN)
+            );
+        };
+
+        return [
+            'bookings' => $ids('bookings', 'public_code', self::FIXTURE_BOOKING_CODES),
+            'holds' => $ids('seat_holds', 'public_code', self::FIXTURE_HOLD_CODES),
+            'concessions' => $ids('concessions', 'sku', self::FIXTURE_CONCESSION_SKUS),
+        ];
+    }
+
+    /** @param array{bookings:int[],holds:int[],concessions:int[]} $owned */
+    private function deleteOwnedFixture(array $owned): ?string
+    {
+        if ($owned['bookings'] === [] && $owned['holds'] === [] && $owned['concessions'] === []) {
+            return null;
+        }
+        $bookings = implode(',', $owned['bookings'] ?: [0]);
+        $holds = implode(',', $owned['holds'] ?: [0]);
+        $concessions = implode(',', $owned['concessions'] ?: [0]);
+
+        $commitAttempted = false;
+        try {
+            $this->pdo->beginTransaction();
+            // runWave3 không tạo các row này. booking_access_tokens là CASCADE nên sẽ bị
+            // xóa âm thầm; các bảng RESTRICT cũng được kiểm để fail trước khi có DML.
+            $foreignRefs = [
+                'booking_access_tokens' => "SELECT COUNT(*) FROM booking_access_tokens WHERE booking_id IN ({$bookings})",
+                'payment_transactions' => "SELECT COUNT(*) FROM payment_transactions WHERE booking_id IN ({$bookings})",
+                'tickets' => "SELECT COUNT(*) FROM tickets WHERE booking_id IN ({$bookings})",
+                'showtime_seats' => "SELECT COUNT(*) FROM showtime_seats
+                                      WHERE booking_id IN ({$bookings}) OR hold_id IN ({$holds})",
+                'bookings ngoài fixture' => "SELECT COUNT(*) FROM bookings
+                                              WHERE hold_id IN ({$holds}) AND id NOT IN ({$bookings})",
+                'booking_concessions ngoài fixture' => "SELECT COUNT(*) FROM booking_concessions
+                                                         WHERE concession_id IN ({$concessions})
+                                                           AND booking_id NOT IN ({$bookings})",
+            ];
+            foreach ($foreignRefs as $label => $sql) {
+                if ((int) $this->pdo->query($sql)->fetchColumn() !== 0) {
+                    throw new RuntimeException("có row {$label} ngoài fixture tham chiếu tới fixture đợt 3");
+                }
+            }
+
+            // Con trước: booking_concessions, booking_items.
+            $this->pdo->exec("DELETE FROM booking_concessions WHERE booking_id IN ({$bookings})");
+            $this->pdo->exec("DELETE FROM booking_items WHERE booking_id IN ({$bookings})");
+            $this->pdo->exec("DELETE FROM bookings WHERE id IN ({$bookings})");
+            $this->pdo->exec("DELETE FROM seat_holds WHERE id IN ({$holds})");
+            $this->pdo->exec("DELETE FROM concessions WHERE id IN ({$concessions})");
+
+            $commitAttempted = true;
+            if ($this->pdo->commit() !== true || $this->pdo->inTransaction()) {
+                throw new RuntimeException('commit() không xác nhận được.');
+            }
+        } catch (Throwable $e) {
+            return $this->describeCleanupFailure($e, $commitAttempted);
+        }
+        return null;
+    }
+
+    /**
+     * Ghi lại lỗi cleanup. Chỉ chặn DML tiếp theo khi trạng thái không xác định: commit đã gửi
+     * (không rollback/retry) hoặc rollback không được xác nhận. Rollback xác nhận thì vẫn dọn tiếp được.
+     */
+    private function describeCleanupFailure(Throwable $e, bool $commitAttempted): string
+    {
+        $message = get_class($e) . ': ' . $e->getMessage();
+        if ($commitAttempted) {
+            $this->cleanupBlocked = true;
+            return $message . ' | kết quả commit không xác định, không rollback/retry';
+        }
+        $rollbackError = $this->rollbackIfOpen();
+        if ($rollbackError !== null) {
+            $this->cleanupBlocked = true;
+            return $message . ' | rollback: ' . $rollbackError;
+        }
+        return $message . ' | đã rollback';
+    }
+
+    private function rollbackIfOpen(): ?string
+    {
+        try {
+            if (!$this->pdo->inTransaction()) {
+                return null;
+            }
+            if ($this->pdo->rollBack() !== true) {
+                return 'rollBack() trả về false.';
+            }
+            return $this->pdo->inTransaction() ? 'Transaction vẫn mở sau rollBack().' : null;
+        } catch (Throwable $e) {
+            return get_class($e) . ': ' . $e->getMessage();
+        }
+    }
+
+    private function describeControl(): string
+    {
+        if ($this->controlHoldId === null) {
+            return '';
+        }
+        return sprintf(
+            '; ghế control showtime_seats (%d,%d) hold_id=%d',
+            $this->controlShowtimeId,
+            $this->controlSeatId,
+            $this->controlHoldId
+        );
+    }
+
+    /**
+     * @param array<string,array<string,mixed>> $before
+     * @param array<string,array<string,mixed>> $after
+     */
+    private function describeInventoryDiff(array $before, array $after): string
+    {
+        $changes = [];
+        foreach ($before as $key => $row) {
+            if (!array_key_exists($key, $after)) {
+                $changes[] = "{$key} bị xóa";
+            } elseif ($after[$key] !== $row) {
+                $changes[] = "{$key} " . json_encode($row) . ' → ' . json_encode($after[$key]);
+            }
+        }
+        foreach (array_keys(array_diff_key($after, $before)) as $key) {
+            $changes[] = "{$key} mới";
+        }
+        return implode('; ', array_slice($changes, 0, 10)) . (count($changes) > 10 ? '; …' : '');
+    }
+
+    /** @return array<string,array<string,mixed>> */
+    private function snapshotInventory(): array
+    {
+        $rows = $this->pdo->query(
+            'SELECT showtime_id, seat_id, status, hold_id, booking_id, expires_at, version, updated_at
+               FROM showtime_seats
+              ORDER BY showtime_id, seat_id'
+        )->fetchAll(PDO::FETCH_ASSOC);
+        $out = [];
+        foreach ($rows as $row) {
+            $out[$row['showtime_id'] . ':' . $row['seat_id']] = $row;
+        }
+        return $out;
     }
 
     private function runSeedWave3(): void
@@ -154,6 +532,20 @@ final class Wave3SeedTest extends TestCase
             'cinema_booking_test',
             'dev'
         );
+        // Runner không kiểm giá trị trả về của commit(); ít nhất không để assertion đọc dữ liệu
+        // chưa commit. Kiểm này không chứng minh được commit đã thành công trên server.
+        if ($this->pdo->inTransaction()) {
+            $rollbackError = $this->rollbackIfOpen();
+            if ($rollbackError !== null) {
+                $this->cleanupBlocked = true;
+            }
+            $this->fail(sprintf(
+                'runWave3() trả %d nhưng transaction vẫn mở (%s)%s.',
+                $rc,
+                $rollbackError ?? 'đã rollback',
+                $this->describeControl()
+            ));
+        }
         $this->assertSame(0, $rc, 'runWave3() phải trả 0 khi thành công');
     }
 
