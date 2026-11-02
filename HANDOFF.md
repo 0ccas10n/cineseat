@@ -6,7 +6,52 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 
 ## Công việc hiện tại (snapshot)
 
-**Phiên gần nhất:** Phiên 40 — API admin hủy suất `POST /api/admin/showtimes/cancel` đã **commit local** tại `19d65293fc9cd27f48ba980ccf941f69dac8d5d8` (`feat: add admin showtime cancellation endpoint`) trên branch `main`, parent `634a070248cbde20cec6d343dea898e4241d8d51`; **chưa push** (branch không có upstream). Batch service-only Phiên 39 đã được commit trước đó tại `bdf6360`. Commit Phiên 40 gồm đúng 3 file; full suite **chưa** được chạy lại cho batch này. Task 5.4 tiếp tục 🟡; 6 untracked legacy được giữ nguyên. Chi tiết ở mục Phiên 40; Phiên 39 trở về trước là lịch sử tại thời điểm từng phiên.
+**Phiên gần nhất:** Phiên 41 — Wave3 seed test safety đã **commit local** tại `cad495c62ed3f21441d4a996ea7cdcca606f2730` (`test(seed): make Wave3 fixture cleanup ownership-safe`) trên branch `main`, parent `6ba03ee1fcd3d865d75aec09db7c6b3498f07235`; **chưa push**. Commit gồm đúng 1 file `tests/Integration/Seed/Wave3SeedTest.php`. Targeted PHPUnit trước commit `10 tests / 399 assertions`, exit 0; full suite **chưa** chạy cho batch này và vẫn bị chặn bởi rủi ro Wave1/Wave2. Task 5.4 tiếp tục 🟡; 6 untracked legacy được giữ nguyên. Chi tiết ở mục Phiên 41; Phiên 40 trở về trước là lịch sử tại thời điểm từng phiên.
+
+---
+
+## Phiên 41 — Wave3 seed test an toàn theo ownership (đã commit local `cad495c6`, chưa push)
+
+### Manifest commit (1 file)
+
+- Sửa `tests/Integration/Seed/Wave3SeedTest.php` (+469/−77). Không sửa `database/seeds/dev/seed_runner.php` hay test nào khác.
+- 6 untracked legacy (`docs/plans/2026-10-18-wave1-seed.md`, `docs/plans/2026-10-19-wave4-payments-tickets-operations.md`, `docs/plans/2026-10-19-wave5-identity-auth-foundation.md`, `scripts/audit_auth_rate_limits_schema.php`, `scripts/create_phase2.php`, `scripts/repair_auth_rate_limits_schema.php`) không stage, không sửa.
+
+### Nội dung chính
+
+- Bỏ broad UPDATE lên inventory `showtime_seats` trong cleanup.
+- Bỏ auto-seed: `setUp` không gọi `run()`/`runWave2()`; thiếu đúng một `w2show-open-1` với ≥2 ghế inventory thì fail.
+- Guard verify DB: env `CINEMA_VERIFY_STACK`/`APP_ENV`/`DB_*` + `assertVerifyDatabaseIdentity()` so `@@server_uuid` với `CINEMA_VERIFY_SERVER_UUID`.
+- Preflight read-only: từ chối row `w3fix-*` hoặc `w3ctl-hold-*` có sẵn, **không** tự dọn.
+- Cleanup theo ownership: chỉ xóa row mang đúng 6 khóa fixture; precheck FK (`booking_access_tokens` CASCADE, `payment_transactions`, `tickets`, `showtime_seats` theo hold/booking, row ngoài fixture) trước DELETE; commit/rollback được xác nhận.
+- Ghế control `held` (`w3ctl-hold-*`) + snapshot inventory theo từng row (`status`, `hold_id`, `booking_id`, `expires_at`, `version`, `updated_at`) để bắt regression; control xóa theo PK + `hold_id` + `booking_id IS NULL`.
+- Failure path: lỗi inventory/snapshot vẫn dọn control rồi FAIL; rollback xác nhận thì tiếp tục, commit không rõ thì chặn DML, không retry; `setUp` lỗi sau khi control commit thì dọn ngay trong `setUp`; transaction còn mở sau `runWave3()` thì FAIL.
+
+### Bằng chứng kiểm chứng trước commit (writer báo cáo)
+
+- Codex independent review V3: `SAFE_TO_REQUEST_WAVE3_VERIFY`, 0 BLOCKER.
+- Verify stack `cbcancelapiverify20261030a`: identity MATCH 4/4 (`cinema_booking_test`, `cinema_app@%`, `8.4.11`, `ac980b57-d44b-11f1-bed6-eea7761b6d84`); migration 001–006 đủ, checksum khớp file.
+- `php -l tests/Integration/Seed/Wave3SeedTest.php`: exit 0.
+- Lượt targeted đầu: `10 tests / 398 assertions / 1 error`, exit 2 — `testRunnerRefusesWrongActualDatabaseOnPdo` lỗi `1044` vì server verify chưa có guard DB (lỗi môi trường, không phải code V3); snapshot DB trước/sau vẫn giống hệt.
+- Lượt targeted sau khi tạo guard DB: `vendor/bin/phpunit --display-skipped tests/Integration/Seed/Wave3SeedTest.php` → `OK (10 tests, 399 assertions)`, exit 0.
+- Snapshot read-only trước/sau (21 bảng row count, inventory từng row kể cả `updated_at`, showtimes, price_rules) giống hệt; không residue `w3fix-*`/`w3ctl-hold-*`.
+- Commit `cad495c6` có diff khớp byte với bản đã verify (sha256 diff `285f5998…`). **Không có runtime verification sau commit; không có full suite mới.**
+
+### Trạng thái môi trường verify (không phải thay đổi source)
+
+- `cinema_booking_test` đã được seed Wave2 bằng một lần gọi trực tiếp `runWave2()` có guard identity: 2 `price_rules`, 5 `showtimes` (id 103–107, `w2show-*`), 4 `showtime_seats`.
+- Server verify có guard DB **rỗng** `cinema_booking` (tạo bằng `scripts/verify_guard_db.sql`), `cinema_app@%` chỉ có `SELECT` trên đó.
+- Không khẳng định stack còn chạy ở phiên sau.
+
+### WARNING và rủi ro full-suite còn mở
+
+1. Chưa fault-inject các nhánh cleanup lỗi của Wave3SeedTest (inventory lệch, rollback lỗi, commit không rõ, `setUp` lỗi giữa chừng).
+2. `seed_runner.php` (`runWave3`, `runWave2`) không kiểm return của `commit()`/`rollBack()`; `runWave2`/`runWave3` chỉ bắt `PDOException`, `RuntimeException` để transaction mở.
+3. Wave3SeedTest giả định DB verify độc quyền; không an toàn khi chạy song song.
+4. Wave1: `testBinMigrateUpIsIdempotentOnAlreadyAppliedVersion` gọi `bin/migrate.php up` qua subprocess — cần cô lập riêng.
+5. Wave2SeedTest: cleanup phạm vi rộng — chưa sửa, không chạy.
+6. Full suite vẫn `BLOCKED — SUITE SAFETY` cho tới khi xử lý mục 4–5 hoặc có phê duyệt riêng.
+7. Hai WARNING của Phiên 40 (terminal LF cho Create/Publish, error matrix Cancel API) vẫn mở.
 
 ---
 
