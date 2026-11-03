@@ -354,14 +354,24 @@
         });
     }
 
-    /** Đọc 6 trường lịch từ form; lỗi nhập thì báo và trả null. */
-    function readScheduleFields(form) {
+    /**
+     * Đọc 6 trường lịch từ form; lỗi nhập thì báo và trả null.
+     * `prefill` (form sửa): giờ nào còn đúng giá trị đã điền sẵn thì gửi lại chuỗi UTC gốc,
+     * vì input chỉ tới giây còn DATETIME(6) có microsecond — đổi qua Date sẽ làm mất phần đó.
+     */
+    function readScheduleFields(form, prefill) {
         var labels = { starts_at: 'Bắt đầu', sales_open_at: 'Mở bán', sales_close_at: 'Đóng bán' };
         var fields = {};
         var names = Object.keys(labels);
         for (var i = 0; i < names.length; i++) {
             var input = form.elements.namedItem(names[i]);
-            var utc = input ? localInputToUtc(input.value) : null;
+            var original = prefill ? prefill[names[i]] : null;
+            var utc = null;
+            if (input) {
+                utc = original && original.utc !== null && input.value === original.input
+                    ? original.utc
+                    : localInputToUtc(input.value);
+            }
             if (utc === null) {
                 showMessage('danger', 'Trường "' + labels[names[i]] + '" trống hoặc không phải giờ hợp lệ.');
                 if (input) {
@@ -750,6 +760,8 @@
         var showtimeId = root.getAttribute('data-showtime-id') || '';
         /** Bản đã kiểm của lần tải gần nhất; null khi chưa có hoặc đã xoá. */
         var current = null;
+        /** Giờ lúc mở form của bản `current`: tên trường → {input, utc gốc}; null khi chưa mở. */
+        var prefill = null;
         /** Đã mất quyền hoặc chưa rõ kết quả ghi: không cho thao tác tới khi tải lại trang. */
         var actionsLocked = false;
 
@@ -793,6 +805,11 @@
             Object.keys(fields).forEach(function (name) {
                 editForm.elements.namedItem(name).value = fields[name];
             });
+            // Đọc lại `.value` sau khi gán: trình duyệt có thể chuẩn hoá chuỗi datetime-local.
+            prefill = {};
+            ['starts_at', 'sales_open_at', 'sales_close_at'].forEach(function (name) {
+                prefill[name] = { input: editForm.elements.namedItem(name).value, utc: current[name] };
+            });
             editForm.hidden = false;
             editButton.setAttribute('aria-expanded', 'true');
             editForm.elements.namedItem('starts_at').focus();
@@ -811,6 +828,7 @@
         clearRenderedData = function () {
             clear(detailList);
             current = null;
+            prefill = null;
             syncActions();
         };
 
@@ -860,6 +878,8 @@
                 cleanup_minutes: s.cleanup_minutes,
                 updated_at: s.updated_at
             };
+            // Bản mới (sau lưu/stale/tải lại) phải mở form lại mới có baseline; không dùng baseline cũ.
+            prefill = null;
             results.hidden = false;
             closeForm();
             syncActions();
@@ -938,7 +958,7 @@
                 return;
             }
             clear(messageBox);
-            var fields = readScheduleFields(editForm);
+            var fields = readScheduleFields(editForm, prefill);
             if (fields === null) {
                 return;
             }

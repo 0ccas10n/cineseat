@@ -6,7 +6,34 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 
 ## Công việc hiện tại (snapshot)
 
-**Phiên gần nhất:** Phiên 46 — HoldService Task 1–9 xong (`b2e3135` plan … `5a8e73a` UI + commit tài liệu). Người dùng kiểm tra trình duyệt đạt toàn bộ checklist ⇒ **Task 4.3 ✅**. Branch `main`, chưa push.
+**Phiên gần nhất:** Phiên 47 — sửa lỗi DATETIME(6) round-trip ở form sửa suất draft; targeted PHPUnit + harness jsdom đạt, chờ Codex review cuối và kiểm tra trình duyệt. **Task 5.4 🟡** (triển khai đủ chức năng; bản sửa round-trip chưa review/commit). Nền HEAD `d2f2b4b`, working tree chưa stage/commit. Task 4.3 vẫn ✅ theo Phiên 46 nhưng **chưa được review độc lập**.
+
+### Phiên 47 — DATETIME(6) round-trip (targeted đạt, chưa commit)
+
+- **Finding (correctness):** `openForm` điền giờ bằng `utcToLocalInput` (bỏ microsecond); submit đổi lại bằng `localInputToUtc` → `Date.toISOString()` (`.000Z`). Backend parse đủ 6 chữ số và so no-op ở `Y-m-d H:i:s.u`, nên submit không sửa gì vẫn thành `updated`: ghi đè 3 mốc (cắt microsecond, `ends_at`/`occupied_until` theo) và đổi `updated_at`. Sửa format/language/cleanup cũng âm thầm cắt cả 3 mốc giờ.
+- **Bản sửa (chỉ JS, backend không đổi):** `openForm` lưu `prefill[field] = {input: .value đọc lại sau khi gán, utc: chuỗi gốc từ detail}`; `readScheduleFields(form, prefill)` gửi chuỗi gốc khi input còn đúng giá trị điền sẵn (so giá trị lúc submit, không dựa event — sửa rồi trả về cũng ra chuỗi gốc), ngược lại đổi như cũ. Mốc gốc null: không có chuỗi gốc, giữ hành vi cũ (rỗng ⇒ chặn; API update bắt buộc 3 mốc). `render`/`clearRenderedData` xoá `prefill` ⇒ sau lưu/stale/tải lại phải mở form lại mới có baseline của bản mới. Form tạo không truyền `prefill`. Không đổi `expected_updated_at`, no-op backend, ID serialization.
+- **Manifest:** `public/assets/js/admin-showtimes.js`, `tests/Integration/Admin/AdminShowtimeUpdateTest.php`, `tests/JavaScript/AdminShowtimeDatetimeRoundTripTest.mjs`, `HANDOFF.md`, `TASKS.md`; ngoài Git: `storage/logs/jsdom/admin-showtimes.harness.mjs` (gitignored, không force-add; regression chính nay ở `tests/JavaScript`).
+- **Test:** PHP route thật `testUiRoundTripUnchangedSubmitIsNoOp` (toàn row + toàn bảng nghiệp vụ + token giữ nguyên), `testUiRoundTripNonTimeEditKeepsTimestamps`, `testUiRoundTripSingleTimestampEditKeepsOtherTimestamps` (cột không sửa so nguyên row). Mốc hợp đồng là hằng `UI_ROUNDTRIP_*` (`.123456`, `.654321`, `.000001`); harness đọc chính các hằng này từ file test và kiểm payload JS: A không sửa, B chỉ trường phi thời gian, C sửa một mốc, sửa rồi trả về, null, stale thay baseline.
+- **Bằng chứng (03/11/2026 21:11–21:13, người dùng cấp quyền batch).** Target: verify stack `cbcancelapiverify20261030a`, app `dfcac205779f`, db `19ef1b38ac77`, bind mount working tree (sha256 JS/test/routes host = container), volume `cbcancelapiverify20261030a_mysql_data`; identity `cinema_booking_test` / `cinema_app@%` / 8.4.11 / UUID `ac980b57-d44b-11f1-bed6-eea7761b6d84`. Không migrate/seed, không tạo/dừng container.
+  - `php -l` test PHP: exit 0. Render view `render-admin-views.php`: exit 0.
+  - Harness với JS của HEAD (`ADMIN_SHOWTIMES_JS`): **62/69, exit 1** — đúng 7 ca round-trip đỏ, payload thực tế `.000Z`.
+  - Harness với JS sửa: **69/69, exit 0**.
+  - Thử phá (bản copy ngoài repo, bỏ `prefill = null` trong `render`): **68/69, exit 1**, đỏ đúng ca "stale: không mở lại".
+  - `vendor/bin/phpunit --display-skipped --display-warnings --display-deprecations --display-incomplete tests/Integration/Admin/AdminShowtimeUpdateTest.php` (env `CINEMA_VERIFY_SERVER_UUID`): **OK (43 tests, 1231 assertions)**, exit 0; `--list-tests` xác nhận 3 test `testUiRoundTrip*` nằm trong 43. Lần gọi đầu dùng cờ `--display-risky` không có ở PHPUnit 10.5.66 ⇒ exit 2 trước khi chạy test.
+  - Cùng lệnh cho `AdminShowtimePageTest.php`: **OK (50 tests, 1071 assertions)**, exit 0.
+  - Không skip/warning/deprecation. Advisory lock fixture NULL sau chạy; tearDown của test tự so baseline toàn row (đạt).
+  - PHP test xanh cả trên backend cũ vì backend không đổi: đó là bằng chứng hợp đồng no-op/không đổi mốc của backend; bằng chứng JS gửi đúng chuỗi là harness (đỏ trên JS cũ, xanh trên JS mới), hai phía nối qua hằng `UI_ROUNDTRIP_*`.
+  - Log + hash lưu ngoài repo (scratchpad phiên, không commit). Không dùng helper snapshot `.tables`.
+- **Regression JS trong repo (sau final review, 03/11/2026 21:38):** final review xác nhận bản sửa không còn blocker implementation; blocker duy nhất là regression JS nằm trong harness gitignored. Thêm `tests/JavaScript/AdminShowtimeDatetimeRoundTripTest.mjs`: DOM fixture tối thiểu trong file, chạy production `admin-showtimes.js` thật (đường dẫn tính từ file test, override tường minh `ADMIN_SHOWTIMES_JS`), mốc gốc đọc từ hằng `UI_ROUNDTRIP_*` của test PHP; 6 nhóm ca: unchanged, non-time edit, single-field edit, edit-return-to-prefill, null, stale reset. Exit 0 đạt / 1 check sai / 2 lỗi setup. Repo không có `package.json`: jsdom (30.1.3, CommonJS) nạp qua `require` nên chỉ cần `NODE_PATH`:
+  `NODE_PATH=<node_modules có jsdom> node tests/JavaScript/AdminShowtimeDatetimeRoundTripTest.mjs` (máy hiện tại: `storage/logs/jsdom/node_modules`, Node 24.20.0). Không thêm dependency/package/config.
+  - JS sửa (chạy từ cwd ngoài repo): **16/16, exit 0**.
+  - JS của HEAD (`git show HEAD:…` ra file tạm): **9/16, exit 1** — 7 ca đỏ, payload thực tế `.000Z`.
+  - Mutation bỏ `prefill = null` trong `render` (bản copy): **15/16, exit 1**, đỏ đúng ca "stale reset: không mở lại".
+  - `NODE_PATH=` rỗng: `SETUP ERROR: Cannot find module 'jsdom'`, **exit 2**.
+  - Không chạy lại PHP/Docker/DB/trình duyệt trong lượt này; JS `a186a582…cab9` và test PHP `99641e84…12a4` không đổi so với bản đã review và đã chạy PHPUnit.
+- **Chưa kiểm:** trình duyệt thật (cách trình duyệt chuẩn hoá `.value` của `datetime-local`); regression toàn `tests/Integration/Admin` và full suite (không chạy trong batch này). Môi trường chạy test JS phụ thuộc jsdom cài sẵn ngoài repo (chưa có cơ chế cài chuẩn).
+
+**Phiên 46 — HoldService Task 1–9 xong (`b2e3135` plan … `5a8e73a` UI + commit tài liệu). Người dùng kiểm tra trình duyệt đạt toàn bộ checklist ⇒ **Task 4.3 ✅**. Branch `main`, chưa push.
 
 **Còn mở sau Phiên 46:** migration 007 chưa áp DB dev; `bin/expire-holds.php` chưa gắn cron; idempotency key theo header để bước 7–8; full suite chưa chạy (Wave1); thông báo tranh ghế nhắc tên ghế hai lần (UI, nhỏ). Bước kế tiếp theo integration plan: Task 4.4 đặt vé từ hold (bước 7).
 
