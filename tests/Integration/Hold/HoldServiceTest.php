@@ -308,6 +308,253 @@ final class HoldServiceTest extends TestCase
     }
 
     // ==============================================================
+    // replace
+    // ==============================================================
+
+    public function testReplaceSwapsSetAtomicallyWithoutExtending(): void
+    {
+        $fx = $this->makeFixture();
+        $session = $this->makeSession();
+        $hold = $this->service->create($session, $fx['showtimeId'], [$fx['seats'][0], $fx['seats'][1]]);
+
+        $view = $this->service->replace($session, $hold['publicCode'], [$fx['seats'][2], $fx['seats'][0]]);
+
+        $this->assertSame('replaced', $view['outcome']);
+        $this->assertSame($hold['publicCode'], $view['publicCode']);
+        $this->assertSame([$fx['seats'][0], $fx['seats'][2]], $view['seatIds']);
+        $this->assertSame($hold['expiresAt'], $view['expiresAt'], 'Đổi tập không gia hạn.');
+        $this->assertSame($hold['hardExpiresAt'], $view['hardExpiresAt']);
+
+        $holdId = (string) $this->holdByCode($hold['publicCode'])['id'];
+        $this->assertSame($holdId, (string) $this->seat($fx['showtimeId'], $fx['seats'][0])['hold_id']);
+        $added = $this->seat($fx['showtimeId'], $fx['seats'][2]);
+        $this->assertSame('held', $added['status']);
+        $this->assertSame($holdId, (string) $added['hold_id']);
+        $this->assertSame($hold['expiresAt'], $added['expires_at'], 'Ghế thêm dùng đúng hạn cũ của hold.');
+        $dropped = $this->seat($fx['showtimeId'], $fx['seats'][1]);
+        $this->assertSame('available', $dropped['status']);
+        $this->assertNull($dropped['hold_id']);
+    }
+
+    public function testReplaceKeepsOldSetWhenNewSeatTaken(): void
+    {
+        $fx = $this->makeFixture();
+        $session = $this->makeSession();
+        $mine = $this->service->create($session, $fx['showtimeId'], [$fx['seats'][0], $fx['seats'][1]]);
+        $theirs = $this->service->create($this->makeSession(), $fx['showtimeId'], [$fx['seats'][2]]);
+
+        $e = $this->rejected(fn () => $this->service->replace($session, $mine['publicCode'], [$fx['seats'][0], $fx['seats'][2]]));
+
+        $this->assertSame(HoldException::SEATS_UNAVAILABLE, $e->reason());
+        $this->assertSame([$fx['seats'][2]], $e->context()['seat_ids']);
+        $mineId = (string) $this->holdByCode($mine['publicCode'])['id'];
+        $this->assertSame($mineId, (string) $this->seat($fx['showtimeId'], $fx['seats'][0])['hold_id']);
+        $this->assertSame($mineId, (string) $this->seat($fx['showtimeId'], $fx['seats'][1])['hold_id'], 'Tập cũ còn nguyên.');
+        $this->assertSame(
+            (string) $this->holdByCode($theirs['publicCode'])['id'],
+            (string) $this->seat($fx['showtimeId'], $fx['seats'][2])['hold_id']
+        );
+    }
+
+    public function testReplaceSameSetIsUnchanged(): void
+    {
+        $fx = $this->makeFixture();
+        $session = $this->makeSession();
+        $hold = $this->service->create($session, $fx['showtimeId'], [$fx['seats'][0], $fx['seats'][1]]);
+        $versionBefore = $this->seat($fx['showtimeId'], $fx['seats'][0])['version'];
+
+        $view = $this->service->replace($session, $hold['publicCode'], [$fx['seats'][1], $fx['seats'][0]]);
+
+        $this->assertSame('unchanged', $view['outcome']);
+        $this->assertSame($hold['expiresAt'], $view['expiresAt']);
+        $this->assertSame($versionBefore, $this->seat($fx['showtimeId'], $fx['seats'][0])['version'], 'Không ghi ghế khi không đổi.');
+    }
+
+    public function testReplaceRejectsEmptySet(): void
+    {
+        $fx = $this->makeFixture();
+        $session = $this->makeSession();
+        $hold = $this->service->create($session, $fx['showtimeId'], [$fx['seats'][0]]);
+
+        $e = $this->rejected(fn () => $this->service->replace($session, $hold['publicCode'], []));
+
+        $this->assertSame(HoldException::INVALID_SEATS, $e->reason());
+        $this->assertSame('held', $this->seat($fx['showtimeId'], $fx['seats'][0])['status']);
+    }
+
+    public function testReplaceOnExpiredHoldReturnsExpiredAndFreesSeats(): void
+    {
+        $fx = $this->makeFixture();
+        $session = $this->makeSession();
+        $hold = $this->service->create($session, $fx['showtimeId'], [$fx['seats'][0], $fx['seats'][1]]);
+        $this->forceExpired($hold['publicCode']);
+
+        $e = $this->rejected(fn () => $this->service->replace($session, $hold['publicCode'], [$fx['seats'][0]]));
+
+        $this->assertSame(HoldException::HOLD_EXPIRED, $e->reason());
+        // Thu hồi đã commit dù thao tác bị từ chối: hold hết hạn không giữ ghế thêm phút nào.
+        $this->assertSame('expired', $this->holdByCode($hold['publicCode'])['status']);
+        $this->assertSame('available', $this->seat($fx['showtimeId'], $fx['seats'][0])['status']);
+        $this->assertSame('available', $this->seat($fx['showtimeId'], $fx['seats'][1])['status']);
+    }
+
+    /** H08: hold của session khác được đối xử như không tồn tại. */
+    public function testReplaceOrReleaseOtherSessionsHoldIsNotFound(): void
+    {
+        $fx = $this->makeFixture();
+        $theirs = $this->service->create($this->makeSession(), $fx['showtimeId'], [$fx['seats'][0]]);
+        $intruder = $this->makeSession();
+
+        $replace = $this->rejected(fn () => $this->service->replace($intruder, $theirs['publicCode'], [$fx['seats'][1]]));
+        $release = $this->rejected(fn () => $this->service->release($intruder, $theirs['publicCode']));
+
+        $this->assertSame(HoldException::HOLD_NOT_FOUND, $replace->reason());
+        $this->assertSame(HoldException::HOLD_NOT_FOUND, $release->reason());
+        $this->assertSame('active', $this->holdByCode($theirs['publicCode'])['status']);
+        $this->assertSame('held', $this->seat($fx['showtimeId'], $fx['seats'][0])['status']);
+        $this->assertSame('available', $this->seat($fx['showtimeId'], $fx['seats'][1])['status']);
+    }
+
+    /** @param string $code */
+    #[DataProvider('unknownCodeProvider')]
+    public function testUnknownOrMalformedCodeIsNotFound(string $code): void
+    {
+        $session = $this->makeSession();
+
+        $this->assertSame(HoldException::HOLD_NOT_FOUND, $this->rejected(fn () => $this->service->replace($session, $code, [1]))->reason());
+        $this->assertSame(HoldException::HOLD_NOT_FOUND, $this->rejected(fn () => $this->service->release($session, $code))->reason());
+    }
+
+    /** @return array<string,array{0:string}> */
+    public static function unknownCodeProvider(): array
+    {
+        return [
+            'well-formed but unknown' => [str_repeat('0', 48)],
+            'uppercase hex' => [str_repeat('A', 48)],
+            'too short' => ['abc'],
+            'empty' => [''],
+            'sql-ish' => ["' OR 1=1 -- " . str_repeat('a', 36)],
+        ];
+    }
+
+    public function testReplaceAfterSalesCloseIsRejected(): void
+    {
+        $fx = $this->makeFixture();
+        $session = $this->makeSession();
+        $hold = $this->service->create($session, $fx['showtimeId'], [$fx['seats'][0]]);
+        $this->pdo->prepare('UPDATE showtimes SET sales_close_at = ? WHERE id = ?')
+            ->execute([$this->at($this->dbNow()->modify('-1 second')), $fx['showtimeId']]);
+
+        $e = $this->rejected(fn () => $this->service->replace($session, $hold['publicCode'], [$fx['seats'][1]]));
+
+        $this->assertSame(HoldException::SHOWTIME_NOT_ON_SALE, $e->reason());
+    }
+
+    // ==============================================================
+    // release
+    // ==============================================================
+
+    public function testReleaseFreesOnlyThisHoldsSeats(): void
+    {
+        $fx = $this->makeFixture();
+        $session = $this->makeSession();
+        $mine = $this->service->create($session, $fx['showtimeId'], [$fx['seats'][0], $fx['seats'][1]]);
+        $theirs = $this->service->create($this->makeSession(), $fx['showtimeId'], [$fx['seats'][2]]);
+
+        $result = $this->service->release($session, $mine['publicCode']);
+
+        $this->assertSame(['publicCode' => $mine['publicCode'], 'status' => 'released'], $result);
+        $this->assertSame('released', $this->holdByCode($mine['publicCode'])['status']);
+        $this->assertSame('available', $this->seat($fx['showtimeId'], $fx['seats'][0])['status']);
+        $this->assertSame('available', $this->seat($fx['showtimeId'], $fx['seats'][1])['status']);
+        $this->assertSame('held', $this->seat($fx['showtimeId'], $fx['seats'][2])['status']);
+        $this->assertSame('active', $this->holdByCode($theirs['publicCode'])['status']);
+    }
+
+    public function testReleaseTwiceIsIdempotent(): void
+    {
+        $fx = $this->makeFixture();
+        $session = $this->makeSession();
+        $hold = $this->service->create($session, $fx['showtimeId'], [$fx['seats'][0]]);
+        $this->service->release($session, $hold['publicCode']);
+        $updatedAt = $this->holdByCode($hold['publicCode'])['updated_at'];
+
+        $again = $this->service->release($session, $hold['publicCode']);
+
+        $this->assertSame('released', $again['status']);
+        $this->assertSame($updatedAt, $this->holdByCode($hold['publicCode'])['updated_at'], 'Lần lặp không ghi lại.');
+    }
+
+    public function testReleaseExpiredHoldReportsExpired(): void
+    {
+        $fx = $this->makeFixture();
+        $session = $this->makeSession();
+        $hold = $this->service->create($session, $fx['showtimeId'], [$fx['seats'][0]]);
+        $this->forceExpired($hold['publicCode']);
+
+        $e = $this->rejected(fn () => $this->service->release($session, $hold['publicCode']));
+
+        $this->assertSame(HoldException::HOLD_EXPIRED, $e->reason());
+        $this->assertSame('expired', $this->holdByCode($hold['publicCode'])['status']);
+        $this->assertSame('available', $this->seat($fx['showtimeId'], $fx['seats'][0])['status']);
+    }
+
+    public function testReleaseWorksAfterSalesClose(): void
+    {
+        $fx = $this->makeFixture();
+        $session = $this->makeSession();
+        $hold = $this->service->create($session, $fx['showtimeId'], [$fx['seats'][0]]);
+        // Đóng bán sớm hơn hạn giữ: hold vẫn active, khách vẫn phải bỏ giữ được.
+        $this->pdo->prepare('UPDATE showtimes SET sales_close_at = ? WHERE id = ?')
+            ->execute([$this->at($this->dbNow()->modify('-1 second')), $fx['showtimeId']]);
+
+        $this->assertSame('released', $this->service->release($session, $hold['publicCode'])['status']);
+        $this->assertSame('available', $this->seat($fx['showtimeId'], $fx['seats'][0])['status']);
+    }
+
+    // ==============================================================
+    // current
+    // ==============================================================
+
+    public function testCurrentReturnsActiveHoldOfThisSessionOnly(): void
+    {
+        $fx = $this->makeFixture();
+        $session = $this->makeSession();
+        $hold = $this->service->create($session, $fx['showtimeId'], [$fx['seats'][1], $fx['seats'][0]]);
+
+        $current = $this->service->current($session, $fx['showtimeId']);
+
+        $this->assertNotNull($current);
+        $this->assertSame($hold['publicCode'], $current['publicCode']);
+        $this->assertSame([$fx['seats'][0], $fx['seats'][1]], $current['seatIds']);
+        $this->assertSame($hold['expiresAt'], $current['expiresAt']);
+        $this->assertSame('current', $current['outcome']);
+        $this->assertNull($this->service->current($this->makeSession(), $fx['showtimeId']));
+    }
+
+    public function testCurrentReturnsNullAfterExpiryWithoutWriting(): void
+    {
+        $fx = $this->makeFixture();
+        $session = $this->makeSession();
+        $hold = $this->service->create($session, $fx['showtimeId'], [$fx['seats'][0]]);
+        $this->forceExpired($hold['publicCode']);
+        $before = $this->databaseState();
+
+        $this->assertNull($this->service->current($session, $fx['showtimeId']));
+        $this->assertSame($before, $this->databaseState(), 'current() chỉ đọc.');
+    }
+
+    public function testCurrentAfterReleaseIsNull(): void
+    {
+        $fx = $this->makeFixture();
+        $session = $this->makeSession();
+        $hold = $this->service->create($session, $fx['showtimeId'], [$fx['seats'][0]]);
+        $this->service->release($session, $hold['publicCode']);
+
+        $this->assertNull($this->service->current($session, $fx['showtimeId']));
+    }
+
+    // ==============================================================
     // Helpers
     // ==============================================================
 

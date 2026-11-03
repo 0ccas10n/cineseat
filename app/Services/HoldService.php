@@ -35,8 +35,13 @@ final class HoldService
 
     public const CREATED = 'created';
     public const EXISTING = 'existing';
+    public const REPLACED = 'replaced';
+    public const UNCHANGED = 'unchanged';
+    public const CURRENT = 'current';
 
     private const SQL_DATETIME = 'Y-m-d H:i:s.u';
+    /** `public_code` do service sinh: 24 byte ngẫu nhiên dạng hex thường. */
+    private const PUBLIC_CODE_PATTERN = '/\A[0-9a-f]{48}\z/D';
 
     private readonly SeatHold $holds;
     private readonly Showtime $showtimes;
@@ -120,6 +125,193 @@ final class HoldService
                 'hard_expires_at' => $row['hardExpiresAt'],
             ], $seatIds, $now, self::CREATED);
         });
+    }
+
+    /**
+     * Thay toàn bộ tập ghế của hold đang active, giữ nguyên hạn. Một ghế mới bận ⇒
+     * giữ nguyên tập cũ. Tập rỗng không hợp lệ (bỏ giữ dùng `release`).
+     *
+     * @param array<mixed> $seatIds
+     * @return array{publicCode:string,showtimeId:int,seatIds:list<int>,status:string,
+     *               expiresAt:string,hardExpiresAt:string,serverNow:string,outcome:string}
+     */
+    public function replace(int $sessionId, string $publicCode, array $seatIds): array
+    {
+        $this->assertPositive($sessionId, 'sessionId');
+        $pre = $this->ownedHold($sessionId, $publicCode);
+        $seatIds = $this->normalizeSeatIds($seatIds);
+        $showtimeId = (int) $pre['showtime_id'];
+        $context = ['session_id' => $sessionId, 'showtime_id' => $showtimeId];
+
+        return $this->transaction($context, function () use ($sessionId, $publicCode, $showtimeId, $seatIds) {
+            [, $now] = $this->lockOnSaleShowtime($showtimeId);
+            $this->expireDue($showtimeId, $now);
+            $hold = $this->lockOwnedActiveHold($sessionId, $publicCode, $showtimeId);
+            if ($hold instanceof HoldException) {
+                return $hold;
+            }
+
+            $holdId = (int) $hold['id'];
+            $oldSeatIds = $this->seats->lockByHold($showtimeId, $holdId);
+            if ($oldSeatIds === $seatIds) {
+                return $this->view($hold, $oldSeatIds, $now, self::UNCHANGED);
+            }
+
+            $rows = $this->seats->lockSeats($showtimeId, $this->sortedUnion($oldSeatIds, $seatIds));
+            $byId = array_column($rows, null, 'seat_id');
+            $missing = array_values(array_diff($seatIds, array_keys($byId)));
+            if ($missing !== []) {
+                throw HoldException::of(HoldException::INVALID_SEATS, "Có ghế không thuộc suất {$showtimeId}.", ['seat_ids' => $missing]);
+            }
+            $busy = array_values(array_filter(
+                $seatIds,
+                static fn (int $id): bool => $byId[$id]['status'] !== 'available'
+                    && !($byId[$id]['status'] === 'held' && $byId[$id]['hold_id'] === $holdId)
+            ));
+            if ($busy !== []) {
+                throw HoldException::of(HoldException::SEATS_UNAVAILABLE, 'Có ghế không còn trống.', ['seat_ids' => $busy]);
+            }
+
+            $toRelease = array_values(array_diff($oldSeatIds, $seatIds));
+            $toAssign = array_values(array_diff($seatIds, $oldSeatIds));
+            $this->writesAttempted = true;
+            if ($toRelease !== [] && $this->seats->releaseHeld($showtimeId, $toRelease, $holdId, $now) !== count($toRelease)) {
+                throw HoldException::of(HoldException::INCONSISTENT_STATE, 'Không thả đủ ghế bỏ ra khỏi hold.', ['seat_ids' => $toRelease]);
+            }
+            // Ghế thêm dùng đúng hạn cũ của hold: đổi tập không gia hạn.
+            if (
+                $toAssign !== []
+                && $this->seats->assignHeld($showtimeId, $toAssign, $holdId, (string) $hold['expires_at'], $now) !== count($toAssign)
+            ) {
+                throw HoldException::of(HoldException::INCONSISTENT_STATE, 'Không gán đủ ghế thêm vào hold.', ['seat_ids' => $toAssign]);
+            }
+
+            return $this->view($hold, $seatIds, $now, self::REPLACED);
+        });
+    }
+
+    /**
+     * Bỏ giữ: thả mọi ghế `held` của hold và đánh dấu `released`. Lặp lại trên hold đã
+     * released trả kết quả như lần đầu, không ghi. Không đòi suất còn đang bán.
+     *
+     * @return array{publicCode:string,status:string}
+     */
+    public function release(int $sessionId, string $publicCode): array
+    {
+        $this->assertPositive($sessionId, 'sessionId');
+        $pre = $this->ownedHold($sessionId, $publicCode);
+        $showtimeId = (int) $pre['showtime_id'];
+        $context = ['session_id' => $sessionId, 'showtime_id' => $showtimeId];
+        $released = ['publicCode' => $publicCode, 'status' => 'released'];
+
+        return $this->transaction($context, function () use ($sessionId, $publicCode, $showtimeId, $released) {
+            if ($this->showtimes->lockById($showtimeId) === null) {
+                throw HoldException::of(HoldException::INCONSISTENT_STATE, "Hold trỏ tới suất {$showtimeId} không còn tồn tại.");
+            }
+            $now = $this->dbNow();
+            $this->expireDue($showtimeId, $now);
+
+            $hold = $this->holds->lockByPublicCode($publicCode);
+            if ($hold !== null && (int) $hold['session_id'] === $sessionId && $hold['status'] === 'released') {
+                return $released;
+            }
+            $hold = $this->lockOwnedActiveHold($sessionId, $publicCode, $showtimeId, $hold);
+            if ($hold instanceof HoldException) {
+                return $hold;
+            }
+
+            $holdId = (int) $hold['id'];
+            $seatIds = $this->seats->lockByHold($showtimeId, $holdId);
+            $this->writesAttempted = true;
+            if ($seatIds !== [] && $this->seats->releaseHeld($showtimeId, $seatIds, $holdId, $now) !== count($seatIds)) {
+                throw HoldException::of(HoldException::INCONSISTENT_STATE, 'Không thả đủ ghế của hold.', ['seat_ids' => $seatIds]);
+            }
+            if ($this->holds->markStatus($holdId, 'active', 'released', $now) !== 1) {
+                throw HoldException::of(HoldException::INCONSISTENT_STATE, "Hold {$holdId} không chuyển được sang released.");
+            }
+
+            return $released;
+        });
+    }
+
+    /**
+     * Hold active còn hạn của session trên suất, hoặc null. Chỉ đọc: không khóa, không
+     * thu hồi; hai lần đọc không cùng snapshot nên chỉ dùng để hiển thị.
+     *
+     * @return array{publicCode:string,showtimeId:int,seatIds:list<int>,status:string,
+     *               expiresAt:string,hardExpiresAt:string,serverNow:string,outcome:string}|null
+     */
+    public function current(int $sessionId, int $showtimeId): ?array
+    {
+        $this->assertPositive($sessionId, 'sessionId');
+        $this->assertPositive($showtimeId, 'showtimeId');
+        $now = $this->dbNow();
+        $hold = $this->holds->findCurrent($sessionId, $showtimeId, $now);
+        if ($hold === null) {
+            return null;
+        }
+
+        return $this->view($hold, $this->seats->seatIdsOfHold($showtimeId, (int) $hold['id']), $now, self::CURRENT);
+    }
+
+    /**
+     * Đọc không khóa hold theo mã và kiểm chủ; mã sai dạng, không tồn tại hay của
+     * session khác đều là HOLD_NOT_FOUND (không lộ sự tồn tại).
+     *
+     * @return array<string,mixed>
+     */
+    private function ownedHold(int $sessionId, string $publicCode): array
+    {
+        $hold = preg_match(self::PUBLIC_CODE_PATTERN, $publicCode) === 1
+            ? $this->holds->findByPublicCode($publicCode)
+            : null;
+        if ($hold === null || (int) $hold['session_id'] !== $sessionId) {
+            throw $this->notFound();
+        }
+
+        return $hold;
+    }
+
+    /**
+     * Đọc lại hold dưới khóa (sau khi đã khóa suất và thu hồi hạn). Hold hết hạn trả về
+     * exception để `transaction()` commit phần thu hồi rồi mới ném.
+     *
+     * @param array<string,mixed>|null $locked hold đã khóa sẵn (tránh khóa lại)
+     * @return array<string,mixed>|HoldException
+     */
+    private function lockOwnedActiveHold(int $sessionId, string $publicCode, int $showtimeId, ?array $locked = null): array|HoldException
+    {
+        $hold = $locked ?? $this->holds->lockByPublicCode($publicCode);
+        if ($hold === null || (int) $hold['session_id'] !== $sessionId || (int) $hold['showtime_id'] !== $showtimeId) {
+            throw $this->notFound();
+        }
+
+        return match ((string) $hold['status']) {
+            'active' => $hold,
+            'expired' => HoldException::of(HoldException::HOLD_EXPIRED, 'Hold đã hết hạn.', ['public_code' => $publicCode]),
+            default => throw HoldException::of(
+                HoldException::HOLD_NOT_ACTIVE,
+                "Hold đang ở trạng thái '{$hold['status']}'.",
+                ['public_code' => $publicCode, 'status' => (string) $hold['status']]
+            ),
+        };
+    }
+
+    private function notFound(): HoldException
+    {
+        return HoldException::of(HoldException::HOLD_NOT_FOUND, 'Không tìm thấy hold.');
+    }
+
+    /**
+     * @param list<int> $a
+     * @param list<int> $b
+     * @return list<int>
+     */
+    private function sortedUnion(array $a, array $b): array
+    {
+        $union = array_values(array_unique(array_merge($a, $b)));
+        sort($union);
+        return $union;
     }
 
     /**
@@ -235,10 +427,12 @@ final class HoldService
 
     /**
      * Chạy `$work` trong transaction của service; phân loại lỗi commit/rollback như ShowtimeCanceller.
+     * `$work` ném HoldException ⇒ rollback. `$work` TRẢ VỀ HoldException ⇒ commit (giữ phần thu
+     * hồi hạn đã làm) rồi mới ném — dùng khi từ chối vì chính hold đã hết hạn.
      *
      * @template T
      * @param array<string,mixed> $context
-     * @param callable():T $work
+     * @param callable():(T|HoldException) $work
      * @return T
      */
     private function transaction(array $context, callable $work): mixed
@@ -265,6 +459,9 @@ final class HoldService
         }
 
         $this->commitOrReport($pdo, $context);
+        if ($result instanceof HoldException) {
+            throw $result;
+        }
         return $result;
     }
 
