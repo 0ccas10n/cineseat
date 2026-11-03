@@ -29,6 +29,18 @@ final class AdminShowtimeUpdateTest extends TestCase
     private const DETAIL_PATH = '/api/admin/showtimes/detail';
     private const UNSET = '__unset__';
 
+    /**
+     * Hợp đồng round-trip DATETIME(6) giữa form sửa và API. Harness jsdom
+     * `storage/logs/jsdom/admin-showtimes.harness.mjs` đọc các hằng `UI_ROUNDTRIP_*` từ chính file này,
+     * nạp ba mốc gốc vào detail giả và kiểm payload JS sinh ra đúng bằng các chuỗi dưới đây;
+     * test PHP gửi đúng các chuỗi đó qua route thật. Đổi giá trị ở đây là đổi cả hai phía.
+     * `EDITED_STARTS_AT` là giá trị JS gửi khi người dùng nhập `2031-03-10T20:00` (giờ VN).
+     */
+    private const UI_ROUNDTRIP_STARTS_AT = '2031-03-10T12:30:15.123456Z';
+    private const UI_ROUNDTRIP_SALES_OPEN_AT = '2031-03-08T01:00:00.654321Z';
+    private const UI_ROUNDTRIP_SALES_CLOSE_AT = '2031-03-10T11:59:59.000001Z';
+    private const UI_ROUNDTRIP_EDITED_STARTS_AT = '2031-03-10T13:00:00.000Z';
+
     /** Bảng nghiệp vụ so toàn row (kể cả timestamp), khóa sắp xếp là PK/composite PK. */
     private const BUSINESS_TABLES = [
         'cinemas' => 'id',
@@ -251,6 +263,105 @@ final class AdminShowtimeUpdateTest extends TestCase
             'updated_at' => $this->isoToken($fixture['token']),
         ]);
         $this->assertSame($before, $this->showtimeRow($fixture['showtimeId']));
+    }
+
+    public function testUiRoundTripUnchangedSubmitIsNoOp(): void
+    {
+        $fixture = $this->makeDraftFixture();
+        $this->applyUiRoundTripSchedule($fixture);
+        $auth = $this->authenticatedFixture('admin');
+        $before = $this->showtimeRow($fixture['showtimeId']);
+        // Fixture phải thật sự có microsecond khác 0, nếu không test không phân biệt được lỗi cắt.
+        $this->assertSame(
+            ['2031-03-10 12:30:15.123456', '2031-03-08 01:00:00.654321', '2031-03-10 11:59:59.000001'],
+            [$before['starts_at'], $before['sales_open_at'], $before['sales_close_at']]
+        );
+        $beforeRows = $this->businessRows();
+
+        $response = $this->dispatch($this->request($this->uiRoundTripPayload($fixture), $auth));
+
+        $this->assertJsonResponse($response, 200, [
+            'ok' => true,
+            'outcome' => 'unchanged',
+            'showtime_id' => $fixture['showtimeId'],
+            'status' => 'draft',
+            'updated_at' => $this->isoToken($fixture['token']),
+        ]);
+        $this->assertSame($before, $this->showtimeRow($fixture['showtimeId']));
+        $this->assertSame($beforeRows, $this->businessRows());
+    }
+
+    public function testUiRoundTripNonTimeEditKeepsTimestamps(): void
+    {
+        $fixture = $this->makeDraftFixture();
+        $this->applyUiRoundTripSchedule($fixture);
+        $auth = $this->authenticatedFixture('admin');
+        $before = $this->showtimeRow($fixture['showtimeId']);
+        $beforeRows = $this->businessRows();
+
+        $response = $this->dispatch($this->request($this->uiRoundTripPayload($fixture, [
+            'format' => 'IMAX',
+            'language' => 'en',
+            'cleanup_minutes' => '20',
+        ]), $auth));
+
+        $row = $this->showtimeRow($fixture['showtimeId']);
+        $this->assertJsonResponse($response, 200, [
+            'ok' => true,
+            'outcome' => 'updated',
+            'showtime_id' => $fixture['showtimeId'],
+            'status' => 'draft',
+            'updated_at' => $this->isoToken($row['updated_at']),
+        ]);
+        $this->assertTrue($row['updated_at'] > $fixture['token']);
+        // Chỉ trường đã sửa và `occupied_until` (suy ra từ cleanup) đổi; giờ còn nguyên microsecond.
+        $endsAt = $this->contractMoment(self::UI_ROUNDTRIP_STARTS_AT)->modify('+120 minutes');
+        $this->assertSame(
+            ['format' => 'IMAX', 'language' => 'en', 'cleanup_minutes' => 20,
+                'occupied_until' => $this->at($endsAt->modify('+20 minutes'))],
+            ['format' => $row['format'], 'language' => $row['language'],
+                'cleanup_minutes' => (int) $row['cleanup_minutes'], 'occupied_until' => $row['occupied_until']]
+        );
+        $changed = array_flip(['format', 'language', 'cleanup_minutes', 'occupied_until', 'updated_at']);
+        $this->assertSame(array_diff_key($before, $changed), array_diff_key($row, $changed));
+        $this->assertSame(
+            $this->withoutShowtime($beforeRows, $fixture['showtimeId']),
+            $this->withoutShowtime($this->businessRows(), $fixture['showtimeId'])
+        );
+    }
+
+    public function testUiRoundTripSingleTimestampEditKeepsOtherTimestamps(): void
+    {
+        $fixture = $this->makeDraftFixture();
+        $this->applyUiRoundTripSchedule($fixture);
+        $auth = $this->authenticatedFixture('admin');
+        $before = $this->showtimeRow($fixture['showtimeId']);
+        $beforeRows = $this->businessRows();
+
+        $response = $this->dispatch($this->request($this->uiRoundTripPayload($fixture, [
+            'starts_at' => self::UI_ROUNDTRIP_EDITED_STARTS_AT,
+        ]), $auth));
+
+        $row = $this->showtimeRow($fixture['showtimeId']);
+        $this->assertJsonResponse($response, 200, [
+            'ok' => true,
+            'outcome' => 'updated',
+            'showtime_id' => $fixture['showtimeId'],
+            'status' => 'draft',
+            'updated_at' => $this->isoToken($row['updated_at']),
+        ]);
+        $this->assertSame(
+            ['starts_at' => '2031-03-10 13:00:00.000000', 'ends_at' => '2031-03-10 15:00:00.000000',
+                'occupied_until' => '2031-03-10 15:15:00.000000'],
+            ['starts_at' => $row['starts_at'], 'ends_at' => $row['ends_at'], 'occupied_until' => $row['occupied_until']]
+        );
+        // Hai mốc bán vé không sửa phải còn nguyên microsecond; mọi cột khác cũng không đổi.
+        $changed = array_flip(['starts_at', 'ends_at', 'occupied_until', 'updated_at']);
+        $this->assertSame(array_diff_key($before, $changed), array_diff_key($row, $changed));
+        $this->assertSame(
+            $this->withoutShowtime($beforeRows, $fixture['showtimeId']),
+            $this->withoutShowtime($this->businessRows(), $fixture['showtimeId'])
+        );
     }
 
     public function testGuestCannotUpdateShowtime(): void
@@ -575,6 +686,54 @@ final class AdminShowtimeUpdateTest extends TestCase
             'language' => 'vi',
             'cleanup_minutes' => '15',
         ], $overrides);
+    }
+
+    /**
+     * Đặt lịch fixture đúng ba mốc hợp đồng UI (suất 120 phút, dọn 15 phút); giữ nguyên token.
+     *
+     * @param array{showtimeId:int,token:string} $fixture
+     */
+    private function applyUiRoundTripSchedule(array $fixture): void
+    {
+        $startsAt = $this->contractMoment(self::UI_ROUNDTRIP_STARTS_AT);
+        $endsAt = $startsAt->modify('+120 minutes');
+        // Gán `updated_at` tường minh để ON UPDATE không đổi token của fixture.
+        $statement = $this->authPdo()->prepare(
+            'UPDATE showtimes
+             SET starts_at = ?, ends_at = ?, occupied_until = ?, sales_open_at = ?, sales_close_at = ?, updated_at = ?
+             WHERE id = ?'
+        );
+        $statement->execute([
+            $this->at($startsAt),
+            $this->at($endsAt),
+            $this->at($endsAt->modify('+15 minutes')),
+            $this->at($this->contractMoment(self::UI_ROUNDTRIP_SALES_OPEN_AT)),
+            $this->at($this->contractMoment(self::UI_ROUNDTRIP_SALES_CLOSE_AT)),
+            $fixture['token'],
+            $fixture['showtimeId'],
+        ]);
+        $this->assertSame(1, $statement->rowCount());
+    }
+
+    /**
+     * Payload đúng như form sửa gửi khi ba giờ còn nguyên giá trị điền sẵn (chuỗi UTC gốc).
+     *
+     * @param array{showtimeId:int,token:string,now:DateTimeImmutable} $fixture
+     * @param array<string,mixed> $overrides
+     * @return array<string,mixed>
+     */
+    private function uiRoundTripPayload(array $fixture, array $overrides = []): array
+    {
+        return $this->payload($fixture, array_merge([
+            'starts_at' => self::UI_ROUNDTRIP_STARTS_AT,
+            'sales_open_at' => self::UI_ROUNDTRIP_SALES_OPEN_AT,
+            'sales_close_at' => self::UI_ROUNDTRIP_SALES_CLOSE_AT,
+        ], $overrides));
+    }
+
+    private function contractMoment(string $value): DateTimeImmutable
+    {
+        return (new DateTimeImmutable($value))->setTimezone(new DateTimeZone('UTC'));
     }
 
     /** Gửi giờ địa phương +07:00 có microsecond để kiểm chuẩn hoá UTC ở server. */
