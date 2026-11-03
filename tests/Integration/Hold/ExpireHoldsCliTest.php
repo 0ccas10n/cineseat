@@ -1,0 +1,129 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Tests\Integration\Hold;
+
+use App\Core\Database;
+use App\Services\HoldService;
+use PHPUnit\Framework\TestCase;
+
+/**
+ * CLI `bin/expire-holds.php` (Task 5, ca H06/H07): chạy thật như process riêng trên
+ * verify DB. DB là nguồn sự thật nên chạy lại sau restart vẫn đúng và không làm gì thêm.
+ *
+ * @group integration
+ */
+final class ExpireHoldsCliTest extends TestCase
+{
+    use HoldFixtureTrait;
+
+    private HoldService $service;
+
+    protected function setUp(): void
+    {
+        $this->setUpHoldFixture();
+        $this->service = new HoldService(new Database(null, $this->pdo));
+        $this->lockAndSnapshot();
+    }
+
+    protected function tearDown(): void
+    {
+        $this->tearDownHoldFixture('ExpireHoldsCliTest');
+    }
+
+    /** H07: hold quá hạn được thu hồi; chạy lại (như sau restart) không làm gì thêm. */
+    public function testCliExpiresDueHoldsAndIsIdempotent(): void
+    {
+        $fx = $this->makeFixture();
+        $other = $this->makeFixture();
+        $dueA = $this->service->create($this->makeSession(), $fx['showtimeId'], [$fx['seats'][0], $fx['seats'][1]]);
+        $dueB = $this->service->create($this->makeSession(), $other['showtimeId'], [$other['seats'][0]]);
+        $live = $this->service->create($this->makeSession(), $fx['showtimeId'], [$fx['seats'][5]]);
+        $this->forceExpired($dueA['publicCode']);
+        $this->forceExpired($dueB['publicCode']);
+
+        $first = $this->runCli();
+
+        $this->assertSame(0, $first['exit'], $first['stderr']);
+        $this->assertStringContainsString('expired_holds=2 showtimes=2', $first['stdout']);
+        $this->assertSame('expired', $this->holdByCode($dueA['publicCode'])['status']);
+        $this->assertSame('expired', $this->holdByCode($dueB['publicCode'])['status']);
+        $this->assertSame('available', $this->seat($fx['showtimeId'], $fx['seats'][0])['status']);
+        $this->assertSame('available', $this->seat($fx['showtimeId'], $fx['seats'][1])['status']);
+        $this->assertSame('available', $this->seat($other['showtimeId'], $other['seats'][0])['status']);
+        $this->assertSame('active', $this->holdByCode($live['publicCode'])['status'], 'Hold còn hạn không bị đụng.');
+        $this->assertSame('held', $this->seat($fx['showtimeId'], $fx['seats'][5])['status']);
+
+        $before = $this->databaseState();
+        $second = $this->runCli();
+
+        $this->assertSame(0, $second['exit'], $second['stderr']);
+        $this->assertStringContainsString('expired_holds=0 showtimes=0', $second['stdout']);
+        $this->assertSame($before, $this->databaseState(), 'Lần chạy lại không ghi gì.');
+    }
+
+    /** H06: request của B đã thu hồi và giữ lại ghế của hold A quá hạn; lần dọn sau không được thả ghế của B. */
+    public function testStaleExpiryDoesNotFreeSeatOfNewHold(): void
+    {
+        $fx = $this->makeFixture();
+        $stale = $this->service->create($this->makeSession(), $fx['showtimeId'], [$fx['seats'][0]]);
+        $this->forceExpired($stale['publicCode']);
+        $fresh = $this->service->create($this->makeSession(), $fx['showtimeId'], [$fx['seats'][0]]);
+
+        $run = $this->runCli();
+
+        $this->assertSame(0, $run['exit'], $run['stderr']);
+        $this->assertStringContainsString('expired_holds=0', $run['stdout']);
+        $this->assertSame('expired', $this->holdByCode($stale['publicCode'])['status']);
+        $this->assertSame('active', $this->holdByCode($fresh['publicCode'])['status']);
+        $seat = $this->seat($fx['showtimeId'], $fx['seats'][0]);
+        $this->assertSame('held', $seat['status']);
+        $this->assertSame((string) $this->holdByCode($fresh['publicCode'])['id'], (string) $seat['hold_id']);
+    }
+
+    /** @param list<string> $args */
+    #[\PHPUnit\Framework\Attributes\DataProvider('badLimitProvider')]
+    public function testCliRejectsBadLimit(string $arg): void
+    {
+        $run = $this->runCli([$arg]);
+
+        $this->assertSame(2, $run['exit']);
+        $this->assertSame('', $run['stdout']);
+    }
+
+    /** @return array<string,array{0:string}> */
+    public static function badLimitProvider(): array
+    {
+        return [
+            'zero' => ['--limit=0'],
+            'too large' => ['--limit=1001'],
+            'not a number' => ['--limit=abc'],
+            'unknown option' => ['--foo'],
+        ];
+    }
+
+    /**
+     * Chạy CLI như process riêng, cùng env verify của container.
+     *
+     * @param list<string> $args
+     * @return array{exit:int,stdout:string,stderr:string}
+     */
+    private function runCli(array $args = []): array
+    {
+        $pipes = [];
+        $proc = proc_open(
+            [PHP_BINARY, dirname(__DIR__, 3) . '/bin/expire-holds.php', ...$args],
+            [['pipe', 'r'], ['pipe', 'w'], ['pipe', 'w']],
+            $pipes
+        );
+        $this->assertIsResource($proc);
+        fclose($pipes[0]);
+        $stdout = (string) stream_get_contents($pipes[1]);
+        $stderr = (string) stream_get_contents($pipes[2]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+
+        return ['exit' => proc_close($proc), 'stdout' => $stdout, 'stderr' => $stderr];
+    }
+}

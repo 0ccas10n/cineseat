@@ -116,6 +116,28 @@ final class SeatHold extends Model
         );
     }
 
+    /**
+     * Suất đang có hold active tới hạn — đọc không khóa, chỉ để CLI biết suất nào
+     * cần khóa; việc thu hồi đọc lại dưới khóa suất.
+     *
+     * @return list<int>
+     */
+    public function findShowtimesWithDueHolds(string $now, int $limit): array
+    {
+        $statement = $this->pdo()->prepare(
+            "SELECT DISTINCT showtime_id
+             FROM seat_holds
+             WHERE status = 'active' AND expires_at <= :now
+             ORDER BY showtime_id ASC
+             LIMIT :limit"
+        );
+        $statement->bindValue(':now', $now);
+        $statement->bindValue(':limit', $limit, \PDO::PARAM_INT);
+        $statement->execute();
+
+        return array_map(static fn (array $row): int => (int) $row['showtime_id'], $statement->fetchAll(\PDO::FETCH_ASSOC));
+    }
+
     /** Đổi trạng thái nếu hàng còn ở `$from`; trả số hàng đổi (0 hoặc 1). */
     public function markStatus(int $holdId, string $from, string $to, string $now): int
     {
