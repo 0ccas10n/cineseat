@@ -226,7 +226,7 @@ Cần dữ liệu/credential sandbox của chủ dự án ở bước tích hợ
 | Mã | Quyết định | Đề xuất | Tác động nếu đổi |
 | --- | --- | --- | --- |
 | D1 | Mục tiêu nghiệm thu | MVP sandbox trước; chưa nhận tiền thật | Production cần merchant contract, quyền dữ liệu/ảnh, kiểm thử và quy trình đối soát/hoàn tiền có người phụ trách |
-| D2 | Thời hạn và đổi ghế | Hold 5 phút, thanh toán tối đa 10 phút, trần 15 phút, max 8 ghế; đổi tập nguyên tử không renew | Điều chỉnh UX, tải giữ ghế và test expiry; tối thiểu thời gian còn lại để mở cổng đề xuất 120 giây, kiểm với provider |
+| D2 | Thời hạn và đổi ghế | **Đã chốt 03/11/2026 (người dùng duyệt nguyên đề xuất):** Hold 5 phút, thanh toán tối đa 10 phút, trần 15 phút, max 8 ghế; đổi tập nguyên tử không renew; tối thiểu 120 giây còn lại để mở cổng | Điều chỉnh UX, tải giữ ghế và test expiry; ngưỡng 120 giây vẫn phải kiểm với provider ở bước 8–10 |
 | D3 | Tiền về muộn/hoàn tiền/hủy vé | Strict deadline: tiền chỉ đủ điều kiện cấp vé khi được xác minh dưới khóa trước hạn; sau hạn hoàn bù trừ có admin duyệt và xác nhận thủ công. Không cho hủy vé paid hoặc hủy suất có vé paid trong MVP | Có thể phải hoàn dù khách trả đúng giờ nhưng IPN bị trễ. Grace period, tự động refund hoặc hủy vé paid cần thiết kế/test phạm vi bổ sung |
 | D4 | Khách và phạm vi UI | Cho guest đặt bằng session + link đọc đơn có hạn; tài khoản tùy chọn; UI thích nghi Lumière theo MIT, ghế standard/vip | Bắt buộc login hoặc đổi UI làm thay luồng/độ dài triển khai; không ảnh hưởng stack đã yêu cầu |
 
