@@ -1,4 +1,5 @@
--- scripts/verify_guard_db.sql — tạo database RỖNG `cinema_booking` trên server verify.
+-- scripts/verify_guard_db.sql — chuẩn bị server verify: tạo database RỖNG `cinema_booking`
+-- và cấp quyền đọc `performance_schema` cho race test (mục cuối file).
 --
 -- VÌ SAO CẦN:
 -- 3 test guardrail (Wave1SeedTest / Wave2SeedTest / Wave3SeedTest
@@ -33,5 +34,13 @@ CREATE DATABASE IF NOT EXISTS `cinema_booking`
 -- đã cấp trước đó thì REVOKE thủ công (không đưa vào file: REVOKE lỗi khi
 -- chưa có grant nào, làm script không idempotent).
 GRANT SELECT ON `cinema_booking`.* TO 'cinema_app'@'%';
+
+-- Race test (ShowtimeCancellerTest, HoldServiceRaceTest) đọc ba bảng này để thấy
+-- worker đang chờ đúng record khóa trước khi nhả, thay vì đoán bằng sleep.
+-- Thiếu quyền ⇒ test ERROR `1142 SELECT command denied`. Chỉ SELECT đúng ba bảng,
+-- không cấp PROCESS: worker dùng chung account `cinema_app` nên vẫn thấy thread của nhau.
+GRANT SELECT ON `performance_schema`.`data_locks` TO 'cinema_app'@'%';
+GRANT SELECT ON `performance_schema`.`data_lock_waits` TO 'cinema_app'@'%';
+GRANT SELECT ON `performance_schema`.`threads` TO 'cinema_app'@'%';
 
 FLUSH PRIVILEGES;
