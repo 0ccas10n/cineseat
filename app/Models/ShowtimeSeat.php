@@ -154,6 +154,23 @@ final class ShowtimeSeat extends Model
     }
 
     /**
+     * Ghế đang `held` bởi hold, đọc không khóa (hiển thị hold hiện tại).
+     *
+     * @return list<int>
+     */
+    public function seatIdsOfHold(int $showtimeId, int $holdId): array
+    {
+        $rows = $this->fetchAll(
+            "SELECT seat_id FROM showtime_seats
+             WHERE showtime_id = ? AND hold_id = ? AND status = 'held'
+             ORDER BY seat_id ASC",
+            [$showtimeId, $holdId]
+        );
+
+        return array_map(static fn (array $row): int => (int) $row['seat_id'], $rows);
+    }
+
+    /**
      * `available` → `held` cho hold; trả số ghế đã đổi (caller so với số ghế yêu cầu).
      *
      * @param list<int> $seatIds

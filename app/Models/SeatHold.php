@@ -61,6 +61,45 @@ final class SeatHold extends Model
     }
 
     /**
+     * Đọc không khóa theo mã công khai — chỉ để biết suất cần khóa trước; caller
+     * phải đọc lại bằng `lockByPublicCode` sau khi khóa suất.
+     *
+     * @return array<string,mixed>|null
+     */
+    public function findByPublicCode(string $publicCode): ?array
+    {
+        return $this->fetchOne(
+            'SELECT ' . self::COLUMNS . ' FROM seat_holds WHERE public_code = ? LIMIT 1',
+            [$publicCode]
+        );
+    }
+
+    /** @return array<string,mixed>|null */
+    public function lockByPublicCode(string $publicCode): ?array
+    {
+        return $this->fetchOne(
+            'SELECT ' . self::COLUMNS . ' FROM seat_holds WHERE public_code = ? LIMIT 1 FOR UPDATE',
+            [$publicCode]
+        );
+    }
+
+    /**
+     * Hold active còn hạn của session trên suất; đọc không khóa, không ghi.
+     *
+     * @return array<string,mixed>|null
+     */
+    public function findCurrent(int $sessionId, int $showtimeId, string $now): ?array
+    {
+        return $this->fetchOne(
+            'SELECT ' . self::COLUMNS . '
+             FROM seat_holds
+             WHERE showtime_id = ? AND active_session_id = ? AND expires_at > ?
+             LIMIT 1',
+            [$showtimeId, $sessionId, $now]
+        );
+    }
+
+    /**
      * Hold active đã tới hạn của suất, id tăng dần (thứ tự khóa chuẩn).
      *
      * @return list<array<string,mixed>>
