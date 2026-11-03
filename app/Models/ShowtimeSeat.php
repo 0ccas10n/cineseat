@@ -15,7 +15,8 @@ use App\Core\Model;
  *   đổi sau lúc publish, mà sơ đồ bán phải theo đúng snapshot đó.
  *   Cùng lý do: `row_index_snapshot` đã chụp sẵn lúc tạo inventory, nên
  *   consumer không cần — và không được — tra lại layout hiện tại.
- * - KHÔNG trả `hold_id` / `booking_id` (ownership) cho phía client.
+ * - KHÔNG trả `hold_id` / `booking_id` (ownership) cho phía client; các method
+ *   khóa/ghi cho HoldService ở cuối file chỉ dùng nội bộ service.
  * - `ORDER BY` ở đây chỉ đảm bảo **tất định** (tie-break bằng `seat_id`), KHÔNG
  *   phải thứ tự hiển thị. So sánh chuỗi của SQL xếp `10` trước `11` trước `2`,
  *   nên consumer (`ShowtimeController`) sắp lại bằng thứ tự tự nhiên.
@@ -101,5 +102,95 @@ final class ShowtimeSeat extends Model
                 VALUES ' . implode(', ', array_fill(0, count($rows), $tuple));
 
         return $this->execute($sql, $params);
+    }
+
+    /*
+     * Các method dưới đây phục vụ HoldService: chỉ gọi trong transaction đã khóa
+     * hàng `showtimes`, khóa ghế theo `seat_id` tăng dần (thứ tự khóa chuẩn).
+     * UPDATE luôn kèm điều kiện trạng thái cũ để không ghi đè allocation của người khác.
+     */
+
+    /**
+     * Khóa các ghế yêu cầu của suất. Ghế không thuộc suất không có trong kết quả.
+     *
+     * @param list<int> $seatIds đã sắp tăng dần, không trùng
+     * @return list<array{seat_id:int,status:string,hold_id:?int}>
+     */
+    public function lockSeats(int $showtimeId, array $seatIds): array
+    {
+        $rows = $this->fetchAll(
+            'SELECT seat_id, status, hold_id
+             FROM showtime_seats
+             WHERE showtime_id = ? AND seat_id IN (' . $this->placeholders($seatIds) . ')
+             ORDER BY seat_id ASC
+             FOR UPDATE',
+            [$showtimeId, ...$seatIds]
+        );
+
+        return array_map(static fn (array $row): array => [
+            'seat_id' => (int) $row['seat_id'],
+            'status' => (string) $row['status'],
+            'hold_id' => $row['hold_id'] === null ? null : (int) $row['hold_id'],
+        ], $rows);
+    }
+
+    /**
+     * Khóa và trả `seat_id` các ghế đang `held` bởi hold, tăng dần.
+     *
+     * @return list<int>
+     */
+    public function lockByHold(int $showtimeId, int $holdId): array
+    {
+        $rows = $this->fetchAll(
+            "SELECT seat_id
+             FROM showtime_seats
+             WHERE showtime_id = ? AND hold_id = ? AND status = 'held'
+             ORDER BY seat_id ASC
+             FOR UPDATE",
+            [$showtimeId, $holdId]
+        );
+
+        return array_map(static fn (array $row): int => (int) $row['seat_id'], $rows);
+    }
+
+    /**
+     * `available` → `held` cho hold; trả số ghế đã đổi (caller so với số ghế yêu cầu).
+     *
+     * @param list<int> $seatIds
+     */
+    public function assignHeld(int $showtimeId, array $seatIds, int $holdId, string $expiresAt, string $now): int
+    {
+        return $this->execute(
+            "UPDATE showtime_seats
+             SET status = 'held', hold_id = ?, expires_at = ?, version = version + 1, updated_at = ?
+             WHERE showtime_id = ? AND seat_id IN (" . $this->placeholders($seatIds) . ")
+               AND status = 'available'",
+            [$holdId, $expiresAt, $now, $showtimeId, ...$seatIds]
+        );
+    }
+
+    /**
+     * `held` của đúng hold → `available`; trả số ghế đã đổi.
+     *
+     * @param list<int> $seatIds
+     */
+    public function releaseHeld(int $showtimeId, array $seatIds, int $holdId, string $now): int
+    {
+        return $this->execute(
+            "UPDATE showtime_seats
+             SET status = 'available', hold_id = NULL, expires_at = NULL, version = version + 1, updated_at = ?
+             WHERE showtime_id = ? AND seat_id IN (" . $this->placeholders($seatIds) . ")
+               AND status = 'held' AND hold_id = ?",
+            [$now, $showtimeId, ...$seatIds, $holdId]
+        );
+    }
+
+    /** @param list<int> $values */
+    private function placeholders(array $values): string
+    {
+        if ($values === []) {
+            throw new \InvalidArgumentException('Danh sách seat_id rỗng.');
+        }
+        return implode(', ', array_fill(0, count($values), '?'));
     }
 }
