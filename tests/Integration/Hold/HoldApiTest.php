@@ -56,6 +56,7 @@ final class HoldApiTest extends TestCase
         $body = $this->json($response, 200);
         $this->assertTrue($body['ok']);
         $this->assertNull($body['csrf_token']);
+        $this->assertSame('X-CSRF-Token', $body['csrf_header']);
         $this->assertNull($body['hold']);
         $this->assertMatchesRegularExpression(self::RFC3339, $body['server_now']);
         $this->assertArrayNotHasKey('Set-Cookie', $response->getHeaders());
@@ -74,6 +75,7 @@ final class HoldApiTest extends TestCase
         $before = $this->countSessions();
         $again = $this->json($this->dispatch($this->get('/api/holds/current', ['showtime_id' => (string) $fx['showtimeId']], $secret)), 200);
         $this->assertSame($token, $again['csrf_token']);
+        $this->assertSame('X-CSRF-Token', $again['csrf_header']);
         $this->assertSame($before, $this->countSessions());
     }
 

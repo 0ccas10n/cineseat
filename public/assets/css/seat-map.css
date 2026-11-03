@@ -68,6 +68,20 @@
     text-decoration: line-through;
 }
 
+/* Ghế mình đang giữ: server báo `held` nhưng vẫn bấm được để đổi tập. Không gạch ngang. */
+.seat.seat-mine {
+    background: #d1e7dd;
+    color: #0f5132;
+    border-color: #198754;
+    cursor: pointer;
+    text-decoration: none;
+}
+
+.seat.seat-mine[aria-pressed="true"] {
+    background: #198754;
+    color: #fff;
+}
+
 .seat-locked {
     /* Trạng thái không chọn được vẫn cần đọc được nhãn trạng thái bằng mắt. */
     opacity: 1;
