@@ -6,6 +6,7 @@ use App\Controllers\AdminShowtimeController;
 use App\Controllers\AdminShowtimePageController;
 use App\Controllers\AuthController;
 use App\Controllers\HealthController;
+use App\Controllers\HoldController;
 use App\Controllers\HomeController;
 use App\Controllers\ShowtimeController;
 use App\Core\AppContext;
@@ -19,6 +20,7 @@ use App\Models\Movie;
 use App\Models\Room;
 use App\Models\Showtime;
 use App\Models\ShowtimeSeat;
+use App\Services\HoldService;
 use App\Services\ShowtimeCanceller;
 use App\Services\ShowtimeCreator;
 use App\Services\ShowtimePublisher;
@@ -65,6 +67,10 @@ $database = $context->database();
         new ShowtimeCanceller($database),
         new ShowtimeUpdater($database)
     );
+    $holdControllerFactory = static fn(): HoldController => new HoldController(
+        $context,
+        new HoldService($database)
+    );
     // Múi giờ hiển thị lấy thẳng từ config, không phụ thuộc entrypoint đã gọi date_default_timezone_set().
     $displayTimezone = (string) ((require dirname(__DIR__) . '/config/app.php')['timezone'] ?? 'UTC');
     $adminShowtimePageControllerFactory = static fn(): AdminShowtimePageController => new AdminShowtimePageController(
@@ -85,7 +91,8 @@ $database = $context->database();
     $router->before(static function (Request $request) use (
         $context,
         $identityPaths,
-        $adminShowtimePageControllerFactory
+        $adminShowtimePageControllerFactory,
+        $holdControllerFactory
     ): ?Response {
         // Guard quản trị chạy đúng một lần và không rơi xuống chuỗi Identity.
         $path = $request->getPath();
@@ -97,6 +104,31 @@ $database = $context->database();
         if ($path === '/admin' || str_starts_with($path, '/admin/')) {
             $code = (new RoleMiddleware($context))->authorize($request);
             return $code === null ? null : $adminShowtimePageControllerFactory()->guardFailure($code);
+        }
+
+        // API giữ ghế: load → refresh session; POST cần session (401) + CSRF (403) và chỉ
+        // tạo hold mới tính rate limit. GET không tạo session ở đây (controller quyết theo `start`).
+        if ($path === '/api/holds' || str_starts_with($path, '/api/holds/')) {
+            $session = $context->loadSession($request);
+            if ($session !== null && !$context->refreshSession()) {
+                $session = null;
+            }
+            if ($request->getMethod() !== 'POST') {
+                return null;
+            }
+            if ($session === null) {
+                return $holdControllerFactory()->error(401, 'no_session');
+            }
+            $token = $request->getPost($context->csrf->fieldName())
+                ?? $request->getHeader($context->csrf->headerName());
+            if (!$context->csrf->validateToken((int) $session['id'], is_scalar($token) ? (string) $token : null)) {
+                return $holdControllerFactory()->error(403, 'invalid_csrf');
+            }
+            if ($path === '/api/holds') {
+                $limited = $context->rateLimit->handle($request, 'hold', $session);
+                return $limited?->withHeader('Content-Type', 'application/json; charset=utf-8');
+            }
+            return null;
         }
 
         if (!in_array($request->getPath(), $identityPaths, true)) {
@@ -163,6 +195,12 @@ $database = $context->database();
     // GET /api/showtime-seats?showtime_id=N — trạng thái ghế JSON cho AJAX.
     // Cùng bộ kiểm như trang: id sai → JSON 400, suất không bán → 404.
     $router->get('/api/showtime-seats', static fn(Request $request): Response => $showtimeControllerFactory()->seatsApi($request));
+
+    // API giữ ghế (Task 4.3 bước 6); session/CSRF/rate limit ở before-hook `/api/holds`.
+    $router->get('/api/holds/current', static fn(Request $request): Response => $holdControllerFactory()->current($request));
+    $router->post('/api/holds', static fn(Request $request): Response => $holdControllerFactory()->create($request));
+    $router->post('/api/holds/replace', static fn(Request $request): Response => $holdControllerFactory()->replace($request));
+    $router->post('/api/holds/release', static fn(Request $request): Response => $holdControllerFactory()->release($request));
 
     // GET /health: Router → HealthController → HealthModel → View.
     // Model thực hiện SELECT NOW(); controller và view không truy vấn DB.
