@@ -94,6 +94,25 @@ final class Movie extends Model
     }
 
     /**
+     * Phim chọn được trong form tạo suất quản trị: chỉ `published`, đúng điều kiện
+     * `ShowtimeCreator` chấp nhận (phim khác bị từ chối `MOVIE_NOT_PUBLISHED`).
+     *
+     * shortcut: không phân trang, cần nâng cấp khi danh mục phim lên vài trăm.
+     *
+     * @return list<array<string,mixed>>
+     */
+    public function listPublishedForAdmin(): array
+    {
+        return $this->fetchAll(
+            'SELECT id, title, duration_minutes
+             FROM movies
+             WHERE status = ?
+             ORDER BY title ASC, id ASC',
+            ['published']
+        );
+    }
+
+    /**
      * Lấy 1 phim theo slug, CHỈ khi `status = 'published'`.
      *
      * `draft` / `archived` được coi như không tồn tại với người dùng (trả

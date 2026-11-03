@@ -1,8 +1,8 @@
 /**
- * Trang quản trị suất chiếu (chỉ đọc) — danh sách và chi tiết.
+ * Trang quản trị suất chiếu — danh sách, chi tiết (kèm sửa/publish/hủy) và form tạo.
  *
- * Dữ liệu tải qua API JSON có sẵn (`/api/admin/showtimes`, `/api/admin/showtimes/detail`);
- * trang không gửi request ghi nào.
+ * Dữ liệu đọc qua API JSON có sẵn (`/api/admin/showtimes`, `/api/admin/showtimes/detail`);
+ * thao tác ghi POST form-urlencoded tới API tạo/sửa/publish/hủy kèm header CSRF.
  *
  * Nguyên tắc không được vi phạm:
  * 1. Dữ liệu API vào DOM bằng `textContent` / `createElement`, KHÔNG ghép chuỗi HTML.
@@ -10,24 +10,24 @@
  * 3. Lỗi hoặc mất quyền thì ẩn và xoá dữ liệu cũ: dữ liệu đã hiện không được hiểu là hiện tại.
  * 4. Không làm tròn BIGINT: id trên URL giữ dạng chuỗi; id từ API (đã qua JSON.parse) phải là
  *    số nguyên an toàn, nếu không thì từ chối cả phản hồi thay vì hiển thị sai.
- * 5. Thời gian giữ chuỗi UTC gốc trong `<time datetime>`, hiển thị theo múi giờ của trang.
+ * 5. Thời gian giữ chuỗi UTC gốc trong `<time datetime>`, hiển thị theo múi giờ của trang;
+ *    giờ nhập trong form hiểu theo cùng múi giờ đó và đổi sang UTC trước khi gửi.
+ * 6. Mỗi lần chỉ một thao tác ghi; `commit_outcome_unknown` KHÔNG tự gửi lại.
  */
 (function () {
     'use strict';
 
     var root = document.getElementById('admin-showtimes');
-    var statusLine = document.getElementById('admin-showtimes-status');
-    var retryButton = document.getElementById('admin-showtimes-retry');
     var messageBox = document.getElementById('admin-showtimes-message');
-    var results = document.getElementById('admin-showtimes-results');
-    var caption = document.getElementById('admin-showtimes-caption');
 
-    if (!root || !statusLine || !retryButton || !messageBox || !results || !caption) {
+    if (!root || !messageBox) {
         return;
     }
 
     var CANONICAL_ID = /^[1-9][0-9]*$/;
     var UTC_PATTERN = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})\.(\d{6})Z$/;
+    var LOCAL_INPUT_PATTERN = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/;
+    var NON_NEGATIVE_INTEGER = /^(?:0|[1-9][0-9]{0,4})$/;
     var STATUS_LABELS = {
         draft: ['Nháp', 'text-bg-secondary'],
         open: ['Đang mở bán', 'text-bg-success'],
@@ -35,10 +35,40 @@
         completed: ['Đã chiếu xong', 'text-bg-dark'],
         cancelled: ['Đã hủy', 'text-bg-danger']
     };
+    var ACTION_ERRORS = {
+        invalid_request: 'Dữ liệu gửi lên không đúng định dạng. Kiểm tra lại các trường.',
+        invalid_showtime: 'Lịch không hợp lệ: giờ bắt đầu phải ở tương lai, mở bán trước đóng bán, '
+            + 'đóng bán không muộn hơn giờ bắt đầu; phim phải đã công bố, phòng và rạp phải đang hoạt động.',
+        room_busy: 'Phòng đã có suất khác trùng khung giờ này (tính cả thời gian dọn phòng).',
+        stale_showtime: 'Suất vừa được thay đổi ở nơi khác. Dữ liệu mới đã được tải lại; kiểm tra rồi sửa lại.',
+        showtime_not_editable: 'Chỉ sửa được suất nháp.',
+        showtime_not_cancellable: 'Chỉ hủy được suất nháp chưa mở bán.',
+        inconsistent_showtime_state: 'Trạng thái suất không nhất quán (đã có ghế, giữ chỗ hoặc đặt vé) nên không thực hiện được.',
+        room_changed: 'Phòng của suất đã thay đổi trong lúc xử lý. Tải lại rồi thử lại.',
+        showtime_not_found: 'Không tìm thấy suất chiếu.',
+        movie_not_published: 'Phim chưa được công bố.',
+        cinema_inactive: 'Rạp đang ngừng hoạt động.',
+        room_inactive: 'Phòng đang ngừng hoạt động.',
+        starts_in_past: 'Giờ bắt đầu đã qua.',
+        invalid_time_window: 'Khung giờ mở/đóng bán không hợp lệ.',
+        no_seats: 'Phòng chưa có ghế.',
+        no_active_seat: 'Phòng không có ghế nào đang hoạt động.',
+        invalid_row_mapping: 'Sơ đồ ghế của phòng không hợp lệ.',
+        seat_type_inactive: 'Có loại ghế đang ngừng hoạt động.',
+        price_missing: 'Thiếu bảng giá cho một số loại ghế.',
+        price_conflict: 'Có nhiều quy tắc giá trùng nhau.',
+        invalid_price_rule: 'Có quy tắc giá không hợp lệ.',
+        pricing_indeterminate: 'Không xác định được giá vé.',
+        showtime_not_publishable: 'Suất này không publish được.',
+        service_unavailable: 'Hệ thống đang lỗi tạm thời. Vui lòng thử lại sau.'
+    };
 
     var view = root.getAttribute('data-view');
     var timeZone = root.getAttribute('data-display-timezone') || 'UTC';
+    var csrfToken = root.getAttribute('data-csrf-token') || '';
+    var csrfHeader = root.getAttribute('data-csrf-header') || '';
     var formatter = null;
+    var partsFormatter = null;
     try {
         formatter = new Intl.DateTimeFormat('vi-VN', {
             timeZone: timeZone,
@@ -50,14 +80,28 @@
             second: '2-digit',
             hourCycle: 'h23'
         });
+        partsFormatter = new Intl.DateTimeFormat('en-US', {
+            timeZone: timeZone,
+            year: 'numeric',
+            month: '2-digit',
+            day: '2-digit',
+            hour: '2-digit',
+            minute: '2-digit',
+            second: '2-digit',
+            hourCycle: 'h23'
+        });
     } catch (error) {
-        // Múi giờ không hỗ trợ: hiển thị chuỗi UTC gốc, không đoán giờ địa phương.
+        // Múi giờ không hỗ trợ: hiển thị chuỗi UTC gốc, không đoán giờ địa phương, không cho nhập giờ.
         formatter = null;
+        partsFormatter = null;
     }
 
     var requestId = 0;
     var loading = false;
     var focusAfterLoad = false;
+    var busy = false;
+    /** Thông báo hiện sau lần tải thành công kế tiếp (load() xoá khung thông báo khi bắt đầu). */
+    var pendingNotice = null;
 
     // ==============================================================
     // Tiện ích hiển thị
@@ -145,15 +189,11 @@
         return badge;
     }
 
-    function setStatus(message) {
-        statusLine.textContent = message;
-    }
-
     function showMessage(kind, message, link) {
         clear(messageBox);
         var alert = document.createElement('div');
         alert.className = 'alert alert-' + kind + ' mb-0';
-        alert.setAttribute('role', kind === 'info' ? 'status' : 'alert');
+        alert.setAttribute('role', kind === 'info' || kind === 'success' ? 'status' : 'alert');
         alert.textContent = message;
         if (link) {
             alert.appendChild(document.createTextNode(' '));
@@ -164,6 +204,290 @@
             alert.appendChild(anchor);
         }
         messageBox.appendChild(alert);
+    }
+
+    // ==============================================================
+    // Giờ nhập theo múi giờ trang ↔ UTC
+    // ==============================================================
+
+    /** Các thành phần lịch của mốc `ms` tại múi giờ trang. */
+    function zonedParts(ms) {
+        var out = {};
+        partsFormatter.formatToParts(new Date(ms)).forEach(function (part) {
+            if (part.type !== 'literal') {
+                out[part.type] = Number(part.value);
+            }
+        });
+        return out;
+    }
+
+    function zonedOffset(ms) {
+        var p = zonedParts(ms);
+        return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) - ms;
+    }
+
+    function pad(value, length) {
+        var s = String(value);
+        while (s.length < length) {
+            s = '0' + s;
+        }
+        return s;
+    }
+
+    /**
+     * `YYYY-MM-DDTHH:MM[:SS]` (giờ trang) → chuỗi UTC RFC 3339, hoặc null nếu sai hoặc là giờ
+     * không tồn tại (khoảng nhảy giờ mùa hè). Giờ lặp lại lấy một trong hai mốc hợp lệ.
+     */
+    function localInputToUtc(value) {
+        var m = LOCAL_INPUT_PATTERN.exec(value);
+        if (!m || partsFormatter === null) {
+            return null;
+        }
+        var y = Number(m[1]);
+        var mo = Number(m[2]);
+        var d = Number(m[3]);
+        var h = Number(m[4]);
+        var mi = Number(m[5]);
+        var s = m[6] === undefined ? 0 : Number(m[6]);
+        var wall = Date.UTC(y, mo - 1, d, h, mi, s);
+        var guess = wall - zonedOffset(wall);
+        var utc = wall - zonedOffset(guess);
+        var p = zonedParts(utc);
+        if (p.year !== y || p.month !== mo || p.day !== d || p.hour !== h || p.minute !== mi || p.second !== s) {
+            return null;
+        }
+        return new Date(utc).toISOString();
+    }
+
+    /** Chuỗi UTC của API → giá trị `datetime-local` theo giờ trang (giây chỉ ghi khi khác 0). */
+    function utcToLocalInput(value) {
+        var date = typeof value === 'string' ? parseUtc(value) : null;
+        if (date === null || partsFormatter === null) {
+            return '';
+        }
+        var p = zonedParts(date.getTime());
+        return pad(p.year, 4) + '-' + pad(p.month, 2) + '-' + pad(p.day, 2)
+            + 'T' + pad(p.hour, 2) + ':' + pad(p.minute, 2)
+            + (p.second !== 0 ? ':' + pad(p.second, 2) : '');
+    }
+
+    // ==============================================================
+    // Gửi thao tác ghi
+    // ==============================================================
+
+    function postForm(url, fields) {
+        var body = new URLSearchParams();
+        Object.keys(fields).forEach(function (key) {
+            body.append(key, fields[key]);
+        });
+        var headers = {
+            Accept: 'application/json',
+            'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8'
+        };
+        headers[csrfHeader] = csrfToken;
+
+        return fetch(url, {
+            method: 'POST',
+            headers: headers,
+            body: body.toString(),
+            credentials: 'same-origin',
+            cache: 'no-store'
+        }).then(function (response) {
+            return response
+                .json()
+                .catch(function () {
+                    return null;
+                })
+                .then(function (payload) {
+                    return { status: response.status, payload: payload };
+                });
+        });
+    }
+
+    function errorCode(result) {
+        var payload = result.payload;
+        return payload && typeof payload.error === 'string' ? payload.error : '';
+    }
+
+    /**
+     * Báo lỗi của thao tác ghi. Trả 'auth' khi mất quyền/phiên, 'unknown' khi chưa rõ đã ghi chưa.
+     */
+    function reportActionFailure(result) {
+        var code = errorCode(result);
+        if (result.status === 401) {
+            showMessage('warning', 'Phiên đăng nhập đã hết hạn hoặc bạn chưa đăng nhập.', {
+                href: '/login',
+                label: 'Đăng nhập lại'
+            });
+            return 'auth';
+        }
+        if (result.status === 403 && code === 'invalid_csrf') {
+            showMessage('warning', 'Phiên làm việc đã thay đổi nên thao tác bị từ chối.', {
+                href: window.location.href,
+                label: 'Tải lại trang'
+            });
+            return 'auth';
+        }
+        if (result.status === 403) {
+            showMessage('danger', 'Tài khoản hiện tại không có quyền quản trị.');
+            return 'auth';
+        }
+        if (code === 'commit_outcome_unknown') {
+            showMessage('warning', 'Chưa rõ thao tác đã được ghi hay chưa. Đừng gửi lại; '
+                + 'tải lại trang để kiểm tra trạng thái hiện tại.', {
+                href: window.location.href,
+                label: 'Tải lại trang'
+            });
+            return 'unknown';
+        }
+        var known = Object.prototype.hasOwnProperty.call(ACTION_ERRORS, code) ? ACTION_ERRORS[code] : null;
+        showMessage('danger', known !== null ? known : 'Thao tác không thành công (mã ' + result.status + '). Vui lòng thử lại.');
+        return 'error';
+    }
+
+    function networkFailure() {
+        // Không biết request đã tới máy chủ hay chưa: xử lý như chưa rõ kết quả, không tự gửi lại.
+        showMessage('warning', 'Mất kết nối khi gửi. Chưa rõ thao tác đã được ghi hay chưa; '
+            + 'tải lại trang để kiểm tra trước khi thử lại.', {
+            href: window.location.href,
+            label: 'Tải lại trang'
+        });
+    }
+
+    /** Đọc 6 trường lịch từ form; lỗi nhập thì báo và trả null. */
+    function readScheduleFields(form) {
+        var labels = { starts_at: 'Bắt đầu', sales_open_at: 'Mở bán', sales_close_at: 'Đóng bán' };
+        var fields = {};
+        var names = Object.keys(labels);
+        for (var i = 0; i < names.length; i++) {
+            var input = form.elements.namedItem(names[i]);
+            var utc = input ? localInputToUtc(input.value) : null;
+            if (utc === null) {
+                showMessage('danger', 'Trường "' + labels[names[i]] + '" trống hoặc không phải giờ hợp lệ.');
+                if (input) {
+                    input.focus();
+                }
+                return null;
+            }
+            fields[names[i]] = utc;
+        }
+        var format = form.elements.namedItem('format').value;
+        var language = form.elements.namedItem('language').value;
+        var cleanup = form.elements.namedItem('cleanup_minutes').value;
+        if (format === '' || language === '') {
+            showMessage('danger', 'Định dạng và ngôn ngữ không được để trống.');
+            return null;
+        }
+        if (!NON_NEGATIVE_INTEGER.test(cleanup) || Number(cleanup) > 65535) {
+            showMessage('danger', 'Thời gian dọn phòng phải là số nguyên từ 0 đến 65535.');
+            form.elements.namedItem('cleanup_minutes').focus();
+            return null;
+        }
+        fields.format = format;
+        fields.language = language;
+        fields.cleanup_minutes = cleanup;
+        return fields;
+    }
+
+    function setControlsDisabled(controls, disabled) {
+        controls.forEach(function (control) {
+            control.disabled = disabled;
+        });
+    }
+
+    // ==============================================================
+    // Form tạo
+    // ==============================================================
+
+    if (view === 'create') {
+        var createForm = document.getElementById('admin-showtime-form');
+        if (!createForm) {
+            return;
+        }
+        var createApi = root.getAttribute('data-create-api') || '';
+        var createDetailPath = root.getAttribute('data-detail-path') || '';
+        var createControls = Array.prototype.slice.call(createForm.querySelectorAll('button, input, select'));
+
+        if (partsFormatter === null) {
+            setControlsDisabled(createControls, true);
+            showMessage('danger', 'Trình duyệt không hỗ trợ múi giờ ' + timeZone + ' nên không nhập giờ được.');
+            return;
+        }
+
+        /** Đã tạo, mất quyền hoặc chưa rõ kết quả: không gửi thêm, kể cả submit không qua nút. */
+        var createLocked = false;
+
+        createForm.addEventListener('submit', function (event) {
+            event.preventDefault();
+            if (busy || createLocked) {
+                return;
+            }
+            clear(messageBox);
+            var movieId = createForm.elements.namedItem('movie_id').value;
+            var roomId = createForm.elements.namedItem('room_id').value;
+            if (!CANONICAL_ID.test(movieId) || !CANONICAL_ID.test(roomId)) {
+                showMessage('danger', 'Hãy chọn phim và phòng.');
+                return;
+            }
+            var fields = readScheduleFields(createForm);
+            if (fields === null) {
+                return;
+            }
+            fields.movie_id = movieId;
+            fields.room_id = roomId;
+
+            busy = true;
+            root.setAttribute('aria-busy', 'true');
+            setControlsDisabled(createControls, true);
+            var keepLocked = false;
+
+            postForm(createApi, fields)
+                .then(function (result) {
+                    if (result.status === 201 && result.payload && result.payload.ok === true) {
+                        var id;
+                        try {
+                            id = idText(result.payload.showtime_id);
+                        } catch (error) {
+                            keepLocked = true;
+                            showMessage('success', 'Đã tạo suất nháp nhưng không mở được trang chi tiết.', {
+                                href: '/admin/showtimes',
+                                label: 'Xem danh sách'
+                            });
+                            return;
+                        }
+                        keepLocked = true;
+                        showMessage('success', 'Đã tạo suất nháp #' + id + '. Đang mở trang chi tiết…');
+                        window.location.assign(createDetailPath + '?showtime_id=' + encodeURIComponent(id));
+                        return;
+                    }
+                    keepLocked = reportActionFailure(result) !== 'error';
+                })
+                .catch(function () {
+                    keepLocked = true;
+                    networkFailure();
+                })
+                .then(function () {
+                    busy = false;
+                    root.removeAttribute('aria-busy');
+                    // Đã tạo, mất quyền hoặc chưa rõ kết quả: khoá form để không tạo trùng.
+                    createLocked = keepLocked;
+                    setControlsDisabled(createControls, keepLocked);
+                });
+        });
+        return;
+    }
+
+    var statusLine = document.getElementById('admin-showtimes-status');
+    var retryButton = document.getElementById('admin-showtimes-retry');
+    var results = document.getElementById('admin-showtimes-results');
+    var caption = document.getElementById('admin-showtimes-caption');
+
+    if (!statusLine || !retryButton || !results || !caption) {
+        return;
+    }
+
+    function setStatus(message) {
+        statusLine.textContent = message;
     }
 
     // ==============================================================
@@ -251,6 +575,9 @@
                 }
                 render(result.payload);
                 setStatus('Đã tải lúc ' + new Date().toLocaleTimeString('vi-VN') + '.');
+                if (pendingNotice !== null) {
+                    showMessage(pendingNotice.kind, pendingNotice.text);
+                }
                 if (focusAfterLoad && !results.hidden) {
                     caption.focus();
                 }
@@ -263,6 +590,7 @@
             })
             .then(function () {
                 if (myRequestId === requestId) {
+                    pendingNotice = null;
                     focusAfterLoad = false;
                     setLoading(false);
                 }
@@ -270,7 +598,7 @@
     }
 
     retryButton.addEventListener('click', function () {
-        if (loading) {
+        if (loading || busy) {
             return;
         }
         focusAfterLoad = true;
@@ -404,17 +732,34 @@
         }
     } else if (view === 'detail') {
         // ==============================================================
-        // Chi tiết
+        // Chi tiết + sửa / publish / hủy
         // ==============================================================
 
         var detailList = document.getElementById('admin-showtime-detail');
+        var actions = document.getElementById('admin-showtime-actions');
+        var editButton = document.getElementById('admin-showtime-edit');
+        var publishButton = document.getElementById('admin-showtime-publish');
+        var cancelButton = document.getElementById('admin-showtime-cancel');
+        var editForm = document.getElementById('admin-showtime-form');
+        var closeFormButton = document.getElementById('admin-showtime-form-close');
         var detailApi = root.getAttribute('data-detail-api') || '';
+        var updateApi = root.getAttribute('data-update-api') || '';
+        var publishApi = root.getAttribute('data-publish-api') || '';
+        var cancelApi = root.getAttribute('data-cancel-api') || '';
         // Giữ dạng chuỗi: id có thể vượt Number.MAX_SAFE_INTEGER.
         var showtimeId = root.getAttribute('data-showtime-id') || '';
+        /** Bản đã kiểm của lần tải gần nhất; null khi chưa có hoặc đã xoá. */
+        var current = null;
+        /** Đã mất quyền hoặc chưa rõ kết quả ghi: không cho thao tác tới khi tải lại trang. */
+        var actionsLocked = false;
 
-        if (!detailList) {
+        if (!detailList || !actions || !editButton || !publishButton || !cancelButton
+            || !editForm || !closeFormButton) {
             return;
         }
+
+        var actionControls = Array.prototype.slice.call(actions.querySelectorAll('button'))
+            .concat(Array.prototype.slice.call(editForm.querySelectorAll('button, input')));
 
         var addRow = function (fragment, label, content) {
             var dt = document.createElement('dt');
@@ -431,8 +776,42 @@
             fragment.appendChild(dd);
         };
 
+        var closeForm = function () {
+            editForm.hidden = true;
+            editButton.setAttribute('aria-expanded', 'false');
+        };
+
+        var openForm = function () {
+            var fields = {
+                starts_at: utcToLocalInput(current.starts_at),
+                sales_open_at: utcToLocalInput(current.sales_open_at),
+                sales_close_at: utcToLocalInput(current.sales_close_at),
+                format: current.format,
+                language: current.language,
+                cleanup_minutes: String(current.cleanup_minutes)
+            };
+            Object.keys(fields).forEach(function (name) {
+                editForm.elements.namedItem(name).value = fields[name];
+            });
+            editForm.hidden = false;
+            editButton.setAttribute('aria-expanded', 'true');
+            editForm.elements.namedItem('starts_at').focus();
+        };
+
+        var syncActions = function () {
+            var draft = current !== null && current.status === 'draft' && !actionsLocked;
+            actions.hidden = !draft;
+            // Token đồng thời thiếu thì không sửa được (API bắt buộc `expected_updated_at`).
+            editButton.hidden = !draft || current.updated_at === null || partsFormatter === null;
+            if (!draft || editButton.hidden) {
+                closeForm();
+            }
+        };
+
         clearRenderedData = function () {
             clear(detailList);
+            current = null;
+            syncActions();
         };
 
         apiUrl = function () {
@@ -470,8 +849,131 @@
 
             clear(detailList);
             detailList.appendChild(fragment);
+            // Chỉ giữ giá trị đã qua kiểm ở trên; token `updated_at` giữ nguyên chuỗi gốc.
+            current = {
+                status: s.status,
+                starts_at: s.starts_at,
+                sales_open_at: s.sales_open_at,
+                sales_close_at: s.sales_close_at,
+                format: s.format,
+                language: s.language,
+                cleanup_minutes: s.cleanup_minutes,
+                updated_at: s.updated_at
+            };
             results.hidden = false;
+            closeForm();
+            syncActions();
         };
+
+        /** Chạy một thao tác ghi; `onSuccess(payload)` trả thông báo hiện sau khi tải lại. */
+        var runAction = function (url, fields, onSuccess) {
+            if (busy || loading || actionsLocked) {
+                return;
+            }
+            busy = true;
+            root.setAttribute('aria-busy', 'true');
+            setControlsDisabled(actionControls, true);
+            clear(messageBox);
+
+            postForm(url, fields)
+                .then(function (result) {
+                    if (result.status === 200 && result.payload && result.payload.ok === true) {
+                        pendingNotice = { kind: 'success', text: onSuccess(result.payload) };
+                        return true;
+                    }
+                    if (errorCode(result) === 'stale_showtime') {
+                        pendingNotice = { kind: 'warning', text: ACTION_ERRORS.stale_showtime };
+                        return true;
+                    }
+                    var outcome = reportActionFailure(result);
+                    if (outcome !== 'error') {
+                        actionsLocked = true;
+                        if (outcome === 'auth') {
+                            // Mất quyền: dữ liệu đã hiện không còn được coi là hiện tại.
+                            hideResults();
+                            setStatus('Không còn quyền xem dữ liệu này.');
+                        } else {
+                            syncActions();
+                        }
+                    }
+                    return false;
+                })
+                .catch(function () {
+                    actionsLocked = true;
+                    syncActions();
+                    networkFailure();
+                    return false;
+                })
+                .then(function (reload) {
+                    busy = false;
+                    root.removeAttribute('aria-busy');
+                    setControlsDisabled(actionControls, false);
+                    if (reload) {
+                        focusAfterLoad = true;
+                        load();
+                    }
+                });
+        };
+
+        editButton.addEventListener('click', function () {
+            if (current === null || busy) {
+                return;
+            }
+            if (editForm.hidden) {
+                clear(messageBox);
+                openForm();
+            } else {
+                closeForm();
+            }
+        });
+
+        closeFormButton.addEventListener('click', function () {
+            closeForm();
+            editButton.focus();
+        });
+
+        editForm.addEventListener('submit', function (event) {
+            event.preventDefault();
+            if (current === null || busy) {
+                return;
+            }
+            clear(messageBox);
+            var fields = readScheduleFields(editForm);
+            if (fields === null) {
+                return;
+            }
+            fields.showtime_id = showtimeId;
+            fields.expected_updated_at = current.updated_at;
+            runAction(updateApi, fields, function (payload) {
+                return payload.outcome === 'unchanged' ? 'Không có thay đổi nào để lưu.' : 'Đã lưu lịch mới.';
+            });
+        });
+
+        publishButton.addEventListener('click', function () {
+            if (current === null || busy) {
+                return;
+            }
+            if (!window.confirm('Publish suất #' + showtimeId + '? Sau khi mở bán sẽ không sửa hoặc hủy được ở đây.')) {
+                return;
+            }
+            runAction(publishApi, { showtime_id: showtimeId }, function (payload) {
+                return payload.outcome === 'already_open'
+                    ? 'Suất đã được publish từ trước.'
+                    : 'Đã publish suất chiếu.';
+            });
+        });
+
+        cancelButton.addEventListener('click', function () {
+            if (current === null || busy) {
+                return;
+            }
+            if (!window.confirm('Hủy suất #' + showtimeId + '? Suất đã hủy không khôi phục được.')) {
+                return;
+            }
+            runAction(cancelApi, { showtime_id: showtimeId }, function () {
+                return 'Đã hủy suất chiếu.';
+            });
+        });
 
         if (!CANONICAL_ID.test(showtimeId)) {
             showFailure({ kind: 'bad-request' });

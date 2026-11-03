@@ -10,7 +10,7 @@ declare(strict_types=1);
  *   và ghi DOM bằng `textContent`/`createElement`.
  * - Chỉ nhúng hằng số và giá trị controller đã kiểm (`$page` canonical, timezone
  *   từ config), luôn escape theo ngữ cảnh attribute.
- * - Chỉ đọc: không có nút tạo/sửa/publish/hủy.
+ * - Trang danh sách không ghi gì; tạo mới ở `/admin/showtimes/create`, sửa/publish/hủy ở trang chi tiết.
  *
  * @var string $page
  * @var string $display_timezone
@@ -23,9 +23,12 @@ declare(strict_types=1);
     </ol>
 </nav>
 
-<h1 class="h3 mb-1">Suất chiếu</h1>
+<div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
+    <h1 class="h3 mb-1">Suất chiếu</h1>
+    <a href="/admin/showtimes/create" class="btn btn-primary btn-sm">Tạo suất chiếu</a>
+</div>
 <p class="text-muted small">
-    Chỉ xem. Thời gian hiển thị theo giờ <?= $this->escape($display_timezone) ?>; dữ liệu gốc lưu theo UTC.
+    Thời gian hiển thị theo giờ <?= $this->escape($display_timezone) ?>; dữ liệu gốc lưu theo UTC.
 </p>
 
 <div id="admin-showtimes"

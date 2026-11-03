@@ -39,6 +39,25 @@ final class Room extends Model
     }
 
     /**
+     * Phòng chọn được trong form tạo suất quản trị: phòng active thuộc rạp active,
+     * đúng điều kiện `ShowtimeCreator` chấp nhận. Chỉ đọc, không khóa.
+     *
+     * shortcut: không phân trang, cần nâng cấp khi số phòng lên vài trăm.
+     *
+     * @return list<array<string,mixed>>
+     */
+    public function listActiveForAdmin(): array
+    {
+        return $this->fetchAll(
+            'SELECT r.id, r.code, c.name AS cinema_name
+             FROM rooms r
+             JOIN cinemas c ON c.id = r.cinema_id
+             WHERE r.is_active = 1 AND c.is_active = 1
+             ORDER BY c.name ASC, r.code ASC, r.id ASC'
+        );
+    }
+
+    /**
      * Khóa dòng phòng (mutex lịch) và đọc lại nguồn cần validate.
      *
      * `FOR UPDATE` chỉ có tác dụng bên trong transaction đang mở. Trả về
