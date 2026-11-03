@@ -84,6 +84,15 @@ Trang chủ
   → lưu
 ```
 
+Quyết định nghiệp vụ đã duyệt cho MVP (Task 5.2, 03/11/2026):
+
+1. **"Xóa phim" = lưu trữ**: chuyển `status` sang `archived`, giữ bản ghi và mọi quan hệ (suất chiếu, vé). Không xóa cứng, không có luồng khôi phục trong MVP. `archived` chỉ được ghi qua luồng lưu trữ, không qua form sửa.
+2. **Chặn lưu trữ khi phim còn bất kỳ suất `draft` hoặc `open`.** Suất `cancelled`/`closed`/`completed` không chặn.
+3. **Title mới hoặc được sửa tối đa 200 ký tự** (bằng `showtimes.movie_title_snapshot`). Title cũ dài hơn 200 không bị tự cắt và vẫn giữ được khi sửa trường khác.
+4. **Slug tự sinh khi tạo** từ title, duy nhất (dựa vào unique key của DB), **không đổi khi sửa tên**. Cho sửa title/duration của phim đã có suất; snapshot và tồn kho ghế của các suất đã tạo **không** được cập nhật theo.
+
+Form MVP: title, original_title, overview, duration_minutes, release_date, age_rating, poster_path (đường dẫn `/…` hoặc URL http(s) có sẵn, không upload, không TMDB), status `draft`/`published`.
+
 ### 4.3. Quản lý suất chiếu (Admin) — phạm vi MVP đã duyệt (Task 5.4, 03/11/2026)
 
 Người dùng duyệt nghiệm thu "CRUD suất chiếu" ở mức MVP như sau:
