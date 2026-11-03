@@ -13,12 +13,18 @@ use App\Services\Auth\ServiceUnavailableException;
 use PDOException;
 
 /**
- * Bảo vệ API quản trị: load session → refresh → user → quyền admin → CSRF.
+ * Bảo vệ khu quản trị: load session → refresh → user → quyền admin → CSRF.
  * Không tạo guest session hoặc lookup lại session qua AuthService.
- * Mọi phản hồi chặn đều là JSON, không chứa chi tiết storage hay token.
+ * `authorize()` chỉ quyết định; `handle()` đổi quyết định thành JSON cho API,
+ * trang HTML tự đổi cùng mã lỗi sang phản hồi HTML. Không chứa chi tiết storage hay token.
  */
 final class RoleMiddleware
 {
+    public const UNAUTHENTICATED = 'unauthenticated';
+    public const FORBIDDEN = 'forbidden';
+    public const INVALID_CSRF = 'invalid_csrf';
+    public const SERVICE_UNAVAILABLE = 'service_unavailable';
+
     /** Method phải có CSRF token. GET/HEAD chỉ cần đăng nhập + quyền. */
     private const CSRF_REQUIRED_METHODS = ['POST', 'PUT', 'PATCH', 'DELETE'];
 
@@ -28,6 +34,26 @@ final class RoleMiddleware
 
     public function handle(Request $request): ?Response
     {
+        $code = $this->authorize($request);
+        if ($code === null) {
+            return null;
+        }
+
+        return match ($code) {
+            self::UNAUTHENTICATED => $this->jsonError(401, $code),
+            self::FORBIDDEN, self::INVALID_CSRF => $this->jsonError(403, $code),
+            // Mã lạ không được rơi thành cho qua: chặn như lỗi storage.
+            default => $this->jsonError(503, self::SERVICE_UNAVAILABLE),
+        };
+    }
+
+    /**
+     * Chạy đúng một lần chuỗi kiểm tra; null nghĩa là được đi tiếp.
+     *
+     * @return self::UNAUTHENTICATED|self::FORBIDDEN|self::INVALID_CSRF|self::SERVICE_UNAVAILABLE|null
+     */
+    public function authorize(Request $request): ?string
+    {
         try {
             // Session không còn hợp lệ sau refresh phải bị loại bỏ.
             $session = $this->context->loadSession($request);
@@ -36,14 +62,14 @@ final class RoleMiddleware
             }
 
             if ($session === null || $session['user_id'] === null) {
-                return $this->jsonError(401, 'unauthenticated');
+                return self::UNAUTHENTICATED;
             }
 
             // Giữ kiểm tra user tồn tại và trạng thái active của luồng auth.
             $userId = (int) $session['user_id'];
             $user = (new User($this->context->database()))->findById($userId);
             if ($user === null || ($user['status'] ?? '') !== 'active') {
-                return $this->jsonError(401, 'unauthenticated');
+                return self::UNAUTHENTICATED;
             }
 
             // Resolve mã admin, không phụ thuộc id hay cho phép role khác thay thế.
@@ -58,14 +84,14 @@ final class RoleMiddleware
                     (int) $session['id'],
                     is_string($token) ? $token : null
                 )) {
-                    return $this->jsonError(403, 'invalid_csrf');
+                    return self::INVALID_CSRF;
                 }
             }
         } catch (ForbiddenException) {
-            return $this->jsonError(403, 'forbidden');
+            return self::FORBIDDEN;
         } catch (PDOException | ServiceUnavailableException) {
-            // Bao cả storage session, refresh, user, role và CSRF bằng JSON 503.
-            return $this->jsonError(503, 'service_unavailable');
+            // Bao cả storage session, refresh, user, role và CSRF.
+            return self::SERVICE_UNAVAILABLE;
         }
 
         return null;

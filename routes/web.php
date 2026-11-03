@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Controllers\AdminShowtimeController;
+use App\Controllers\AdminShowtimePageController;
 use App\Controllers\AuthController;
 use App\Controllers\HealthController;
 use App\Controllers\HomeController;
@@ -63,6 +64,12 @@ $database = $context->database();
         new ShowtimeCanceller($database),
         new ShowtimeUpdater($database)
     );
+    // Múi giờ hiển thị lấy thẳng từ config, không phụ thuộc entrypoint đã gọi date_default_timezone_set().
+    $displayTimezone = (string) ((require dirname(__DIR__) . '/config/app.php')['timezone'] ?? 'UTC');
+    $adminShowtimePageControllerFactory = static fn(): AdminShowtimePageController => new AdminShowtimePageController(
+        $view,
+        $displayTimezone
+    );
 
     /**
      * Route Identity — giữ nguyên session chain cho các form public.
@@ -71,11 +78,21 @@ $database = $context->database();
      */
     $identityPaths = ['/login', '/register', '/logout'];
 
-    $router->before(static function (Request $request) use ($context, $identityPaths): ?Response {
+    $router->before(static function (Request $request) use (
+        $context,
+        $identityPaths,
+        $adminShowtimePageControllerFactory
+    ): ?Response {
         // Guard quản trị chạy đúng một lần và không rơi xuống chuỗi Identity.
         $path = $request->getPath();
         if ($path === '/api/admin' || str_starts_with($path, '/api/admin/')) {
             return (new RoleMiddleware($context))->handle($request);
+        }
+
+        // Trang quản trị: cùng chuỗi kiểm tra, phản hồi chặn là HTML. `/administrator`, `/admin-x` không khớp.
+        if ($path === '/admin' || str_starts_with($path, '/admin/')) {
+            $code = (new RoleMiddleware($context))->authorize($request);
+            return $code === null ? null : $adminShowtimePageControllerFactory()->guardFailure($code);
         }
 
         if (!in_array($request->getPath(), $identityPaths, true)) {
@@ -154,6 +171,16 @@ $database = $context->database();
     $router->get('/register', static fn(Request $request): Response => $authControllerFactory()->registerForm($request));
     $router->post('/register', static fn(Request $request): Response => $authControllerFactory()->registerSubmit($request));
     $router->post('/logout', static fn(Request $request): Response => $authControllerFactory()->logoutSubmit($request));
+
+    // Trang quản trị suất chiếu (chỉ đọc); guard `/admin` đã kiểm admin trước handler.
+    $router->get(
+        '/admin/showtimes',
+        static fn(Request $request): Response => $adminShowtimePageControllerFactory()->index($request)
+    );
+    $router->get(
+        '/admin/showtimes/detail',
+        static fn(Request $request): Response => $adminShowtimePageControllerFactory()->detail($request)
+    );
 
     // Danh sách quản trị; GET chỉ cần admin guard, không yêu cầu CSRF.
     $router->get(

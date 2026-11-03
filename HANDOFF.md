@@ -6,7 +6,54 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 
 ## Công việc hiện tại (snapshot)
 
-**Phiên gần nhất:** Phiên 43 — Admin Showtime Update V1 (`POST /api/admin/showtimes/update`) đã triển khai, targeted verification và final source review đạt; **chưa stage, chưa commit, chưa push**. Nền: branch `main`, HEAD `e5bec3e96819734706f920adcf4bdf8a0b76e20a`, index rỗng. Working batch 9 file (7 file patch + `HANDOFF.md` + `TASKS.md`); 6 untracked legacy giữ nguyên. Targeted: `ShowtimeUpdaterTest` 28 method / 46 execution / 831 assertion và `AdminShowtimeUpdateTest` 15 method / 40 execution / 1137 assertion, exit 0 (writer báo cáo). Full suite và race Update–Publish/Cancel **chưa** chạy. Task 5.4 tiếp tục 🟡. Chi tiết ở mục Phiên 43; Phiên 42 trở về trước là lịch sử tại thời điểm từng phiên.
+**Phiên gần nhất:** Phiên 44 — Admin Showtime UI V1 (trang chỉ đọc `GET /admin/showtimes` và `GET /admin/showtimes/detail`) đã triển khai trong working tree; **Phiên 45: lint 7/7, `AdminShowtimePageTest` 45/933 và regression Admin 208/4741 đều exit 0; chưa kiểm tra trình duyệt, chưa stage/commit/push**. Kế hoạch đóng 5.4 (Lát A–D): commit UI chỉ đọc → Model danh sách phim/phòng → UI tạo/sửa/publish/hủy → kiểm tra trình duyệt + đóng task. Nền: branch `main`, HEAD `aa6f4c2777dff92d146ad5653bbf350ae9059f26` (Update V1 của Phiên 43 đã commit local tại commit này, chưa push). Working batch 10 file; 6 untracked legacy giữ nguyên. Task 5.4 tiếp tục 🟡. Chi tiết ở mục Phiên 44; Phiên 43 trở về trước là lịch sử tại thời điểm từng phiên.
+
+---
+
+## Phiên 44 — Admin Showtime UI V1: danh sách + chi tiết (chưa runtime-verified, chưa commit)
+
+### Manifest working batch (10 file, chưa stage)
+
+- Sửa (tracked): `app/Middleware/RoleMiddleware.php` (tách `authorize()`), `routes/web.php` (guard `/admin`, factory, 2 route GET).
+- Thêm (untracked): `app/Controllers/AdminShowtimePageController.php`, `app/Views/admin/showtimes/index.php`, `app/Views/admin/showtimes/detail.php`, `app/Views/errors/403.php`, `public/assets/js/admin-showtimes.js`, `tests/Integration/Admin/AdminShowtimePageTest.php`.
+- Tài liệu: `HANDOFF.md`, `TASKS.md`.
+- 6 untracked legacy (`docs/plans/2026-10-18-wave1-seed.md`, `docs/plans/2026-10-19-wave4-payments-tickets-operations.md`, `docs/plans/2026-10-19-wave5-identity-auth-foundation.md`, `scripts/audit_auth_rate_limits_schema.php`, `scripts/create_phase2.php`, `scripts/repair_auth_rate_limits_schema.php`) không thuộc batch.
+
+### Hành vi đã triển khai
+
+- **Guard:** `RoleMiddleware::authorize()` chạy đúng chuỗi cũ (load session → refresh → user active → role `admin` → CSRF cho POST/PUT/PATCH/DELETE), trả mã `unauthenticated`/`forbidden`/`invalid_csrf`/`service_unavailable` hoặc null. `handle()` đổi mã sang JSON y như trước (401/403/403/503); mã lạ chặn bằng 503.
+- **Guard trang:** before-hook khớp đúng `/admin` và tiền tố `/admin/` (không khớp `/administrator`, `/admin-x`), gọi `authorize()` một lần. Chưa đăng nhập/phiên hỏng → `302 /login` (đích cố định); `forbidden`/`invalid_csrf` → `403` HTML; storage lỗi → `503` HTML (view `health/unavailable`). Mọi phản hồi guard và trang có `Cache-Control: no-store`; API JSON không đổi header.
+- **Khung trang:** `AdminShowtimePageController` không đọc DB, không kiểm quyền lại. `page` (mặc định 1) và `showtime_id` phải là số nguyên dương canonical; `page` ≤ 9007199254740991 (số nguyên an toàn của JS), `showtime_id` ≤ PHP_INT_MAX và giữ dạng chuỗi. Sai ⇒ 404 HTML. Múi giờ hiển thị lấy từ `config/app.php` (`Asia/Ho_Chi_Minh`).
+- **JS (`admin-showtimes.js`, vanilla, không jQuery):** gọi lại API list/detail có sẵn; chỉ phản hồi mới nhất được cập nhật DOM; dựng toàn bộ trước khi thay DOM; mọi dữ liệu qua `textContent`/`createElement`. Phân trang Trước/Sau theo `has_more`, không tự tạo tổng số. Trạng thái: đang tải (`aria-busy`), rỗng, lỗi + Thử lại, 401 (link `/login`), 403, 404 (detail), 400. Lỗi hoặc mất quyền thì ẩn và xoá dữ liệu cũ. Id từ API phải là số nguyên an toàn, nếu không thì từ chối cả phản hồi. Thời gian giữ chuỗi UTC gốc trong `<time datetime>`, hiển thị giờ Việt Nam; null hiện "—".
+- Chỉ đọc: chưa create/update/publish/cancel/delete, chưa dashboard; layout và nav chung không đổi.
+
+### Bằng chứng hiện có (chỉ source)
+
+- `git diff --check` exit 0; không có trailing whitespace trong file mới; JS không dùng `innerHTML`/`outerHTML`/`insertAdjacentHTML`/`.html(`/`document.write`/`eval`.
+- `AdminShowtimePageTest` có 16 test method, viết trước production code nhưng không có lượt red được ghi lại (lần chạy đầu đã xanh).
+
+### Bằng chứng runtime (Phiên 45, 03/11/2026, trên working tree chưa commit)
+
+- Stack verify `cbcancelapiverify20261030a`: app `dfcac205779f`, db `19ef1b38ac77` healthy, đã chạy sẵn (không start/recreate). Identity `cinema_booking_test` / `cinema_app@%` / `ac980b57-d44b-11f1-bed6-eea7761b6d84`. Bind mount khớp working tree (sha256 `routes/web.php` trùng host). Không chạy migrate/seed.
+- `php -l` 7/7 file PHP của batch: không lỗi, exit 0.
+- `AdminShowtimePageTest`: `OK (45 tests, 933 assertions)`, exit 0 (16 method; data provider).
+- Regression `tests/Integration/Admin` (8 class, chạy tuần tự một process): `OK (208 tests, 4741 assertions)`, exit 0, không skip/warning/deprecation. Các dòng `[admin.showtimes.*] … failure / commit outcome unknown` trong output là `error_log` của ca giả lập lỗi. `IS_USED_LOCK('cinema_booking_test:fixture-dml')` = NULL sau khi chạy.
+- Chưa kiểm tra trình duyệt; chưa full suite; chưa commit.
+
+### Cần kiểm chứng (cần cấp quyền riêng)
+
+1. Lint các file PHP của batch trong app container.
+2. Targeted `AdminShowtimePageTest`, rồi regression `tests/Integration/Admin` (trong đó `AdminRouteGuardTest` không được sửa). Kiểm protocol fixture/cleanup của từng class trước khi chọn lớp test chạy chung: `AdminRouteGuardTest` cũ không dùng advisory lock.
+3. Kiểm tra trình duyệt thủ công (loading/rỗng/lỗi/401/403/404, phân trang, fixture tiêu đề chứa markup, mobile ~375px, bàn phím). Môi trường chưa chốt: verify stack không publish cổng; stack dev cần tài khoản admin trong DB dev.
+
+### WARNING và giới hạn còn mở
+
+1. Đã có PHPUnit (Phiên 45); hành vi JS và giao diện chưa kiểm tra trên trình duyệt.
+2. Phân trang offset có thể trùng/sót dòng khi dữ liệu đổi giữa hai lần chuyển trang.
+3. Mỗi GET trang và API đều làm mới idle expiry của session (hành vi guard sẵn có); trang không ghi nghiệp vụ suất chiếu nhưng toàn luồng vẫn có thể ghi session.
+4. 404 cho đường dẫn con lạ dưới `/admin/` (đi qua not-found handler chung) không có `Cache-Control: no-store`.
+5. Phát hiện ngoài phạm vi, chưa sửa: `app/Core/View.php` bắt `Throwable` khi chưa `use Throwable`, nên output buffer không được đóng khi template ném lỗi.
+6. Các WARNING của Phiên 40–43 vẫn mở. Task 5.4 vẫn 🟡.
 
 ---
 
