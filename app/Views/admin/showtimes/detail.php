@@ -54,11 +54,14 @@ declare(strict_types=1);
         <h2 class="h5" id="admin-showtimes-caption" tabindex="-1">Thông tin suất chiếu</h2>
         <dl class="row" id="admin-showtime-detail"></dl>
 
-        <div id="admin-showtime-actions" class="d-flex flex-wrap gap-2 mb-3" hidden>
-            <button type="button" class="btn btn-outline-primary btn-sm" id="admin-showtime-edit"
-                    aria-controls="admin-showtime-form" aria-expanded="false">Sửa lịch</button>
-            <button type="button" class="btn btn-success btn-sm" id="admin-showtime-publish">Publish (mở bán)</button>
-            <button type="button" class="btn btn-outline-danger btn-sm" id="admin-showtime-cancel">Hủy suất</button>
+        <?php /* `hidden` nằm ở khung ngoài: `d-flex` có `!important` sẽ đè `[hidden]` nếu đặt chung. */ ?>
+        <div id="admin-showtime-actions" hidden>
+            <div class="d-flex flex-wrap gap-2 mb-3">
+                <button type="button" class="btn btn-outline-primary btn-sm" id="admin-showtime-edit"
+                        aria-controls="admin-showtime-form" aria-expanded="false">Sửa lịch</button>
+                <button type="button" class="btn btn-success btn-sm" id="admin-showtime-publish">Publish (mở bán)</button>
+                <button type="button" class="btn btn-outline-danger btn-sm" id="admin-showtime-cancel">Hủy suất</button>
+            </div>
         </div>
 
         <form id="admin-showtime-form" class="row g-3 border rounded p-3 mb-3" novalidate hidden>

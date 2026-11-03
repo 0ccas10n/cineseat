@@ -6,15 +6,17 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 
 ## Công việc hiện tại (snapshot)
 
-**Phiên gần nhất:** Phiên 45 — kế hoạch đóng Task 5.4 theo 4 lát. **Lát A** (UI chỉ đọc Phiên 44) đã verify và commit local `3782474` (chưa push). **Lát B + C** (danh mục phim/phòng cho form, UI tạo/sửa/publish/hủy) đã triển khai trong working tree, PHPUnit + jsdom xanh, **chưa kiểm tra trình duyệt, chưa stage/commit**. Còn **Lát D**: kiểm tra trình duyệt, đóng 5.4, commit. Nền: branch `main`, HEAD `3782474`. Working batch 9 file + 2 docs; 6 untracked legacy giữ nguyên. Task 5.4 tiếp tục 🟡. Phiên 44 trở về trước là lịch sử.
+**Phiên gần nhất:** Phiên 45 — kế hoạch đóng Task 5.4 theo 4 lát. **Lát A** (UI chỉ đọc Phiên 44) đã verify và commit local `3782474` (chưa push). **Lát B + C** (danh mục phim/phòng cho form, UI tạo/sửa/publish/hủy) commit local `84295a0`. **Lát D**: người dùng kiểm tra trình duyệt đạt sau một bản sửa (nút thao tác không ẩn được), bản sửa + tài liệu trong commit kế tiếp. **Task 5.4 ✅.** Chưa push. 6 untracked legacy giữ nguyên. Phiên 44 trở về trước là lịch sử.
+
+**Gợi ý phiên sau:** (1) dữ liệu dev cho kiểm tra giao diện (seed runner cố ý cấm DB `cinema_booking`, xem Lát D), (2) Task 4.3 giữ ghế → 4.4 đặt vé (bước 5–6 integration plan).
 
 ---
 
-## Phiên 45 — Đóng Task 5.4: Lát B + C (chưa commit)
+## Phiên 45 — Đóng Task 5.4 (Lát A–D)
 
 Kế hoạch đã duyệt: "Xóa" = Hủy (xóa mềm) qua API cancel có sẵn, hủy suất `open` ngoài MVP; form tạo dùng `<select>` render server; đóng ✅ khi lint + targeted + regression Admin + trình duyệt đạt (full suite ghi "chưa chạy", không chặn).
 
-### Manifest working batch (chưa stage)
+### Manifest Lát B + C (commit `84295a0`)
 
 - Sửa: `app/Controllers/AdminShowtimePageController.php`, `app/Models/Movie.php`, `app/Models/Room.php`, `routes/web.php`, `app/Views/admin/showtimes/index.php`, `app/Views/admin/showtimes/detail.php`, `public/assets/js/admin-showtimes.js`, `tests/Integration/Admin/AdminShowtimePageTest.php`.
 - Thêm: `app/Views/admin/showtimes/create.php`.
@@ -37,9 +39,17 @@ Kế hoạch đã duyệt: "Xóa" = Hủy (xóa mềm) qua API cancel có sẵn,
 
 - Smoke HTTP chỉ đọc trên stack dev (`cinema_booking_app`, `127.0.0.1:8080`, mount khớp working tree theo sha256 JS + `routes/web.php`), không cookie: `/admin/showtimes`, `/admin/showtimes/create`, `/admin/showtimes/detail?showtime_id=1` → `302 /login`; `/assets/js/admin-showtimes.js` → 200; `/administrator` → 404; `POST /api/admin/showtimes` → `401 unauthenticated`.
 
-### Chưa làm / giới hạn
+### Lát D — kiểm tra trình duyệt
 
-1. Chưa kiểm tra trình duyệt thật (Lát D). Người dùng chọn commit trước, tự kiểm tra sau. DB dev trống; seed runner từ chối vì container dev có `CINEMA_APP_ENV=development` (runner chỉ nhận `dev`/`test`). Checklist: đăng nhập admin → tạo suất (giờ VN) → chi tiết hiển thị đúng giờ → sửa lịch → mở 2 tab để thử stale → publish (cần ghế + bảng giá) → tạo suất khác rồi hủy → trùng phòng báo lỗi → tài khoản customer bị 403 → màn hình ~375px + điều hướng bàn phím.
+- Môi trường: DB dev `cinema_booking` trống, và seed runner **cố ý** cấm DB này (`SEED_FORBIDDEN_DATABASES_RUNNER`, chỉ chạy trên `cinema_booking_test`) — không phải chỉ lệch tên env. Theo lựa chọn của người dùng, dựng container tạm `cb-browsercheck-54` (image `cinema_booking_app:dev`, mạng `cbcancelapiverify20261030a_verify_net`, cổng `127.0.0.1:8090`, bind mount working tree) trên DB verify; không đụng container sẵn có, không nới guard. File env tạm xoá ngay sau khi chạy. Container đã gỡ sau kiểm tra.
+- Người dùng đăng ký `admin54@example.com` (user 716) qua `/register`; agent cấp admin bằng một `INSERT … WHERE NOT EXISTS` vào `user_roles` (1 dòng). Thêm `customer54@example.com` (user 717) để thử 403.
+- Người dùng xác nhận: tạo suất, hiển thị giờ VN, sửa lịch, stale 2 tab, trùng phòng, customer 403, mobile/bàn phím. Đối chiếu DB: #385 `open` (46 ghế inventory), #386 `open` (80 ghế), #657 `cancelled` (0 ghế). Log container không có lỗi PHP.
+- **Lỗi tìm thấy khi kiểm tra:** sau publish, nút Publish/Hủy vẫn hiện (server từ chối đúng: `already_open`, `showtime_not_cancellable`). Nguyên nhân: `#admin-showtime-actions` có `d-flex` (Bootstrap `display:flex !important`) đè `[hidden]`; jsdom không áp CSS nên harness không bắt. Sửa: `hidden` đặt ở khung ngoài, `d-flex` ở khung trong. Test mới `testHiddenTogglesDoNotCarryBootstrapDisplayUtilities` (quét thẻ có `hidden` ở trang list/detail): đỏ khi stash bản sửa, xanh khi có. Regression `tests/Integration/Admin` `OK (213 tests, 4879 assertions)`, jsdom `55/55`. Người dùng kiểm lại: #385 không còn nút; suất mới hủy xong thì nút biến mất.
+- Residue trong DB verify (không dọn): user 716/717 + session + role, showtime #385/#386 (`open`, có inventory), #657 (`cancelled`).
+
+### Giới hạn còn lại
+
+1. Test chống `d-*` + `hidden` chỉ quét markup tĩnh; phần tử JS bật/tắt `hidden` mà không có `hidden` ban đầu không được kiểm.
 2. Full suite chưa chạy (rủi ro Wave1). Race/fault injection Phiên 40–43 vẫn mở.
 3. Prefill form sửa bỏ phần microsecond của giờ gốc: lưu lại sẽ làm tròn xuống giây (không phải no-op).
 4. GET detail/create có thể ghi `user_sessions.payload` khi session chưa có token CSRF (giống form login).

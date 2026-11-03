@@ -397,6 +397,32 @@ final class AdminShowtimePageTest extends TestCase
         $this->assertStringNotContainsString(htmlspecialchars($fixture['title'], ENT_QUOTES, 'UTF-8'), $body);
     }
 
+    /**
+     * Bootstrap `d-*` đặt `display` kèm `!important`, đè lên `[hidden]`: phần tử JS ẩn/hiện bằng
+     * `hidden` mà mang class này sẽ luôn hiện (lỗi thật: nút Publish/Hủy còn hiện sau khi publish).
+     */
+    public function testHiddenTogglesDoNotCarryBootstrapDisplayUtilities(): void
+    {
+        $auth = $this->authenticatedFixture('admin');
+
+        foreach ([
+            self::LIST_PATH => [],
+            // Form tạo không có phần tử ẩn/hiện nên không nằm trong danh sách.
+            self::DETAIL_PATH => ['showtime_id' => '1'],
+        ] as $path => $query) {
+            $body = $this->dispatchResponse($this->pageGet($path, $query, $auth['secret']))->getBody();
+            preg_match_all('/<[a-z][^>]*\shidden(?:\s[^>]*)?>/i', $body, $tags);
+            $this->assertNotEmpty($tags[0], "{$path}: phải tìm thấy phần tử `hidden` để kiểm.");
+            foreach ($tags[0] as $tag) {
+                $this->assertDoesNotMatchRegularExpression(
+                    '/\bclass="[^"]*\bd-(?:[a-z]+-)?(?:none|inline|inline-block|block|grid|inline-grid|table|table-cell|table-row|flex|inline-flex)\b/',
+                    $tag,
+                    "{$path}: phần tử ẩn bằng `hidden` không được mang class display của Bootstrap."
+                );
+            }
+        }
+    }
+
     // ==============================================================
     // Form tạo suất
     // ==============================================================
