@@ -7,6 +7,8 @@ namespace App\Models;
 use App\Core\Model;
 use DateTimeImmutable;
 use DateTimeZone;
+use InvalidArgumentException;
+use PDO;
 
 /**
  * Movie — truy xuất danh sách phim (bảng `movies`).
@@ -110,6 +112,36 @@ final class Movie extends Model
              ORDER BY title ASC, id ASC',
             ['published']
         );
+    }
+
+    /**
+     * Một trang danh sách phim quản trị, mọi `status`, mới tạo trước (`id DESC`, PK nên tất định).
+     *
+     * Caller xin `per_page + 1` dòng để biết còn trang sau; không đếm tổng.
+     * Chỉ các cột API quản trị trả về; không đọc overview, ảnh, trailer, metadata.
+     *
+     * @return list<array<string,mixed>>
+     */
+    public function findAdminPage(int $limit, int $offset): array
+    {
+        if ($limit < 1 || $offset < 0) {
+            throw new InvalidArgumentException('Admin movie pagination is outside the supported range.');
+        }
+
+        $statement = $this->pdo()->prepare(
+            'SELECT id, slug, title, original_title, duration_minutes,
+                    release_date, age_rating, status, updated_at
+             FROM movies
+             ORDER BY id DESC
+             LIMIT :limit OFFSET :offset'
+        );
+        $statement->bindValue(':limit', $limit, PDO::PARAM_INT);
+        $statement->bindValue(':offset', $offset, PDO::PARAM_INT);
+        $statement->execute();
+
+        /** @var list<array<string,mixed>> $rows */
+        $rows = $statement->fetchAll();
+        return $rows;
     }
 
     /**

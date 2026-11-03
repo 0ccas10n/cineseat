@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Controllers\AdminMovieController;
 use App\Controllers\AdminShowtimeController;
 use App\Controllers\AdminShowtimePageController;
 use App\Controllers\AuthController;
@@ -66,6 +67,9 @@ $database = $context->database();
         new Showtime($database),
         new ShowtimeCanceller($database),
         new ShowtimeUpdater($database)
+    );
+    $adminMovieControllerFactory = static fn(): AdminMovieController => new AdminMovieController(
+        new Movie($database)
     );
     $holdControllerFactory = static fn(): HoldController => new HoldController(
         $context,
@@ -262,6 +266,12 @@ $database = $context->database();
     $router->post(
         '/api/admin/showtimes/cancel',
         static fn(Request $request): Response => $adminShowtimeControllerFactory()->cancel($request)
+    );
+
+    // Danh sách phim quản trị (mọi status); GET chỉ cần admin guard, không yêu cầu CSRF.
+    $router->get(
+        '/api/admin/movies',
+        static fn(Request $request): Response => $adminMovieControllerFactory()->index($request)
     );
 
     $router->setNotFoundHandler(
