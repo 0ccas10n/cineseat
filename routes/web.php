@@ -16,6 +16,7 @@ use App\Core\View;
 use App\Middleware\RoleMiddleware;
 use App\Models\HealthModel;
 use App\Models\Movie;
+use App\Models\Room;
 use App\Models\Showtime;
 use App\Models\ShowtimeSeat;
 use App\Services\ShowtimeCanceller;
@@ -68,7 +69,10 @@ $database = $context->database();
     $displayTimezone = (string) ((require dirname(__DIR__) . '/config/app.php')['timezone'] ?? 'UTC');
     $adminShowtimePageControllerFactory = static fn(): AdminShowtimePageController => new AdminShowtimePageController(
         $view,
-        $displayTimezone
+        $displayTimezone,
+        $context,
+        new Movie($database),
+        new Room($database)
     );
 
     /**
@@ -172,7 +176,7 @@ $database = $context->database();
     $router->post('/register', static fn(Request $request): Response => $authControllerFactory()->registerSubmit($request));
     $router->post('/logout', static fn(Request $request): Response => $authControllerFactory()->logoutSubmit($request));
 
-    // Trang quản trị suất chiếu (chỉ đọc); guard `/admin` đã kiểm admin trước handler.
+    // Trang quản trị suất chiếu; guard `/admin` đã kiểm admin trước handler. Mọi thao tác ghi đi qua API JSON.
     $router->get(
         '/admin/showtimes',
         static fn(Request $request): Response => $adminShowtimePageControllerFactory()->index($request)
@@ -180,6 +184,10 @@ $database = $context->database();
     $router->get(
         '/admin/showtimes/detail',
         static fn(Request $request): Response => $adminShowtimePageControllerFactory()->detail($request)
+    );
+    $router->get(
+        '/admin/showtimes/create',
+        static fn(Request $request): Response => $adminShowtimePageControllerFactory()->create($request)
     );
 
     // Danh sách quản trị; GET chỉ cần admin guard, không yêu cầu CSRF.

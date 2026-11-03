@@ -31,6 +31,7 @@ final class AdminShowtimePageTest extends TestCase
 
     private const LIST_PATH = '/admin/showtimes';
     private const DETAIL_PATH = '/admin/showtimes/detail';
+    private const CREATE_PATH = '/admin/showtimes/create';
     private const SCRIPT_TAG = '<script src="/assets/js/admin-showtimes.js" defer></script>';
     private const XSS_TITLE_PREFIX = '<img src=x onerror=alert(1)>';
 
@@ -186,6 +187,7 @@ final class AdminShowtimePageTest extends TestCase
         return [
             'list' => [self::LIST_PATH, []],
             'detail' => [self::DETAIL_PATH, ['showtime_id' => '1']],
+            'create' => [self::CREATE_PATH, []],
             'exact /admin' => ['/admin', []],
             'unknown child' => ['/admin/unknown', []],
         ];
@@ -311,6 +313,7 @@ final class AdminShowtimePageTest extends TestCase
             $body
         );
         $this->assertStringContainsString(self::SCRIPT_TAG, $body);
+        $this->assertStringContainsString('href="' . self::CREATE_PATH . '"', $body);
         // Khung không chứa dữ liệu nghiệp vụ, kể cả bản đã escape.
         $this->assertStringNotContainsString($fixture['title'], $body);
         $this->assertStringNotContainsString(htmlspecialchars($fixture['title'], ENT_QUOTES, 'UTF-8'), $body);
@@ -385,9 +388,74 @@ final class AdminShowtimePageTest extends TestCase
         $this->assertStringContainsString('data-showtime-id="' . $fixture['showtimeId'] . '"', $body);
         $this->assertStringContainsString('data-detail-api="/api/admin/showtimes/detail"', $body);
         $this->assertStringContainsString('data-list-path="/admin/showtimes"', $body);
+        $this->assertStringContainsString('data-update-api="/api/admin/showtimes/update"', $body);
+        $this->assertStringContainsString('data-publish-api="/api/admin/showtimes/publish"', $body);
+        $this->assertStringContainsString('data-cancel-api="/api/admin/showtimes/cancel"', $body);
+        $this->assertCsrfAttributes($body, $auth['sessionId']);
         $this->assertStringContainsString(self::SCRIPT_TAG, $body);
         $this->assertStringNotContainsString($fixture['title'], $body);
         $this->assertStringNotContainsString(htmlspecialchars($fixture['title'], ENT_QUOTES, 'UTF-8'), $body);
+    }
+
+    // ==============================================================
+    // Form tạo suất
+    // ==============================================================
+
+    public function testAdminSeesCreateFormWithBookableCatalogOnly(): void
+    {
+        $fixture = $this->makeShowtimeFixture();
+        $hidden = $this->makeUnbookableCatalogFixture();
+        $auth = $this->authenticatedFixture('admin');
+
+        $response = $this->dispatchResponse($this->pageGet(self::CREATE_PATH, [], $auth['secret']));
+
+        $this->assertHtml($response, 200);
+        $body = $response->getBody();
+        $this->assertStringContainsString('data-view="create"', $body);
+        $this->assertStringContainsString('data-create-api="/api/admin/showtimes"', $body);
+        $this->assertStringContainsString('data-detail-path="/admin/showtimes/detail"', $body);
+        $this->assertCsrfAttributes($body, $auth['sessionId']);
+        $this->assertStringContainsString(self::SCRIPT_TAG, $body);
+
+        // Phim published và phòng active (rạp active) có trong dropdown; tiêu đề chỉ xuất hiện đã escape.
+        $this->assertMatchesRegularExpression('/<option value="' . $fixture['movieId'] . '"[ >]/', $body);
+        $this->assertMatchesRegularExpression('/<option value="' . $fixture['roomId'] . '"[ >]/', $body);
+        $this->assertStringContainsString(htmlspecialchars($fixture['title'], ENT_QUOTES, 'UTF-8'), $body);
+        $this->assertStringNotContainsString('<img src=x', $body);
+
+        // Phim draft, phòng tắt, phòng của rạp tắt: Creator sẽ từ chối nên không được liệt kê.
+        $this->assertStringNotContainsString($hidden['draftMovieTitle'], $body);
+        foreach ($hidden['roomCodes'] as $code) {
+            $this->assertStringNotContainsString($code, $body);
+        }
+    }
+
+    public function testCreateFormCatalogFailureGivesSafeUnavailableHtml(): void
+    {
+        $auth = $this->authenticatedFixture('admin');
+        $fault = new AdminPageProbePdo($this->databaseDsn(), AdminPageProbePdo::FAIL_CATALOG);
+
+        $response = $this->withCoordinatorLock(
+            fn (): Response => $this->dispatchResponse(
+                $this->pageGet(self::CREATE_PATH, [], $auth['secret']),
+                new Database(null, $fault)
+            )
+        );
+
+        $this->assertHtml($response, 503);
+        $this->assertSame(1, $fault->catalogFailures, 'Fault PDO phải ném đúng tại truy vấn danh mục phim.');
+        $this->assertStringNotContainsString(AdminPageProbePdo::MESSAGE_MARKER, $response->getBody());
+        $this->assertStringNotContainsString(self::SCRIPT_TAG, $response->getBody());
+    }
+
+    public function testNonAdminCannotOpenCreateForm(): void
+    {
+        $auth = $this->authenticatedFixture('customer');
+
+        $response = $this->dispatchResponse($this->pageGet(self::CREATE_PATH, [], $auth['secret']));
+
+        $this->assertHtml($response, 403);
+        $this->assertStringNotContainsString('data-csrf-token', $response->getBody());
     }
 
     public function testDetailShellKeepsLargeCanonicalIdAsText(): void
@@ -565,7 +633,55 @@ final class AdminShowtimePageTest extends TestCase
         ]);
         $showtimeId = $this->trackId('showtimes');
 
-        return ['showtimeId' => $showtimeId, 'title' => $title];
+        return ['showtimeId' => $showtimeId, 'title' => $title, 'movieId' => $movieId, 'roomId' => $roomId];
+    }
+
+    /**
+     * Phim draft, phòng tắt trong rạp active, và phòng active trong rạp tắt — đều không tạo suất được.
+     *
+     * @return array{draftMovieTitle:string,roomCodes:list<string>}
+     */
+    private function makeUnbookableCatalogFixture(): array
+    {
+        $tag = bin2hex(random_bytes(6));
+        $pdo = $this->authPdo();
+
+        $draftTitle = 'admin-page-draft-movie ' . $tag;
+        $pdo->prepare(
+            'INSERT INTO movies (slug, title, duration_minutes, status) VALUES (?, ?, 100, "draft")'
+        )->execute(['admin-page-dm-' . $tag, $draftTitle]);
+        $this->trackId('movies');
+
+        $codes = [];
+        foreach ([[1, 0], [0, 1]] as $index => [$cinemaActive, $roomActive]) {
+            $pdo->prepare(
+                'INSERT INTO cinemas (code, name, address, timezone, is_active) VALUES (?, ?, ?, ?, ?)'
+            )->execute(['admin-page-hc' . $index . '-' . $tag, 'Hidden ' . $tag, 'addr', 'Asia/Ho_Chi_Minh', $cinemaActive]);
+            $cinemaId = $this->trackId('cinemas');
+
+            $code = 'admin-page-hr' . $index . '-' . $tag;
+            $pdo->prepare(
+                'INSERT INTO rooms (cinema_id, code, name, row_count, col_count, layout_version, is_active)
+                 VALUES (?, ?, ?, 1, 1, 1, ?)'
+            )->execute([$cinemaId, $code, 'Room ' . $code, $roomActive]);
+            $this->trackId('rooms');
+            $codes[] = $code;
+        }
+
+        return ['draftMovieTitle' => $draftTitle, 'roomCodes' => $codes];
+    }
+
+    /** Trang ghi phải mang token CSRF của chính session đang xem và tên header API chấp nhận. */
+    private function assertCsrfAttributes(string $body, int $sessionId): void
+    {
+        $context = new AppContext($this->appConfig, $this->database);
+        $token = $context->csrf->getOrCreateToken($sessionId);
+        $this->assertMatchesRegularExpression('/\A[0-9a-f]{32}\z/', $token);
+        $this->assertStringContainsString('data-csrf-token="' . $token . '"', $body);
+        $this->assertStringContainsString(
+            'data-csrf-header="' . htmlspecialchars($context->csrf->headerName(), ENT_QUOTES, 'UTF-8') . '"',
+            $body
+        );
     }
 
     /** @return array{userId:int,sessionId:int,secret:string} */
@@ -805,10 +921,12 @@ final class AdminPageProbePdo extends PDO
 {
     public const COUNT_ONLY = 'count_only';
     public const FAIL_LOAD_SESSION = 'fail_load_session';
+    public const FAIL_CATALOG = 'fail_catalog';
     public const MESSAGE_MARKER = 'admin-page simulated storage fault';
 
     public int $roleLookups = 0;
     public int $loadSessionFailures = 0;
+    public int $catalogFailures = 0;
 
     public function __construct(string $dsn, private readonly string $mode)
     {
@@ -832,6 +950,13 @@ final class AdminPageProbePdo extends PDO
             && str_contains($sql, 'from user_sessions')
         ) {
             $this->loadSessionFailures++;
+            throw new PDOException(self::MESSAGE_MARKER);
+        }
+        if ($this->mode === self::FAIL_CATALOG
+            && str_starts_with($sql, 'select')
+            && str_contains($sql, 'from movies')
+        ) {
+            $this->catalogFailures++;
             throw new PDOException(self::MESSAGE_MARKER);
         }
 

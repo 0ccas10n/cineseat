@@ -4,17 +4,23 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
+use App\Core\AppContext;
 use App\Core\Request;
 use App\Core\Response;
 use App\Core\View;
 use App\Middleware\RoleMiddleware;
+use App\Models\Movie;
+use App\Models\Room;
+use RuntimeException;
+use Throwable;
 
 /**
- * Trang quản trị suất chiếu (chỉ đọc): khung HTML cho danh sách và chi tiết.
+ * Trang quản trị suất chiếu: khung HTML cho danh sách, chi tiết và form tạo.
  *
- * Khung không đọc DB và không chứa dữ liệu nghiệp vụ: JS tải dữ liệu qua
- * `/api/admin/showtimes` và `/api/admin/showtimes/detail`. Quyền đã được guard
- * `/admin` kiểm trước handler; controller không kiểm lại.
+ * Khung không chứa dữ liệu suất chiếu: JS tải và ghi qua `/api/admin/showtimes*`.
+ * Chỉ form tạo đọc DB, và chỉ đọc danh mục phim/phòng chọn được. Quyền đã được
+ * guard `/admin` kiểm trước handler; controller không kiểm lại.
+ * Trang có thao tác ghi nhận token CSRF của session hiện tại để JS gửi qua header.
  * Mọi phản hồi (kể cả phản hồi guard) gửi `Cache-Control: no-store` để trang
  * quản trị không bị cache lại sau khi đăng xuất.
  */
@@ -26,7 +32,10 @@ final class AdminShowtimePageController
 
     public function __construct(
         private readonly View $view,
-        private readonly string $displayTimezone
+        private readonly string $displayTimezone,
+        private readonly AppContext $context,
+        private readonly Movie $movies,
+        private readonly Room $rooms
     ) {
     }
 
@@ -53,11 +62,37 @@ final class AdminShowtimePageController
             return $this->notFound();
         }
 
+        try {
+            $csrf = $this->csrfData();
+        } catch (Throwable $e) {
+            error_log('[admin.showtimes.page] csrf token unavailable: ' . $e->getMessage());
+            return $this->unavailable();
+        }
+
         return $this->html(200, 'main', 'admin/showtimes/detail', [
             'page_title' => 'Chi tiết suất chiếu',
             'showtime_id' => $showtimeId,
             'display_timezone' => $this->displayTimezone,
-        ]);
+        ] + $csrf);
+    }
+
+    public function create(Request $request): Response
+    {
+        try {
+            $movies = $this->movies->listPublishedForAdmin();
+            $rooms = $this->rooms->listActiveForAdmin();
+            $csrf = $this->csrfData();
+        } catch (Throwable $e) {
+            error_log('[admin.showtimes.page] create form unavailable: ' . $e->getMessage());
+            return $this->unavailable();
+        }
+
+        return $this->html(200, 'main', 'admin/showtimes/create', [
+            'page_title' => 'Tạo suất chiếu',
+            'movies' => $movies,
+            'rooms' => $rooms,
+            'display_timezone' => $this->displayTimezone,
+        ] + $csrf);
     }
 
     /** Đổi mã lỗi của RoleMiddleware::authorize() sang phản hồi HTML; mã lạ chặn như 503. */
@@ -69,10 +104,27 @@ final class AdminShowtimePageController
             RoleMiddleware::FORBIDDEN, RoleMiddleware::INVALID_CSRF => $this->html(403, 'main', 'errors/403', [
                 'page_title' => '403 — Không có quyền truy cập',
             ]),
-            default => $this->html(503, '', 'health/unavailable', [
-                'page_title' => '503 — Service Unavailable',
-            ]),
+            default => $this->unavailable(),
         };
+    }
+
+    /**
+     * Token CSRF của session guard vừa xác thực.
+     *
+     * @return array{csrf_token:string,csrf_header:string}
+     */
+    private function csrfData(): array
+    {
+        $session = $this->context->currentSessionRow();
+        if ($session === null) {
+            // Guard `/admin` luôn để lại session hợp lệ; thiếu nghĩa là route bị gọi ngoài guard.
+            throw new RuntimeException('Không có session hiện tại để cấp CSRF token.');
+        }
+
+        return [
+            'csrf_token' => $this->context->csrf->getOrCreateToken((int) $session['id']),
+            'csrf_header' => $this->context->csrf->headerName(),
+        ];
     }
 
     /** Chuỗi số nguyên dương canonical không vượt $max, hoặc null. */
@@ -92,6 +144,11 @@ final class AdminShowtimePageController
     private function notFound(): Response
     {
         return $this->html(404, '', 'errors/404', ['page_title' => '404 — Không tìm thấy trang']);
+    }
+
+    private function unavailable(): Response
+    {
+        return $this->html(503, '', 'health/unavailable', ['page_title' => '503 — Service Unavailable']);
     }
 
     /** @param array<string,mixed> $data */

@@ -6,7 +6,44 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 
 ## Công việc hiện tại (snapshot)
 
-**Phiên gần nhất:** Phiên 44 — Admin Showtime UI V1 (trang chỉ đọc `GET /admin/showtimes` và `GET /admin/showtimes/detail`) đã triển khai trong working tree; **Phiên 45: lint 7/7, `AdminShowtimePageTest` 45/933 và regression Admin 208/4741 đều exit 0; chưa kiểm tra trình duyệt, chưa stage/commit/push**. Kế hoạch đóng 5.4 (Lát A–D): commit UI chỉ đọc → Model danh sách phim/phòng → UI tạo/sửa/publish/hủy → kiểm tra trình duyệt + đóng task. Nền: branch `main`, HEAD `aa6f4c2777dff92d146ad5653bbf350ae9059f26` (Update V1 của Phiên 43 đã commit local tại commit này, chưa push). Working batch 10 file; 6 untracked legacy giữ nguyên. Task 5.4 tiếp tục 🟡. Chi tiết ở mục Phiên 44; Phiên 43 trở về trước là lịch sử tại thời điểm từng phiên.
+**Phiên gần nhất:** Phiên 45 — kế hoạch đóng Task 5.4 theo 4 lát. **Lát A** (UI chỉ đọc Phiên 44) đã verify và commit local `3782474` (chưa push). **Lát B + C** (danh mục phim/phòng cho form, UI tạo/sửa/publish/hủy) đã triển khai trong working tree, PHPUnit + jsdom xanh, **chưa kiểm tra trình duyệt, chưa stage/commit**. Còn **Lát D**: kiểm tra trình duyệt, đóng 5.4, commit. Nền: branch `main`, HEAD `3782474`. Working batch 9 file + 2 docs; 6 untracked legacy giữ nguyên. Task 5.4 tiếp tục 🟡. Phiên 44 trở về trước là lịch sử.
+
+---
+
+## Phiên 45 — Đóng Task 5.4: Lát B + C (chưa commit)
+
+Kế hoạch đã duyệt: "Xóa" = Hủy (xóa mềm) qua API cancel có sẵn, hủy suất `open` ngoài MVP; form tạo dùng `<select>` render server; đóng ✅ khi lint + targeted + regression Admin + trình duyệt đạt (full suite ghi "chưa chạy", không chặn).
+
+### Manifest working batch (chưa stage)
+
+- Sửa: `app/Controllers/AdminShowtimePageController.php`, `app/Models/Movie.php`, `app/Models/Room.php`, `routes/web.php`, `app/Views/admin/showtimes/index.php`, `app/Views/admin/showtimes/detail.php`, `public/assets/js/admin-showtimes.js`, `tests/Integration/Admin/AdminShowtimePageTest.php`.
+- Thêm: `app/Views/admin/showtimes/create.php`.
+- Tài liệu: `HANDOFF.md`, `TASKS.md`.
+- Ngoài repo (gitignored, không commit): `storage/logs/jsdom/render-admin-views.php`, `storage/logs/jsdom/admin-showtimes.harness.mjs`, `storage/logs/jsdom/out/`.
+- Không đổi: `AdminShowtimeController`, service, schema/migration, `RoleMiddleware`.
+
+### Hành vi
+
+- `Movie::listPublishedForAdmin()` (chỉ `published`) và `Room::listActiveForAdmin()` (phòng active trong rạp active), khớp điều kiện `ShowtimeCreator`. shortcut: không phân trang.
+- `GET /admin/showtimes/create`: form tạo; lỗi DB/CSRF → 503 HTML, không lộ chi tiết. Trang detail/create nhận `data-csrf-token` (token của session guard, `CsrfService::getOrCreateToken()`) và `data-csrf-header="X-CSRF-Token"`. Danh sách có nút "Tạo suất chiếu".
+- JS: POST form-urlencoded + header CSRF. Giờ nhập theo `data-display-timezone` đổi sang UTC trước khi gửi; giờ không tồn tại (nhảy DST) bị chặn ở client. Tạo 201 → chuyển trang chi tiết. Detail chỉ hiện Sửa/Publish/Hủy khi `draft`; sửa gửi `expected_updated_at` nguyên văn; `stale_showtime` → tải lại + cảnh báo; publish/hủy có `confirm()`. Một thao tác ghi mỗi lần; `commit_outcome_unknown`/mất mạng/401/403 → khoá thao tác, không tự gửi lại; 401/403 ẩn dữ liệu cũ.
+
+### Bằng chứng (verify stack `cbcancelapiverify20261030a`, UUID `ac980b57-…`, không migrate/seed)
+
+- Red trước khi code: `AdminShowtimePageTest` `Tests: 49, Assertions: 1005, Failures: 4`, exit 1 (thiếu route create + attribute CSRF/API). Hai ca guard của `/admin/showtimes/create` xanh từ đầu vì guard chạy trước khớp route.
+- Green: lint 8/8 file PHP; `AdminShowtimePageTest` `OK (49 tests, 1043 assertions)`; regression `tests/Integration/Admin` `OK (212 tests, 4851 assertions)` (Lát A: 208/4741); `tests/Unit` `OK (386 tests, 885 assertions)`; đều exit 0, không skip/warning. Lock fixture NULL sau chạy.
+- jsdom (Node 24.20, HTML render từ view PHP thật): `55/55 checks pass`, exit 0. Lượt đầu 52/53: bắt được lỗi thật (sau `commit_outcome_unknown` form tạo vẫn nhận submit không qua nút) → thêm cờ `createLocked`.
+- JS không dùng `innerHTML`/`outerHTML`/`insertAdjacentHTML`/`document.write`/`eval`. `git diff --check` exit 0.
+
+- Smoke HTTP chỉ đọc trên stack dev (`cinema_booking_app`, `127.0.0.1:8080`, mount khớp working tree theo sha256 JS + `routes/web.php`), không cookie: `/admin/showtimes`, `/admin/showtimes/create`, `/admin/showtimes/detail?showtime_id=1` → `302 /login`; `/assets/js/admin-showtimes.js` → 200; `/administrator` → 404; `POST /api/admin/showtimes` → `401 unauthenticated`.
+
+### Chưa làm / giới hạn
+
+1. Chưa kiểm tra trình duyệt thật (Lát D). Người dùng chọn commit trước, tự kiểm tra sau. DB dev trống; seed runner từ chối vì container dev có `CINEMA_APP_ENV=development` (runner chỉ nhận `dev`/`test`). Checklist: đăng nhập admin → tạo suất (giờ VN) → chi tiết hiển thị đúng giờ → sửa lịch → mở 2 tab để thử stale → publish (cần ghế + bảng giá) → tạo suất khác rồi hủy → trùng phòng báo lỗi → tài khoản customer bị 403 → màn hình ~375px + điều hướng bàn phím.
+2. Full suite chưa chạy (rủi ro Wave1). Race/fault injection Phiên 40–43 vẫn mở.
+3. Prefill form sửa bỏ phần microsecond của giờ gốc: lưu lại sẽ làm tròn xuống giây (không phải no-op).
+4. GET detail/create có thể ghi `user_sessions.payload` khi session chưa có token CSRF (giống form login).
+5. Hủy suất `open` ngoài MVP; dropdown không phân trang.
 
 ---
 
