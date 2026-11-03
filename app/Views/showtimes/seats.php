@@ -12,7 +12,9 @@ declare(strict_types=1);
  * - Mọi giá trị từ DB đều escape theo đúng ngữ cảnh: text ra body, attribute
  *   vào trong `class`/`aria-label`/`data-*`.
  * - KHÔNG link tới xác nhận/đặt vé: các route đó chưa tồn tại.
- * - Chọn ghế CHỈ Ở TRÌNH DUYỆT (local); trang nói rõ chưa giữ ghế.
+ * - Chọn ghế ở trình duyệt là trạng thái cục bộ; chỉ sau khi bấm "Giữ ghế" và API
+ *   `/api/holds` trả thành công thì trang mới báo đang giữ (seat-map.js).
+ * - Phần tử ẩn/hiện bằng `hidden` không mang class `d-*` (Bootstrap `!important` đè `[hidden]`).
  *
  * Khoảng trống giữ các ghế: mỗi ghế được đặt `grid-column: <col_index>` nên
  * cột thiếu (hành lang) để lỗ hổng đúng chỗ, KHÔNG dồn ghế sát nhau.
@@ -46,10 +48,10 @@ declare(strict_types=1);
     <?php endif; ?>
 </p>
 
-<div class="alert alert-warning" role="note">
-    Trang này mới cho <strong>chọn ghế trên máy của bạn</strong> —
-    ghế <strong>chưa được giữ chỗ</strong>. Ai khác có thể chọn cùng lúc.
-    Bước giữ ghế chưa có.
+<div class="alert alert-info" role="note">
+    Chọn ghế rồi bấm <strong>Giữ ghế</strong>. Ghế chỉ thuộc về bạn sau khi trang báo
+    <strong>đang giữ</strong>; mỗi lần giữ tối đa 8 ghế trong 5 phút, đổi ghế không kéo dài thời gian.
+    Chưa có bước đặt vé/thanh toán.
 </div>
 
 <div class="d-flex flex-wrap align-items-center gap-3 mb-3">
@@ -70,7 +72,19 @@ declare(strict_types=1);
         Chưa có dữ liệu ghế cho suất này
     </div>
 <?php else : ?>
-    <ul class="list-unstyled mb-4" id="seat-selection"></ul>
+    <ul class="list-unstyled mb-3" id="seat-selection"></ul>
+
+    <section id="hold-panel" class="border rounded p-3 mb-4" aria-labelledby="hold-heading"
+             data-showtime-id="<?= $this->escape($showtime['id']) ?>"
+             data-hold-api="/api/holds">
+        <h2 class="h6" id="hold-heading">Giữ ghế</h2>
+        <p class="mb-2" id="hold-state">Bạn chưa giữ ghế nào.</p>
+        <p class="mb-2 fw-semibold" id="hold-countdown" hidden></p>
+        <div class="d-flex flex-wrap gap-2">
+            <button type="button" class="btn btn-primary btn-sm" id="hold-submit">Giữ ghế đã chọn</button>
+            <button type="button" class="btn btn-outline-danger btn-sm" id="hold-release" hidden>Bỏ giữ</button>
+        </div>
+    </section>
 
     <div class="seat-map">
         <?php foreach ($seat_groups as $group) : ?>
@@ -117,8 +131,8 @@ declare(strict_types=1);
     <p class="text-muted small">
         Chọn bằng chuột hoặc phím <kbd>Tab</kbd> rồi <kbd>Enter</kbd>/<kbd>Space</kbd>;
         dùng các phím mũi tên để chuyển ghế. Ghế ghi
-        <em>Trống</em> mới chọn được — các trạng thái khác kể cả đã quá hạn đều
-        không chọn được.
+        <em>Trống</em> mới chọn được; ghế <em>bạn đang giữ</em> có thể bỏ chọn để đổi tập
+        rồi bấm giữ lại.
     </p>
 <?php endif; ?>
 

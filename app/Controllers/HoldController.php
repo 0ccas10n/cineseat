@@ -55,13 +55,21 @@ final class HoldController
                 $sessionId = (int) $this->context->createGuestSession($request)['id'];
             }
             if ($sessionId === null) {
-                return $this->json(200, ['ok' => true, 'csrf_token' => null, 'hold' => null, 'server_now' => $this->rfc3339($this->holds->serverNow())]);
+                return $this->json(200, [
+                    'ok' => true,
+                    'csrf_token' => null,
+                    'csrf_header' => $this->context->csrf->headerName(),
+                    'hold' => null,
+                    'server_now' => $this->rfc3339($this->holds->serverNow()),
+                ]);
             }
 
             $hold = $this->holds->current($sessionId, $showtimeId);
             return $this->json(200, [
                 'ok' => true,
                 'csrf_token' => $this->context->csrf->getOrCreateToken($sessionId),
+                // Tên header do server cấu hình, để JS không tự đoán.
+                'csrf_header' => $this->context->csrf->headerName(),
                 'hold' => $hold === null ? null : $this->holdJson($hold),
                 'server_now' => $this->rfc3339($hold['serverNow'] ?? $this->holds->serverNow()),
             ]);

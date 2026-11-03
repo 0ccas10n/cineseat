@@ -17,10 +17,9 @@ use Throwable;
 /**
  * ShowtimeController — sơ đồ ghế của một suất (Task 4.3 phần consumer).
  *
- * Phạm vi: CHỈ ĐỌC + chọn ghế cục bộ ở trình duyệt. KHÔNG giữ ghế thật:
- * không session/cookie, không POST, không `hold_id`, không countdown, không
- * booking. Tiêu chí bước 4 của `integration-plan.md` về `ShowtimePublisher` /
- * tạo inventory CHƯA đóng.
+ * Phạm vi: CHỈ ĐỌC, công khai: không session/cookie, không POST, không `hold_id`.
+ * Giữ ghế thật đi qua `/api/holds` (HoldController); trang chỉ có khung
+ * `#hold-panel` để `seat-map.js` gọi API đó. Chưa có booking.
  *
  * Hai route exact-match (không sửa Router):
  * - `GET /showtimes/seats?showtime_id=N`      → HTML khung trang + sơ đồ

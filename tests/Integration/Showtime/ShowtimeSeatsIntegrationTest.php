@@ -108,6 +108,31 @@ final class ShowtimeSeatsIntegrationTest extends TestCase
         $this->assertStringNotContainsString('grid-column: 2;', $body);
     }
 
+    /** Khung giữ ghế cho seat-map.js; trang vẫn công khai, không phát cookie. */
+    public function testSeatsPageRendersHoldPanel(): void
+    {
+        $showtimeId = $this->createBookableShowtime();
+        $this->createSeat($showtimeId, 'A1', 'A', 1, 'Standard', 75000, 'available');
+
+        $response = $this->dispatch('GET', '/showtimes/seats', ['showtime_id' => (string) $showtimeId]);
+
+        $body = $response->getBody();
+        $this->assertStringContainsString('id="hold-panel"', $body);
+        $this->assertStringContainsString('data-hold-api="/api/holds"', $body);
+        $this->assertStringContainsString('data-showtime-id="' . $showtimeId . '"', $body);
+        $this->assertMatchesRegularExpression('/<button[^>]*id="hold-submit"[^>]*>/', $body);
+        $this->assertMatchesRegularExpression('/<button[^>]*id="hold-release"[^>]*hidden>/', $body);
+        $this->assertMatchesRegularExpression('/<p[^>]*id="hold-countdown"[^>]*hidden>/', $body);
+        $this->assertStringNotContainsString('Bước giữ ghế chưa có', $body);
+        $this->assertArrayNotHasKey('Set-Cookie', $response->getHeaders());
+        // Phần tử ẩn/hiện bằng `hidden` không được mang class display của Bootstrap (đè `[hidden]`).
+        preg_match_all('/<[a-z][^>]*\shidden(?:\s[^>]*)?>/i', $body, $tags);
+        $this->assertNotEmpty($tags[0]);
+        foreach ($tags[0] as $tag) {
+            $this->assertDoesNotMatchRegularExpression('/\bclass="[^"]*\bd-(?:[a-z]+-)?(?:block|inline|flex|grid|table)/', $tag);
+        }
+    }
+
     public function testSeatsPageShowsEmptyStateWhenShowtimeHasNoInventory(): void
     {
         $showtimeId = $this->createBookableShowtime();
