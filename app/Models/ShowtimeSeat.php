@@ -34,7 +34,7 @@ final class ShowtimeSeat extends Model
         return $this->fetchAll(
             'SELECT seat_id, seat_code_snapshot, row_label_snapshot,
                     col_index_snapshot, seat_type_snapshot, price_vnd, status,
-                    row_index_snapshot
+                    row_index_snapshot, expires_at
              FROM showtime_seats
              WHERE showtime_id = ?
              ORDER BY row_label_snapshot ASC, col_index_snapshot ASC, seat_id ASC',

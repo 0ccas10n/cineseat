@@ -268,19 +268,46 @@ final class ShowtimeSeatsIntegrationTest extends TestCase
         );
     }
 
-    public function testSeatsApiDoesNotTreatExpiredHoldAsSelectable(): void
+    /**
+     * Hợp đồng đổi ở Task 7 (HoldService): ghế held/pending_payment đã quá hạn hiển thị
+     * "Trống" theo hiệu lực, dù chưa có request ghi nào thu hồi; GET không được ghi DB.
+     * Trước Task 7 ca này khóa ghế vì chưa có cơ chế thu hồi.
+     */
+    public function testExpiredHeldSeatShowsAvailableWithoutMutation(): void
     {
         $showtimeId = $this->createBookableShowtime();
-        // held nhưng `expires_at` đã qua: batch này KHÔNG làm expiry ⇒ vẫn khoá.
         $this->createSeat($showtimeId, 'E1', 'A', 1, 'Standard', 75000, 'held', expiresAt: '2000-01-01 00:00:00.000000');
+        $this->createSeat($showtimeId, 'E2', 'A', 2, 'Standard', 75000, 'pending_payment', expiresAt: '2000-01-01 00:00:00.000000');
+        $this->createSeat($showtimeId, 'E3', 'A', 3, 'Standard', 75000, 'held');
+        $before = $this->seatStatuses($showtimeId);
 
         $payload = json_decode(
             $this->dispatch('GET', '/api/showtime-seats', ['showtime_id' => (string) $showtimeId])->getBody(),
             true
         );
+        $byCode = array_column($payload['seats'], null, 'code');
 
-        $this->assertFalse($payload['seats'][0]['selectable']);
-        $this->assertSame('held', $payload['seats'][0]['status']);
+        foreach (['E1', 'E2'] as $code) {
+            $this->assertSame('available', $byCode[$code]['status'], $code);
+            $this->assertSame('Trống', $byCode[$code]['status_label'], $code);
+            $this->assertTrue($byCode[$code]['selectable'], $code);
+        }
+        $this->assertSame('held', $byCode['E3']['status'], 'Hold còn hạn vẫn khóa.');
+        $this->assertFalse($byCode['E3']['selectable']);
+        $this->assertArrayNotHasKey('expires_at', $byCode['E1'], 'Không lộ hạn giữ của người khác.');
+        $this->assertSame($before, $this->seatStatuses($showtimeId), 'GET không ghi DB.');
+
+        // Trang HTML dùng cùng quy tắc.
+        $html = $this->dispatch('GET', '/showtimes/seats', ['showtime_id' => (string) $showtimeId])->getBody();
+        $this->assertMatchesRegularExpression('/data-status="available"[^>]*aria-label="[^"]*ghế E1/u', $html);
+    }
+
+    /** @return array<int,string> seat_id => status trong DB */
+    private function seatStatuses(int $showtimeId): array
+    {
+        $statement = $this->pdo->prepare('SELECT seat_id, status FROM showtime_seats WHERE showtime_id = ? ORDER BY seat_id');
+        $statement->execute([$showtimeId]);
+        return array_column($statement->fetchAll(\PDO::FETCH_ASSOC), 'status', 'seat_id');
     }
 
     // ==============================================================

@@ -68,6 +68,7 @@ final class ShowtimeControllerTest extends TestCase
         // Cột đúng tên schema thật: có `hold_id`/`booking_id` để chứng minh
         // KHÔNG rò ra JSON. `row_index_snapshot` là cột nullable (migration
         // 2026_10_23_006) — thiếu hẳn cột này thì SELECT của Model nổ.
+        // `expires_at` (đợt 2) Model đọc từ Task 7 HoldService để tính trạng thái hiệu lực.
         $this->pdo->exec(
             'CREATE TABLE showtime_seats (
                 showtime_id INTEGER,
@@ -80,7 +81,8 @@ final class ShowtimeControllerTest extends TestCase
                 status TEXT,
                 hold_id INTEGER,
                 booking_id INTEGER,
-                row_index_snapshot INTEGER
+                row_index_snapshot INTEGER,
+                expires_at TEXT
             )'
         );
 
