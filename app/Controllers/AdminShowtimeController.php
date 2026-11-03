@@ -14,6 +14,8 @@ use App\Services\PublishException;
 use App\Services\ShowtimeCanceller;
 use App\Services\ShowtimeCreator;
 use App\Services\ShowtimePublisher;
+use App\Services\ShowtimeUpdater;
+use App\Services\UpdateShowtimeException;
 use DateTimeImmutable;
 use DateTimeZone;
 use InvalidArgumentException;
@@ -22,7 +24,7 @@ use RuntimeException;
 use Throwable;
 
 /**
- * Chuyển request quản trị thành lời gọi tạo/publish/cancel suất; nghiệp vụ nằm ở service.
+ * Chuyển request quản trị thành lời gọi tạo/sửa/publish/cancel suất; nghiệp vụ nằm ở service.
  */
 final class AdminShowtimeController
 {
@@ -32,11 +34,23 @@ final class AdminShowtimeController
         . '(?<offset>Z|[+-][0-9]{2}:[0-9]{2})\z/D';
     private const RFC3339_BASE_FORMAT = 'Y-m-d\TH:i:s';
 
+    /** Token đồng thời đúng dạng `updated_at` mà detail trả về: UTC, đủ 6 chữ số microsecond. */
+    private const UPDATED_AT_TOKEN_PATTERN = '/\A(?<date>[0-9]{4}-[0-9]{2}-[0-9]{2})'
+        . 'T(?<time>[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{6})Z\z/D';
+
+    /** Update thay toàn bộ sáu trường lịch; gửi kèm trường bất biến là lỗi request, không bỏ qua câm. */
+    private const UPDATE_IMMUTABLE_FIELDS = [
+        'id', 'movie_id', 'room_id', 'status', 'movie_title_snapshot',
+        'duration_minutes_snapshot', 'layout_version', 'created_at', 'updated_at',
+        'ends_at', 'occupied_until',
+    ];
+
     public function __construct(
         private readonly ShowtimeCreator $creator,
         private readonly ShowtimePublisher $publisher,
         private readonly Showtime $showtimes,
-        private readonly ShowtimeCanceller $canceller
+        private readonly ShowtimeCanceller $canceller,
+        private readonly ShowtimeUpdater $updater
     ) {
     }
 
@@ -184,6 +198,87 @@ final class AdminShowtimeController
             'showtime_id' => $result['showtimeId'],
             'status' => 'cancelled',
         ]);
+    }
+
+    public function update(Request $request): Response
+    {
+        $showtimeId = null;
+        try {
+            foreach (self::UPDATE_IMMUTABLE_FIELDS as $field) {
+                if (array_key_exists($field, $request->getPostParams())) {
+                    throw new InvalidArgumentException("{$field} không sửa được qua API này.");
+                }
+            }
+            $showtimeId = $this->positiveInteger($request, 'showtime_id');
+            $result = $this->updater->updateDraft(
+                $showtimeId,
+                $this->updatedAtToken($request, 'expected_updated_at'),
+                $this->dateTime($request, 'starts_at'),
+                $this->dateTime($request, 'sales_open_at'),
+                $this->dateTime($request, 'sales_close_at'),
+                $this->string($request, 'format'),
+                $this->string($request, 'language'),
+                $this->integer($request, 'cleanup_minutes')
+            );
+            $updatedAt = $this->utcDateTime($result['updatedAt']);
+        } catch (InvalidArgumentException) {
+            return $this->jsonError(422, 'invalid_request');
+        } catch (UpdateShowtimeException $e) {
+            return $this->updaterError($e, $showtimeId);
+        } catch (PDOException $e) {
+            error_log('[admin.showtimes.update] persistence failure: ' . $e->getMessage());
+            return $this->jsonError(503, 'service_unavailable');
+        } catch (Throwable $e) {
+            error_log('[admin.showtimes.update] unexpected failure: ' . $e->getMessage());
+            return $this->jsonError(503, 'service_unavailable');
+        }
+
+        return $this->json(200, [
+            'ok' => true,
+            'outcome' => $result['outcome'],
+            'showtime_id' => $result['showtimeId'],
+            'status' => 'draft',
+            'updated_at' => $updatedAt,
+        ]);
+    }
+
+    private function updaterError(UpdateShowtimeException $e, ?int $showtimeId): Response
+    {
+        return match ($e->reason()) {
+            UpdateShowtimeException::INVALID_INPUT,
+            UpdateShowtimeException::INVALID_TIME_WINDOW,
+            UpdateShowtimeException::STARTS_IN_PAST,
+            UpdateShowtimeException::MOVIE_NOT_FOUND,
+            UpdateShowtimeException::MOVIE_NOT_PUBLISHED,
+            UpdateShowtimeException::ROOM_INACTIVE,
+            UpdateShowtimeException::CINEMA_INACTIVE => $this->jsonError(422, 'invalid_showtime'),
+            UpdateShowtimeException::NOT_FOUND => $this->jsonError(404, 'showtime_not_found'),
+            UpdateShowtimeException::NOT_EDITABLE => $this->jsonError(409, 'showtime_not_editable'),
+            UpdateShowtimeException::STALE => $this->jsonError(409, 'stale_showtime'),
+            UpdateShowtimeException::ROOM_CHANGED => $this->jsonError(409, 'room_changed'),
+            UpdateShowtimeException::ROOM_BUSY => $this->jsonError(409, 'room_busy'),
+            UpdateShowtimeException::INCONSISTENT_STATE => $this->jsonError(409, 'inconsistent_showtime_state'),
+            UpdateShowtimeException::COMMIT_OUTCOME_UNKNOWN => $this->updateCommitOutcomeUnknown($e, $showtimeId),
+            default => $this->updaterUnavailable($e),
+        };
+    }
+
+    private function updateCommitOutcomeUnknown(UpdateShowtimeException $e, ?int $showtimeId): Response
+    {
+        error_log('[admin.showtimes.update] commit outcome unknown: ' . $e->getMessage());
+        $payload = ['ok' => false, 'error' => 'commit_outcome_unknown'];
+        if ($showtimeId !== null) {
+            $payload['showtime_id'] = $showtimeId;
+        }
+
+        return $this->json(503, $payload);
+    }
+
+    /** CALLER_TRANSACTION, TRANSACTION_BEGIN_FAILED, TRANSACTION_CLOSE_FAILED, ROLLBACK_FAILED và lý do lạ. */
+    private function updaterUnavailable(UpdateShowtimeException $e): Response
+    {
+        error_log('[admin.showtimes.update] updater unavailable: ' . $e->getMessage());
+        return $this->jsonError(503, 'service_unavailable');
     }
 
     private function creatorError(CreateShowtimeException $e): Response
@@ -475,6 +570,28 @@ final class AdminShowtimeController
             throw new InvalidArgumentException("{$field} must be an RFC 3339 timestamp with an offset.");
         }
         return $dateTime;
+    }
+
+    /** Trả token dạng DATETIME(6) `Y-m-d H:i:s.uuuuuu` cho service. */
+    private function updatedAtToken(Request $request, string $field): string
+    {
+        $value = $this->string($request, $field);
+        $parts = [];
+        if (preg_match(self::UPDATED_AT_TOKEN_PATTERN, $value, $parts) !== 1) {
+            throw new InvalidArgumentException("{$field} must be the updated_at value returned by detail.");
+        }
+
+        $token = $parts['date'] . ' ' . $parts['time'];
+        $parsed = DateTimeImmutable::createFromFormat('!Y-m-d H:i:s.u', $token, new DateTimeZone('UTC'));
+        $errors = DateTimeImmutable::getLastErrors();
+        if (
+            $parsed === false
+            || ($errors !== false && ($errors['warning_count'] > 0 || $errors['error_count'] > 0))
+            || $parsed->format('Y-m-d H:i:s.u') !== $token
+        ) {
+            throw new InvalidArgumentException("{$field} must be the updated_at value returned by detail.");
+        }
+        return $token;
     }
 
     private function jsonError(int $status, string $error): Response

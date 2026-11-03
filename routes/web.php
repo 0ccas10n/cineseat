@@ -20,6 +20,7 @@ use App\Models\ShowtimeSeat;
 use App\Services\ShowtimeCanceller;
 use App\Services\ShowtimeCreator;
 use App\Services\ShowtimePublisher;
+use App\Services\ShowtimeUpdater;
 
 /**
  * routes/web.php — khai báo route cho web.
@@ -59,7 +60,8 @@ $database = $context->database();
         new ShowtimeCreator($database),
         new ShowtimePublisher($database),
         new Showtime($database),
-        new ShowtimeCanceller($database)
+        new ShowtimeCanceller($database),
+        new ShowtimeUpdater($database)
     );
 
     /**
@@ -175,6 +177,12 @@ $database = $context->database();
     $router->post(
         '/api/admin/showtimes/publish',
         static fn(Request $request): Response => $adminShowtimeControllerFactory()->publish($request)
+    );
+
+    // Sửa lịch suất draft; dùng cùng admin/CSRF guard, Updater tự quản lý transaction.
+    $router->post(
+        '/api/admin/showtimes/update',
+        static fn(Request $request): Response => $adminShowtimeControllerFactory()->update($request)
     );
 
     // Hủy suất; dùng cùng admin/CSRF guard như publish.

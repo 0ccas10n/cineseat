@@ -6,7 +6,65 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 
 ## Công việc hiện tại (snapshot)
 
-**Phiên gần nhất:** Phiên 42 — Wave2 seed test safety đã **commit local** tại `f408578f897787d339e16e8118a3e753da0bbc3e` (`test(seed): make Wave2 fixture cleanup ownership-safe`) trên branch `main`, parent `2850f14008f584a1b09c469b87d1d77471762b19`; **chưa push**. Commit gồm đúng 1 file `tests/Integration/Seed/Wave2SeedTest.php` (+513/−114). Runtime verification diễn ra **trước** commit: Case A `13 tests / 496 assertions`, Case B `13 tests / 405 assertions`, đều exit 0; **không** chạy lại sau commit; full suite **chưa** chạy và chưa được nghiệm thu an toàn (còn rủi ro Wave1 migrate subprocess). Task 5.4 tiếp tục 🟡; 6 untracked legacy được giữ nguyên. Chi tiết ở mục Phiên 42; Phiên 41 trở về trước là lịch sử tại thời điểm từng phiên.
+**Phiên gần nhất:** Phiên 43 — Admin Showtime Update V1 (`POST /api/admin/showtimes/update`) đã triển khai, targeted verification và final source review đạt; **chưa stage, chưa commit, chưa push**. Nền: branch `main`, HEAD `e5bec3e96819734706f920adcf4bdf8a0b76e20a`, index rỗng. Working batch 9 file (7 file patch + `HANDOFF.md` + `TASKS.md`); 6 untracked legacy giữ nguyên. Targeted: `ShowtimeUpdaterTest` 28 method / 46 execution / 831 assertion và `AdminShowtimeUpdateTest` 15 method / 40 execution / 1137 assertion, exit 0 (writer báo cáo). Full suite và race Update–Publish/Cancel **chưa** chạy. Task 5.4 tiếp tục 🟡. Chi tiết ở mục Phiên 43; Phiên 42 trở về trước là lịch sử tại thời điểm từng phiên.
+
+---
+
+## Phiên 43 — Admin Showtime Update V1 (chưa stage/commit/push)
+
+### Manifest working batch (9 file, chưa stage)
+
+- Sửa (tracked): `app/Controllers/AdminShowtimeController.php` (`update()` + mapping lỗi), `app/Models/Showtime.php` (`countHolds`, `countBookings`, conditional `updateDraftSchedule`), `routes/web.php` (inject `ShowtimeUpdater`, route POST update).
+- Thêm (untracked): `app/Services/ShowtimeUpdater.php`, `app/Services/UpdateShowtimeException.php`, `tests/Integration/Showtime/ShowtimeUpdaterTest.php`, `tests/Integration/Admin/AdminShowtimeUpdateTest.php`.
+- Tài liệu: `HANDOFF.md`, `TASKS.md`.
+- 6 untracked legacy (`docs/plans/2026-10-18-wave1-seed.md`, `docs/plans/2026-10-19-wave4-payments-tickets-operations.md`, `docs/plans/2026-10-19-wave5-identity-auth-foundation.md`, `scripts/audit_auth_rate_limits_schema.php`, `scripts/create_phase2.php`, `scripts/repair_auth_rate_limits_schema.php`) không thuộc batch, không stage, không sửa.
+
+### Contract
+
+- `POST /api/admin/showtimes/update`, cùng admin guard + CSRF như publish/cancel.
+- Chỉ suất `draft` mới sửa được; trạng thái khác `409 showtime_not_editable`. Draft đã có inventory/hold/booking `409 inconsistent_showtime_state`.
+- Đúng 6 trường đầu vào được ghi: `starts_at`, `sales_open_at`, `sales_close_at`, `format`, `language`, `cleanup_minutes`. `ends_at` và `occupied_until` tính lại từ `duration_minutes_snapshot` đã chụp lúc tạo.
+- Không đổi `movie_id`, `room_id`, `status`, các cột snapshot hay inventory.
+- `expected_updated_at` là token đúng dạng `updated_at` mà detail trả (DATETIME(6), UTC, 6 chữ số microsecond); so với `updated_at` **sau khi** đã khóa row. Lệch ⇒ `409 stale_showtime`.
+- Transaction khóa theo thứ tự `room → showtime`; phòng đổi giữa chừng ⇒ `409 room_changed`; trùng lịch phòng ⇒ `409 room_busy`.
+- No-op (giá trị sau chuẩn hoá UTC trùng hiện trạng) trả `outcome: unchanged`, không ghi, giữ nguyên token.
+- Ghi bằng conditional UPDATE `WHERE id AND room_id AND status = 'draft' AND updated_at = token`, token mới `GREATEST(UTC_TIMESTAMP(6), updated_at + 1µs)`; UPDATE ảnh hưởng 0 dòng không bị coi là no-op (`INCONSISTENT_STATE`).
+- `COMMIT_OUTCOME_UNKNOWN` ⇒ `503 {error: commit_outcome_unknown, showtime_id}`, không retry; lỗi transaction/storage khác ⇒ `503 service_unavailable`. Request parse lỗi ở controller ⇒ `422 invalid_request`; service từ chối dữ liệu (`INVALID_INPUT`, `INVALID_TIME_WINDOW`, `STARTS_IN_PAST`, movie/room/cinema không hợp lệ) ⇒ `422 invalid_showtime`; không tồn tại ⇒ `404 showtime_not_found`.
+
+### Bằng chứng kiểm chứng
+
+Mức bằng chứng ghi rõ theo từng dòng; lượt đồng bộ tài liệu này **không** chạy lại runtime.
+
+- **Writer báo cáo:** `php -l` 7/7 file patch không lỗi, chạy trong app container. Không có lint artifact hay bản ghi exit code độc lập.
+- **Writer báo cáo:** PHPUnit 10.5.66, `--do-not-cache-result --stop-on-failure --stop-on-error --display-skipped`, hai class chạy tuần tự, đều exit 0:
+  - `ShowtimeUpdaterTest`: 28 method, 46 execution (data provider), 831 assertion.
+  - `AdminShowtimeUpdateTest`: 15 method, 40 execution, 1137 assertion.
+  - Tổng 43 method, 86 execution, 1968 assertion. Không có skip/risky/warning/deprecation/incomplete theo log.
+- **Snapshot toàn row** (`mysqldump` single-transaction, mọi base table, so chính xác theo từng bảng và toàn file): 30 bảng MATCH trước/sau từng class, và MATCH giữa đầu batch và cuối batch. Helper so sánh được thử đột biến (sửa/xóa/đảo row ⇒ MISMATCH; dump thiếu footer/thiếu danh sách bảng ⇒ lỗi).
+- **Fingerprint schema một phần** (cột, index, tên/loại constraint) khớp trước/sau. Không phải full schema audit.
+- Trigger 0, residue 0/17 kiểm tra (tiền tố `updtest-`/`admin-upd-`/`admin-update-…@example.com` và theo FK), `IS_USED_LOCK` NULL trước/sau mỗi class.
+- **Codex xác nhận trực tiếp:** summary PHPUnit OK, runtime hash 7 file patch khớp, comparison summary và bằng chứng snapshot.
+- **Final source review (Codex):** `NO_BLOCKER_IN_FINAL_SOURCE_REVIEW`, không finding cụ thể. Reviewer không chạy lại runtime; lint và exit code PHPUnit vẫn là writer báo cáo, không phải reviewer xác minh.
+
+### Môi trường tại thời điểm verify (không phải trạng thái kiểm lại trong lượt docs)
+
+- Project `cbcancelapiverify20261030a` (`compose.verify.yaml`), DB `cinema_booking_test`, `cinema_app@%`, MySQL `8.4.11`, `@@server_uuid = ac980b57-d44b-11f1-bed6-eea7761b6d84`; migration 6/6, checksum khớp file.
+- Hai container được `docker start` theo full ID (không recreate) trước verify; cuối batch runtime được báo để **running**, db **healthy**. Không khẳng định trạng thái hiện tại.
+- Stack Case B `cbwave2caseb20261103a` được quan sát ở trạng thái exited trong preflight; không thao tác.
+
+### Artifact
+
+- `C:\Users\KhangNguyen\AppData\Local\AdminUpdateVerify-20261103`: snapshot và log PHPUnit **có dữ liệu nhạy cảm**, ACL riêng (tắt kế thừa; chỉ user hiện tại, SYSTEM, Administrators). **Chưa xóa**; chờ người dùng quyết định. ACL không chống được Administrators hay người có quyền Docker.
+
+### WARNING và giới hạn còn mở
+
+1. Full suite và race Update–Publish/Cancel chưa chạy.
+2. Các nhánh cleanup lỗi của hai test class chưa được fault-inject (guard nhả lock khi cleanup lỗi chỉ được kiểm bằng source review).
+3. Coverage cho token NULL / DATETIME giá trị cực đại chưa đầy đủ.
+4. Snapshot không gồm bộ đếm AUTO_INCREMENT.
+5. Fingerprint schema không chứa định nghĩa FK/CHECK.
+6. Giới hạn quan sát: `cinema_app` không có quyền `PROCESS` (không thấy `INNODB_TRX`, chỉ thấy session cùng account); exclusivity dựa vào xác nhận vận hành; named lock chỉ phối hợp runner cùng protocol và tự nhả khi session đóng.
+7. Các WARNING của Phiên 40–42 chưa xử lý vẫn mở. Task 5.4 vẫn 🟡.
 
 ---
 
