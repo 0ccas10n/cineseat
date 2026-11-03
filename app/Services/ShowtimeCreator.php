@@ -145,8 +145,8 @@ final class ShowtimeCreator
             }
 
             // (e) Đọc cinema bằng truy vấn rõ ràng, KHÔNG JOIN và KHÔNG
-            //     `FOR UPDATE`: không khóa thêm bảng ngoài phòng là giữ thứ tự
-            //     khóa của protocol chỉ gồm phòng, tránh mở đường deadlock với
+            //     `FOR UPDATE`: ngoài phòng chỉ khóa chia sẻ dòng phim ở (f), giữ
+            //     thứ tự room → movie như Publisher, tránh mở đường deadlock với
             //     writer đi theo thứ tự khác. Rạp KHÔNG đổi giữa lúc ta đọc và
             //     lúc commit — đây là giới hạn đã biết, xem docblock cuối file.
             $cinema = $this->readCinema((int) $room['cinema_id']);
@@ -162,9 +162,10 @@ final class ShowtimeCreator
 
             // (f) ĐỌC PHIM MỘT LẦN, dùng chính dữ liệu đó cho MỌI quyết định:
             //     kiểm tra published, kiểm tra duration, chụp title, chụp
-            //     duration. Không đọc lần hai để "chắc chắn mới nhất" — vẫn là
-            //     cùng một read view, và việc đọc lại chỉ tạo cảm giác an toàn giả.
-            $movie = $this->movies->findById($movieId);
+            //     duration. Khóa `FOR SHARE` (sau phòng, thứ tự room → movie)
+            //     giữ tới commit: archive/sửa phim cần `FOR UPDATE` nên không
+            //     thể đổi status giữa lúc kiểm `published` và lúc INSERT suất.
+            $movie = $this->movies->lockForShowtimeSnapshot($movieId);
             $this->assertMoviePublished($movie, $movieId);
 
             $durationMinutes = (int) $movie['duration_minutes'];

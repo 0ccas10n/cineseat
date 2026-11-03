@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Controllers\AdminMovieController;
+use App\Controllers\AdminMoviePageController;
 use App\Controllers\AdminShowtimeController;
 use App\Controllers\AdminShowtimePageController;
 use App\Controllers\AuthController;
@@ -21,6 +22,7 @@ use App\Models\Movie;
 use App\Models\Room;
 use App\Models\Showtime;
 use App\Models\ShowtimeSeat;
+use App\Services\AdminMovieService;
 use App\Services\HoldService;
 use App\Services\ShowtimeCanceller;
 use App\Services\ShowtimeCreator;
@@ -69,7 +71,12 @@ $database = $context->database();
         new ShowtimeUpdater($database)
     );
     $adminMovieControllerFactory = static fn(): AdminMovieController => new AdminMovieController(
-        new Movie($database)
+        new Movie($database),
+        new AdminMovieService($database)
+    );
+    $adminMoviePageControllerFactory = static fn(): AdminMoviePageController => new AdminMoviePageController(
+        $view,
+        $context
     );
     $holdControllerFactory = static fn(): HoldController => new HoldController(
         $context,
@@ -94,6 +101,7 @@ $database = $context->database();
 
     $router->before(static function (Request $request) use (
         $context,
+        $view,
         $identityPaths,
         $adminShowtimePageControllerFactory,
         $holdControllerFactory
@@ -107,7 +115,12 @@ $database = $context->database();
         // Trang quản trị: cùng chuỗi kiểm tra, phản hồi chặn là HTML. `/administrator`, `/admin-x` không khớp.
         if ($path === '/admin' || str_starts_with($path, '/admin/')) {
             $code = (new RoleMiddleware($context))->authorize($request);
-            return $code === null ? null : $adminShowtimePageControllerFactory()->guardFailure($code);
+            if ($code === null) {
+                // Chỉ trang admin đã qua guard mới hiện menu quản trị trong layout.
+                $view->assign('admin_nav', true);
+                return null;
+            }
+            return $adminShowtimePageControllerFactory()->guardFailure($code);
         }
 
         // API giữ ghế: load → refresh session; POST cần session (401) + CSRF (403) và chỉ
@@ -272,6 +285,32 @@ $database = $context->database();
     $router->get(
         '/api/admin/movies',
         static fn(Request $request): Response => $adminMovieControllerFactory()->index($request)
+    );
+
+    // Chi tiết phim quản trị (mọi status); GET chỉ cần admin guard.
+    $router->get(
+        '/api/admin/movies/detail',
+        static fn(Request $request): Response => $adminMovieControllerFactory()->detail($request)
+    );
+
+    // Tạo / sửa / lưu trữ phim; guard `/api/admin/` đã xác thực admin + CSRF, service sở hữu transaction.
+    $router->post(
+        '/api/admin/movies',
+        static fn(Request $request): Response => $adminMovieControllerFactory()->create($request)
+    );
+    $router->post(
+        '/api/admin/movies/update',
+        static fn(Request $request): Response => $adminMovieControllerFactory()->update($request)
+    );
+    $router->post(
+        '/api/admin/movies/archive',
+        static fn(Request $request): Response => $adminMovieControllerFactory()->archive($request)
+    );
+
+    // Trang quản trị phim; mọi dữ liệu và thao tác ghi đi qua API JSON ở trên.
+    $router->get(
+        '/admin/movies',
+        static fn(Request $request): Response => $adminMoviePageControllerFactory()->index($request)
     );
 
     $router->setNotFoundHandler(
