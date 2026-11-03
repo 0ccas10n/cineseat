@@ -170,7 +170,8 @@ final class Showtime extends Model
                     starts_at, ends_at, occupied_until,
                     sales_open_at, sales_close_at,
                     movie_title_snapshot, duration_minutes_snapshot,
-                    cleanup_minutes, layout_version, format, language
+                    cleanup_minutes, layout_version, format, language,
+                    updated_at
              FROM showtimes
              WHERE id = ?
              LIMIT 1
@@ -254,6 +255,69 @@ final class Showtime extends Model
              SET status = ?, updated_at = UTC_TIMESTAMP(6)
              WHERE id = ? AND status = ?',
             ['cancelled', $showtimeId, 'draft']
+        );
+    }
+
+    // ==============================================================
+    // Updater (ShowtimeUpdater)
+    // ==============================================================
+
+    /** Số giữ ghế tham chiếu suất; draft hợp lệ phải bằng 0. */
+    public function countHolds(int $showtimeId): int
+    {
+        return (int) $this->fetchOne(
+            'SELECT COUNT(*) AS n
+             FROM seat_holds
+             WHERE showtime_id = ?',
+            [$showtimeId]
+        )['n'];
+    }
+
+    /** Số booking tham chiếu suất; draft hợp lệ phải bằng 0. */
+    public function countBookings(int $showtimeId): int
+    {
+        return (int) $this->fetchOne(
+            'SELECT COUNT(*) AS n
+             FROM bookings
+             WHERE showtime_id = ?',
+            [$showtimeId]
+        )['n'];
+    }
+
+    /**
+     * Ghi lịch mới cho một suất `draft`, chỉ khi token `updated_at` còn khớp.
+     *
+     * Token mới là `GREATEST(UTC_TIMESTAMP(6), updated_at + 1µs)`: luôn lớn hơn
+     * token cũ kể cả khi đồng hồ DB lùi hoặc token cũ nằm ở tương lai, nên
+     * UPDATE khớp dòng thì luôn đổi dòng ⇒ `rowCount() === 1`. `updated_at`
+     * trong biểu thức là giá trị CŨ vì MySQL chưa gán cột này ở thời điểm đó.
+     *
+     * @param array{starts_at:string,ends_at:string,occupied_until:string,sales_open_at:string,
+     *              sales_close_at:string,format:string,language:string,cleanup_minutes:int} $row
+     */
+    public function updateDraftSchedule(int $showtimeId, int $roomId, string $expectedUpdatedAt, array $row): int
+    {
+        return $this->execute(
+            'UPDATE showtimes
+             SET starts_at = ?, ends_at = ?, occupied_until = ?,
+                 sales_open_at = ?, sales_close_at = ?,
+                 format = ?, language = ?, cleanup_minutes = ?,
+                 updated_at = GREATEST(UTC_TIMESTAMP(6), updated_at + INTERVAL 1 MICROSECOND)
+             WHERE id = ? AND room_id = ? AND status = ? AND updated_at = ?',
+            [
+                $row['starts_at'],
+                $row['ends_at'],
+                $row['occupied_until'],
+                $row['sales_open_at'],
+                $row['sales_close_at'],
+                $row['format'],
+                $row['language'],
+                $row['cleanup_minutes'],
+                $showtimeId,
+                $roomId,
+                'draft',
+                $expectedUpdatedAt,
+            ]
         );
     }
 
