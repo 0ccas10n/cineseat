@@ -8,7 +8,7 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 
 **Phiên gần nhất:** Phiên 45 — kế hoạch đóng Task 5.4 theo 4 lát. **Lát A** (UI chỉ đọc Phiên 44) đã verify và commit local `3782474` (chưa push). **Lát B + C** (danh mục phim/phòng cho form, UI tạo/sửa/publish/hủy) commit local `84295a0`. **Lát D**: người dùng kiểm tra trình duyệt đạt sau một bản sửa (nút thao tác không ẩn được), bản sửa + tài liệu trong commit kế tiếp. **Task 5.4 ✅.** Chưa push. 6 untracked legacy giữ nguyên. Phiên 44 trở về trước là lịch sử.
 
-**Gợi ý phiên sau:** (1) dữ liệu dev cho kiểm tra giao diện (seed runner cố ý cấm DB `cinema_booking`, xem Lát D), (2) Task 4.3 giữ ghế → 4.4 đặt vé (bước 5–6 integration plan).
+**Phiên 46 (đang làm) — HoldService theo `docs/plans/2026-11-03-hold-service.md`:** D2 đã chốt (ghi ở `docs/architecture.md`). Task 1 xong: migration `2026_11_03_007_seat_holds_active_session` (cột generated `active_session_id` + UQ `(showtime_id, active_session_id)`) **đã áp lên DB verify** (`cbcancelapiverify20261030a`, 7/7 applied, checksum `85e9e5f6…`); **chưa áp DB dev**. Test `HoldActiveSessionMigrationTest`: đỏ đúng lý do (4 fail, thiếu cột/UQ) → xanh `OK (6 tests, 32 assertions)`. Regression: Wave2/3/4 Database, Wave3Seed, Admin `213/4879` xanh; `tests/Integration/Showtime` `170 tests, 1 error`. Lỗi đó là `ShowtimeCancellerTest::testCancelPublishRaceUsesSameRoomRecordLock`: `SELECT command denied … performance_schema.data_lock_waits` — quyền MySQL của `cinema_app`, không liên quan migration. Race test HoldService (Task 4) cần quyền này hoặc cách quan sát khác. `Wave1Test` không chạy (gọi `bin/migrate.php up` qua subprocess).
 
 ---
 
