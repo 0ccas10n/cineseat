@@ -53,7 +53,7 @@ Xây dựng web app đặt vé xem phim với đầy đủ luồng cơ bản:
 - Tất cả quyền của User.
 - Quản lý phim (CRUD).
 - Quản lý phòng và sơ đồ ghế (CRUD).
-- Quản lý suất chiếu (CRUD).
+- Quản lý suất chiếu (CRUD) — phạm vi MVP đã duyệt ở mục 4.3.
 - Xem danh sách đặt vé (không cần sửa).
 
 **Phân biệt User/Admin bằng cột `role` trong bảng `users`.** Route admin có middleware kiểm tra role.
@@ -83,6 +83,26 @@ Trang chủ
   → form thêm/sửa
   → lưu
 ```
+
+### 4.3. Quản lý suất chiếu (Admin) — phạm vi MVP đã duyệt (Task 5.4, 03/11/2026)
+
+Người dùng duyệt nghiệm thu "CRUD suất chiếu" ở mức MVP như sau:
+
+- Xem danh sách và chi tiết suất chiếu.
+- Tạo suất ở trạng thái nháp (`draft`).
+- Sửa suất nháp, có kiểm tra xung đột (`expected_updated_at`, sai thì 409 `stale_showtime`) và không ghi khi không có thay đổi (`unchanged`).
+- Publish suất nháp (mở bán, tạo tồn kho ghế).
+- Hủy suất nháp.
+- **"Xóa" = hủy suất nháp**: chuyển sang `cancelled`, giữ bản ghi (xóa mềm). **Không** xóa cứng; **không** hủy hoặc gỡ suất đã mở bán (`open`) — nằm ngoài MVP.
+
+Giới hạn được chấp nhận khi nghiệm thu (chấp nhận không có nghĩa đã kiểm chứng hay đã sửa; chi tiết và nguồn bằng chứng ở `HANDOFF.md`, mục "Hồ sơ nghiệm thu MVP Task 5.4"):
+
+1. Chưa kiểm form sửa trên trình duyệt thật sau bản sửa DATETIME(6).
+2. Chưa kiểm race Update–Publish, Update–Cancel, Update–Update; stale mới kiểm tuần tự; chưa làm cleanup fault injection.
+3. Full suite chưa chạy lại từ Phiên 39; toàn bộ Admin integration chưa chạy lại sau bản sửa.
+4. Giữ contract BIGINT cũ: giao diện từ chối ID vượt `Number.MAX_SAFE_INTEGER`.
+5. Mốc giờ sửa chỉ chính xác tới giây; dropdown phim/phòng chưa phân trang; phân trang offset có thể trùng hoặc sót dòng khi dữ liệu thay đổi.
+6. Test JS cần jsdom cài ngoài repo, chạy qua `NODE_PATH`.
 
 ---
 

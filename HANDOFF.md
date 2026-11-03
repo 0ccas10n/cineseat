@@ -6,9 +6,37 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 
 ## Công việc hiện tại (snapshot)
 
-**Phiên gần nhất:** Phiên 47 — sửa lỗi DATETIME(6) round-trip ở form sửa suất draft; targeted PHPUnit + harness jsdom đạt, chờ Codex review cuối và kiểm tra trình duyệt. **Task 5.4 🟡** (triển khai đủ chức năng; bản sửa round-trip chưa review/commit). Nền HEAD `d2f2b4b`, working tree chưa stage/commit. Task 4.3 vẫn ✅ theo Phiên 46 nhưng **chưa được review độc lập**.
+**Phiên gần nhất:** Phiên 47 — sửa lỗi DATETIME(6) round-trip ở form sửa suất draft; Codex final review không còn blocker; **đã commit local `82b75f8d1362adcbfe97a7b22cc005ee917ca8b8`** (parent `d2f2b4b`, 5 file), **chưa push**. **Task 5.4 ✅ — người dùng đã nghiệm thu ở mức MVP, kèm 6 giới hạn** (hồ sơ bên dưới; quyết định ghi ở `docs/requirements.md` mục 4.3). Task 4.3 vẫn ✅ theo Phiên 46 nhưng **chưa được review độc lập**. Hồ sơ nghiệm thu (sửa `docs/requirements.md`, `HANDOFF.md`, `TASKS.md`) chưa stage/commit.
 
-### Phiên 47 — DATETIME(6) round-trip (targeted đạt, chưa commit)
+### Hồ sơ nghiệm thu MVP Task 5.4 — ĐÃ ĐƯỢC NGƯỜI DÙNG NGHIỆM THU (03/11/2026)
+
+Tiêu chí gốc: `docs/requirements.md` mục Admin "Quản lý suất chiếu (CRUD)". Người dùng duyệt phạm vi MVP bên dưới và chấp nhận giới hạn 1–6; quyết định, gồm cách hiểu "Xóa = Hủy suất nháp (xóa mềm), không xóa cứng, không hủy/gỡ suất `open`", nay được ghi ở `docs/requirements.md` mục 4.3 (trước đó chỉ có trong kế hoạch Phiên 45). Commit implementation `82b75f8d1362adcbfe97a7b22cc005ee917ca8b8` là local, **chưa push**. Nghiệm thu là quyết định của người dùng dựa trên bằng chứng dưới đây; không nâng mức bằng chứng.
+
+| Phạm vi đã duyệt | Bằng chứng | Nguồn / thời điểm |
+|---|---|---|
+| Xem danh sách + chi tiết (trang `/admin/showtimes`, `/admin/showtimes/detail`) | `AdminShowtimePageTest` 50/1071 exit 0 (Phiên 47, trên working tree trùng hash commit); `AdminShowtimeListTest`/`DetailTest` trong regression Admin `213/4879` | Phiên 47 do agent chạy; regression Admin là báo cáo Phiên 45/46, không có log trong repo |
+| Tạo draft (form `/admin/showtimes/create`) | Admin regression; người dùng tạo suất trên trình duyệt (Phiên 45) | Báo cáo Phiên 45 |
+| Sửa draft + optimistic concurrency (`expected_updated_at`, stale 409, no-op `unchanged`) | `AdminShowtimeUpdateTest` 43/1231 exit 0 gồm 3 test `testUiRoundTrip*`; test JS `tests/JavaScript/AdminShowtimeDatetimeRoundTripTest.mjs` 16/16 (JS cũ 9/16, mutation 15/16); người dùng thử stale 2 tab (Phiên 45, **trước bản sửa DATETIME(6)**) | Phiên 47 + Phiên 45 |
+| Publish draft (tạo inventory) | Admin regression; người dùng publish #385/#386 (`open`, có inventory) | Báo cáo Phiên 45 |
+| Hủy draft (= "xóa", xóa mềm) | Admin regression (`AdminShowtimeCancelTest`); người dùng hủy #657 | Báo cáo Phiên 45 |
+| Guard admin server-side + CSRF, 401/403/503 | `AdminShowtimePageTest`, `AdminRouteGuardTest`; người dùng thử customer 403 | Phiên 47 + Phiên 45 |
+| Loading/rỗng/lỗi/401/403, mobile 375px, bàn phím | Harness jsdom (gitignored) + người dùng xác nhận (Phiên 45) | Báo cáo, không có checklist chi tiết |
+
+**Ngoài phạm vi đã duyệt:** hủy hoặc gỡ suất đã mở bán (`open`); xóa cứng; dashboard 5.1, danh sách đặt vé 5.5.
+
+**Provenance:** mọi runtime evidence của Phiên 47 chạy **trước commit** trên working tree có sha256 trùng nội dung đã commit (JS `a186a582…`, test PHP `99641e84…`, test JS `e3976b71…`). **Không có lượt test nào chạy sau commit.**
+
+**Giới hạn còn lại (theo evidence thật) — người dùng đã chấp nhận; chấp nhận không có nghĩa các trường hợp này đã được kiểm chứng hay đã sửa:**
+1. **Trình duyệt:** chưa kiểm lại form sửa trên trình duyệt thật sau bản sửa DATETIME(6) (cách trình duyệt chuẩn hoá `.value` của `datetime-local`); lượt trình duyệt Phiên 45 dùng JS trước bản sửa.
+2. **Concurrency:** có test race Create cùng phòng (`ShowtimeCreatorTest`), Publish cùng suất (`ShowtimePublisherTest`), Cancel–Publish (`ShowtimeCancellerTest`) — kết quả là báo cáo các phiên trước. **Chưa có** race Update–Publish, Update–Cancel, Update–Update đồng thời (stale chỉ test tuần tự); cleanup fault injection chưa làm.
+3. **Full suite:** chưa chạy từ Phiên 39 (932 tests); bị chặn bởi rủi ro Wave1. Chưa chạy lại toàn `tests/Integration/Admin` sau bản sửa (chỉ 2 class targeted).
+4. **BIGINT:** giới hạn đã biết, không đổi contract: id giữ dạng chuỗi ở trang, nhưng API JSON trả id dạng số và JS từ chối id vượt `Number.MAX_SAFE_INTEGER`.
+5. Mốc giờ đã sửa chỉ chính xác tới giây (giới hạn ô nhập). Dropdown phim/phòng không phân trang; phân trang danh sách theo offset có thể trùng/sót khi dữ liệu đổi.
+6. Test JS cần jsdom cài sẵn ngoài repo (`NODE_PATH`), chưa có cơ chế cài chuẩn.
+
+**Quyết định (03/11/2026):** người dùng duyệt phạm vi MVP trên (gồm "xóa = hủy draft") và chấp nhận giới hạn 1–6 ⇒ Task 5.4 ✅ ở mức MVP. Lịch sử: bản hồ sơ trước quyết định đề xuất kiểm lại form sửa trên trình duyệt như bước bổ sung tuỳ chọn; người dùng không yêu cầu bước này trước khi nghiệm thu (giới hạn 1 vẫn mở).
+
+### Phiên 47 — DATETIME(6) round-trip (đã commit local `82b75f8`, chưa push)
 
 - **Finding (correctness):** `openForm` điền giờ bằng `utcToLocalInput` (bỏ microsecond); submit đổi lại bằng `localInputToUtc` → `Date.toISOString()` (`.000Z`). Backend parse đủ 6 chữ số và so no-op ở `Y-m-d H:i:s.u`, nên submit không sửa gì vẫn thành `updated`: ghi đè 3 mốc (cắt microsecond, `ends_at`/`occupied_until` theo) và đổi `updated_at`. Sửa format/language/cleanup cũng âm thầm cắt cả 3 mốc giờ.
 - **Bản sửa (chỉ JS, backend không đổi):** `openForm` lưu `prefill[field] = {input: .value đọc lại sau khi gán, utc: chuỗi gốc từ detail}`; `readScheduleFields(form, prefill)` gửi chuỗi gốc khi input còn đúng giá trị điền sẵn (so giá trị lúc submit, không dựa event — sửa rồi trả về cũng ra chuỗi gốc), ngược lại đổi như cũ. Mốc gốc null: không có chuỗi gốc, giữ hành vi cũ (rỗng ⇒ chặn; API update bắt buộc 3 mốc). `render`/`clearRenderedData` xoá `prefill` ⇒ sau lưu/stale/tải lại phải mở form lại mới có baseline của bản mới. Form tạo không truyền `prefill`. Không đổi `expected_updated_at`, no-op backend, ID serialization.
