@@ -186,6 +186,17 @@ trait HoldFixtureTrait
         return $id;
     }
 
+    /** Session ứng với secret cookie do route phát ra; ghi nhận để cleanup. */
+    private function trackSessionBySecret(string $secret): int
+    {
+        $statement = $this->pdo->prepare('SELECT id FROM user_sessions WHERE sid_hash = ?');
+        $statement->execute([hash('sha256', $secret, true)]);
+        $id = (int) $statement->fetchColumn();
+        $this->assertGreaterThan(0, $id, 'Không thấy session của cookie vừa phát.');
+        $this->trackSessionId($id);
+        return $id;
+    }
+
     /** Lùi hạn hold và ghế của nó về quá khứ (giữ CHECK expires_at <= hard_expires_at). */
     private function forceExpired(string $publicCode): void
     {
@@ -281,6 +292,14 @@ trait HoldFixtureTrait
         foreach (['showtimes', 'seats', 'seat_types', 'rooms', 'movies', 'cinemas'] as $table) {
             $this->deleteWhereIn($table, 'id', $this->ids[$table] ?? [], true);
             unset($this->ids[$table]);
+        }
+        // Bucket rate limit theo scope session chỉ thuộc session do test sở hữu.
+        if ($this->authSessionIds !== []) {
+            $keys = array_map('strval', $this->authSessionIds);
+            $this->pdo->prepare(
+                "DELETE FROM auth_rate_limits WHERE scope = 'session' AND scope_key IN ("
+                . implode(', ', array_fill(0, count($keys), '?')) . ')'
+            )->execute($keys);
         }
         $this->cleanupTracked();
     }

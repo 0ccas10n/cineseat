@@ -41,5 +41,12 @@ return [
             'per_ip'        => 20,
             'per_email_ip'  => 3,
         ],
+        // Chỉ áp cho POST /api/holds (tạo hold); đổi/bỏ giữ không tính.
+        // Request giữ ghế không có email nên scope email_ip không phát sinh.
+        'hold' => [
+            'window_seconds' => 900,    // 15 phút
+            'per_session'   => 20,
+            'per_ip'        => 200,
+        ],
     ],
 ];
