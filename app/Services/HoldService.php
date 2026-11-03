@@ -255,6 +255,30 @@ final class HoldService
     }
 
     /**
+     * Thu hồi hold tới hạn của một suất trong transaction riêng (dùng cho CLI dọn định kỳ).
+     * Suất không còn tồn tại ⇒ 0. Trả số hold đã chuyển sang `expired`.
+     */
+    public function expireDueHolds(int $showtimeId): int
+    {
+        $this->assertPositive($showtimeId, 'showtimeId');
+
+        return $this->transaction(['showtime_id' => $showtimeId], function () use ($showtimeId): int {
+            if ($this->showtimes->lockById($showtimeId) === null) {
+                return 0;
+            }
+            $now = $this->dbNow();
+            $this->writesAttempted = true;
+            return $this->expiry->expireDue($showtimeId, $now);
+        });
+    }
+
+    /** DB now dạng `Y-m-d H:i:s.u` UTC, để caller ngoài service chọn ứng viên cùng đồng hồ. */
+    public function serverNow(): string
+    {
+        return $this->dbNow();
+    }
+
+    /**
      * Đọc không khóa hold theo mã và kiểm chủ; mã sai dạng, không tồn tại hay của
      * session khác đều là HOLD_NOT_FOUND (không lộ sự tồn tại).
      *
