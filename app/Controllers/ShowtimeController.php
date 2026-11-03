@@ -102,6 +102,8 @@ final class ShowtimeController
             return Response::serviceUnavailable($this->renderUnavailable());
         }
 
+        $seatRows = $this->withEffectiveStatus($seatRows, $asOf);
+
         $html = $this->view->setLayout('main')->render('showtimes/seats', [
             'page_title' => $this->pageTitle($showtime),
             'page_description' => 'Chọn ghế cho suất chiếu tại Cinema Booking.',
@@ -161,6 +163,8 @@ final class ShowtimeController
             return $this->jsonError(503, 'service_unavailable');
         }
 
+        $seatRows = $this->withEffectiveStatus($seatRows, $asOf);
+
         $payload = [
             'ok' => true,
             'showtime_id' => (int) $showtime['id'],
@@ -170,6 +174,32 @@ final class ShowtimeController
         ];
 
         return $this->json(200, $payload);
+    }
+
+    /**
+     * Trạng thái HIỆU LỰC để hiển thị: ghế `held`/`pending_payment` đã quá `expires_at`
+     * tại `$asOf` được coi là `available` (`docs/database-design.md`, availability GET
+     * không mutate). Chỉ đổi bản sao để hiển thị, KHÔNG ghi DB; việc thu hồi thật do
+     * HoldService làm dưới khóa suất theo giờ DB. `sold`/`blocked` không bao giờ đổi.
+     *
+     * @param list<array<string,mixed>> $rows
+     * @return list<array<string,mixed>>
+     */
+    private function withEffectiveStatus(array $rows, DateTimeImmutable $asOf): array
+    {
+        $now = $asOf->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s.u');
+
+        return array_map(static function (array $row) use ($now): array {
+            $expiresAt = $row['expires_at'] ?? null;
+            if (
+                in_array($row['status'] ?? null, ['held', 'pending_payment'], true)
+                && is_string($expiresAt)
+                && $expiresAt <= $now
+            ) {
+                $row['status'] = 'available';
+            }
+            return $row;
+        }, $rows);
     }
 
     /**
