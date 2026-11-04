@@ -2,6 +2,8 @@
 
 Ngày phân tích và rà soát: 16/10/2026. Bản r2. Trạng thái: **đã đọc source, chỉ thiết kế; chưa lập trình ứng dụng**.
 
+> **Cập nhật 04/11/2026 (M0, roadmap `docs/plans/2026-11-04-full-project-completion-roadmap.md` commit `b1ba07d`):** mục 9 — D1, D3, D4 **đã chốt** (D2 đã chốt 03/11/2026); D4 đổi phần UI: **không** thích nghi Lumière, giữ Bootstrap 5 + CSS/component riêng (Q5). Mục 4 ghi quy ước route thực tế. Các câu "chưa lập trình" ở mục 1–8 là trạng thái tại thời điểm phân tích 16/10/2026; trạng thái code hiện hành ở `TASKS.md`/`HANDOFF.md`.
+
 ## 1. Phạm vi và nguồn bằng chứng
 
 Ba repo đã được clone chỉ để đọc. Cinema_Booking_System được đặt tại references/lumiere-cinema vì frontend có tên Lumière Cinema, được xác nhận trong frontend/index.html và README; không phải một repo thứ tư. main-project chưa có source ứng dụng do người dùng cung cấp; vì vậy đây là thiết kế mới, chưa phải kết luận về khả năng tương thích với một codebase PHP đang tồn tại.
@@ -144,6 +146,10 @@ Luồng khách: phim → rạp/ngày/suất → chọn ghế → giữ ghế th�
 | /api/admin/* | Admin/permission + CSRF cho mutation | CRUD có validation; lịch và sơ đồ bị giới hạn khi đã mở bán |
 | POST /api/staff/checkins | Staff có quyền + CSRF | QR token hợp lệ, chỉ một check-in/vé, audit |
 
+**Quy ước route thực tế (chốt 04/11/2026, roadmap mục 2.3 điểm 8):** bảng trên là hợp đồng nghiệp vụ; đường dẫn REST có path param (`{id}`, `{code}`) là minh họa. Code giữ Router **exact-match** hiện có (`app/Core/Router.php`): khớp theo (method, path) chính xác, **không có path param**; hiện có `get()`, `post()`, `put()`, `delete()` và **chưa có** `patch()`.
+
+Riêng cho API mới, roadmap **chủ động chọn** quy ước: mã/ID đi trong query (`GET …?code=`) hoặc body JSON của `POST` có hậu tố hành động — ví dụ `POST /api/holds/replace`, `POST /api/holds/release` (đã có), `POST /api/bookings/cancel`, `POST /api/bookings/pay`, `POST /api/admin/refunds/approve` (dự kiến). Lý do là thống nhất với các route đang chạy và vì Router không có path param — **không phải** vì Router thiếu `PUT`/`DELETE`. Quyền, CSRF, idempotency và mã lỗi giữ nguyên như bảng. Không đổi Router chỉ để khớp ký hiệu REST.
+
 JSON thống nhất: data hoặc error gồm code/message/fields; request_id dùng truy vết. HTTP 201 tạo mới, 200 replay hợp lệ, 202 gateway chưa rõ kết quả, 401 chưa login, 403 không quyền, 404 không thấy/không được đọc, 409 xung đột ghế/trạng thái/idempotency payload, 422 lỗi input, 429 giới hạn. Chi tiết giá chỉ do server trả; không dùng lỗi kết nối như availability rỗng rồi coi hết ghế.
 
 ## 5. Invariant bắt buộc
@@ -164,7 +170,7 @@ JSON thống nhất: data hoặc error gồm code/message/fields; request_id dù
 | Repo | Bằng chứng | Quyết định |
 | --- | --- | --- |
 | ViCinema | LICENSE.txt có nội dung MIT nhưng copyright còn [year] [fullname]. [V29] | Tham khảo nghiệp vụ. Không coi placeholder là bằng chứng giấy phép vô hiệu; giữ nguyên notice và làm rõ tác giả trước khi dùng phần đáng kể. C#/.NET/React/SQL PostgreSQL đều viết lại. |
-| Lumière | LICENSE MIT, Copyright 2026 Nurek54. [L12] | Có thể thích nghi HTML/CSS/vanilla JS có chọn lọc với notice MIT. Chuyển view PHP, API, session, sơ đồ ghế, ngôn ngữ; không mang Java hay demo login. |
+| Lumière | LICENSE MIT, Copyright 2026 Nurek54. [L12] | Có thể thích nghi HTML/CSS/vanilla JS có chọn lọc với notice MIT. Chuyển view PHP, API, session, sơ đồ ghế, ngôn ngữ; không mang Java hay demo login. **Quyết định 04/11/2026 (Q5/D4): không sao chép/thích nghi file nào của Lumière; chỉ học bố cục.** |
 | Popcorn Palace | Không có license cấp dự án trong tracked files, README/manifest đã kiểm tra. [P01] [P02] | Không sao chép, dịch từng dòng hay mang template/asset/React/TS vào sản phẩm. Chỉ hiểu yêu cầu chức năng; tự triển khai từ docs TMDB/payment/mail. Nếu sau này có giấy phép rõ ràng mới đánh giá lại; không cần chờ cấp phép để tự triển khai từ API docs, không tự liên hệ tác giả. |
 
 Repo public không tự động cho phép tái phân phối hoặc tạo bản phái sinh; xem [GitHub licensing](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/licensing-a-repository). Asset phim, logo, ảnh, font và thư viện bên thứ ba có quyền riêng, không mặc định được bao trùm bởi MIT của repo. Không lấy nguyên poster, tên thương hiệu, key, tài khoản mẫu hay bundled node_modules.
@@ -221,16 +227,16 @@ Cần dữ liệu/credential sandbox của chủ dự án ở bước tích hợ
 | Gán năng lực từ manifest/README | Bổ sung file frontend cụ thể và nhãn SRC/TEST-SRC/CLAIM/RUN/NEW; refund của repo mới là comment, không implementation |
 | FK vòng và đóng attempt để tránh UQ | Không có FK vòng giữa booking và tồn ghế; FK tới payment thắng được thêm sau cùng; succeeded không nằm trong tập active nên không có lỗi UQ đó; đóng attempt thừa là quy tắc nghiệp vụ |
 
-Đề xuất mặc định để bạn phê duyệt, chưa được coi là chính sách kinh doanh đã chấp thuận:
+Bảng dưới ban đầu là đề xuất mặc định để phê duyệt. **Tình trạng 04/11/2026: D1–D4 đều đã chốt** (D2 ngày 03/11/2026; D1/D3/D4 ngày 04/11/2026 qua Q2/Q3/Q4 + Q5 của roadmap, ghi ở `docs/requirements.md` mục 7). Cột "Đề xuất" giữ nguyên văn r2 để truy vết; phần **Đã chốt** đầu mỗi ô là quyết định hiện hành.
 
 | Mã | Quyết định | Đề xuất | Tác động nếu đổi |
 | --- | --- | --- | --- |
-| D1 | Mục tiêu nghiệm thu | MVP sandbox trước; chưa nhận tiền thật | Production cần merchant contract, quyền dữ liệu/ảnh, kiểm thử và quy trình đối soát/hoàn tiền có người phụ trách |
+| D1 | Mục tiêu nghiệm thu | **Đã chốt 04/11/2026 (Q2):** chỉ sandbox VNPay/MoMo; không nhận tiền thật; production chỉ là checklist tài liệu (README "Triển khai production (chưa kiểm)", Q16). — *Đề xuất r2:* MVP sandbox trước; chưa nhận tiền thật | Production cần merchant contract, quyền dữ liệu/ảnh, kiểm thử và quy trình đối soát/hoàn tiền có người phụ trách |
 | D2 | Thời hạn và đổi ghế | **Đã chốt 03/11/2026 (người dùng duyệt nguyên đề xuất):** Hold 5 phút, thanh toán tối đa 10 phút, trần 15 phút, max 8 ghế; đổi tập nguyên tử không renew; tối thiểu 120 giây còn lại để mở cổng | Điều chỉnh UX, tải giữ ghế và test expiry; ngưỡng 120 giây vẫn phải kiểm với provider ở bước 8–10 |
-| D3 | Tiền về muộn/hoàn tiền/hủy vé | Strict deadline: tiền chỉ đủ điều kiện cấp vé khi được xác minh dưới khóa trước hạn; sau hạn hoàn bù trừ có admin duyệt và xác nhận thủ công. Không cho hủy vé paid hoặc hủy suất có vé paid trong MVP | Có thể phải hoàn dù khách trả đúng giờ nhưng IPN bị trễ. Grace period, tự động refund hoặc hủy vé paid cần thiết kế/test phạm vi bổ sung |
-| D4 | Khách và phạm vi UI | Cho guest đặt bằng session + link đọc đơn có hạn; tài khoản tùy chọn; UI thích nghi Lumière theo MIT, ghế standard/vip | Bắt buộc login hoặc đổi UI làm thay luồng/độ dài triển khai; không ảnh hưởng stack đã yêu cầu |
+| D3 | Tiền về muộn/hoàn tiền/hủy vé | **Đã chốt 04/11/2026 (Q3), giữ nguyên đề xuất:** strict deadline; tiền sau hạn ⇒ `late_capture` review + refund bù trừ thủ công có admin duyệt và chứng từ; không hủy vé paid, không hủy suất có vé paid. — *Đề xuất r2:* Strict deadline: tiền chỉ đủ điều kiện cấp vé khi được xác minh dưới khóa trước hạn; sau hạn hoàn bù trừ có admin duyệt và xác nhận thủ công. Không cho hủy vé paid hoặc hủy suất có vé paid trong MVP | Có thể phải hoàn dù khách trả đúng giờ nhưng IPN bị trễ. Grace period, tự động refund hoặc hủy vé paid cần thiết kế/test phạm vi bổ sung |
+| D4 | Khách và phạm vi UI | **Đã chốt 04/11/2026 (Q4 + Q5), sửa phần UI:** cho guest đặt bằng session + họ tên/email/điện thoại; sau `confirmed` gửi link xem đơn có hạn (`booking_access_tokens`, purpose `view_booking`, token trong fragment `#token=`); tài khoản tùy chọn, user đăng nhập xem đơn ở "Vé của tôi"; ghế standard/vip. **UI: Bootstrap 5 + CSS/component riêng của dự án, thống nhất với UI hiện có; không sao chép Lumière hay template ngoài** (Lumière chỉ để học bố cục, không phát sinh notice). — *Đề xuất r2:* Cho guest đặt bằng session + link đọc đơn có hạn; tài khoản tùy chọn; UI thích nghi Lumière theo MIT, ghế standard/vip | Bắt buộc login hoặc đổi UI làm thay luồng/độ dài triển khai; không ảnh hưởng stack đã yêu cầu |
 
-Lumière MIT là điều kiện kỹ thuật để thích nghi mã với notice, không cần xin phép lại tác giả chỉ vì sử dụng theo MIT. ViCinema có placeholder copyright cần giữ notice và làm rõ nếu định lấy phần đáng kể; kế hoạch hiện chỉ tham khảo. Popcorn không được copy trong kế hoạch hiện tại. Không có việc liên hệ, gửi email, triển khai hoặc chuyển tiền trong nhiệm vụ này.
+Lumière MIT là điều kiện kỹ thuật để thích nghi mã với notice, không cần xin phép lại tác giả chỉ vì sử dụng theo MIT. *(Theo D4/Q5 đã chốt, dự án không dùng quyền thích nghi này; muốn đổi phải hỏi người dùng và thêm notice.)* ViCinema có placeholder copyright cần giữ notice và làm rõ nếu định lấy phần đáng kể; kế hoạch hiện chỉ tham khảo. Popcorn không được copy trong kế hoạch hiện tại. Không có việc liên hệ, gửi email, triển khai hoặc chuyển tiền trong nhiệm vụ này.
 
 <!-- Pinned source references -->
 [L01]: https://github.com/Nurek54/Cinema_Booking_System/blob/f59f5eba2772db145b78626361909fc14b3d9d4a/frontend/index.html#L1-L274

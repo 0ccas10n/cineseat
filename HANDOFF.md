@@ -6,13 +6,30 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 
 ## Công việc hiện tại (snapshot)
 
-**Phiên 52 (04/11/2026) — Task 5.3 ✅ hoàn tất; `main` CHƯA merge.** Writer: Claude Code; reviewer: Codex (read-only). Các mục Phiên 50/51 bên dưới là lịch sử trước khi commit.
+**Phiên 53 (04/11/2026) — M0 ✅ (TASKS 13.0): chốt Q1–Q16 + đồng bộ tài liệu, docs-only. Codex final APPROVED, 0 finding; commit này đóng M0.** Writer: Claude Code; reviewer: Codex (read-only).
+
+- **Review:** vòng 1 CHANGES_REQUIRED, 2 finding — đã sửa (chỉ `docs/architecture.md`, `docs/requirements.md`): (1) `architecture.md` mục 4 bỏ câu "không `PUT`/`DELETE`/`PATCH`"; ghi Router exact-match, không path param, có `get/post/put/delete`, chưa có `patch()`; query/body + `POST` hậu tố hành động là lựa chọn chủ động của roadmap cho API mới, không phải do Router thiếu PUT/DELETE; (2) `requirements.md` mục 4.4 thêm đính chính: "đang thực hiện/chưa nghiệm thu" đã lỗi thời — Task 5.3 hoàn tất, Codex APPROVED, `807f02f`/`84b3e4c`/`1a0bc51`, docs `d7f689f` đã vào `main`; quyết định nghiệp vụ giữ nguyên. Vòng final: **APPROVED, 0 finding**.
+
+- **Git (kiểm read-only trong lượt bằng `git rev-parse`/`git status`):** branch `feature/full-project-foundation`, HEAD `b1ba07d744b02178ddb0a0bbb2911de5a62decaa` (`docs: add full project completion roadmap` — chỉ thêm `docs/plans/2026-11-04-full-project-completion-roadmap.md`). `main` = `feature/admin-rooms` = `d7f689fd7b0a3cd2ed23d170292ca1869a967676` (đã fast-forward, chứa `807f02f`, `84b3e4c`, `1a0bc51` và commit docs đóng 5.3). Repo không có remote ⇒ chưa push. **Ghi chú cũ "`main` vẫn ở `db01b10`" trong Phiên 52 và TASKS 5.3 đã được đính chính tại chỗ.**
+- **Nguồn phạm vi:** roadmap `docs/plans/2026-11-04-full-project-completion-roadmap.md` r2 tại `b1ba07d` (Codex đã review delta, người dùng duyệt mục 0: Q1–Q6, Q8–Q13, Q16 duyệt; Q7, Q14, Q15 duyệt có điều kiện). Đích hoàn thành = `integration-plan.md` r2 bước 0–13 (không còn "MVP nhỏ"). Hai plan nháp `2026-11-04-mvp-completion-roadmap.md`, `2026-11-04-m1-booking-pending-payment.md` chỉ còn tham khảo.
+- **Manifest M0 (4 path, đúng allowlist; không sửa roadmap/code/test/file khác):**
+  - `docs/requirements.md` — banner phạm vi; mục 1 thành lịch sử Phiên 1 (trỏ mục 7); mục 2 dòng Thanh toán (sandbox + fake dev/test) / Phân quyền (`roles` + `user_roles`: customer/staff/admin + guest) / dependency Q8; mục 3 viết lại theo schema thật (bỏ "cột `role` trong `users`"); mục 4.1 luồng r2; mục 4.4 đính chính VIP; mục 5 = 28 bảng thật (thay `booking_seats`/`payments`); **mục 7 mới**: 7.1 bảng Q1–Q16 nguyên văn roadmap, 7.2 định nghĩa hoàn thành, 7.3 hướng UI (Bootstrap 5 + CSS/component riêng, không sao chép Lumière/template ngoài), 7.4 ánh xạ milestone → task.
+  - `docs/architecture.md` — banner cập nhật; mục 4 quy ước route exact-match (mâu thuẫn 2.3 điểm 8); mục 6 dòng Lumière ghi quyết định Q5; mục 9 D1/D3/D4 "Đã chốt 04/11/2026" (giữ nguyên văn đề xuất r2 để truy vết; D4 sửa phần UI theo Q5).
+  - `TASKS.md` — Q14: 2.2 ❌ hủy; 3.4.2/3.4.4/3.4.5 ❌ **"bị thay thế"** (giữ nguyên nội dung cũ, ghi task thay thế, không đánh ✅); 3.1.5 vẫn ⬜ có lý do (quyết định ở 13.5/M8); Giai đoạn 6 mock ❌ (6.1–6.3 trỏ 9.1–9.3); 4.4/4.5/5.1/5.5/7.2/7.5/7.6 ghi task thực hiện; **Giai đoạn 8–13 mới** (8.1–8.4, 9.1–9.9, 10.1–10.4, 11.1–11.2, 12.1–12.5, 13.0–13.9) + thứ tự critical path; đính chính `main` ở 5.3 và ghi chú Phiên 52.
+  - `HANDOFF.md` — snapshot này; đính chính tại chỗ dòng `db01b10` Phiên 52; chú thích hàng "Thanh toán: Mock", "Phân quyền: User + Admin" ở "Quyết định kiến trúc đã chốt" là đã bị thay thế. Toàn bộ lịch sử cũ giữ nguyên.
+- **Mâu thuẫn roadmap mục 2.3 đã xử lý ở M0:** (1) phạm vi MVP nhỏ ↔ r2 → requirements mục 7; (2) cột `role`/`booking_seats`/`payments` → mục 3, 5; (3) VIP → đính chính 4.4; (4) mock payment ↔ schema → Giai đoạn 6 ❌, Q7; (5) `main` ở `db01b10` → đính chính; (7) D1/D3/D4 → architecture mục 9; (8) REST path param ↔ exact-match → architecture mục 4; (10) Lumière → Q5/D4/mục 7.3. **Không xử lý trong M0 (ngoài allowlist hoặc thuộc milestone sau):** (6) đánh số bước trong đoạn văn `integration-plan.md` — roadmap theo bảng, không sửa file đó; (9) worker/scheduler → F1d/M5a; (11) `AGENTS.md` dẫn mục 6.3/6.6/6.7/6.8 không tồn tại + tên `docker-compose.yml` — để người dùng tự sửa (AGENTS.md đang dirty); (12) full suite tất định → F1d.
+- **Lệnh đã chạy:** chỉ Git read-only (`git log`, `git status --short`, `git rev-parse`, `git branch --list`, `git merge-base --is-ancestor`, `git show --stat`, `git remote -v`, `git diff`), `grep`/`sed`/`ls` đọc file. **Không** chạy Docker, DB, PHPUnit, jsdom; writer không tự stage/commit/push (commit đóng M0 do người dùng duyệt và chạy).
+- **Chưa kiểm:** chưa render Markdown để xem bảng dài; tên route ví dụ trong architecture mục 4 (`/api/bookings/cancel`, `/api/bookings/pay`, `/api/admin/refunds/approve`) là tên **dự kiến** theo roadmap, chưa có trong code (chỉ `/api/holds/replace`, `/api/holds/release` đã tồn tại).
+- **Dirty/untracked giữ nguyên (không thuộc M0):** `AGENTS.md`, `docs/ai-tooling.md`; `.agents/skills/run-tests/`, `.claude/`; `docs/plans/2026-10-18-wave1-seed.md`, `2026-10-19-wave4-…`, `2026-10-19-wave5-…`, `2026-11-04-m1-booking-pending-payment.md`, `2026-11-04-mvp-completion-roadmap.md`; `scripts/audit_auth_rate_limits_schema.php`, `scripts/create_phase2.php`, `scripts/repair_auth_rate_limits_schema.php`.
+- **Bước tiếp theo:** (1) ~~Codex review read-only diff M0~~ — xong, final APPROVED; (2) commit này đóng M0 (4 file docs); (3) sang F1a (TASKS 13.1) — viết plan batch riêng bằng `writing-plans`, xin duyệt manifest trong lượt trước khi chạy Docker/DB/PHPUnit.
+
+**Phiên 52 (04/11/2026) — Task 5.3 ✅ hoàn tất; `main` CHƯA merge.** *[Đính chính M0: đúng tại thời điểm Phiên 52; sau đó `main` đã fast-forward tới `d7f689f` — xem snapshot Phiên 53.]* Writer: Claude Code; reviewer: Codex (read-only). Các mục Phiên 50/51 bên dưới là lịch sử trước khi commit.
 
 - **Git:** branch `feature/admin-rooms`, HEAD `1a0bc51a8f281377b4766205403ff40c4f3641af`. Ba commit local, chưa push (repo không có remote `origin`):
   - `807f02f1fbcf665ee38865f465a6fd6f4a283ac7` — batch 1 (20 path): danh sách/chi tiết/tạo phòng kèm lưới ghế `standard`/sửa mã-tên.
   - `84b3e4c1725c65369068e9bcdd62b39800e87e2a` — batch 2 (14 path): `GET /api/admin/rooms/seats`, `POST /api/admin/rooms/seats/update` (một action/request: `set_type` | `deactivate` | `activate`), nút "Xem sơ đồ ghế" trên `/admin/rooms`; plan `docs/plans/2026-11-04-room-seat-map.md`.
   - `1a0bc51a8f281377b4766205403ff40c4f3641af` — fix 2 finding Codex (2 path): docblock `Room::updateAdminNames()` về đúng chỗ; `AdminRoomService::updateSeats()` kiểm trùng `seat_ids` trước khi lấy PDO/mở transaction/khóa (giữ 422 `invalid_room` `field=seat_ids`).
-  - `main` vẫn ở `db01b10`, chưa chứa ba commit trên.
+  - `main` vẫn ở `db01b10`, chưa chứa ba commit trên. *[Đính chính M0 04/11/2026: ghi chú này đã lỗi thời — `main` đã fast-forward tới `d7f689f` (commit docs đóng 5.3), chứa cả ba commit trên.]*
 - **Review:** Codex final **APPROVED**, 0 finding còn mở (người dùng báo lại; vòng trước CHANGES_REQUIRED 2 finding đã sửa ở `1a0bc51`).
 - **Quyết định batch 2** (người dùng duyệt): không tăng `layout_version`; `vip` không cần price rule — "giá/bán vé VIP ngoài MVP" chỉ là quyết định phạm vi của Task 5.3 lúc triển khai, **không** loại VIP khỏi đích hoàn thành toàn dự án; mỗi request một action; khóa ghế khi có suất `open` được phép nhưng chỉ ảnh hưởng lần publish sau; UI chỉ tải sơ đồ khi bấm nút. Ghi ở `docs/requirements.md` mục 4.4.
 - **Bằng chứng automated (verify stack `cbcancelapiverify20261030a`, `compose.verify.yaml`, UUID `ac980b57-d44b-11f1-bed6-eea7761b6d84`):**
@@ -2103,8 +2120,10 @@ Không chạy lại repair/DDL chỉ để bổ sung báo cáo.
 | CSS framework | Bootstrap 5 |
 | Frontend | jQuery + AJAX |
 | Môi trường dev | Docker Compose (PHP + Apache + MySQL đều trong container) |
-| Thanh toán | Mock (giả lập, không gọi cổng thật) |
-| Phân quyền | User + Admin |
+| Thanh toán | Mock (giả lập, không gọi cổng thật) — *bị thay thế 04/11/2026 (Q2/Q7): VNPay + MoMo sandbox; `fake` chỉ dev/test, chặn ở production* |
+| Phân quyền | User + Admin — *bị thay thế 04/11/2026 (Q4, schema thật): `roles` + `user_roles` với customer/staff/admin; guest đặt vé bằng session* |
+| Phạm vi hoàn thành | *Thêm 04/11/2026:* `integration-plan.md` r2 bước 0–13 theo Q1–Q16 (`docs/requirements.md` mục 7); D1–D4 đã chốt (`docs/architecture.md` mục 9) |
+| Giao diện | *Thêm 04/11/2026 (Q5):* Bootstrap 5 + CSS/component riêng, thống nhất UI hiện có; không sao chép Lumière/template ngoài |
 | Repo tham khảo | Phân tích cả 3 để học UI/luồng. Tự viết lại PHP thuần MVC. Tái sử dụng file cụ thể chỉ khi đã kiểm tra license. |
 | Không cài trên host | PHP, Composer, XAMPP, Laragon |
 
@@ -2124,7 +2143,7 @@ Không chạy lại repair/DDL chỉ để bổ sung báo cáo.
   - popcorn-palace (MERN) — **KHÔNG có LICENSE**, không được tái sử dụng code, chỉ tham khảo UI/UX.
 - **Đường dẫn repo_clone/:** các repo được extract lồng 2 cấp (ví dụ `repo_clone/vicinema-dev/vicinema-dev/`). Khi cần đọc file, nhớ thêm một cấp.
 - **Tài liệu `AGENTS.md`:** đã ghi rõ quy tắc cho agent. Phiên sau KHÔNG ĐƯỢC tự ý cài skill/hook/MCP mới.
-- **Tài liệu `TASKS.md`:** đã chia 7 giai đoạn. Cập nhật trạng thái khi xong việc.
+- **Tài liệu `TASKS.md`:** đã chia 7 giai đoạn. Cập nhật trạng thái khi xong việc. *(04/11/2026: thêm Giai đoạn 8–13 theo roadmap toàn dự án; Giai đoạn 6 mock ❌.)*
 - **Bộ skill AI đã cài (3 skill, 9 file trong `.agents/skills/`):**
   - `tdd` (test-driven red → green, có `tests.md` + `mocking.md`)
   - `diagnosing-bugs` (6-pha diagnosis loop, có `scripts/hitl-loop.template.sh`)
