@@ -95,6 +95,29 @@ final class AdminRoomPageTest extends TestCase
         $this->assertSame('', $options[0], 'Lựa chọn đầu là placeholder rỗng.');
     }
 
+    public function testSeatMapToolbarAndApiAttributes(): void
+    {
+        $xpath = $this->xpath($this->dispatch($this->get(self::PATH, [], $this->authenticatedFixture('admin')))->getBody());
+
+        $root = $xpath->query('//*[@id="admin-rooms"]')->item(0);
+        $this->assertNotNull($root);
+        $this->assertSame('/api/admin/rooms/seats', $root->getAttribute('data-seat-map-api'));
+        $this->assertSame('/api/admin/rooms/seats/update', $root->getAttribute('data-seat-update-api'));
+
+        foreach (['admin-room-seatmap-open', 'admin-room-seatmap', 'rm-seat-type', 'admin-room-seat-set-type',
+            'admin-room-seat-deactivate', 'admin-room-seat-activate', 'admin-room-seat-clear'] as $id) {
+            $this->assertSame(1, $xpath->query('//*[@id="' . $id . '"]')->length, "#{$id} có đúng một lần.");
+            $this->assertSame(0, $xpath->query('//form[@id="admin-room-form"]//*[@id="' . $id . '"]')->length, "#{$id} nằm ngoài #admin-room-form.");
+        }
+        $this->assertSame('Xem sơ đồ ghế', trim($xpath->query('//*[@id="admin-room-seatmap-open"]')->item(0)->textContent));
+        $this->assertTrue($xpath->query('//*[@id="admin-room-seatmap"]')->item(0)->hasAttribute('hidden'), 'Sơ đồ ẩn tới khi bấm nút.');
+        $this->assertFalse($xpath->query('//*[@id="rm-seat-type"]')->item(0)->hasAttribute('name'), 'Select loại ghế không phải trường form.');
+        $this->assertStringContainsString(
+            'chỉ áp dụng cho các suất publish sau',
+            $xpath->query('//*[@id="admin-room-seatmap"]')->item(0)->textContent
+        );
+    }
+
     public function testHiddenTogglesDoNotCarryBootstrapDisplayUtilities(): void
     {
         $xpath = $this->xpath($this->dispatch($this->get(self::PATH, [], $this->authenticatedFixture('admin')))->getBody());

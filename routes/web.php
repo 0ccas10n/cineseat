@@ -22,6 +22,7 @@ use App\Middleware\RoleMiddleware;
 use App\Models\HealthModel;
 use App\Models\Movie;
 use App\Models\Room;
+use App\Models\Seat;
 use App\Models\Showtime;
 use App\Models\ShowtimeSeat;
 use App\Services\AdminMovieService;
@@ -83,7 +84,8 @@ $database = $context->database();
     );
     $adminRoomControllerFactory = static fn(): AdminRoomController => new AdminRoomController(
         new Room($database),
-        new AdminRoomService($database)
+        new AdminRoomService($database),
+        new Seat($database)
     );
     $adminRoomPageControllerFactory = static fn(): AdminRoomPageController => new AdminRoomPageController(
         $view,
@@ -334,6 +336,11 @@ $database = $context->database();
         '/api/admin/rooms/detail',
         static fn(Request $request): Response => $adminRoomControllerFactory()->detail($request)
     );
+    // Sơ đồ ghế của phòng (Task 5.3 batch 2); chỉ đọc.
+    $router->get(
+        '/api/admin/rooms/seats',
+        static fn(Request $request): Response => $adminRoomControllerFactory()->seatMap($request)
+    );
 
     // Tạo phòng kèm lưới ghế / sửa tên-mã; guard `/api/admin/` đã xác thực admin + CSRF, service sở hữu transaction.
     $router->post(
@@ -343,6 +350,11 @@ $database = $context->database();
     $router->post(
         '/api/admin/rooms/update',
         static fn(Request $request): Response => $adminRoomControllerFactory()->update($request)
+    );
+    // Đổi loại / khóa / mở ghế theo lô (Task 5.3 batch 2); không chạm showtime_seats đã publish.
+    $router->post(
+        '/api/admin/rooms/seats/update',
+        static fn(Request $request): Response => $adminRoomControllerFactory()->updateSeats($request)
     );
 
     // Trang quản trị phòng; mọi dữ liệu phòng và thao tác ghi đi qua API JSON ở trên.

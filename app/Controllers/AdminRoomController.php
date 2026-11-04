@@ -7,6 +7,7 @@ namespace App\Controllers;
 use App\Core\Request;
 use App\Core\Response;
 use App\Models\Room;
+use App\Models\Seat;
 use App\Services\AdminRoomService;
 use App\Services\RoomException;
 use DateTimeImmutable;
@@ -42,7 +43,8 @@ final class AdminRoomController
 
     public function __construct(
         private readonly Room $rooms,
-        private readonly AdminRoomService $service
+        private readonly AdminRoomService $service,
+        private readonly Seat $seats
     ) {
     }
 
@@ -96,6 +98,44 @@ final class AdminRoomController
         }
 
         return $this->json(200, ['ok' => true, 'room' => $room]);
+    }
+
+    /** Sơ đồ ghế của phòng (Task 5.3 batch 2): chỉ đọc. */
+    public function seatMap(Request $request): Response
+    {
+        try {
+            $roomId = $this->positiveQueryInteger($request, 'room_id', null);
+            $row = $this->rooms->findAdminById($roomId);
+            if ($row === null) {
+                return $this->jsonError(404, 'room_not_found');
+            }
+            $room = [
+                'id' => (int) $row['id'],
+                'code' => (string) $row['code'],
+                'name' => (string) $row['name'],
+                'row_count' => (int) $row['row_count'],
+                'col_count' => (int) $row['col_count'],
+                'layout_version' => (int) $row['layout_version'],
+                'updated_at' => $this->nullableUtcDateTime($row['updated_at']),
+            ];
+            $seatTypes = $this->seats->listSeatTypesByCodes(AdminRoomService::ASSIGNABLE_SEAT_TYPE_CODES);
+            $seats = array_map(static fn(array $seat): array => [
+                'id' => $seat['id'],
+                'code' => $seat['code'],
+                'row_label' => $seat['row_label'],
+                'row_index' => $seat['row_index'],
+                'col_index' => $seat['col_index'],
+                'seat_type_code' => $seat['seat_type_code'],
+                'is_active' => $seat['is_active'] === 1,
+            ], $this->seats->findMapByRoom($roomId));
+        } catch (InvalidArgumentException) {
+            return $this->jsonError(400, 'invalid_request');
+        } catch (Throwable $e) {
+            error_log('[admin.rooms.seat_map] failure: ' . $e->getMessage());
+            return $this->jsonError(503, 'service_unavailable');
+        }
+
+        return $this->json(200, ['ok' => true, 'room' => $room, 'seat_types' => $seatTypes, 'seats' => $seats]);
     }
 
     public function create(Request $request): Response
@@ -156,6 +196,78 @@ final class AdminRoomController
             'room_id' => $result['roomId'],
             'updated_at' => $updatedAt,
         ]);
+    }
+
+    /** Đổi loại / khóa / mở ghế theo lô (Task 5.3 batch 2). */
+    public function updateSeats(Request $request): Response
+    {
+        $roomId = null;
+        try {
+            // Sơ đồ ghế không đổi phòng/kích thước/mã/tên: gửi kèm là lỗi request, không bỏ qua câm.
+            $this->rejectFields($request, [...self::PROTECTED_FIELDS, ...self::UPDATE_ONLY_PROTECTED_FIELDS, 'code', 'name']);
+            $roomId = $this->positivePostInteger($request, 'room_id');
+            $action = $request->getPost('action');
+            if (!is_string($action) || !in_array($action, AdminRoomService::SEAT_ACTIONS, true)) {
+                throw new InvalidArgumentException('action không hợp lệ.');
+            }
+            // `seat_type_code` chỉ đi kèm `set_type`; nội dung mã do service kiểm (⇒ 422).
+            $seatTypeCode = $request->getPost('seat_type_code');
+            $hasSeatTypeCode = array_key_exists('seat_type_code', $request->getPostParams());
+            if (($hasSeatTypeCode && !is_string($seatTypeCode)) || ($hasSeatTypeCode && $action !== 'set_type')) {
+                throw new InvalidArgumentException('seat_type_code chỉ là chuỗi và chỉ dùng với set_type.');
+            }
+            $result = $this->service->updateSeats(
+                $roomId,
+                $this->expectedUpdatedAt($request),
+                $action,
+                $this->seatIds($request->getPost('seat_ids')),
+                is_string($seatTypeCode) ? $seatTypeCode : null
+            );
+            $updatedAt = $this->nullableUtcDateTime($result['updatedAt']);
+        } catch (InvalidArgumentException) {
+            return $this->jsonError(400, 'invalid_request');
+        } catch (RoomException $e) {
+            return $this->serviceError('update_seats', $e, $roomId);
+        } catch (PDOException $e) {
+            error_log('[admin.rooms.update_seats] persistence failure: ' . $e->getMessage());
+            return $this->jsonError(503, 'service_unavailable');
+        } catch (Throwable $e) {
+            error_log('[admin.rooms.update_seats] unexpected failure: ' . $e->getMessage());
+            return $this->jsonError(503, 'service_unavailable');
+        }
+
+        return $this->json(200, [
+            'ok' => true,
+            'outcome' => $result['outcome'],
+            'room_id' => $result['roomId'],
+            'changed_count' => $result['changedCount'],
+            'updated_at' => $updatedAt,
+        ]);
+    }
+
+    /**
+     * `seat_ids[]` là mảng chuỗi id dương.
+     *
+     * @return list<int>
+     */
+    private function seatIds(mixed $value): array
+    {
+        if (!is_array($value) || !array_is_list($value) || $value === []) {
+            throw new InvalidArgumentException('seat_ids phải là mảng không rỗng.');
+        }
+        // Trần một phòng; chặn ở đây để mảng lớn không xuống tới SQL.
+        if (count($value) > AdminRoomService::MAX_ROWS * AdminRoomService::MAX_COLS) {
+            throw new InvalidArgumentException('seat_ids vượt số ghế tối đa của một phòng.');
+        }
+        $ids = [];
+        foreach ($value as $id) {
+            $parsed = is_string($id) && preg_match('/^[1-9][0-9]*$/D', $id) === 1 ? filter_var($id, FILTER_VALIDATE_INT) : false;
+            if ($parsed === false) {
+                throw new InvalidArgumentException('seat_ids chỉ gồm id số nguyên dương.');
+            }
+            $ids[] = $parsed;
+        }
+        return $ids;
     }
 
     private function serviceError(string $action, RoomException $e, ?int $roomId): Response

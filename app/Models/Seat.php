@@ -99,6 +99,133 @@ final class Seat extends Model
         );
     }
 
+    /**
+     * Sơ đồ ghế cho trang quản trị: mọi ghế (kể cả inactive) kèm mã loại ghế, theo hàng rồi cột.
+     *
+     * @return list<array{id:int,code:string,row_label:string,row_index:int,col_index:int,seat_type_code:string,is_active:int}>
+     */
+    public function findMapByRoom(int $roomId): array
+    {
+        $rows = $this->fetchAll(
+            'SELECT s.id, s.code, s.row_label, s.row_index, s.col_index, t.code AS seat_type_code, s.is_active
+             FROM seats s
+             JOIN seat_types t ON t.id = s.seat_type_id
+             WHERE s.room_id = ?
+             ORDER BY s.row_index ASC, s.col_index ASC, s.id ASC',
+            [$roomId]
+        );
+
+        return array_map(static fn(array $row): array => [
+            'id' => (int) $row['id'],
+            'code' => (string) $row['code'],
+            'row_label' => (string) $row['row_label'],
+            'row_index' => (int) $row['row_index'],
+            'col_index' => (int) $row['col_index'],
+            'seat_type_code' => (string) $row['seat_type_code'],
+            'is_active' => (int) $row['is_active'],
+        ], $rows);
+    }
+
+    /**
+     * Loại ghế đang hoạt động trong danh sách mã cho trước, giữ đúng thứ tự `$codes`.
+     *
+     * @param list<string> $codes
+     * @return list<array{code:string,name:string}>
+     */
+    public function listSeatTypesByCodes(array $codes): array
+    {
+        if ($codes === []) {
+            return [];
+        }
+        $rows = $this->fetchAll(
+            'SELECT code, name FROM seat_types
+             WHERE is_active = 1 AND code IN (' . implode(', ', array_fill(0, count($codes), '?')) . ')',
+            $codes
+        );
+
+        $byCode = [];
+        foreach ($rows as $row) {
+            $byCode[(string) $row['code']] = ['code' => (string) $row['code'], 'name' => (string) $row['name']];
+        }
+        $ordered = [];
+        foreach ($codes as $code) {
+            if (isset($byCode[$code])) {
+                $ordered[] = $byCode[$code];
+            }
+        }
+        return $ordered;
+    }
+
+    /**
+     * Khóa `FOR UPDATE` các ghế được chọn CỦA ĐÚNG phòng (id tăng dần); id thuộc phòng khác hoặc
+     * không tồn tại đơn giản không có trong kết quả. Caller sở hữu transaction và đã khóa phòng.
+     *
+     * @param list<int> $seatIds
+     * @return list<array{id:int,seat_type_id:int,is_active:int}>
+     */
+    public function lockByRoomAndIds(int $roomId, array $seatIds): array
+    {
+        if ($seatIds === []) {
+            return [];
+        }
+        $rows = $this->fetchAll(
+            'SELECT id, seat_type_id, is_active
+             FROM seats
+             WHERE room_id = ? AND id IN (' . $this->placeholders($seatIds) . ')
+             ORDER BY id ASC
+             FOR UPDATE',
+            [$roomId, ...$seatIds]
+        );
+
+        return array_map(static fn(array $row): array => [
+            'id' => (int) $row['id'],
+            'seat_type_id' => (int) $row['seat_type_id'],
+            'is_active' => (int) $row['is_active'],
+        ], $rows);
+    }
+
+    /**
+     * Đổi loại các ghế đã khóa; ràng `room_id` để id lạ không ghi được sang phòng khác.
+     *
+     * @param list<int> $seatIds
+     * @return int Số dòng đã đổi.
+     */
+    public function updateSeatType(int $roomId, array $seatIds, int $seatTypeId): int
+    {
+        if ($seatIds === []) {
+            return 0;
+        }
+        return $this->execute(
+            'UPDATE seats SET seat_type_id = ?, updated_at = UTC_TIMESTAMP(6)
+             WHERE room_id = ? AND id IN (' . $this->placeholders($seatIds) . ')',
+            [$seatTypeId, $roomId, ...$seatIds]
+        );
+    }
+
+    /**
+     * Khóa/mở các ghế đã khóa; ràng `room_id` như `updateSeatType`.
+     *
+     * @param list<int> $seatIds
+     * @return int Số dòng đã đổi.
+     */
+    public function updateActive(int $roomId, array $seatIds, bool $active): int
+    {
+        if ($seatIds === []) {
+            return 0;
+        }
+        return $this->execute(
+            'UPDATE seats SET is_active = ?, updated_at = UTC_TIMESTAMP(6)
+             WHERE room_id = ? AND id IN (' . $this->placeholders($seatIds) . ')',
+            [$active ? 1 : 0, $roomId, ...$seatIds]
+        );
+    }
+
+    /** @param list<int> $ids */
+    private function placeholders(array $ids): string
+    {
+        return implode(', ', array_fill(0, count($ids), '?'));
+    }
+
     public function countByRoom(int $roomId): int
     {
         $row = $this->fetchOne('SELECT COUNT(*) AS total FROM seats WHERE room_id = ?', [$roomId]);
