@@ -16,6 +16,7 @@
             <ul class="navbar-nav ms-auto">
                 <?php if (!empty($admin_nav)): /* Chỉ trang admin đã qua guard mới đặt cờ này. */ ?>
                 <li class="nav-item"><a class="nav-link" href="/admin/movies">Quản lý phim</a></li>
+                <li class="nav-item"><a class="nav-link" href="/admin/rooms">Quản lý phòng</a></li>
                 <li class="nav-item"><a class="nav-link" href="/admin/showtimes">Quản lý suất chiếu</a></li>
                 <?php endif; ?>
                 <li class="nav-item"><a class="nav-link" href="/login">Đăng nhập</a></li>

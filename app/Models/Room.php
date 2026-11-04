@@ -5,9 +5,12 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Core\Model;
+use InvalidArgumentException;
+use PDO;
 
 /**
- * Room — đọc phòng cho publisher (bước 4 `integration-plan.md`).
+ * Room — đọc phòng cho publisher (bước 4 `integration-plan.md`) và đọc/ghi phòng
+ * cho trang quản trị phòng (Task 5.3, qua AdminRoomService).
  *
  * Quy tắc:
  * - Hai truy vấn TÁCH BIỆT, không JOIN: `lockById()` khóa dòng phòng (mutex
@@ -75,6 +78,139 @@ final class Room extends Model
              LIMIT 1
              FOR UPDATE',
             [$roomId]
+        );
+    }
+
+    // ==============================================================
+    // Quản trị phòng (Task 5.3)
+    // ==============================================================
+
+    /** Token mới luôn lớn hơn token cũ (kể cả khi đồng hồ DB lùi); NULL cũ thì lấy giờ DB. Cùng công thức Movie. */
+    private const NEXT_UPDATED_AT = 'COALESCE(GREATEST(UTC_TIMESTAMP(6), updated_at + INTERVAL 1 MICROSECOND), UTC_TIMESTAMP(6))';
+
+    /**
+     * Trang danh sách quản trị (mọi phòng, kể cả inactive), mới tạo trước.
+     *
+     * @return list<array<string,mixed>>
+     */
+    public function findAdminPage(int $limit, int $offset): array
+    {
+        if ($limit < 1 || $offset < 0) {
+            throw new InvalidArgumentException('Admin room pagination is outside the supported range.');
+        }
+
+        $statement = $this->pdo()->prepare(
+            'SELECT r.id, r.code, r.name, r.row_count, r.col_count, r.is_active, r.updated_at,
+                    c.name AS cinema_name,
+                    (SELECT COUNT(*) FROM seats s WHERE s.room_id = r.id) AS seat_count
+             FROM rooms r
+             JOIN cinemas c ON c.id = r.cinema_id
+             ORDER BY r.id DESC
+             LIMIT :limit OFFSET :offset'
+        );
+        $statement->bindValue(':limit', $limit, PDO::PARAM_INT);
+        $statement->bindValue(':offset', $offset, PDO::PARAM_INT);
+        $statement->execute();
+
+        /** @var list<array<string,mixed>> $rows */
+        $rows = $statement->fetchAll();
+        return $rows;
+    }
+
+    /**
+     * Chi tiết quản trị kèm rạp và số ghế (tổng / đang hoạt động). Chỉ đọc.
+     *
+     * @return array<string,mixed>|null
+     */
+    public function findAdminById(int $roomId): ?array
+    {
+        return $this->fetchOne(
+            'SELECT r.id, r.cinema_id, c.code AS cinema_code, c.name AS cinema_name,
+                    r.code, r.name, r.row_count, r.col_count, r.layout_version, r.is_active,
+                    r.created_at, r.updated_at,
+                    (SELECT COUNT(*) FROM seats s WHERE s.room_id = r.id) AS seat_count,
+                    (SELECT COUNT(*) FROM seats s WHERE s.room_id = r.id AND s.is_active = 1) AS active_seat_count
+             FROM rooms r
+             JOIN cinemas c ON c.id = r.cinema_id
+             WHERE r.id = ?
+             LIMIT 1',
+            [$roomId]
+        );
+    }
+
+    /**
+     * Khóa dòng phòng `FOR UPDATE` cho sửa tên/mã; caller (AdminRoomService) sở hữu transaction.
+     *
+     * @return array<string,mixed>|null
+     */
+    public function lockAdminById(int $roomId): ?array
+    {
+        return $this->fetchOne(
+            'SELECT id, cinema_id, code, name, row_count, col_count, layout_version, is_active, updated_at
+             FROM rooms
+             WHERE id = ?
+             LIMIT 1
+             FOR UPDATE',
+            [$roomId]
+        );
+    }
+
+    /**
+     * Rạp đang hoạt động cho dropdown tạo phòng. Chỉ đọc, không khóa.
+     *
+     * shortcut: không phân trang, cần nâng cấp khi số rạp lên vài trăm.
+     *
+     * @return list<array<string,mixed>>
+     */
+    public function listActiveCinemasForAdmin(): array
+    {
+        return $this->fetchAll(
+            'SELECT id, code, name
+             FROM cinemas
+             WHERE is_active = 1
+             ORDER BY name ASC, id ASC'
+        );
+    }
+
+    /**
+     * Khóa chia sẻ rạp đang hoạt động trong transaction tạo phòng. `null` = không có hoặc inactive.
+     *
+     * @return array<string,mixed>|null
+     */
+    public function lockActiveCinema(int $cinemaId): ?array
+    {
+        return $this->fetchOne(
+            'SELECT id FROM cinemas WHERE id = ? AND is_active = 1 LIMIT 1 FOR SHARE',
+            [$cinemaId]
+        );
+    }
+
+    /**
+     * Chèn phòng mới (active, layout_version 1). Trùng `uq_rooms_cinema_code` nổi lên dạng
+     * PDOException 1062 để service đổi thành xung đột mã.
+     */
+    public function insertAdmin(int $cinemaId, string $code, string $name, int $rowCount, int $colCount): int
+    {
+        $this->execute(
+            'INSERT INTO rooms (cinema_id, code, name, row_count, col_count, layout_version, is_active, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, 1, 1, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))',
+            [$cinemaId, $code, $name, $rowCount, $colCount]
+        );
+
+        return (int) $this->lastInsertId();
+    }
+
+    /**
+     * Chỉ ghi `code` và `name`; kích thước, layout_version, is_active và rạp không có trong SET.
+     * Ràng `updated_at <=> token` để writer ngoài protocol khóa cũng không lọt.
+     */
+    public function updateAdminNames(int $roomId, ?string $expectedUpdatedAt, string $code, string $name): int
+    {
+        return $this->execute(
+            'UPDATE rooms
+             SET code = ?, name = ?, updated_at = ' . self::NEXT_UPDATED_AT . '
+             WHERE id = ? AND updated_at <=> ?',
+            [$code, $name, $roomId, $expectedUpdatedAt]
         );
     }
 }

@@ -113,6 +113,18 @@ Giới hạn được chấp nhận khi nghiệm thu (chấp nhận không có n
 5. Mốc giờ sửa chỉ chính xác tới giây; dropdown phim/phòng chưa phân trang; phân trang offset có thể trùng hoặc sót dòng khi dữ liệu thay đổi.
 6. Test JS cần jsdom cài ngoài repo, chạy qua `NODE_PATH`.
 
+### 4.4. Quản lý phòng (Admin) — Task 5.3 batch 1 (04/11/2026, đang thực hiện)
+
+Phạm vi người dùng giao cho batch 1 (chưa nghiệm thu):
+
+- Trang `/admin/rooms`: danh sách phân trang (mọi phòng, kể cả ngừng hoạt động), chi tiết (rạp, kích thước, số ghế, `layout_version`), tạo phòng, sửa mã/tên.
+- Tạo phòng: chọn rạp đang hoạt động trong dropdown; nhập mã, tên, số hàng 1–26, số cột 1–30. Hệ thống tạo phòng (active, `layout_version` 1) và **đúng hàng × cột ghế loại `standard`** trong **một transaction**: hàng A–Z, mã ghế `<hàng><cột>` (A1 … Z30). Lỗi giữa chừng ⇒ rollback, không còn phòng hay ghế nào.
+- Mã phòng duy nhất theo rạp (unique key `uq_rooms_cinema_code`, collation không phân biệt hoa thường); trùng ⇒ 409 `room_code_conflict`. Mã mới/được sửa: 1–32 ký tự chữ/số ASCII, `-`, `_`, bắt đầu bằng chữ/số; mã cũ khác dạng vẫn giữ được khi chỉ sửa tên. Tên 1–100 ký tự, không ký tự điều khiển.
+- Sửa: chỉ `code`, `name`, có kiểm xung đột (`expected_updated_at`, sai ⇒ 409 `stale_room`) và `unchanged` khi không đổi gì. Không đổi rạp, kích thước, `layout_version`, `is_active`, ghế hay suất chiếu. Suất chiếu không chụp mã/tên phòng nên tên mới hiển thị ngay ở mọi suất của phòng.
+- **Ngoài batch 1:** sửa kích thước/sơ đồ ghế, đổi loại ghế (VIP), khóa ghế, ngừng hoạt động/xóa phòng.
+
+Giới hạn MVP được người dùng chấp nhận ngày 04/11/2026: API JSON trả ID dạng số và giao diện từ chối ID vượt `Number.MAX_SAFE_INTEGER`; backend PHP chỉ hỗ trợ ID trong miền `int`. Hỗ trợ toàn bộ `BIGINT UNSIGNED` cần đổi contract ID sang chuỗi ở một batch riêng.
+
 ---
 
 ## 5. Thực thể dự kiến (chỉ tên, schema chi tiết sẽ làm ở giai đoạn 3)

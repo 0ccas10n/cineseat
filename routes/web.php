@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 use App\Controllers\AdminMovieController;
 use App\Controllers\AdminMoviePageController;
+use App\Controllers\AdminRoomController;
+use App\Controllers\AdminRoomPageController;
 use App\Controllers\AdminShowtimeController;
 use App\Controllers\AdminShowtimePageController;
 use App\Controllers\AuthController;
@@ -23,6 +25,7 @@ use App\Models\Room;
 use App\Models\Showtime;
 use App\Models\ShowtimeSeat;
 use App\Services\AdminMovieService;
+use App\Services\AdminRoomService;
 use App\Services\HoldService;
 use App\Services\ShowtimeCanceller;
 use App\Services\ShowtimeCreator;
@@ -77,6 +80,15 @@ $database = $context->database();
     $adminMoviePageControllerFactory = static fn(): AdminMoviePageController => new AdminMoviePageController(
         $view,
         $context
+    );
+    $adminRoomControllerFactory = static fn(): AdminRoomController => new AdminRoomController(
+        new Room($database),
+        new AdminRoomService($database)
+    );
+    $adminRoomPageControllerFactory = static fn(): AdminRoomPageController => new AdminRoomPageController(
+        $view,
+        $context,
+        new Room($database)
     );
     $holdControllerFactory = static fn(): HoldController => new HoldController(
         $context,
@@ -311,6 +323,32 @@ $database = $context->database();
     $router->get(
         '/admin/movies',
         static fn(Request $request): Response => $adminMoviePageControllerFactory()->index($request)
+    );
+
+    // Danh sách / chi tiết phòng quản trị (mọi trạng thái); GET chỉ cần admin guard.
+    $router->get(
+        '/api/admin/rooms',
+        static fn(Request $request): Response => $adminRoomControllerFactory()->index($request)
+    );
+    $router->get(
+        '/api/admin/rooms/detail',
+        static fn(Request $request): Response => $adminRoomControllerFactory()->detail($request)
+    );
+
+    // Tạo phòng kèm lưới ghế / sửa tên-mã; guard `/api/admin/` đã xác thực admin + CSRF, service sở hữu transaction.
+    $router->post(
+        '/api/admin/rooms',
+        static fn(Request $request): Response => $adminRoomControllerFactory()->create($request)
+    );
+    $router->post(
+        '/api/admin/rooms/update',
+        static fn(Request $request): Response => $adminRoomControllerFactory()->update($request)
+    );
+
+    // Trang quản trị phòng; mọi dữ liệu phòng và thao tác ghi đi qua API JSON ở trên.
+    $router->get(
+        '/admin/rooms',
+        static fn(Request $request): Response => $adminRoomPageControllerFactory()->index($request)
     );
 
     $router->setNotFoundHandler(
