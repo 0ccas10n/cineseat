@@ -123,6 +123,16 @@ Phạm vi người dùng giao cho batch 1 (chưa nghiệm thu):
 - Sửa: chỉ `code`, `name`, có kiểm xung đột (`expected_updated_at`, sai ⇒ 409 `stale_room`) và `unchanged` khi không đổi gì. Không đổi rạp, kích thước, `layout_version`, `is_active`, ghế hay suất chiếu. Suất chiếu không chụp mã/tên phòng nên tên mới hiển thị ngay ở mọi suất của phòng.
 - **Ngoài batch 1:** sửa kích thước/sơ đồ ghế, đổi loại ghế (VIP), khóa ghế, ngừng hoạt động/xóa phòng.
 
+#### Task 5.3 batch 2 — sơ đồ ghế (người dùng duyệt 04/11/2026, chưa nghiệm thu)
+
+- Trong chi tiết phòng, nút "Xem sơ đồ ghế" mới tải lưới ghế (`GET /api/admin/rooms/seats?room_id=N`); mở chi tiết không tự tải.
+- Admin chọn một lô ghế (tối đa 780 = 26 × 30) và làm **đúng một action** mỗi lần lưu (`POST /api/admin/rooms/seats/update`): đổi loại `standard` ↔ `vip`, khóa ghế (`seats.is_active = 0`) hoặc mở ghế.
+- **VIP chỉ là metadata của ghế.** Đổi sang `vip` không yêu cầu quy tắc giá; giá VIP và bán vé VIP vẫn **ngoài MVP** (mục 1).
+- **Chỉ ảnh hưởng các lần publish sau.** `showtime_seats` của suất đã publish (kể cả đang mở bán) là snapshot, không bị sửa; khóa ghế khi phòng có suất `open` vẫn được phép.
+- Stale token là `rooms.updated_at` (sai ⇒ 409 `stale_room`, không ghế nào đổi). Chỉ ghế khác trạng thái đích mới được ghi; có thay đổi ⇒ `rooms.updated_at` tăng một lần; không ghế nào đổi ⇒ `unchanged`, token giữ nguyên. `rooms.layout_version`, kích thước, mã/tên, `rooms.is_active` không đổi.
+- Ghế không thuộc phòng, trùng id hoặc loại ghế ngoài allowlist ⇒ 422, từ chối cả lô. Mọi thay đổi trong một transaction.
+- **Ngoài batch 2:** đổi kích thước/tọa độ ghế, thêm/xoá ghế, ngừng hoạt động/xóa phòng.
+
 Giới hạn MVP được người dùng chấp nhận ngày 04/11/2026: API JSON trả ID dạng số và giao diện từ chối ID vượt `Number.MAX_SAFE_INTEGER`; backend PHP chỉ hỗ trợ ID trong miền `int`. Hỗ trợ toàn bộ `BIGINT UNSIGNED` cần đổi contract ID sang chuỗi ở một batch riêng.
 
 ---

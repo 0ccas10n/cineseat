@@ -32,7 +32,9 @@
         code: 'Mã phòng',
         name: 'Tên phòng',
         row_count: 'Số hàng',
-        col_count: 'Số cột'
+        col_count: 'Số cột',
+        seat_ids: 'Danh sách ghế',
+        seat_type_code: 'Loại ghế'
     };
     var FIELD_HINTS = {
         cinema_id: 'phải là rạp đang hoạt động.',
@@ -81,11 +83,27 @@
     var actions = document.getElementById('admin-room-actions');
     var editButton = document.getElementById('admin-room-edit');
     var detailClose = document.getElementById('admin-room-detail-close');
+    // Sơ đồ ghế (batch 2): chỉ tải khi bấm "Xem sơ đồ ghế", không tự tải theo chi tiết.
+    var seatMapApi = root.getAttribute('data-seat-map-api') || '';
+    var seatMapOpen = document.getElementById('admin-room-seatmap-open');
+    var seatMapSection = document.getElementById('admin-room-seatmap');
+    var seatGrid = document.getElementById('admin-room-seat-grid');
+    var seatStatus = document.getElementById('admin-room-seatmap-status');
+    var seatTypeSelect = document.getElementById('rm-seat-type');
+    var seatUpdateApi = root.getAttribute('data-seat-update-api') || '';
+    var seatSelected = document.getElementById('admin-room-seat-selected');
+    var seatSetType = document.getElementById('admin-room-seat-set-type');
+    var seatDeactivate = document.getElementById('admin-room-seat-deactivate');
+    var seatActivate = document.getElementById('admin-room-seat-activate');
+    var seatClear = document.getElementById('admin-room-seat-clear');
 
+    if (!seatSelected || !seatSetType || !seatDeactivate || !seatActivate || !seatClear) {
+        return;
+    }
     if (!statusLine || !retryButton || !results || !rows || !emptyNote || !pager || !prevLink || !nextLink
         || !currentLabel || !newButton || !form || !formTitle || !formSubmit || !formClose || !createOnly
         || !editNote || !seatPreview || !detailPanel || !detailTitle || !detailList || !actions || !editButton
-        || !detailClose) {
+        || !detailClose || !seatMapOpen || !seatMapSection || !seatGrid || !seatStatus || !seatTypeSelect) {
         return;
     }
 
@@ -99,6 +117,11 @@
     var staleLocked = false;
     var current = null;
     var formMode = null;
+    var seatMapRequestId = 0;
+    /** Sơ đồ đang hiển thị (đã kiểm dữ liệu) của `current`, hoặc null. */
+    var seatMap = null;
+    /** Id ghế đang chọn (khóa là chuỗi id). */
+    var selectedSeats = {};
 
     // ==============================================================
     // Tiện ích hiển thị và kiểm dữ liệu
@@ -252,6 +275,13 @@
     function postForm(url, fields) {
         var body = new URLSearchParams();
         Object.keys(fields).forEach(function (key) {
+            // Mảng ⇒ `key[]` lặp lại (PHP đọc thành mảng); chuỗi giữ nguyên như caller batch 1.
+            if (Array.isArray(fields[key])) {
+                fields[key].forEach(function (value) {
+                    body.append(key + '[]', value);
+                });
+                return;
+            }
             body.append(key, fields[key]);
         });
         var headers = {
@@ -299,6 +329,13 @@
             control.disabled = locked && control !== formClose ? true : busy;
         });
         formSubmit.disabled = locked || staleLocked;
+        var selectedCount = selectedSeatIds().length;
+        var seatWriteBlocked = locked || staleLocked || seatMap === null || selectedCount === 0;
+        seatSetType.disabled = seatWriteBlocked || seatTypeSelect.options.length === 0;
+        seatDeactivate.disabled = seatWriteBlocked;
+        seatActivate.disabled = seatWriteBlocked;
+        seatClear.disabled = busy || selectedCount === 0;
+        seatSelected.textContent = selectedCount === 0 ? 'Chưa chọn ghế nào.' : 'Đã chọn ' + selectedCount + ' ghế.';
         if (busy) {
             root.setAttribute('aria-busy', 'true');
         } else {
@@ -336,8 +373,11 @@
         showMessage(kind, message, action);
     }
 
-    /** Báo lỗi của thao tác ghi; khóa ghi khi chưa rõ kết quả hoặc mất quyền. */
-    function reportWriteFailure(result) {
+    /**
+     * Báo lỗi của thao tác ghi; khóa ghi khi chưa rõ kết quả hoặc mất quyền.
+     * `messages` (tùy chọn) thay câu trong ACTION_ERRORS cho đúng ngữ cảnh của luồng gọi.
+     */
+    function reportWriteFailure(result, messages) {
         var code = errorCode(result);
         if (result.status === 401) {
             authLost('warning', 'Phiên đăng nhập đã hết hạn hoặc bạn chưa đăng nhập.', {
@@ -386,7 +426,8 @@
         if (code === 'room_code_conflict') {
             markInvalid('code');
         }
-        var known = Object.prototype.hasOwnProperty.call(ACTION_ERRORS, code) ? ACTION_ERRORS[code] : null;
+        var known = messages && Object.prototype.hasOwnProperty.call(messages, code) ? messages[code]
+            : (Object.prototype.hasOwnProperty.call(ACTION_ERRORS, code) ? ACTION_ERRORS[code] : null);
         showMessage('danger', known !== null ? known : 'Thao tác không thành công (mã ' + result.status + ').');
     }
 
@@ -398,7 +439,7 @@
     }
 
     /** Một thao tác ghi tại một thời điểm; không bao giờ tự gửi lại. */
-    function runWrite(url, fields, onSuccess) {
+    function runWrite(url, fields, onSuccess, messages) {
         if (busy || writesLocked !== null) {
             return;
         }
@@ -412,7 +453,7 @@
                     onSuccess(result.payload);
                     return;
                 }
-                reportWriteFailure(result);
+                reportWriteFailure(result, messages);
             })
             .catch(function () {
                 networkFailure();
@@ -556,6 +597,7 @@
     }
 
     function hideDetail() {
+        hideSeatMap();
         detailRequestId += 1;
         current = null;
         detailPanel.hidden = true;
@@ -600,6 +642,8 @@
         if (writesLocked === 'auth') {
             return;
         }
+        // Chi tiết mới (phòng khác hoặc tải lại): sơ đồ cũ không còn đúng ⇒ xoá, phản hồi sơ đồ đang treo bị bỏ.
+        hideSeatMap();
         detailRequestId += 1;
         var myRequestId = detailRequestId;
         if (notice === null) {
@@ -642,6 +686,253 @@
         }
         closeForm();
         hideDetail();
+    });
+
+    // ==============================================================
+    // Sơ đồ ghế (Task 5.3 batch 2)
+    // ==============================================================
+
+    function seatMapItem(payload) {
+        if (!payload || !payload.room || typeof payload.room !== 'object'
+            || !Array.isArray(payload.seat_types) || !Array.isArray(payload.seats)) {
+            throw badData();
+        }
+        var room = {
+            id: positiveInteger(payload.room.id),
+            row_count: positiveInteger(payload.room.row_count),
+            col_count: positiveInteger(payload.room.col_count),
+            updated_at: utcText(payload.room.updated_at)
+        };
+        var seatTypes = payload.seat_types.map(function (type) {
+            if (!type || typeof type !== 'object') {
+                throw badData();
+            }
+            return { code: text(type.code), name: text(type.name) };
+        });
+        var seats = payload.seats.map(function (seat) {
+            if (!seat || typeof seat !== 'object') {
+                throw badData();
+            }
+            var item = {
+                id: positiveInteger(seat.id),
+                code: text(seat.code),
+                row_label: text(seat.row_label),
+                row_index: positiveInteger(seat.row_index),
+                col_index: positiveInteger(seat.col_index),
+                seat_type_code: text(seat.seat_type_code),
+                is_active: bool(seat.is_active)
+            };
+            if (item.row_index > room.row_count || item.col_index > room.col_count) {
+                throw badData();
+            }
+            return item;
+        });
+        return { room: room, seatTypes: seatTypes, seats: seats };
+    }
+
+    /** Id đang chọn theo thứ tự trên sơ đồ (tất định). */
+    function selectedSeatIds() {
+        if (seatMap === null) {
+            return [];
+        }
+        return seatMap.seats
+            .filter(function (seat) {
+                return selectedSeats[String(seat.id)] === true;
+            })
+            .map(function (seat) {
+                return String(seat.id);
+            });
+    }
+
+    function clearSelection() {
+        selectedSeats = {};
+        Array.prototype.forEach.call(seatGrid.querySelectorAll('button[data-seat-id]'), function (button) {
+            button.setAttribute('aria-pressed', 'false');
+        });
+        syncControls();
+    }
+
+    function hideSeatMap() {
+        seatMapRequestId += 1;
+        seatMap = null;
+        selectedSeats = {};
+        seatMapSection.hidden = true;
+        seatMapOpen.setAttribute('aria-expanded', 'false');
+        clear(seatGrid);
+        clear(seatTypeSelect);
+        seatStatus.textContent = '';
+        syncControls();
+    }
+
+    function seatButton(seat) {
+        var button = document.createElement('button');
+        button.type = 'button';
+        var vip = seat.seat_type_code === 'vip';
+        button.className = 'btn btn-sm ' + (!seat.is_active ? 'btn-secondary' : (vip ? 'btn-outline-warning' : 'btn-outline-primary'));
+        button.setAttribute('data-seat-id', String(seat.id));
+        button.setAttribute('aria-pressed', 'false');
+        // Loại/khóa thể hiện bằng chữ, không chỉ bằng màu.
+        button.textContent = seat.code + (vip ? ' · VIP' : '') + (seat.is_active ? '' : ' · khóa');
+        button.addEventListener('click', function () {
+            var key = String(seat.id);
+            var selected = selectedSeats[key] !== true;
+            if (selected) {
+                selectedSeats[key] = true;
+            } else {
+                delete selectedSeats[key];
+            }
+            button.setAttribute('aria-pressed', selected ? 'true' : 'false');
+            syncControls();
+        });
+        return button;
+    }
+
+    function renderSeatMap(map) {
+        seatMap = map;
+        selectedSeats = {};
+        clear(seatGrid);
+        clear(seatTypeSelect);
+        var byPosition = {};
+        map.seats.forEach(function (seat) {
+            byPosition[seat.row_index + ':' + seat.col_index] = seat;
+        });
+        for (var r = 1; r <= map.room.row_count; r += 1) {
+            var rowLabel = r <= 26 ? String.fromCharCode(64 + r) : String(r);
+            var row = document.createElement('div');
+            row.className = 'd-flex flex-wrap align-items-center gap-1 mb-1';
+            row.setAttribute('role', 'group');
+            var label = document.createElement('span');
+            label.className = 'small text-muted me-1';
+            row.appendChild(label);
+            for (var c = 1; c <= map.room.col_count; c += 1) {
+                var seat = byPosition[r + ':' + c];
+                if (seat) {
+                    rowLabel = seat.row_label;
+                    row.appendChild(seatButton(seat));
+                } else {
+                    // Ô không có ghế (lối đi): để trống, không phải nút.
+                    var hole = document.createElement('span');
+                    hole.className = 'text-muted px-2';
+                    hole.setAttribute('aria-hidden', 'true');
+                    hole.textContent = '·';
+                    row.appendChild(hole);
+                }
+            }
+            label.textContent = rowLabel;
+            row.setAttribute('aria-label', 'Hàng ' + rowLabel);
+            seatGrid.appendChild(row);
+        }
+        map.seatTypes.forEach(function (type) {
+            var option = document.createElement('option');
+            option.value = type.code;
+            option.textContent = type.name;
+            seatTypeSelect.appendChild(option);
+        });
+        var activeCount = map.seats.filter(function (seat) {
+            return seat.is_active;
+        }).length;
+        seatStatus.textContent = 'Phòng có ' + map.seats.length + ' ghế (' + activeCount + ' đang hoạt động).';
+        seatMapSection.hidden = false;
+        seatMapOpen.setAttribute('aria-expanded', 'true');
+        syncControls();
+    }
+
+    function seatMapFailure(status) {
+        hideSeatMap();
+        if (status === 401 || status === 403) {
+            authLost('warning', 'Không có quyền xem sơ đồ ghế hoặc phiên đã hết hạn.', { href: '/login', label: 'Đăng nhập lại' });
+        } else if (status === 404) {
+            showMessage('warning', 'Không tìm thấy phòng này.');
+        } else {
+            showMessage('danger', 'Không tải được sơ đồ ghế. Vui lòng thử lại.');
+        }
+    }
+
+    function loadSeatMap(roomId) {
+        if (writesLocked === 'auth') {
+            return;
+        }
+        seatMapRequestId += 1;
+        var myRequestId = seatMapRequestId;
+
+        getJson(seatMapApi + '?room_id=' + encodeURIComponent(String(roomId)))
+            .then(function (result) {
+                if (myRequestId !== seatMapRequestId) {
+                    return;
+                }
+                if (result.status !== 200 || !result.payload || result.payload.ok !== true) {
+                    seatMapFailure(result.status);
+                    return;
+                }
+                var map;
+                try {
+                    map = seatMapItem(result.payload);
+                    // Phản hồi phải đúng phòng đang mở.
+                    if (current === null || map.room.id !== current.id) {
+                        throw badData();
+                    }
+                } catch (error) {
+                    seatMapFailure(0);
+                    return;
+                }
+                renderSeatMap(map);
+            })
+            .catch(function () {
+                if (myRequestId === seatMapRequestId) {
+                    seatMapFailure(0);
+                }
+            });
+    }
+
+    seatMapOpen.addEventListener('click', function () {
+        if (busy || current === null) {
+            return;
+        }
+        loadSeatMap(current.id);
+    });
+
+    /** Một action cho lô ghế đang chọn; token là `updated_at` của lần đọc sơ đồ gần nhất. */
+    function applySeatAction(action) {
+        var seatIds = selectedSeatIds();
+        if (busy || writesLocked !== null || staleLocked || seatMap === null || seatIds.length === 0) {
+            return;
+        }
+        var fields = {
+            room_id: String(seatMap.room.id),
+            expected_updated_at: seatMap.room.updated_at === null ? '' : seatMap.room.updated_at,
+            action: action,
+            seat_ids: seatIds
+        };
+        if (action === 'set_type') {
+            fields.seat_type_code = String(seatTypeSelect.value);
+        }
+        var roomId = seatMap.room.id;
+        runWrite(seatUpdateApi, fields, function (payload) {
+            if (payload.outcome === 'unchanged') {
+                // Không có ghế nào đổi: không báo thay đổi, giữ sơ đồ và token hiện tại.
+                showMessage('info', 'Không có ghế nào thay đổi.');
+                return;
+            }
+            var changed = Number.isSafeInteger(payload.changed_count) ? payload.changed_count : 0;
+            // Tải lại chi tiết (số ghế hoạt động) và sơ đồ; token mới đến từ lần đọc này.
+            openDetail(roomId, { kind: 'success', text: 'Đã cập nhật ' + changed + ' ghế.' });
+            loadSeatMap(roomId);
+        }, { seat_type_unavailable: 'Loại ghế đã chọn hiện không khả dụng.' });
+    }
+
+    seatSetType.addEventListener('click', function () {
+        applySeatAction('set_type');
+    });
+    seatDeactivate.addEventListener('click', function () {
+        applySeatAction('deactivate');
+    });
+    seatActivate.addEventListener('click', function () {
+        applySeatAction('activate');
+    });
+    seatClear.addEventListener('click', function () {
+        if (!busy) {
+            clearSelection();
+        }
     });
 
     // ==============================================================

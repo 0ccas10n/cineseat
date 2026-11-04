@@ -102,13 +102,19 @@ trait AdminRoomFixtureTrait
         return $this->trackId('rooms');
     }
 
-    private function insertSeatRow(int $roomId, string $code, int $rowIndex, int $colIndex, bool $active = true): int
-    {
+    private function insertSeatRow(
+        int $roomId,
+        string $code,
+        int $rowIndex,
+        int $colIndex,
+        bool $active = true,
+        ?int $seatTypeId = null
+    ): int {
         $this->authPdo()->prepare(
             'INSERT INTO seats (room_id, seat_type_id, code, row_label, row_index, col_index, is_active, created_at, updated_at)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
         )->execute([
-            $roomId, $this->standardSeatTypeId(), $code, $code[0], $rowIndex, $colIndex, $active ? 1 : 0,
+            $roomId, $seatTypeId ?? $this->standardSeatTypeId(), $code, $code[0], $rowIndex, $colIndex, $active ? 1 : 0,
             '2030-03-01 00:00:00.000001', '2030-03-01 00:00:00.000002',
         ]);
 
@@ -121,6 +127,43 @@ trait AdminRoomFixtureTrait
         $id = $this->authPdo()->query("SELECT id FROM seat_types WHERE code = 'standard' AND is_active = 1")->fetchColumn();
         if ($id === false) {
             $this->fail('BLOCKED: DB verify không có seat_types.code = standard đang hoạt động.');
+        }
+        return (int) $id;
+    }
+
+    /** Một dòng inventory (snapshot của suất đã publish) cho ghế có sẵn; dọn theo showtime_id như `insertInventory`. */
+    private function insertSnapshotRow(int $showtimeId, int $seatId, int $roomId): void
+    {
+        $seat = $this->authPdo()->prepare('SELECT seat_type_id, code, row_label, row_index, col_index FROM seats WHERE id = ?');
+        $seat->execute([$seatId]);
+        $row = $seat->fetch(PDO::FETCH_ASSOC);
+        $this->assertIsArray($row, "Ghế {$seatId} phải tồn tại.");
+        $this->authPdo()->prepare(
+            "INSERT INTO showtime_seats (showtime_id, seat_id, room_id, seat_type_id,
+                    seat_code_snapshot, row_label_snapshot, col_index_snapshot, row_index_snapshot,
+                    seat_type_snapshot, price_vnd, status)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Ghế thường snapshot', 75000, 'available')"
+        )->execute([
+            $showtimeId, $seatId, $roomId, $row['seat_type_id'],
+            $row['code'], $row['row_label'], $row['col_index'], $row['row_index'],
+        ]);
+        $this->ids['showtime_seats'][] = $showtimeId;
+    }
+
+    /** @return list<array<string,mixed>> */
+    private function snapshotRows(int $showtimeId): array
+    {
+        $statement = $this->authPdo()->prepare('SELECT * FROM showtime_seats WHERE showtime_id = ? ORDER BY seat_id');
+        $statement->execute([$showtimeId]);
+        return $statement->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    /** Loại ghế VIP có sẵn trên DB verify (seed `vip`); không tạo/sửa ở test. */
+    private function vipSeatTypeId(): int
+    {
+        $id = $this->authPdo()->query("SELECT id FROM seat_types WHERE code = 'vip' AND is_active = 1")->fetchColumn();
+        if ($id === false) {
+            $this->fail('BLOCKED: DB verify không có seat_types.code = vip đang hoạt động.');
         }
         return (int) $id;
     }

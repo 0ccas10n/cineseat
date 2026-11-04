@@ -40,6 +40,8 @@ declare(strict_types=1);
      data-detail-api="/api/admin/rooms/detail"
      data-create-api="/api/admin/rooms"
      data-update-api="/api/admin/rooms/update"
+     data-seat-map-api="/api/admin/rooms/seats"
+     data-seat-update-api="/api/admin/rooms/seats/update"
      data-csrf-token="<?= $this->escape($csrf_token) ?>"
      data-csrf-header="<?= $this->escape($csrf_header) ?>">
     <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
@@ -107,7 +109,30 @@ declare(strict_types=1);
         <div id="admin-room-actions" class="mt-3" hidden>
             <button type="button" class="btn btn-outline-primary btn-sm" id="admin-room-edit"
                     aria-controls="admin-room-form" aria-expanded="false">Sửa mã/tên</button>
+            <button type="button" class="btn btn-outline-secondary btn-sm" id="admin-room-seatmap-open"
+                    aria-controls="admin-room-seatmap" aria-expanded="false">Xem sơ đồ ghế</button>
         </div>
+
+        <section id="admin-room-seatmap" class="mt-3" aria-labelledby="admin-room-seatmap-title" hidden>
+            <h3 class="h6" id="admin-room-seatmap-title" tabindex="-1">Sơ đồ ghế</h3>
+            <p class="small text-muted mb-2" id="admin-room-seatmap-note">
+                Đổi loại ghế và khóa/mở ghế chỉ áp dụng cho các suất publish sau; suất đã publish giữ nguyên
+                sơ đồ và giá đã chụp. Loại VIP chỉ là thông tin của ghế, chưa có giá hay bán vé VIP riêng.
+            </p>
+            <p class="small mb-2" id="admin-room-seatmap-status" role="status" aria-live="polite"></p>
+            <div id="admin-room-seat-grid" class="mb-2"></div>
+            <div>
+                <div class="d-flex flex-wrap align-items-center gap-2">
+                    <span class="small" id="admin-room-seat-selected" aria-live="polite">Chưa chọn ghế nào.</span>
+                    <label class="small mb-0" for="rm-seat-type">Loại ghế</label>
+                    <select class="form-select form-select-sm w-auto" id="rm-seat-type"></select>
+                    <button type="button" class="btn btn-primary btn-sm" id="admin-room-seat-set-type" disabled>Đặt loại</button>
+                    <button type="button" class="btn btn-outline-danger btn-sm" id="admin-room-seat-deactivate" disabled>Khóa ghế</button>
+                    <button type="button" class="btn btn-outline-success btn-sm" id="admin-room-seat-activate" disabled>Mở ghế</button>
+                    <button type="button" class="btn btn-outline-secondary btn-sm" id="admin-room-seat-clear" disabled>Bỏ chọn</button>
+                </div>
+            </div>
+        </section>
         <button type="button" class="btn btn-link btn-sm px-0 mt-2" id="admin-room-detail-close">Đóng chi tiết</button>
     </section>
 

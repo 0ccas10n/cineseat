@@ -78,6 +78,25 @@ function detailResponse(overrides = {}) {
     };
 }
 
+/** Sơ đồ 2×3 của phòng 7: thiếu A3 và B2 (lỗ trống), A2 là VIP, B1 đã khóa. */
+function seatMapResponse(overrides = {}) {
+    return {
+        status: 200,
+        payload: {
+            ok: true,
+            room: { id: 7, code: 'P7', name: 'Phòng 7', row_count: 2, col_count: 3, layout_version: 1, updated_at: TOKEN },
+            seat_types: [{ code: 'standard', name: 'Ghế thường' }, { code: 'vip', name: 'Ghế VIP' }],
+            seats: [
+                { id: 101, code: 'A1', row_label: 'A', row_index: 1, col_index: 1, seat_type_code: 'standard', is_active: true },
+                { id: 102, code: 'A2', row_label: 'A', row_index: 1, col_index: 2, seat_type_code: 'vip', is_active: true },
+                { id: 104, code: 'B1', row_label: 'B', row_index: 2, col_index: 1, seat_type_code: 'standard', is_active: false },
+                { id: 106, code: 'B3', row_label: 'B', row_index: 2, col_index: 3, seat_type_code: 'standard', is_active: true }
+            ],
+            ...overrides
+        }
+    };
+}
+
 async function main() {
     const { JSDOM, VirtualConsole } = createRequire(import.meta.url)('jsdom');
     const scriptPath = process.env.ADMIN_ROOMS_JS || here('../../public/assets/js/admin-rooms.js');
@@ -102,7 +121,9 @@ async function main() {
                 url: String(url),
                 method: init.method || 'GET',
                 headers: init.headers || {},
-                body: init.body ? Object.fromEntries(new URLSearchParams(init.body)) : null
+                body: init.body ? Object.fromEntries(new URLSearchParams(init.body)) : null,
+                // Body thô: `Object.fromEntries` gộp key lặp (`seat_ids[]`), nên S23 đọc từ đây.
+                rawBody: init.body ? String(init.body) : null
             };
             calls.push(call);
             let spec;
@@ -136,6 +157,9 @@ async function main() {
         }
         if (call.method === 'GET' && call.url.startsWith('/api/admin/rooms/detail?')) {
             return overrides.detail ? overrides.detail(call) : detailResponse();
+        }
+        if (call.method === 'GET' && call.url.startsWith('/api/admin/rooms/seats?')) {
+            return overrides.seats ? overrides.seats(call) : seatMapResponse();
         }
         if (call.method === 'POST' && overrides.post) {
             return overrides.post(call);
@@ -372,6 +396,217 @@ async function main() {
             page.$('rm-name').value, page.$('admin-rooms-rows').children.length], [true, true, '', 0]);
         check('13 late detail ignored', page.$('admin-room-detail').textContent, '');
         check('13 writes locked', page.$('admin-room-new').disabled, true);
+    }
+
+    // ==============================================================
+    // Sơ đồ ghế (Task 5.3 batch 2)
+    // ==============================================================
+
+    // S21. Mở chi tiết KHÔNG tự tải sơ đồ ghế; số lần gọi detail như batch 1.
+    {
+        const page = await boot(defaultRoutes());
+        page.viewButton(7).click();
+        await page.settle();
+        check('S21 detail shown', page.$('admin-room-detail-panel').hidden, false);
+        check('S21 no seat-map fetch', page.calls.filter((c) => c.url.startsWith('/api/admin/rooms/seats')).length, 0);
+        check('S21 one detail fetch', page.calls.filter((c) => c.url.startsWith('/api/admin/rooms/detail')).length, 1);
+        check('S21 seat map hidden', page.$('admin-room-seatmap').hidden, true);
+        check('S21 open button visible', page.$('admin-room-actions').hidden, false);
+    }
+
+    // S22. Bấm "Xem sơ đồ ghế" ⇒ đúng một GET seat-map; render an toàn; đổi phòng xoá sơ đồ, phản hồi muộn bị bỏ.
+    {
+        let releaseSeats = null;
+        let seatCalls = 0;
+        const page = await boot(defaultRoutes({
+            list: () => listResponse([listItem(), listItem({ id: 8 })]),
+            detail: (call) => detailResponse({ id: Number(new URL(call.url, 'http://x').searchParams.get('room_id')) }),
+            seats: () => {
+                seatCalls += 1;
+                if (seatCalls === 1) {
+                    const response = seatMapResponse();
+                    response.payload.seats[0] = { ...response.payload.seats[0], code: XSS };
+                    return response;
+                }
+                return new Promise((resolve) => { releaseSeats = resolve; });
+            }
+        }));
+        page.viewButton(7).click();
+        await page.settle();
+        page.click('admin-room-seatmap-open');
+        await page.settle();
+        const seatUrls = page.calls.filter((c) => c.url.startsWith('/api/admin/rooms/seats')).map((c) => c.url);
+        check('S22 one seat-map GET', seatUrls, ['/api/admin/rooms/seats?room_id=7']);
+        check('S22 seat map shown', page.$('admin-room-seatmap').hidden, false);
+        const buttons = [...page.doc.querySelectorAll('#admin-room-seat-grid button[data-seat-id]')];
+        check('S22 seat buttons (holes skipped)', buttons.map((b) => b.getAttribute('data-seat-id')), ['101', '102', '104', '106']);
+        check('S22 xss code as text', [buttons[0]?.textContent.includes(XSS) ?? false, page.doc.querySelectorAll('#admin-room-seat-grid img, #admin-room-seat-grid script').length, page.window.__xss], [true, 0, undefined]);
+        check('S22 vip and locked labelled in text', [buttons[1]?.textContent.includes('VIP') ?? false, buttons[2]?.textContent.includes('khóa') ?? false], [true, true]);
+        check('S22 not pressed initially', buttons.map((b) => b.getAttribute('aria-pressed')), ['false', 'false', 'false', 'false']);
+        check('S22 seat type options', [...page.$('rm-seat-type').options].map((o) => [o.value, o.textContent]), [['standard', 'Ghế thường'], ['vip', 'Ghế VIP']]);
+
+        // Mở lại sơ đồ (request treo) rồi chuyển phòng: sơ đồ cũ bị xoá, phản hồi muộn không vẽ lại.
+        page.click('admin-room-seatmap-open');
+        await page.settle();
+        page.viewButton(8).click();
+        await page.settle();
+        check('S22 switch room hides map', [page.$('admin-room-seatmap').hidden, page.$('admin-room-seat-grid').children.length], [true, 0]);
+        if (releaseSeats) {
+            releaseSeats(seatMapResponse());
+        }
+        await page.settle();
+        check('S22 late seat map ignored', [page.$('admin-room-seatmap').hidden, page.$('admin-room-seat-grid').children.length], [true, 0]);
+        check('S22 no jsdom errors', page.errors, []);
+    }
+
+    // S23. Chọn ghế + một action ⇒ POST seat update với `seat_ids[]` lặp lại, token đã đọc, CSRF; một action mỗi request.
+    {
+        const posted = [];
+        const page = await boot(defaultRoutes({
+            post: (call) => {
+                posted.push(call);
+                return { status: 200, payload: { ok: true, outcome: 'unchanged', room_id: 7, changed_count: 0, updated_at: TOKEN } };
+            }
+        }));
+        page.viewButton(7).click();
+        await page.settle();
+        page.click('admin-room-seatmap-open');
+        await page.settle();
+        const seat = (id) => page.doc.querySelector(`#admin-room-seat-grid button[data-seat-id="${id}"]`);
+        seat(101)?.click();
+        seat(104)?.click();
+        check('S23 selected pressed', [seat(101)?.getAttribute('aria-pressed'), seat(104)?.getAttribute('aria-pressed'), seat(102)?.getAttribute('aria-pressed')], ['true', 'true', 'false']);
+        check('S23 selected count', page.$('admin-room-seat-selected').textContent, 'Đã chọn 2 ghế.');
+        check('S23 actions enabled', ['admin-room-seat-set-type', 'admin-room-seat-deactivate', 'admin-room-seat-activate', 'admin-room-seat-clear']
+            .map((id) => page.$(id).disabled), [false, false, false, false]);
+        page.click('admin-room-seat-deactivate');
+        await page.settle();
+        const first = posted[0];
+        const firstParams = new URLSearchParams(first?.rawBody ?? '');
+        check('S23 deactivate url', first?.url ?? null, '/api/admin/rooms/seats/update');
+        check('S23 repeated seat_ids[] in raw body', (first?.rawBody ?? '').includes('seat_ids%5B%5D=101&seat_ids%5B%5D=104'), true);
+        check('S23 deactivate fields', [firstParams.getAll('seat_ids[]'), firstParams.get('action'), firstParams.get('room_id'),
+            firstParams.get('expected_updated_at'), firstParams.has('seat_type_code'), firstParams.has('seat_ids')],
+        [['101', '104'], 'deactivate', '7', TOKEN, false, false]);
+        check('S23 csrf header', first?.headers['X-CSRF-Token'] ?? null, 'token-1');
+
+        page.setValue('rm-seat-type', 'vip');
+        page.click('admin-room-seat-set-type');
+        await page.settle();
+        const secondParams = new URLSearchParams(posted[1]?.rawBody ?? '');
+        check('S23 set_type fields', [secondParams.get('action'), secondParams.get('seat_type_code'), secondParams.getAll('seat_ids[]')],
+            ['set_type', 'vip', ['101', '104']]);
+
+        page.click('admin-room-seat-clear');
+        check('S23 clear selection', [seat(101)?.getAttribute('aria-pressed'), page.$('admin-room-seat-deactivate').disabled], ['false', true]);
+        check('S23 one post per action', posted.length, 2);
+    }
+
+    // S24. Kết quả ghi: updated / unchanged / stale / chưa rõ / mất mạng / mất quyền — không báo thành công giả.
+    {
+        const TOKEN2 = '2031-01-02T03:04:05.654322Z';
+        const seatPage = async (post, seats) => {
+            const page = await boot(defaultRoutes({ post, seats }));
+            page.viewButton(7).click();
+            await page.settle();
+            page.click('admin-room-seatmap-open');
+            await page.settle();
+            const seat = (id) => page.doc.querySelector(`#admin-room-seat-grid button[data-seat-id="${id}"]`);
+            seat(101)?.click();
+            seat(106)?.click();
+            return { page, seat };
+        };
+        const seatGets = (page) => page.calls.filter((c) => c.url.startsWith('/api/admin/rooms/seats?')).length;
+
+        // updated: báo đúng số ghế, tải lại chi tiết + sơ đồ, lần ghi sau dùng token mới.
+        {
+            let seatLoads = 0;
+            const posted = [];
+            const { page, seat } = await seatPage(
+                (call) => {
+                    posted.push(call);
+                    return { status: 200, payload: { ok: true, outcome: 'updated', room_id: 7, changed_count: 2, updated_at: TOKEN2 } };
+                },
+                () => {
+                    seatLoads += 1;
+                    const response = seatMapResponse();
+                    response.payload.room = { ...response.payload.room, updated_at: seatLoads === 1 ? TOKEN : TOKEN2 };
+                    return response;
+                }
+            );
+            page.click('admin-room-seat-deactivate');
+            await page.settle();
+            check('S24 updated message', page.message(), 'Đã cập nhật 2 ghế.');
+            check('S24 updated reloads detail+map', [page.calls.filter((c) => c.url.startsWith('/api/admin/rooms/detail')).length, seatGets(page),
+                page.$('admin-room-seatmap').hidden], [2, 2, false]);
+            seat(101)?.click();
+            page.click('admin-room-seat-activate');
+            await page.settle();
+            check('S24 next write uses new token', new URLSearchParams(posted[1]?.rawBody ?? '').get('expected_updated_at'), TOKEN2);
+        }
+
+        // unchanged: không có chữ "Đã cập nhật", không tải lại, sơ đồ giữ nguyên.
+        {
+            const { page } = await seatPage(() => ({ status: 200, payload: { ok: true, outcome: 'unchanged', room_id: 7, changed_count: 0, updated_at: TOKEN } }));
+            page.click('admin-room-seat-deactivate');
+            await page.settle();
+            check('S24 unchanged message', page.message(), 'Không có ghế nào thay đổi.');
+            check('S24 unchanged no reload', [seatGets(page), page.$('admin-room-seatmap').hidden], [1, false]);
+        }
+
+        // stale / chưa rõ / mất mạng: không báo thành công, khóa nút ghi ghế, không gửi lại.
+        for (const [label, post, lockText] of [
+            ['stale', () => ({ status: 409, payload: { ok: false, error: 'stale_room' } }), 'CHƯA được lưu'],
+            ['unknown', () => ({ status: 503, payload: { ok: false, error: 'commit_outcome_unknown', room_id: 7 } }), 'Chưa rõ'],
+            ['network', () => { throw new Error('offline'); }, 'Chưa rõ']
+        ]) {
+            const { page } = await seatPage(post);
+            page.click('admin-room-seat-deactivate');
+            await page.settle();
+            page.click('admin-room-seat-deactivate');
+            await page.settle();
+            check(`S24 ${label} no false success`, [page.message().includes('Đã cập nhật'), page.message().includes(lockText)], [false, true]);
+            check(`S24 ${label} seat writes locked + single post`, [page.$('admin-room-seat-deactivate').disabled, page.posts().length], [true, 1]);
+        }
+
+        // Mất quyền: xoá sơ đồ và lựa chọn, khóa ghi.
+        {
+            const { page } = await seatPage(() => ({ status: 403, payload: { ok: false, error: 'forbidden' } }));
+            page.click('admin-room-seat-deactivate');
+            await page.settle();
+            check('S24 forbidden clears map', [page.$('admin-room-seatmap').hidden, page.$('admin-room-seat-grid').children.length,
+                page.$('admin-room-new').disabled, page.message().includes('Đã cập nhật')], [true, 0, true, false]);
+        }
+    }
+
+    // S24.5. Thông báo lỗi đúng ngữ cảnh sơ đồ ghế; luồng tạo phòng giữ câu batch 1.
+    {
+        const seatError = async (response, action) => {
+            const page = await boot(defaultRoutes({ post: () => response }));
+            page.viewButton(7).click();
+            await page.settle();
+            page.click('admin-room-seatmap-open');
+            await page.settle();
+            page.doc.querySelector('#admin-room-seat-grid button[data-seat-id="101"]')?.click();
+            page.click(action);
+            await page.settle();
+            return page.message();
+        };
+        check('S24.5 seat_type_unavailable wording', await seatError(
+            { status: 409, payload: { ok: false, error: 'seat_type_unavailable' } }, 'admin-room-seat-set-type'),
+        'Loại ghế đã chọn hiện không khả dụng.');
+        check('S24.5 seat_ids field label', await seatError(
+            { status: 422, payload: { ok: false, error: 'invalid_room', field: 'seat_ids' } }, 'admin-room-seat-deactivate'),
+        'Danh sách ghế không hợp lệ.');
+        check('S24.5 seat_type_code field label', await seatError(
+            { status: 422, payload: { ok: false, error: 'invalid_room', field: 'seat_type_code' } }, 'admin-room-seat-set-type'),
+        'Loại ghế không hợp lệ.');
+
+        const page = await boot(defaultRoutes({ post: () => ({ status: 409, payload: { ok: false, error: 'seat_type_unavailable' } }) }));
+        await openCreate(page);
+        page.submit();
+        await page.settle();
+        check('S24.5 create keeps batch-1 wording', page.message(), 'Chưa có loại ghế thường đang hoạt động nên chưa tạo được phòng.');
     }
 
     console.log(`\n${checks - failures}/${checks} checks passed`);

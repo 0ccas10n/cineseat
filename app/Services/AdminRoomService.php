@@ -41,6 +41,10 @@ final class AdminRoomService
     public const MAX_ROWS = 26;
     public const MAX_COLS = 30;
     public const DEFAULT_SEAT_TYPE_CODE = 'standard';
+    /** Loại ghế admin gán được trên sơ đồ (batch 2); VIP chỉ là metadata, giá VIP ngoài MVP. */
+    public const ASSIGNABLE_SEAT_TYPE_CODES = ['standard', 'vip'];
+    /** Mỗi request sơ đồ ghế làm đúng một action. */
+    public const SEAT_ACTIONS = ['set_type', 'deactivate', 'activate'];
 
     private const MAX_CODE_LENGTH = 32;
     private const MAX_NAME_LENGTH = 100;
@@ -196,6 +200,114 @@ final class AdminRoomService
             $this->commitOrReport($pdo, $roomId, true);
 
             return ['outcome' => self::UPDATED, 'roomId' => $roomId, 'updatedAt' => $newToken];
+        } catch (Throwable $e) {
+            if ($opened && $pdo->inTransaction()) {
+                $this->rollbackOrReport($pdo, $e, $roomId, $dmlAttempted);
+            }
+            throw $e;
+        }
+    }
+
+    /**
+     * Đổi loại / khóa / mở ghế theo lô trong MỘT transaction (Task 5.3 batch 2).
+     * Thứ tự khóa: phòng `FOR UPDATE` → loại ghế `FOR SHARE` → ghế `FOR UPDATE` (id tăng).
+     * Không chạm `showtime_seats`: suất đã publish giữ snapshot, chỉ lần publish sau thấy thay đổi.
+     *
+     * @param list<int> $seatIds
+     * @return array{outcome:string,roomId:int,changedCount:int,updatedAt:?string}
+     *
+     * @throws RoomException
+     * @throws PDOException
+     */
+    public function updateSeats(int $roomId, ?string $expectedUpdatedAt, string $action, array $seatIds, ?string $seatTypeCode): array
+    {
+        // Validate toàn bộ input trước mọi SQL.
+        if ($roomId <= 0 || !in_array($action, self::SEAT_ACTIONS, true) || $seatIds === []) {
+            throw new \InvalidArgumentException('roomId, action hoặc seatIds không hợp lệ.');
+        }
+        $this->assertToken($expectedUpdatedAt);
+        $setType = $action === 'set_type';
+        // `seat_type_code` bắt buộc với set_type và bị cấm với khóa/mở (controller đã chặn ⇒ 400).
+        if (!$setType && $seatTypeCode !== null) {
+            throw new \InvalidArgumentException('seat_type_code chỉ dùng với set_type.');
+        }
+        if ($setType && ($seatTypeCode === null || !in_array($seatTypeCode, self::ASSIGNABLE_SEAT_TYPE_CODES, true))) {
+            throw $this->invalid('seat_type_code', 'seat_type_code phải là một trong: '
+                . implode(', ', self::ASSIGNABLE_SEAT_TYPE_CODES) . '.');
+        }
+
+        $pdo = $this->database->pdo();
+        $this->assertNoCallerTransaction($pdo, $roomId);
+        $this->begin($pdo, $roomId);
+
+        $opened = true;
+        $dmlAttempted = false;
+        try {
+            $current = $this->rooms->lockAdminById($roomId);
+            if ($current === null) {
+                throw RoomException::of(RoomException::NOT_FOUND, "Phòng {$roomId} không tồn tại.", ['room_id' => $roomId]);
+            }
+            // Token so trên dòng ĐÃ KHÓA, trước mọi DML: sai ⇒ cả lô bị từ chối.
+            if ($this->storedMoment($current['updated_at'], $roomId) !== $expectedUpdatedAt) {
+                throw RoomException::of(
+                    RoomException::STALE,
+                    "Phòng {$roomId} đã được sửa sau lần đọc sơ đồ của caller.",
+                    ['room_id' => $roomId]
+                );
+            }
+            // Chỉ set_type cần (và khóa) loại ghế; khóa/mở không chạm seat_types.
+            $seatTypeId = null;
+            if ($setType) {
+                $seatTypeId = $this->seats->lockActiveSeatTypeId((string) $seatTypeCode);
+                if ($seatTypeId === null) {
+                    throw RoomException::of(
+                        RoomException::SEAT_TYPE_UNAVAILABLE,
+                        "Loại ghế \"{$seatTypeCode}\" không còn hoạt động.",
+                        ['room_id' => $roomId]
+                    );
+                }
+            }
+            $locked = $this->seats->lockByRoomAndIds($roomId, $seatIds);
+            // Mọi id phải là ghế của ĐÚNG phòng này; thiếu một ⇒ từ chối cả lô, không nói id nào sai.
+            if (count($locked) !== count($seatIds)) {
+                throw $this->invalid('seat_ids', 'seat_ids phải là các ghế khác nhau thuộc phòng này.');
+            }
+
+            // Chỉ ghế khác trạng thái đích mới được ghi và được đếm.
+            $targetActive = $action === 'activate' ? 1 : 0;
+            $toChange = [];
+            foreach ($locked as $seat) {
+                $differs = $setType ? $seat['seat_type_id'] !== $seatTypeId : $seat['is_active'] !== $targetActive;
+                if ($differs) {
+                    $toChange[] = $seat['id'];
+                }
+            }
+
+            // Không ghế nào cần đổi ⇒ không DML, không touch: token giữ nguyên.
+            if ($toChange === []) {
+                $opened = false;
+                $this->commitOrReport($pdo, $roomId, false);
+                return ['outcome' => self::UNCHANGED, 'roomId' => $roomId, 'changedCount' => 0, 'updatedAt' => $expectedUpdatedAt];
+            }
+
+            $dmlAttempted = true;
+            $affected = $setType
+                ? $this->seats->updateSeatType($roomId, $toChange, (int) $seatTypeId)
+                : $this->seats->updateActive($roomId, $toChange, $targetActive === 1);
+            if ($affected !== count($toChange)) {
+                throw RoomException::of(
+                    RoomException::INCONSISTENT_STATE,
+                    "Phòng {$roomId}: đổi {$affected} ghế, cần đúng " . count($toChange) . '.',
+                    ['room_id' => $roomId]
+                );
+            }
+            $touched = $this->rooms->touchAdmin($roomId, $expectedUpdatedAt);
+            $newToken = $this->assertWritten($roomId, $touched, $expectedUpdatedAt, $current);
+
+            $opened = false;
+            $this->commitOrReport($pdo, $roomId, true);
+
+            return ['outcome' => self::UPDATED, 'roomId' => $roomId, 'changedCount' => count($toChange), 'updatedAt' => $newToken];
         } catch (Throwable $e) {
             if ($opened && $pdo->inTransaction()) {
                 $this->rollbackOrReport($pdo, $e, $roomId, $dmlAttempted);

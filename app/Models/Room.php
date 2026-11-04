@@ -204,6 +204,19 @@ final class Room extends Model
      * Chỉ ghi `code` và `name`; kích thước, layout_version, is_active và rạp không có trong SET.
      * Ràng `updated_at <=> token` để writer ngoài protocol khóa cũng không lọt.
      */
+    /**
+     * Chỉ tăng `updated_at` (stale token) sau khi sơ đồ ghế đổi; mọi cột khác không có trong SET.
+     * Ràng `updated_at <=> token` như `updateAdminNames`.
+     */
+    public function touchAdmin(int $roomId, ?string $expectedUpdatedAt): int
+    {
+        return $this->execute(
+            'UPDATE rooms SET updated_at = ' . self::NEXT_UPDATED_AT . '
+             WHERE id = ? AND updated_at <=> ?',
+            [$roomId, $expectedUpdatedAt]
+        );
+    }
+
     public function updateAdminNames(int $roomId, ?string $expectedUpdatedAt, string $code, string $name): int
     {
         return $this->execute(
