@@ -235,6 +235,10 @@ final class AdminRoomService
             throw $this->invalid('seat_type_code', 'seat_type_code phải là một trong: '
                 . implode(', ', self::ASSIGNABLE_SEAT_TYPE_CODES) . '.');
         }
+        // Trùng id ⇒ từ chối cả lô trước khi lấy PDO/mở transaction/khóa (cùng contract 422 seat_ids).
+        if (count(array_unique($seatIds)) !== count($seatIds)) {
+            throw $this->invalid('seat_ids', 'seat_ids phải là các ghế khác nhau thuộc phòng này.');
+        }
 
         $pdo = $this->database->pdo();
         $this->assertNoCallerTransaction($pdo, $roomId);

@@ -201,10 +201,6 @@ final class Room extends Model
     }
 
     /**
-     * Chỉ ghi `code` và `name`; kích thước, layout_version, is_active và rạp không có trong SET.
-     * Ràng `updated_at <=> token` để writer ngoài protocol khóa cũng không lọt.
-     */
-    /**
      * Chỉ tăng `updated_at` (stale token) sau khi sơ đồ ghế đổi; mọi cột khác không có trong SET.
      * Ràng `updated_at <=> token` như `updateAdminNames`.
      */
@@ -217,6 +213,10 @@ final class Room extends Model
         );
     }
 
+    /**
+     * Chỉ ghi `code` và `name`; kích thước, layout_version, is_active và rạp không có trong SET.
+     * Ràng `updated_at <=> token` để writer ngoài protocol khóa cũng không lọt.
+     */
     public function updateAdminNames(int $roomId, ?string $expectedUpdatedAt, string $code, string $name): int
     {
         return $this->execute(
