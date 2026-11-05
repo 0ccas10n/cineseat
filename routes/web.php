@@ -28,6 +28,7 @@ use App\Models\ShowtimeSeat;
 use App\Services\AdminMovieService;
 use App\Services\AdminRoomService;
 use App\Services\HoldService;
+use App\Services\IdempotencyService;
 use App\Services\ShowtimeCanceller;
 use App\Services\ShowtimeCreator;
 use App\Services\ShowtimePublisher;
@@ -94,7 +95,8 @@ $database = $context->database();
     );
     $holdControllerFactory = static fn(): HoldController => new HoldController(
         $context,
-        new HoldService($database)
+        new HoldService($database),
+        new IdempotencyService($database)
     );
     // Múi giờ hiển thị lấy thẳng từ config, không phụ thuộc entrypoint đã gọi date_default_timezone_set().
     $displayTimezone = (string) ((require dirname(__DIR__) . '/config/app.php')['timezone'] ?? 'UTC');

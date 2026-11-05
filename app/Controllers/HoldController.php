@@ -9,6 +9,9 @@ use App\Core\Request;
 use App\Core\Response;
 use App\Services\HoldException;
 use App\Services\HoldService;
+use App\Services\IdempotencyClaim;
+use App\Services\IdempotencyService;
+use App\Services\StaleIdempotencyLease;
 use DateTimeImmutable;
 use DateTimeZone;
 use InvalidArgumentException;
@@ -22,6 +25,8 @@ use Throwable;
  *   chỉ xem sơ đồ không sinh hàng `user_sessions`.
  * - `POST /api/holds` (`showtime_id`, `seat_ids[]`), `POST /api/holds/replace`
  *   (`code`, `seat_ids[]`), `POST /api/holds/release` (`code`).
+ * - `POST /api/holds` nhận header tuỳ chọn `Idempotency-Key` (F1a): gửi lại cùng key + payload
+ *   trả lại hold cũ (`Idempotent-Replayed: true`), khác payload/đang xử lý ⇒ 409.
  *
  * Session, CSRF và rate limit do before-hook `/api/holds` kiểm trước handler; owner
  * luôn là session server, không đọc từ body. Response không chứa id nội bộ.
@@ -30,10 +35,12 @@ final class HoldController
 {
     private const JSON = 'application/json; charset=utf-8';
     private const CANONICAL_ID = '/\A[1-9][0-9]{0,18}\z/D';
+    private const IDEMPOTENCY_ROUTE = 'POST /api/holds';
 
     public function __construct(
         private readonly AppContext $context,
-        private readonly HoldService $holds
+        private readonly HoldService $holds,
+        private readonly IdempotencyService $idempotency
     ) {
     }
 
@@ -89,10 +96,19 @@ final class HoldController
             return $this->holdError('create', $e);
         }
 
-        return $this->run('create', function () use ($showtimeId, $seatIds): Response {
-            $view = $this->holds->create($this->requireSession(), $showtimeId, $seatIds);
-            return $this->json($view['outcome'] === HoldService::CREATED ? 201 : 200, $this->viewPayload($view));
-        });
+        // D1: header tuỳ chọn; có mà sai dạng ⇒ 422 trước khi chạm DB idempotency.
+        $idempotencyKey = $request->getHeader('Idempotency-Key');
+        if ($idempotencyKey !== null && preg_match(IdempotencyService::KEY_PATTERN, $idempotencyKey) !== 1) {
+            return $this->error(422, 'invalid_idempotency_key');
+        }
+        if ($idempotencyKey === null) {
+            return $this->run('create', function () use ($showtimeId, $seatIds): Response {
+                $view = $this->holds->create($this->requireSession(), $showtimeId, $seatIds);
+                return $this->json($view['outcome'] === HoldService::CREATED ? 201 : 200, $this->viewPayload($view));
+            });
+        }
+
+        return $this->createIdempotent($showtimeId, $seatIds, $idempotencyKey);
     }
 
     public function replace(Request $request): Response
@@ -130,6 +146,89 @@ final class HoldController
     public function error(int $status, string $error, array $extra = []): Response
     {
         return $this->json($status, ['ok' => false, 'error' => $error] + $extra);
+    }
+
+    /**
+     * Luồng `POST /api/holds` có Idempotency-Key (F1a): claim (tx ngắn riêng) → replay/409, hoặc
+     * business tx với completion cùng commit. Chỉ lỗi 4xx xác định mới `fail()` để nhả key;
+     * commit không xác định / lỗi khác để lease tự hết hạn.
+     *
+     * @param list<int> $seatIds
+     */
+    private function createIdempotent(int $showtimeId, array $seatIds, string $key): Response
+    {
+        // D8: payload canonical = tập ghế đã sắp (không khử trùng), nên đảo thứ tự vẫn cùng hash.
+        $canonicalSeats = $seatIds;
+        sort($canonicalSeats);
+        try {
+            $sessionId = $this->requireSession();
+            $claim = $this->idempotency->claim(
+                IdempotencyService::sessionScope($sessionId),
+                self::IDEMPOTENCY_ROUTE,
+                $key,
+                IdempotencyService::hashPayload(['showtime_id' => $showtimeId, 'seat_ids' => $canonicalSeats])
+            );
+        } catch (Throwable $e) {
+            return $this->unavailable('create.claim', $e);
+        }
+
+        return match ($claim->outcome) {
+            IdempotencyClaim::CONFLICT => $this->error(409, 'idempotency_key_reused'),
+            IdempotencyClaim::IN_PROGRESS => $this->error(409, 'request_in_progress'),
+            IdempotencyClaim::REPLAY => $this->replayed($sessionId, $claim),
+            default => $this->createClaimed($sessionId, $showtimeId, $seatIds, $claim),
+        };
+    }
+
+    /** @param list<int> $seatIds */
+    private function createClaimed(int $sessionId, int $showtimeId, array $seatIds, IdempotencyClaim $claim): Response
+    {
+        try {
+            $view = $this->holds->create($sessionId, $showtimeId, $seatIds, $claim);
+            return $this->json($view['outcome'] === HoldService::CREATED ? 201 : 200, $this->viewPayload($view));
+        } catch (StaleIdempotencyLease) {
+            // D6: request khác đã tiếp quản key; không fail (key không còn của mình).
+            return $this->error(409, 'request_in_progress');
+        } catch (HoldException $e) {
+            $response = $this->holdError('create', $e);
+            if ($e->isClientError()) {
+                $this->releaseKey($claim, $response->getStatus());
+            }
+            return $response;
+        } catch (Throwable $e) {
+            return $this->unavailable('create', $e);
+        }
+    }
+
+    /** Nhả key sau 4xx xác định; lỗi ở đây chỉ log — client vẫn nhận 4xx gốc, key tự hết lease. */
+    private function releaseKey(IdempotencyClaim $claim, int $status): void
+    {
+        try {
+            $this->idempotency->fail((int) $claim->id, (string) $claim->leaseToken, $status);
+        } catch (Throwable $e) {
+            error_log('[holds.create] idempotency fail() lỗi: ' . get_class($e) . ': ' . $e->getMessage());
+        }
+    }
+
+    /** D5: dựng response replay từ trạng thái hiện tại của hold; luôn kèm `Idempotent-Replayed`. */
+    private function replayed(int $sessionId, IdempotencyClaim $claim): Response
+    {
+        try {
+            if ($claim->resourceType !== 'seat_hold') {
+                throw new \LogicException("Key idempotency của hold trỏ tới resource '{$claim->resourceType}'.");
+            }
+            $view = $this->holds->replay($sessionId, (int) $claim->resourceId, (int) $claim->httpStatus);
+        } catch (Throwable $e) {
+            return $this->unavailable('create.replay', $e);
+        }
+
+        $response = match ($view['status']) {
+            'expired' => $this->error(410, 'hold_expired'),
+            // Hold còn sống ⇒ status đã lưu; released/consumed không phải lỗi của request gốc ⇒ 200.
+            'active' => $this->json((int) $claim->httpStatus, $this->viewPayload($view)),
+            default => $this->json(200, $this->viewPayload($view)),
+        };
+        return $response->withHeader('Idempotent-Replayed', 'true');
     }
 
     /** @param callable():Response $work */

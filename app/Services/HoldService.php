@@ -11,6 +11,7 @@ use App\Models\ShowtimeSeat;
 use DateTimeImmutable;
 use DateTimeZone;
 use InvalidArgumentException;
+use LogicException;
 use PDO;
 use PDOException;
 use Throwable;
@@ -47,6 +48,8 @@ final class HoldService
     private readonly Showtime $showtimes;
     private readonly ShowtimeSeat $seats;
     private readonly HoldExpiry $expiry;
+    /** Cùng Database (cùng PDO) với service ⇒ completion idempotency nằm trong cùng commit với hold. */
+    private readonly IdempotencyService $idempotency;
 
     /** Đặt true ngay TRƯỚC mỗi lệnh ghi: execute() có thể đã gửi lệnh rồi mới ném lỗi. */
     private bool $writesAttempted = false;
@@ -57,24 +60,31 @@ final class HoldService
         $this->showtimes = new Showtime($database);
         $this->seats = new ShowtimeSeat($database);
         $this->expiry = new HoldExpiry($database);
+        $this->idempotency = new IdempotencyService($database);
     }
 
     /**
      * Giữ tập ghế cho session. Gửi lại đúng tập ghế của hold đang active trả lại
      * chính hold đó (`existing`, không gia hạn); tập khác ⇒ ACTIVE_HOLD_EXISTS.
      *
+     * `$claim` (F1a) phải là `claimed`: hoàn tất key là câu ghi CUỐI trong cùng transaction, sau mọi
+     * khóa nghiệp vụ; lease đã bị tiếp quản ⇒ StaleIdempotencyLease và rollback cả hold.
+     *
      * @param array<mixed> $seatIds
      * @return array{publicCode:string,showtimeId:int,seatIds:list<int>,status:string,
      *               expiresAt:string,hardExpiresAt:string,serverNow:string,outcome:string}
      */
-    public function create(int $sessionId, int $showtimeId, array $seatIds): array
+    public function create(int $sessionId, int $showtimeId, array $seatIds, ?IdempotencyClaim $claim = null): array
     {
         $this->assertPositive($sessionId, 'sessionId');
         $this->assertPositive($showtimeId, 'showtimeId');
+        if ($claim !== null && $claim->outcome !== IdempotencyClaim::CLAIMED) {
+            throw new LogicException("create() chỉ nhận claim 'claimed', nhận '{$claim->outcome}'.");
+        }
         $seatIds = $this->normalizeSeatIds($seatIds);
         $context = ['session_id' => $sessionId, 'showtime_id' => $showtimeId];
 
-        return $this->transaction($context, function () use ($sessionId, $showtimeId, $seatIds): array {
+        return $this->transaction($context, function () use ($sessionId, $showtimeId, $seatIds, $claim): array {
             [$showtime, $now] = $this->lockOnSaleShowtime($showtimeId);
             $this->expireDue($showtimeId, $now);
 
@@ -88,6 +98,7 @@ final class HoldService
                         ['public_code' => (string) $active['public_code'], 'seat_ids' => $heldSeatIds]
                     );
                 }
+                $this->completeClaim($claim, (int) $active['id'], self::EXISTING);
                 return $this->view($active, $heldSeatIds, $now, self::EXISTING);
             }
 
@@ -117,6 +128,7 @@ final class HoldService
                 );
             }
 
+            $this->completeClaim($claim, $holdId, self::CREATED);
             return $this->view([
                 'public_code' => $row['publicCode'],
                 'showtime_id' => $showtimeId,
@@ -255,6 +267,47 @@ final class HoldService
     }
 
     /**
+     * Dựng lại kết quả của request idempotency đã hoàn tất từ trạng thái HIỆN TẠI của hold (F1a, D5).
+     * Chỉ đọc: không khóa, không ghi, không thu hồi hạn. `status` là trạng thái hiệu lực — `expired`
+     * khi DB `expired` hoặc `active` mà đã quá `expires_at`; `seatIds` là ghế đang gán (có thể rỗng).
+     * `outcome` lấy từ status HTTP đã lưu; quyết định HTTP thuộc controller.
+     *
+     * @return array{publicCode:string,showtimeId:int,seatIds:list<int>,status:string,
+     *               expiresAt:string,hardExpiresAt:string,serverNow:string,outcome:string}
+     */
+    public function replay(int $sessionId, int $holdId, int $httpStatus): array
+    {
+        $this->assertPositive($sessionId, 'sessionId');
+        $this->assertPositive($holdId, 'holdId');
+        $outcome = match ($httpStatus) {
+            201 => self::CREATED,
+            200 => self::EXISTING,
+            default => throw new LogicException("Replay hold không hỗ trợ http_status {$httpStatus}."),
+        };
+        // Một statement duy nhất ⇒ hold, DB now, trạng thái hiệu lực và ghế cùng một snapshot (không bị xé
+        // khi release/expiry commit đồng thời).
+        $snapshot = $this->holds->findReplaySnapshot($holdId, $sessionId);
+        if ($snapshot === null) {
+            throw HoldException::of(
+                HoldException::INCONSISTENT_STATE,
+                "Key idempotency trỏ tới hold {$holdId} không thuộc session {$sessionId}.",
+                ['session_id' => $sessionId]
+            );
+        }
+
+        $seatIds = $snapshot['seat_ids'] === null
+            ? []
+            : array_map('intval', explode(',', (string) $snapshot['seat_ids']));
+
+        return $this->view(
+            ['status' => (string) $snapshot['effective_status']] + $snapshot,
+            $seatIds,
+            (string) $snapshot['db_now'],
+            $outcome
+        );
+    }
+
+    /**
      * Thu hồi hold tới hạn của một suất trong transaction riêng (dùng cho CLI dọn định kỳ).
      * Suất không còn tồn tại ⇒ 0. Trả số hold đã chuyển sang `expired`.
      */
@@ -365,6 +418,23 @@ final class HoldService
         }
 
         return [$showtime, $now];
+    }
+
+    /** Câu ghi cuối của create khi có claim: hoàn tất key trong cùng transaction (khóa key sau mọi khóa nghiệp vụ). */
+    private function completeClaim(?IdempotencyClaim $claim, int $holdId, string $outcome): void
+    {
+        if ($claim === null) {
+            return;
+        }
+        $this->writesAttempted = true;
+        $this->idempotency->complete(
+            $this->database->pdo(),
+            (int) $claim->id,
+            (string) $claim->leaseToken,
+            'seat_hold',
+            $holdId,
+            $outcome === self::CREATED ? 201 : 200
+        );
     }
 
     private function expireDue(int $showtimeId, string $now): void

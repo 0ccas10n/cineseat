@@ -37,6 +37,7 @@ trait HoldFixtureTrait
         'showtime_seats' => 'showtime_id, seat_id',
         'seat_holds' => 'id',
         'user_sessions' => 'id',
+        'idempotency_keys' => 'id',
     ];
 
     private const LOCK_NAME = 'cinema_booking_test:fixture-dml';
@@ -207,6 +208,37 @@ trait HoldFixtureTrait
             ->execute([$past, $hold['id']]);
     }
 
+    /** Lùi lease idempotency về quá khứ để kiểm takeover (F1a). */
+    private function forceLeaseExpired(int $idempotencyId): void
+    {
+        $this->pdo->prepare('UPDATE idempotency_keys SET lease_until = UTC_TIMESTAMP(6) - INTERVAL 1 SECOND WHERE id = ?')
+            ->execute([$idempotencyId]);
+    }
+
+    /**
+     * Toàn row `seat_holds` + `showtime_seats` của suất, sắp theo PK — để chứng minh "không ghi".
+     *
+     * @return array{holds:list<array<string,mixed>>,seats:list<array<string,mixed>>}
+     */
+    private function inventorySnapshot(int $showtimeId): array
+    {
+        $holds = $this->pdo->prepare('SELECT * FROM seat_holds WHERE showtime_id = ? ORDER BY id');
+        $holds->execute([$showtimeId]);
+        $seats = $this->pdo->prepare('SELECT * FROM showtime_seats WHERE showtime_id = ? ORDER BY showtime_id, seat_id');
+        $seats->execute([$showtimeId]);
+        return ['holds' => $holds->fetchAll(), 'seats' => $seats->fetchAll()];
+    }
+
+    /** @return array<string,mixed> hàng `idempotency_keys` thô */
+    private function idempotencyRow(int $id): array
+    {
+        $statement = $this->pdo->prepare('SELECT * FROM idempotency_keys WHERE id = ?');
+        $statement->execute([$id]);
+        $row = $statement->fetch();
+        $this->assertIsArray($row, "Không thấy idempotency_keys id {$id}.");
+        return $row;
+    }
+
     /** @return array<string,mixed> */
     private function holdByCode(string $publicCode): array
     {
@@ -300,6 +332,15 @@ trait HoldFixtureTrait
                 "DELETE FROM auth_rate_limits WHERE scope = 'session' AND scope_key IN ("
                 . implode(', ', array_fill(0, count($keys), '?')) . ')'
             )->execute($keys);
+            // Key idempotency chỉ thuộc actor scope `session:<id>` của session do test sở hữu.
+            $scopes = array_map(
+                static fn (int $id): string => hash('sha256', 'session:' . $id, true),
+                $this->authSessionIds
+            );
+            $this->pdo->prepare(
+                'DELETE FROM idempotency_keys WHERE actor_scope_hash IN ('
+                . implode(', ', array_fill(0, count($scopes), '?')) . ')'
+            )->execute($scopes);
         }
         $this->cleanupTracked();
     }

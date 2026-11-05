@@ -53,6 +53,23 @@ final class HoldException extends RuntimeException
         return $this->context['reason'];
     }
 
+    /**
+     * Lỗi 4xx XÁC ĐỊNH: thao tác bị từ chối và transaction đã rollback, không có resource (F1a dùng để
+     * nhả key idempotency). Lỗi hạ tầng hoặc commit không xác định ⇒ false.
+     */
+    public function isClientError(): bool
+    {
+        return in_array($this->reason(), [
+            self::INVALID_SEATS,
+            self::SHOWTIME_NOT_ON_SALE,
+            self::SEATS_UNAVAILABLE,
+            self::ACTIVE_HOLD_EXISTS,
+            self::HOLD_NOT_FOUND,
+            self::HOLD_EXPIRED,
+            self::HOLD_NOT_ACTIVE,
+        ], true);
+    }
+
     /** @return array<string,mixed> */
     public function context(): array
     {
