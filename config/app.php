@@ -49,4 +49,7 @@ return [
             'per_ip'        => 200,
         ],
     ],
+
+    // RBAC theo permission (F1b); AppContext dựng App\Core\Permissions từ khoá này.
+    'permissions' => require __DIR__ . '/permissions.php',
 ];

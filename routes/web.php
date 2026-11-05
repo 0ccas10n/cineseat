@@ -139,6 +139,15 @@ $database = $context->database();
             return $adminShowtimePageControllerFactory()->guardFailure($code);
         }
 
+        // Vùng staff (F1b): cùng chuỗi kiểm tra permission; `/staffing`, `/api/staff-x` không khớp.
+        if ($path === '/api/staff' || str_starts_with($path, '/api/staff/')) {
+            return (new RoleMiddleware($context))->handle($request);
+        }
+        if ($path === '/staff' || str_starts_with($path, '/staff/')) {
+            $code = (new RoleMiddleware($context))->authorize($request);
+            return $code === null ? null : $adminShowtimePageControllerFactory()->guardFailure($code);
+        }
+
         // API giữ ghế: load → refresh session; POST cần session (401) + CSRF (403) và chỉ
         // tạo hold mới tính rate limit. GET không tạo session ở đây (controller quyết theo `start`).
         if ($path === '/api/holds' || str_starts_with($path, '/api/holds/')) {

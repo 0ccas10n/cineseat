@@ -50,11 +50,17 @@ final class AppContext
     public readonly AuthService $auth;
     public readonly RateLimitMiddleware $rateLimit;
 
+    /** Bảng tra RBAC (F1b); thiếu config ⇒ rỗng ⇒ mọi path trong vùng bảo vệ bị 403. */
+    public readonly Permissions $permissions;
+
     /** @var array<string,mixed>|null session đã lookup + refresh thành công */
     private ?array $currentSession = null;
 
     /** Đã lookup lần nào chưa — bảo đảm 1 request chỉ SELECT 1 lần. */
     private bool $sessionResolved = false;
+
+    /** Id request do server sinh, lười, một lần mỗi instance (audit F1b); không nhận từ client. */
+    private ?string $requestId = null;
 
     private string $cookieState = self::COOKIE_NONE;
     private ?string $cookieSecret = null;
@@ -85,6 +91,7 @@ final class AppContext
         $this->rateLimit = new RateLimitMiddleware(
             new RateLimitService($this->database, $appConfig['rate_limit'] ?? [])
         );
+        $this->permissions = new Permissions($appConfig['permissions'] ?? []);
     }
 
     /**
@@ -94,6 +101,12 @@ final class AppContext
     public function database(): Database
     {
         return $this->database;
+    }
+
+    /** 16 byte ngẫu nhiên → 32 hex; không đọc header client, không trả ra response (D7). */
+    public function requestId(): string
+    {
+        return $this->requestId ??= bin2hex(random_bytes(16));
     }
 
     // -----------------------------------------------------------------

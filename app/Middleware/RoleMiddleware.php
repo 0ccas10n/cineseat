@@ -8,12 +8,14 @@ use App\Core\AppContext;
 use App\Core\Request;
 use App\Core\Response;
 use App\Models\User;
-use App\Services\Auth\ForbiddenException;
 use App\Services\Auth\ServiceUnavailableException;
 use PDOException;
 
 /**
- * Bảo vệ khu quản trị: load session → refresh → user → quyền admin → CSRF.
+ * Bảo vệ khu quản trị và staff: load session → refresh → user → permission theo route → CSRF.
+ * Permission tra từ App\Core\Permissions (config/permissions.php) theo mã role của user:
+ * path chưa map ⇒ forbidden; path đã map nhưng sai method ⇒ chỉ cần quyền với path, rồi để
+ * Router trả 405 + Allow (người không có quyền với path không thăm dò được method).
  * Không tạo guest session hoặc lookup lại session qua AuthService.
  * `authorize()` chỉ quyết định; `handle()` đổi quyết định thành JSON cho API,
  * trang HTML tự đổi cùng mã lỗi sang phản hồi HTML. Không chứa chi tiết storage hay token.
@@ -72,8 +74,9 @@ final class RoleMiddleware
                 return self::UNAUTHENTICATED;
             }
 
-            // Resolve mã admin, không phụ thuộc id hay cho phép role khác thay thế.
-            $this->context->auth->requireRoleByCode($userId, 'admin');
+            if (!$this->hasRoutePermission($request, $userId)) {
+                return self::FORBIDDEN;
+            }
 
             if (in_array($request->getMethod(), self::CSRF_REQUIRED_METHODS, true)) {
                 $csrf = $this->context->csrf;
@@ -87,14 +90,36 @@ final class RoleMiddleware
                     return self::INVALID_CSRF;
                 }
             }
-        } catch (ForbiddenException) {
-            return self::FORBIDDEN;
         } catch (PDOException | ServiceUnavailableException) {
             // Bao cả storage session, refresh, user, role và CSRF.
             return self::SERVICE_UNAVAILABLE;
         }
 
         return null;
+    }
+
+    /**
+     * Path chưa map ⇒ false. Đúng method ⇒ cần permission của method đó. Sai method trên path
+     * hợp lệ ⇒ có ít nhất một permission của path là đủ để Router trả 405 + Allow.
+     * Role tra mỗi request theo mã, không cache: thu hồi role có hiệu lực ngay request sau.
+     */
+    private function hasRoutePermission(Request $request, int $userId): bool
+    {
+        $permissions = $this->context->permissions;
+        $byMethod = $permissions->methodsForPath($request->getPath());
+        if ($byMethod === []) {
+            return false;
+        }
+
+        $roleCodes = (new User($this->context->database()))->getRoleCodes($userId);
+        $required = $byMethod[$request->getMethod()] ?? null;
+        $candidates = $required !== null ? [$required] : array_unique(array_values($byMethod));
+        foreach ($candidates as $permission) {
+            if ($permissions->allows($roleCodes, $permission)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Phản hồi lỗi thống nhất, chỉ công khai mã lỗi cố định. */

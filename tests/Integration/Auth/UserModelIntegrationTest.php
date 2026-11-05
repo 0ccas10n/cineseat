@@ -121,6 +121,27 @@ final class UserModelIntegrationTest extends TestCase
             'Message phải chứa tên UQ uq_users_email');
     }
 
+    public function testGetRoleCodesReturnsSortedCodes(): void
+    {
+        // F1b: guard tra permission theo MÃ role, nhiều role trả theo code ASC.
+        $userId = $this->seedUserFixture('roles-' . bin2hex(random_bytes(4)) . '@test.local', roleCode: 'staff');
+        $this->trackUserId($userId);
+        $this->authPdo()->prepare(
+            'INSERT INTO user_roles (user_id, role_id, created_at) VALUES (?, ?, UTC_TIMESTAMP(6))'
+        )->execute([$userId, $this->getRoleId('admin')]);
+
+        $this->assertSame(['admin', 'staff'], $this->user->getRoleCodes($userId));
+    }
+
+    public function testGetRoleCodesEmptyForUserWithoutRoles(): void
+    {
+        $userId = $this->seedUserFixture('noroles-' . bin2hex(random_bytes(4)) . '@test.local');
+        $this->trackUserId($userId);
+        $this->authPdo()->prepare('DELETE FROM user_roles WHERE user_id = ?')->execute([$userId]);
+
+        $this->assertSame([], $this->user->getRoleCodes($userId));
+    }
+
     public function testCreateRaisesEmailTakenOnDuplicateInsertViaModel(): void
     {
         // Model tự wrap PDOException UQ → EmailTakenException.
