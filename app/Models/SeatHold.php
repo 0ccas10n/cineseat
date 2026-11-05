@@ -74,6 +74,32 @@ final class SeatHold extends Model
         );
     }
 
+    /**
+     * Ảnh chụp replay idempotency (F1a) của hold thuộc session, đọc không khóa trong MỘT statement nên
+     * hold, `db_now`, trạng thái hiệu lực và ghế đang `held` cùng một consistent read view — release/expiry
+     * commit đồng thời không thể làm kết quả bị trộn trước/sau. `effective_status` = `expired` khi hold
+     * `active` đã quá `expires_at`; `seat_ids` là CSV tăng dần hoặc NULL.
+     *
+     * @return array<string,mixed>|null
+     */
+    public function findReplaySnapshot(int $holdId, int $sessionId): ?array
+    {
+        return $this->fetchOne(
+            "SELECT h.public_code, h.showtime_id, h.expires_at, h.hard_expires_at,
+                    snap.db_now,
+                    CASE WHEN h.status = 'active' AND h.expires_at <= snap.db_now THEN 'expired' ELSE h.status END
+                        AS effective_status,
+                    (SELECT GROUP_CONCAT(ss.seat_id ORDER BY ss.seat_id SEPARATOR ',')
+                     FROM showtime_seats ss
+                     WHERE ss.showtime_id = h.showtime_id AND ss.hold_id = h.id AND ss.status = 'held') AS seat_ids
+             FROM seat_holds h
+             CROSS JOIN (SELECT UTC_TIMESTAMP(6) AS db_now) snap
+             WHERE h.id = ? AND h.session_id = ?
+             LIMIT 1",
+            [$holdId, $sessionId]
+        );
+    }
+
     /** @return array<string,mixed>|null */
     public function lockByPublicCode(string $publicCode): ?array
     {
