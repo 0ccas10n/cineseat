@@ -1,0 +1,308 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Tests\Integration\Security;
+
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\TestCase;
+
+/**
+ * Harness log leak (F1c, R42): gửi request qua Apache thật của verify stack với sentinel
+ * trong query/Referer/User-Agent/body rồi đọc log capture (-DCINEMA_LOG_CAPTURE) và assert
+ * sentinel không xuất hiện. Positive control bắt buộc: dòng access log chứa correlation
+ * marker của chính request + status (không có đường pass thay thế). Trước mọi assert vắng
+ * sentinel, errorLogBarrier() bảo đảm error log (qua piped sed) đã ghi xong.
+ *
+ * Batch sau (M2b, M3a, M4a, M5b, M8a) thêm ca thật bằng sendRequest + waitForMarkedLine
+ * + assertSentinelAbsentFromLogs.
+ */
+final class LogLeakTest extends TestCase
+{
+    private const ACCESS_LOG = '/var/log/apache2/cinema-capture-access.log';
+    private const ERROR_LOG = '/var/log/apache2/cinema-capture-error.log';
+
+    /** @var array<string, int> */
+    private array $offsets = [];
+
+    protected function setUp(): void
+    {
+        if (getenv('CINEMA_VERIFY_STACK') !== '1') {
+            $this->markTestSkipped('Chỉ chạy trong verify stack (Apache có log capture).');
+        }
+        if (!is_file(self::ACCESS_LOG) || !is_file(self::ERROR_LOG)) {
+            $this->fail('Log capture chưa bật (-DCINEMA_LOG_CAPTURE)');
+        }
+        clearstatcache();
+        $this->offsets = [
+            self::ACCESS_LOG => (int) filesize(self::ACCESS_LOG),
+            self::ERROR_LOG => (int) filesize(self::ERROR_LOG),
+        ];
+    }
+
+    public function testQueryStringSentinelsNotInAccessLog(): void
+    {
+        [$s1, $s2, $s3] = [self::sentinel(), self::sentinel(), self::sentinel()];
+        $m = self::newMarker();
+
+        $res = $this->sendRequest('GET', "/__f1c-probe-{$m}?token={$s1}&vnp_SecureHash={$s2}&signature={$s3}");
+
+        $this->assertSame(404, $res['status']);
+        $this->assertNoCookie($res);
+        $line = $this->waitForMarkedLine($m, 404);
+        $this->assertStringNotContainsString('?', $line);
+        $this->assertSentinelAbsentFromLogs($s1, $s2, $s3);
+        $this->assertNoFullClientIp();
+    }
+
+    public function testRefererSentinelNotInLogs(): void
+    {
+        $s4 = self::sentinel();
+        $m = self::newMarker();
+
+        $res = $this->sendRequest('GET', "/__f1c-probe-{$m}", ["Referer: https://ref.example/back?token={$s4}"]);
+
+        $this->assertSame(404, $res['status']);
+        $this->assertNoCookie($res);
+        $this->waitForMarkedLine($m, 404);
+        // Có dòng [boot] warning của chính request ⇒ phần "referer:" của error log cũng được kiểm.
+        $this->waitForErrorLine('[boot] warning:');
+        $this->assertSentinelAbsentFromLogs($s4);
+        $this->assertStringNotContainsString('ref.example', $this->newLogBytes(self::ACCESS_LOG));
+        $this->assertStringNotContainsString('ref.example', $this->newLogBytes(self::ERROR_LOG));
+        $this->assertNoFullClientIp();
+    }
+
+    public function testJsonBodySentinelNotLoggedOn4xx(): void
+    {
+        [$s5, $s6] = [self::sentinel(), self::sentinel()];
+        $m = self::newMarker();
+
+        $res = $this->sendRequest(
+            'POST',
+            "/__f1c-probe-{$m}",
+            ['Content-Type: application/json'],
+            json_encode(['token' => $s5, 'signature' => $s6], JSON_THROW_ON_ERROR)
+        );
+
+        $this->assertSame(404, $res['status']);
+        $this->assertNoCookie($res);
+        $this->waitForMarkedLine($m, 404);
+        $this->waitForErrorLine('[boot] warning:');
+        $this->assertSentinelAbsentFromLogs($s5, $s6);
+        $this->assertNoFullClientIp();
+    }
+
+    public function testUserAgentSentinelNotLoggedAndLineFormatIsExact(): void
+    {
+        $s7 = self::sentinel();
+        $m = self::newMarker();
+
+        $res = $this->sendRequest('GET', "/__f1c-probe-{$m}", ["User-Agent: f1c-ua-{$s7}"]);
+
+        $this->assertSame(404, $res['status']);
+        $this->assertNoCookie($res);
+        $line = $this->waitForMarkedLine($m, 404);
+        $this->assertMatchesRegularExpression(
+            '#^127\.0\.0\.0 \[[^\]]+\] "GET /__f1c-probe-' . $m . ' HTTP/1\.1" 404 (\d+|-)$#',
+            rtrim($line)
+        );
+        $this->assertSentinelAbsentFromLogs($s7);
+        $this->assertNoFullClientIp();
+    }
+
+    /**
+     * Request mà chính Apache từ chối (4xx trước PHP). Positive control BẮT BUỘC: một dòng
+     * access log chứa cả marker và status; mất marker ⇒ fail (unverifiable), không đường thay thế.
+     * Ca Apache ghi error log (AH10244): bắt buộc chờ đúng dòng error chứa marker, dòng đó phải
+     * đã redact (?[redacted], D9) — không dựa vào việc đọc log trước khi piped logger kịp ghi.
+     */
+    #[DataProvider('apacheRejectedTargets')]
+    public function testApacheRejectedRequestDoesNotLeakSentinel(string $requestLineTemplate, bool $expectErrorLine): void
+    {
+        $s = self::sentinel();
+        $m = self::newMarker();
+        $raw = sprintf($requestLineTemplate, $m, $s)
+            . "\r\nHost: localhost\r\nUser-Agent: f1c-ua-{$s}\r\nConnection: close\r\n\r\n";
+
+        $response = $this->sendRawRequest($raw);
+
+        $this->assertSame(1, preg_match('#^HTTP/1\.[01] (4\d\d) #', $response, $st), "Apache không trả 4xx:\n{$response}");
+        $this->waitForMarkedLine($m, (int) $st[1]);
+        if ($expectErrorLine) {
+            $errorLine = $this->waitForErrorLine($m);
+            $this->assertStringContainsString('?[redacted]', $errorLine);
+            $this->assertStringNotContainsString($s, $errorLine);
+        }
+        $this->assertSentinelAbsentFromLogs($s);
+        $this->assertStringNotContainsString('127.0.0.1', $this->newLogBytes(self::ERROR_LOG));
+    }
+
+    /**
+     * @return array<string, array{string, bool}>
+     */
+    public static function apacheRejectedTargets(): array
+    {
+        // %1$s = marker, %2$s = sentinel; cột 2 = Apache ghi dòng error log (AH10244) cho request này.
+        return [
+            'bad percent escape' => ['GET /__f1c-probe-%1$s%%zz?token=%2$s HTTP/1.1', true],
+            'path above root' => ['GET /../../__f1c-probe-%1$s?token=%2$s HTTP/1.1', true],
+            'encoded NUL' => ['GET /__f1c-probe-%1$s%%00?token=%2$s HTTP/1.1', false],
+            'control char' => ["GET /__f1c-probe-%1\$s?token=%2\$s\x01 HTTP/1.1", false],
+        ];
+    }
+
+    private function sendRawRequest(string $raw): string
+    {
+        $socket = fsockopen('127.0.0.1', 80, $errno, $errstr, 5);
+        $this->assertIsResource($socket, "fsockopen lỗi: {$errno} {$errstr}");
+        try {
+            stream_set_timeout($socket, 5);
+            fwrite($socket, $raw);
+            $response = '';
+            while (!feof($socket)) {
+                $chunk = fread($socket, 8192);
+                if ($chunk === false || stream_get_meta_data($socket)['timed_out']) {
+                    break;
+                }
+                $response .= $chunk;
+            }
+            return $response;
+        } finally {
+            fclose($socket);
+        }
+    }
+
+    /**
+     * @param list<string> $headers
+     * @return array{status: int, headers: string}
+     */
+    private function sendRequest(string $method, string $pathAndQuery, array $headers = [], ?string $body = null): array
+    {
+        $ch = curl_init('http://127.0.0.1' . $pathAndQuery);
+        $this->assertNotFalse($ch);
+        $options = [
+            CURLOPT_CUSTOMREQUEST => $method,
+            CURLOPT_HTTPHEADER => $headers,
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_HEADER => true,
+            CURLOPT_TIMEOUT => 10,
+        ];
+        if ($body !== null) {
+            $options[CURLOPT_POSTFIELDS] = $body;
+        }
+        curl_setopt_array($ch, $options);
+        $response = curl_exec($ch);
+        $this->assertIsString($response, 'curl lỗi: ' . curl_error($ch));
+
+        return [
+            'status' => (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE),
+            'headers' => substr($response, 0, (int) curl_getinfo($ch, CURLINFO_HEADER_SIZE)),
+        ];
+    }
+
+    private function waitForMarkedLine(string $marker, int $status, int $timeoutMs = 2000): string
+    {
+        $deadline = hrtime(true) + $timeoutMs * 1_000_000;
+        do {
+            $bytes = $this->newLogBytes(self::ACCESS_LOG);
+            foreach (preg_split('/\R/', $bytes) ?: [] as $line) {
+                if (str_contains($line, $marker) && str_contains($line, "\" {$status} ")) {
+                    $this->assertMatchesRegularExpression('/^(127\.0\.0\.0|-) \[/', $line, 'IP phải đã cắt hoặc "-"');
+                    return $line;
+                }
+            }
+            usleep(50_000);
+        } while (hrtime(true) < $deadline);
+
+        $this->fail("Không thấy dòng access log chứa marker {$marker} + status {$status}. Log mới:\n{$bytes}");
+    }
+
+    private function waitForErrorLine(string $needle, int $timeoutMs = 2000): string
+    {
+        $deadline = hrtime(true) + $timeoutMs * 1_000_000;
+        do {
+            $bytes = $this->newLogBytes(self::ERROR_LOG);
+            foreach (preg_split('/\R/', $bytes) ?: [] as $line) {
+                if (str_contains($line, $needle)) {
+                    return $line;
+                }
+            }
+            usleep(50_000);
+        } while (hrtime(true) < $deadline);
+
+        $this->fail("Không thấy dòng error log chứa {$needle}. Log mới:\n{$bytes}");
+    }
+
+    /**
+     * Barrier cho error log (D9 piped sed ghi bất đồng bộ): gửi một request mà chính Apache
+     * từ chối với AH10244 (luôn sinh đúng một dòng error log), mang marker riêng. Dòng của
+     * request mục tiêu đã được ghi vào pipe trước khi Apache ghi access log của nó, và pipe là
+     * FIFO ⇒ khi dòng barrier (đúng marker + "?[redacted]") đã xuất hiện trong file thì mọi
+     * dòng error log của request mục tiêu cũng đã được sed xử lý xong. Chờ có hạn, không sleep cố định.
+     */
+    private function errorLogBarrier(): void
+    {
+        $barrier = 'b' . bin2hex(random_bytes(8));
+        $response = $this->sendRawRequest(
+            "GET /__f1c-barrier-{$barrier}%zz?barrier=1 HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
+        );
+        $this->assertSame(1, preg_match('#^HTTP/1\.[01] 400 #', $response), "barrier không nhận 400:\n{$response}");
+
+        $line = $this->waitForErrorLine("/__f1c-barrier-{$barrier}");
+        $this->assertStringContainsString('?[redacted]', $line, 'dòng barrier phải đã qua redactor');
+        $this->assertStringNotContainsString('barrier=1', $line);
+    }
+
+    /**
+     * Luôn chạy errorLogBarrier() trước để không đọc error log khi piped logger chưa ghi xong.
+     */
+    private function assertSentinelAbsentFromLogs(string ...$sentinels): void
+    {
+        $this->errorLogBarrier();
+        foreach ([self::ACCESS_LOG, self::ERROR_LOG] as $file) {
+            $bytes = $this->newLogBytes($file);
+            foreach ($sentinels as $sentinel) {
+                $this->assertStringNotContainsString($sentinel, $bytes, "sentinel lộ trong {$file}");
+            }
+        }
+    }
+
+    private function assertNoFullClientIp(): void
+    {
+        foreach ([self::ACCESS_LOG, self::ERROR_LOG] as $file) {
+            $this->assertStringNotContainsString('127.0.0.1', $this->newLogBytes($file), "IP đầy đủ trong {$file}");
+        }
+    }
+
+    /**
+     * @param array{status: int, headers: string} $res
+     */
+    private function assertNoCookie(array $res): void
+    {
+        $this->assertStringNotContainsStringIgnoringCase('set-cookie:', $res['headers']);
+    }
+
+    private function newLogBytes(string $file): string
+    {
+        clearstatcache();
+        $handle = fopen($file, 'rb');
+        $this->assertIsResource($handle);
+        try {
+            fseek($handle, $this->offsets[$file]);
+            return (string) stream_get_contents($handle);
+        } finally {
+            fclose($handle);
+        }
+    }
+
+    private static function sentinel(): string
+    {
+        return 'f1c' . bin2hex(random_bytes(12));
+    }
+
+    private static function newMarker(): string
+    {
+        return 'm' . bin2hex(random_bytes(8));
+    }
+}

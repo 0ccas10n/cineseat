@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
+use App\Core\ExceptionSummary;
 use App\Core\Request;
 use App\Core\Response;
 use App\Models\Room;
@@ -66,7 +67,7 @@ final class AdminRoomController
         } catch (InvalidArgumentException) {
             return $this->jsonError(400, 'invalid_request');
         } catch (Throwable $e) {
-            error_log('[admin.rooms.index] failure: ' . $e->getMessage());
+            error_log('[admin.rooms.index] failure: ' . ExceptionSummary::of($e));
             return $this->jsonError(503, 'service_unavailable');
         }
 
@@ -93,7 +94,7 @@ final class AdminRoomController
         } catch (InvalidArgumentException) {
             return $this->jsonError(400, 'invalid_request');
         } catch (Throwable $e) {
-            error_log('[admin.rooms.detail] failure: ' . $e->getMessage());
+            error_log('[admin.rooms.detail] failure: ' . ExceptionSummary::of($e));
             return $this->jsonError(503, 'service_unavailable');
         }
 
@@ -131,7 +132,7 @@ final class AdminRoomController
         } catch (InvalidArgumentException) {
             return $this->jsonError(400, 'invalid_request');
         } catch (Throwable $e) {
-            error_log('[admin.rooms.seat_map] failure: ' . $e->getMessage());
+            error_log('[admin.rooms.seat_map] failure: ' . ExceptionSummary::of($e));
             return $this->jsonError(503, 'service_unavailable');
         }
 
@@ -149,10 +150,10 @@ final class AdminRoomController
         } catch (RoomException $e) {
             return $this->serviceError('create', $e, null);
         } catch (PDOException $e) {
-            error_log('[admin.rooms.create] persistence failure: ' . $e->getMessage());
+            error_log('[admin.rooms.create] persistence failure: ' . ExceptionSummary::of($e));
             return $this->jsonError(503, 'service_unavailable');
         } catch (Throwable $e) {
-            error_log('[admin.rooms.create] unexpected failure: ' . $e->getMessage());
+            error_log('[admin.rooms.create] unexpected failure: ' . ExceptionSummary::of($e));
             return $this->jsonError(503, 'service_unavailable');
         }
 
@@ -183,10 +184,10 @@ final class AdminRoomController
         } catch (RoomException $e) {
             return $this->serviceError('update', $e, $roomId);
         } catch (PDOException $e) {
-            error_log('[admin.rooms.update] persistence failure: ' . $e->getMessage());
+            error_log('[admin.rooms.update] persistence failure: ' . ExceptionSummary::of($e));
             return $this->jsonError(503, 'service_unavailable');
         } catch (Throwable $e) {
-            error_log('[admin.rooms.update] unexpected failure: ' . $e->getMessage());
+            error_log('[admin.rooms.update] unexpected failure: ' . ExceptionSummary::of($e));
             return $this->jsonError(503, 'service_unavailable');
         }
 
@@ -229,10 +230,10 @@ final class AdminRoomController
         } catch (RoomException $e) {
             return $this->serviceError('update_seats', $e, $roomId);
         } catch (PDOException $e) {
-            error_log('[admin.rooms.update_seats] persistence failure: ' . $e->getMessage());
+            error_log('[admin.rooms.update_seats] persistence failure: ' . ExceptionSummary::of($e));
             return $this->jsonError(503, 'service_unavailable');
         } catch (Throwable $e) {
-            error_log('[admin.rooms.update_seats] unexpected failure: ' . $e->getMessage());
+            error_log('[admin.rooms.update_seats] unexpected failure: ' . ExceptionSummary::of($e));
             return $this->jsonError(503, 'service_unavailable');
         }
 
@@ -292,7 +293,7 @@ final class AdminRoomController
     /** Chưa biết đã ghi hay chưa: trả id ứng viên (nếu có) để đối chiếu, không tự retry. */
     private function commitOutcomeUnknown(string $action, RoomException $e, ?int $roomId): Response
     {
-        error_log("[admin.rooms.{$action}] commit outcome unknown: " . $e->getMessage());
+        error_log("[admin.rooms.{$action}] commit outcome unknown: " . ExceptionSummary::of($e));
         $payload = ['ok' => false, 'error' => 'commit_outcome_unknown'];
         $candidateId = $roomId ?? ($e->context()['room_id'] ?? null);
         if (is_int($candidateId) && $candidateId > 0) {
@@ -304,7 +305,7 @@ final class AdminRoomController
 
     private function serviceUnavailable(string $action, RoomException $e): Response
     {
-        error_log("[admin.rooms.{$action}] service unavailable: " . $e->getMessage());
+        error_log("[admin.rooms.{$action}] service unavailable: " . ExceptionSummary::of($e));
         return $this->jsonError(503, 'service_unavailable');
     }
 

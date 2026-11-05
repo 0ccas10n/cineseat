@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
+use App\Core\ExceptionSummary;
 use App\Core\Request;
 use App\Core\Response;
 use App\Models\Movie;
@@ -64,10 +65,10 @@ final class AdminMovieController
         } catch (InvalidArgumentException) {
             return $this->jsonError(400, 'invalid_request');
         } catch (PDOException $e) {
-            error_log('[admin.movies.index] persistence failure: ' . $e->getMessage());
+            error_log('[admin.movies.index] persistence failure: ' . ExceptionSummary::of($e));
             return $this->jsonError(503, 'service_unavailable');
         } catch (Throwable $e) {
-            error_log('[admin.movies.index] unexpected failure: ' . $e->getMessage());
+            error_log('[admin.movies.index] unexpected failure: ' . ExceptionSummary::of($e));
             return $this->jsonError(503, 'service_unavailable');
         }
 
@@ -94,10 +95,10 @@ final class AdminMovieController
         } catch (InvalidArgumentException) {
             return $this->jsonError(400, 'invalid_request');
         } catch (PDOException $e) {
-            error_log('[admin.movies.detail] persistence failure: ' . $e->getMessage());
+            error_log('[admin.movies.detail] persistence failure: ' . ExceptionSummary::of($e));
             return $this->jsonError(503, 'service_unavailable');
         } catch (Throwable $e) {
-            error_log('[admin.movies.detail] unexpected failure: ' . $e->getMessage());
+            error_log('[admin.movies.detail] unexpected failure: ' . ExceptionSummary::of($e));
             return $this->jsonError(503, 'service_unavailable');
         }
 
@@ -115,10 +116,10 @@ final class AdminMovieController
         } catch (MovieException $e) {
             return $this->serviceError('create', $e, null);
         } catch (PDOException $e) {
-            error_log('[admin.movies.create] persistence failure: ' . $e->getMessage());
+            error_log('[admin.movies.create] persistence failure: ' . ExceptionSummary::of($e));
             return $this->jsonError(503, 'service_unavailable');
         } catch (Throwable $e) {
-            error_log('[admin.movies.create] unexpected failure: ' . $e->getMessage());
+            error_log('[admin.movies.create] unexpected failure: ' . ExceptionSummary::of($e));
             return $this->jsonError(503, 'service_unavailable');
         }
 
@@ -149,10 +150,10 @@ final class AdminMovieController
         } catch (MovieException $e) {
             return $this->serviceError('update', $e, $movieId);
         } catch (PDOException $e) {
-            error_log('[admin.movies.update] persistence failure: ' . $e->getMessage());
+            error_log('[admin.movies.update] persistence failure: ' . ExceptionSummary::of($e));
             return $this->jsonError(503, 'service_unavailable');
         } catch (Throwable $e) {
-            error_log('[admin.movies.update] unexpected failure: ' . $e->getMessage());
+            error_log('[admin.movies.update] unexpected failure: ' . ExceptionSummary::of($e));
             return $this->jsonError(503, 'service_unavailable');
         }
 
@@ -178,10 +179,10 @@ final class AdminMovieController
         } catch (MovieException $e) {
             return $this->serviceError('archive', $e, $movieId);
         } catch (PDOException $e) {
-            error_log('[admin.movies.archive] persistence failure: ' . $e->getMessage());
+            error_log('[admin.movies.archive] persistence failure: ' . ExceptionSummary::of($e));
             return $this->jsonError(503, 'service_unavailable');
         } catch (Throwable $e) {
-            error_log('[admin.movies.archive] unexpected failure: ' . $e->getMessage());
+            error_log('[admin.movies.archive] unexpected failure: ' . ExceptionSummary::of($e));
             return $this->jsonError(503, 'service_unavailable');
         }
 
@@ -224,7 +225,7 @@ final class AdminMovieController
     /** Chưa biết đã ghi hay chưa: trả id ứng viên (nếu có) để đối chiếu, không tự retry. */
     private function commitOutcomeUnknown(string $action, MovieException $e, ?int $movieId): Response
     {
-        error_log("[admin.movies.{$action}] commit outcome unknown: " . $e->getMessage());
+        error_log("[admin.movies.{$action}] commit outcome unknown: " . ExceptionSummary::of($e));
         $payload = ['ok' => false, 'error' => 'commit_outcome_unknown'];
         $candidateId = $movieId ?? ($e->context()['movie_id'] ?? null);
         if (is_int($candidateId) && $candidateId > 0) {
@@ -236,7 +237,7 @@ final class AdminMovieController
 
     private function serviceUnavailable(string $action, MovieException $e): Response
     {
-        error_log("[admin.movies.{$action}] service unavailable: " . $e->getMessage());
+        error_log("[admin.movies.{$action}] service unavailable: " . ExceptionSummary::of($e));
         return $this->jsonError(503, 'service_unavailable');
     }
 

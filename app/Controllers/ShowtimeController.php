@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
+use App\Core\ExceptionSummary;
 use App\Core\Request;
 use App\Core\Response;
 use App\Core\View;
@@ -80,10 +81,10 @@ final class ShowtimeController
         try {
             $showtime = $this->showtimes->findBookableById($showtimeId, $asOf);
         } catch (PDOException $e) {
-            error_log('[showtime.seats] DB failure: ' . $e->getMessage());
+            error_log('[showtime.seats] DB failure: ' . ExceptionSummary::of($e));
             return Response::serviceUnavailable($this->renderUnavailable());
         } catch (Throwable $e) {
-            error_log('[showtime.seats] unexpected failure: ' . $e->getMessage());
+            error_log('[showtime.seats] unexpected failure: ' . ExceptionSummary::of($e));
             return Response::serviceUnavailable($this->renderUnavailable());
         }
 
@@ -94,10 +95,10 @@ final class ShowtimeController
         try {
             $seatRows = $this->seats->findByShowtime($showtimeId);
         } catch (PDOException $e) {
-            error_log('[showtime.seats] DB failure: ' . $e->getMessage());
+            error_log('[showtime.seats] DB failure: ' . ExceptionSummary::of($e));
             return Response::serviceUnavailable($this->renderUnavailable());
         } catch (Throwable $e) {
-            error_log('[showtime.seats] unexpected failure: ' . $e->getMessage());
+            error_log('[showtime.seats] unexpected failure: ' . ExceptionSummary::of($e));
             return Response::serviceUnavailable($this->renderUnavailable());
         }
 
@@ -141,10 +142,10 @@ final class ShowtimeController
         try {
             $showtime = $this->showtimes->findBookableById($showtimeId, $asOf);
         } catch (PDOException $e) {
-            error_log('[showtime.seats.api] DB failure: ' . $e->getMessage());
+            error_log('[showtime.seats.api] DB failure: ' . ExceptionSummary::of($e));
             return $this->jsonError(503, 'service_unavailable');
         } catch (Throwable $e) {
-            error_log('[showtime.seats.api] unexpected failure: ' . $e->getMessage());
+            error_log('[showtime.seats.api] unexpected failure: ' . ExceptionSummary::of($e));
             return $this->jsonError(503, 'service_unavailable');
         }
 
@@ -155,10 +156,10 @@ final class ShowtimeController
         try {
             $seatRows = $this->seats->findByShowtime($showtimeId);
         } catch (PDOException $e) {
-            error_log('[showtime.seats.api] DB failure: ' . $e->getMessage());
+            error_log('[showtime.seats.api] DB failure: ' . ExceptionSummary::of($e));
             return $this->jsonError(503, 'service_unavailable');
         } catch (Throwable $e) {
-            error_log('[showtime.seats.api] unexpected failure: ' . $e->getMessage());
+            error_log('[showtime.seats.api] unexpected failure: ' . ExceptionSummary::of($e));
             return $this->jsonError(503, 'service_unavailable');
         }
 

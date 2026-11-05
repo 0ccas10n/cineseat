@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
+use App\Core\ExceptionSummary;
 use App\Core\Request;
 use App\Core\Response;
 use App\Core\View;
@@ -57,10 +58,10 @@ final class HomeController
         try {
             $rows = $this->movies->findNowShowing($asOf);
         } catch (PDOException $e) {
-            error_log('[home] DB failure: ' . $e->getMessage());
+            error_log('[home] DB failure: ' . ExceptionSummary::of($e));
             return Response::serviceUnavailable($this->renderUnavailable());
         } catch (Throwable $e) {
-            error_log('[home] unexpected failure: ' . $e->getMessage());
+            error_log('[home] unexpected failure: ' . ExceptionSummary::of($e));
             return Response::serviceUnavailable($this->renderUnavailable());
         }
 
@@ -95,10 +96,10 @@ final class HomeController
         try {
             $movie = $this->movies->findPublishedBySlug($raw);
         } catch (PDOException $e) {
-            error_log('[movies.detail] DB failure: ' . $e->getMessage());
+            error_log('[movies.detail] DB failure: ' . ExceptionSummary::of($e));
             return Response::serviceUnavailable($this->renderUnavailable());
         } catch (Throwable $e) {
-            error_log('[movies.detail] unexpected failure: ' . $e->getMessage());
+            error_log('[movies.detail] unexpected failure: ' . ExceptionSummary::of($e));
             return Response::serviceUnavailable($this->renderUnavailable());
         }
 
@@ -109,10 +110,10 @@ final class HomeController
         try {
             $showtimes = $this->movies->findBookableShowtimes((int) $movie['id'], $asOf);
         } catch (PDOException $e) {
-            error_log('[movies.detail] DB failure: ' . $e->getMessage());
+            error_log('[movies.detail] DB failure: ' . ExceptionSummary::of($e));
             return Response::serviceUnavailable($this->renderUnavailable());
         } catch (Throwable $e) {
-            error_log('[movies.detail] unexpected failure: ' . $e->getMessage());
+            error_log('[movies.detail] unexpected failure: ' . ExceptionSummary::of($e));
             return Response::serviceUnavailable($this->renderUnavailable());
         }
 

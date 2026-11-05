@@ -64,9 +64,14 @@ services:
     depends_on:
       db:
         condition: service_healthy
+    # F1c: bật khối <IfDefine CINEMA_LOG_CAPTURE> để Apache ghi thêm access/error log ra file
+    # trong container (image gốc symlink log sang stdout/stderr) — chỉ verify stack dùng, cho LogLeakTest.
+    command: ["apache2-foreground", "-DCINEMA_LOG_CAPTURE"]
     volumes:
       # Bind mount source để sửa file trên host thấy ngay, không cần build lại.
       - ./:/var/www/html
+      # F1c: dùng vhost conf hiện tại của repo thay bản COPY lúc build image (không build lại image dùng chung).
+      - ./docker/apache/000-default.conf:/etc/apache2/sites-available/000-default.conf:ro
     environment:
       CINEMA_APP_ENV: test
       CINEMA_DB_HOST: db

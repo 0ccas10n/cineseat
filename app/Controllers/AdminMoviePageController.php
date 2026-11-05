@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
+use App\Core\ExceptionSummary;
 use App\Core\AppContext;
 use App\Core\Request;
 use App\Core\Response;
@@ -47,7 +48,7 @@ final class AdminMoviePageController
             }
             $csrfToken = $this->context->csrf->getOrCreateToken((int) $session['id']);
         } catch (Throwable $e) {
-            error_log('[admin.movies.page] csrf token unavailable: ' . $e->getMessage());
+            error_log('[admin.movies.page] csrf token unavailable: ' . ExceptionSummary::of($e));
             return $this->html(503, '', 'health/unavailable', ['page_title' => '503 — Service Unavailable']);
         }
 

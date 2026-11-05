@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
+use App\Core\ExceptionSummary;
 use App\Core\Request;
 use App\Core\Response;
 use App\Core\View;
@@ -35,13 +36,13 @@ final class HealthController
             $data = $this->model->now();
         } catch (PDOException $e) {
             // Log nội bộ để debug; KHÔNG đẩy sang response.
-            error_log('[health] DB failure: ' . $e->getMessage());
+            error_log('[health] DB failure: ' . ExceptionSummary::of($e));
             return Response::serviceUnavailable(
                 $this->renderUnavailable()
             );
         } catch (Throwable $e) {
             // Mọi lỗi khác (NullPointer, ...) cũng che lại.
-            error_log('[health] unexpected failure: ' . $e->getMessage());
+            error_log('[health] unexpected failure: ' . ExceptionSummary::of($e));
             return Response::serviceUnavailable(
                 $this->renderUnavailable()
             );
