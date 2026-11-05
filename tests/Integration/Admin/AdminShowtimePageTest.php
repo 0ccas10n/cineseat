@@ -551,14 +551,14 @@ final class AdminShowtimePageTest extends TestCase
         ];
     }
 
-    public function testAdminAtUnknownAdminChildPassesGuardThenNotFound(): void
+    public function testAdminAtUnknownAdminChildIsForbiddenHtml(): void
     {
         $auth = $this->authenticatedFixture('admin');
 
-        $result = $this->dispatchRaw($this->pageGet('/admin/unknown', [], $auth['secret']));
+        // F1b D6: path chưa map trong vùng admin bị guard chặn 403 trước Router (trước đây là 404).
+        $response = $this->dispatchResponse($this->pageGet('/admin/unknown', [], $auth['secret']));
 
-        $this->assertIsString($result);
-        $this->assertStringContainsString('404', $result);
+        $this->assertHtml($response, 403);
     }
 
     public function testJsonGuardResponsesAreUnchanged(): void

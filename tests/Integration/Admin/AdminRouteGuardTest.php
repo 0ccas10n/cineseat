@@ -10,11 +10,9 @@ use App\Core\Request;
 use App\Core\Response;
 use App\Core\Router;
 use App\Tests\Integration\Auth\AuthFixtureTrait;
+use App\Tests\Support\RoleGuardFailingPdo;
 use DateTimeImmutable;
 use DateTimeZone;
-use PDO;
-use PDOException;
-use PDOStatement;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -52,6 +50,11 @@ final class AdminRouteGuardTest extends TestCase
 
         $this->database = new Database(null, $this->authPdo());
         $this->appConfig = require dirname(__DIR__, 3) . '/config/app.php';
+        // F1b: path chưa map trong vùng admin bị 403, nên probe chỉ có trong test phải được map.
+        foreach (['GET', 'POST', 'PUT', 'DELETE', 'PATCH'] as $method) {
+            $this->appConfig['permissions']['routes'][$method . ' ' . self::PROBE_PATH] = 'catalog.manage';
+        }
+        $this->appConfig['permissions']['routes']['GET /api/admin/extra'] = 'catalog.manage';
         $this->baseline = $this->rowCounts();
         $this->identityVerified = true;
     }
@@ -263,7 +266,7 @@ final class AdminRouteGuardTest extends TestCase
     public function testLoadSessionStorageFailureReturnsSafeServiceUnavailable(): void
     {
         $fixture = $this->authenticatedFixture('admin');
-        $fault = new AdminGuardFailingPdo($this->authPdoDsn(), AdminGuardFailingPdo::LOAD_SESSION);
+        $fault = new RoleGuardFailingPdo($this->authPdoDsn(), RoleGuardFailingPdo::LOAD_SESSION);
 
         $response = $this->dispatchProbe($this->adminGet($fixture['secret']), new Database(null, $fault));
 
@@ -273,7 +276,7 @@ final class AdminRouteGuardTest extends TestCase
     public function testRefreshSessionStorageFailureReturnsSafeServiceUnavailable(): void
     {
         $fixture = $this->authenticatedFixture('admin');
-        $fault = new AdminGuardFailingPdo($this->authPdoDsn(), AdminGuardFailingPdo::REFRESH_SESSION);
+        $fault = new RoleGuardFailingPdo($this->authPdoDsn(), RoleGuardFailingPdo::REFRESH_SESSION);
 
         $response = $this->dispatchProbe($this->adminGet($fixture['secret']), new Database(null, $fault));
 
@@ -283,7 +286,7 @@ final class AdminRouteGuardTest extends TestCase
     public function testRoleLookupStorageFailureReturnsSafeServiceUnavailable(): void
     {
         $fixture = $this->authenticatedFixture('admin');
-        $fault = new AdminGuardFailingPdo($this->authPdoDsn(), AdminGuardFailingPdo::ROLE_LOOKUP);
+        $fault = new RoleGuardFailingPdo($this->authPdoDsn(), RoleGuardFailingPdo::ROLE_LOOKUP);
 
         $response = $this->dispatchProbe($this->adminGet($fixture['secret']), new Database(null, $fault));
 
@@ -489,12 +492,12 @@ final class AdminRouteGuardTest extends TestCase
 
     private function assertStorageUnavailable(
         Response $response,
-        AdminGuardFailingPdo $fault,
+        RoleGuardFailingPdo $fault,
         string $sessionSecret
     ): void {
         $this->assertBlocked($response, 503, 'service_unavailable');
         $this->assertSame(1, $fault->triggerCount, 'Fault PDO phải ném đúng tại seam đã chọn.');
-        $this->assertStringNotContainsString(AdminGuardFailingPdo::MESSAGE_MARKER, $response->getBody());
+        $this->assertStringNotContainsString(RoleGuardFailingPdo::MESSAGE_MARKER, $response->getBody());
         $this->assertStringNotContainsString('SELECT', $response->getBody());
         $this->assertStringNotContainsString('user_sessions', $response->getBody());
         $this->assertStringNotContainsString($sessionSecret, $response->getBody());
@@ -517,51 +520,5 @@ final class AdminRouteGuardTest extends TestCase
             $counts[$table] = (int) $this->authPdo()->query('SELECT COUNT(*) FROM ' . $table)->fetchColumn();
         }
         return $counts;
-    }
-}
-
-/** PDO fault xác định cho ba bước storage của admin guard. */
-final class AdminGuardFailingPdo extends PDO
-{
-    public const LOAD_SESSION = 'load_session';
-    public const REFRESH_SESSION = 'refresh_session';
-    public const ROLE_LOOKUP = 'role_lookup';
-    public const MESSAGE_MARKER = 'admin-guard simulated storage fault';
-
-    public int $triggerCount = 0;
-
-    public function __construct(string $dsn, private readonly string $fault)
-    {
-        parent::__construct(
-            $dsn,
-            (string) getenv('CINEMA_DB_USER'),
-            (string) getenv('CINEMA_DB_PASSWORD'),
-            [
-                PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
-                PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
-            ]
-        );
-    }
-
-    #[\ReturnTypeWillChange]
-    public function prepare(string $query, array $options = []): PDOStatement|false
-    {
-        $sql = strtolower(preg_replace('/\s+/', ' ', trim($query)) ?? $query);
-        $matches = match ($this->fault) {
-            self::LOAD_SESSION => str_starts_with($sql, 'select')
-                && str_contains($sql, 'from user_sessions'),
-            self::REFRESH_SESSION => str_starts_with($sql, 'update user_sessions')
-                && str_contains($sql, 'set expires_at ='),
-            self::ROLE_LOOKUP => str_starts_with($sql, 'select')
-                && str_contains($sql, 'from roles'),
-            default => false,
-        };
-
-        if ($matches) {
-            $this->triggerCount++;
-            throw new PDOException(self::MESSAGE_MARKER . ': ' . $this->fault);
-        }
-
-        return parent::prepare($query, $options);
     }
 }

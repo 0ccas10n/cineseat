@@ -145,6 +145,23 @@ final class User extends Model
     }
 
     /**
+     * Mã role của user (F1b — guard tra permission theo mã, không theo id), sắp theo code ASC.
+     *
+     * @return list<string>
+     */
+    public function getRoleCodes(int $userId): array
+    {
+        $rows = $this->fetchAll(
+            'SELECT r.code FROM roles r
+             INNER JOIN user_roles ur ON ur.role_id = r.id
+             WHERE ur.user_id = ?
+             ORDER BY r.code ASC',
+            [$userId]
+        );
+        return array_map(static fn(array $r): string => (string) $r['code'], $rows);
+    }
+
+    /**
      * Match UQ violation trên cột email. Hai pattern phổ biến:
      * - MySQL: SQLSTATE 23000, driver 1062, message chứa `uq_users_email`.
      * - SQLite: SQLSTATE 23000, driver 19, message chứa `users.email`.
