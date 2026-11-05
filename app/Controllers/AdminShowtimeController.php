@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
+use App\Core\ExceptionSummary;
 use App\Core\Request;
 use App\Core\Response;
 use App\Models\Showtime;
@@ -72,10 +73,10 @@ final class AdminShowtimeController
         } catch (InvalidArgumentException) {
             return $this->jsonError(400, 'invalid_request');
         } catch (PDOException $e) {
-            error_log('[admin.showtimes.index] persistence failure: ' . $e->getMessage());
+            error_log('[admin.showtimes.index] persistence failure: ' . ExceptionSummary::of($e));
             return $this->jsonError(503, 'service_unavailable');
         } catch (Throwable $e) {
-            error_log('[admin.showtimes.index] unexpected failure: ' . $e->getMessage());
+            error_log('[admin.showtimes.index] unexpected failure: ' . ExceptionSummary::of($e));
             return $this->jsonError(503, 'service_unavailable');
         }
 
@@ -102,10 +103,10 @@ final class AdminShowtimeController
         } catch (InvalidArgumentException) {
             return $this->jsonError(400, 'invalid_request');
         } catch (PDOException $e) {
-            error_log('[admin.showtimes.detail] persistence failure: ' . $e->getMessage());
+            error_log('[admin.showtimes.detail] persistence failure: ' . ExceptionSummary::of($e));
             return $this->jsonError(503, 'service_unavailable');
         } catch (Throwable $e) {
-            error_log('[admin.showtimes.detail] unexpected failure: ' . $e->getMessage());
+            error_log('[admin.showtimes.detail] unexpected failure: ' . ExceptionSummary::of($e));
             return $this->jsonError(503, 'service_unavailable');
         }
 
@@ -133,10 +134,10 @@ final class AdminShowtimeController
         } catch (CreateShowtimeException $e) {
             return $this->creatorError($e);
         } catch (PDOException $e) {
-            error_log('[admin.showtimes.create] persistence failure: ' . $e->getMessage());
+            error_log('[admin.showtimes.create] persistence failure: ' . ExceptionSummary::of($e));
             return $this->jsonError(503, 'service_unavailable');
         } catch (Throwable $e) {
-            error_log('[admin.showtimes.create] unexpected failure: ' . $e->getMessage());
+            error_log('[admin.showtimes.create] unexpected failure: ' . ExceptionSummary::of($e));
             return $this->jsonError(503, 'service_unavailable');
         }
 
@@ -159,10 +160,10 @@ final class AdminShowtimeController
         } catch (IndeterminatePriceException $e) {
             return $this->pricingError($e);
         } catch (PDOException $e) {
-            error_log('[admin.showtimes.publish] persistence failure: ' . $e->getMessage());
+            error_log('[admin.showtimes.publish] persistence failure: ' . ExceptionSummary::of($e));
             return $this->jsonError(503, 'service_unavailable');
         } catch (Throwable $e) {
-            error_log('[admin.showtimes.publish] unexpected failure: ' . $e->getMessage());
+            error_log('[admin.showtimes.publish] unexpected failure: ' . ExceptionSummary::of($e));
             return $this->jsonError(503, 'service_unavailable');
         }
 
@@ -185,10 +186,10 @@ final class AdminShowtimeController
         } catch (CancelShowtimeException $e) {
             return $this->cancellerError($e, $showtimeId);
         } catch (PDOException $e) {
-            error_log('[admin.showtimes.cancel] persistence failure: ' . $e->getMessage());
+            error_log('[admin.showtimes.cancel] persistence failure: ' . ExceptionSummary::of($e));
             return $this->jsonError(503, 'service_unavailable');
         } catch (Throwable $e) {
-            error_log('[admin.showtimes.cancel] unexpected failure: ' . $e->getMessage());
+            error_log('[admin.showtimes.cancel] unexpected failure: ' . ExceptionSummary::of($e));
             return $this->jsonError(503, 'service_unavailable');
         }
 
@@ -226,10 +227,10 @@ final class AdminShowtimeController
         } catch (UpdateShowtimeException $e) {
             return $this->updaterError($e, $showtimeId);
         } catch (PDOException $e) {
-            error_log('[admin.showtimes.update] persistence failure: ' . $e->getMessage());
+            error_log('[admin.showtimes.update] persistence failure: ' . ExceptionSummary::of($e));
             return $this->jsonError(503, 'service_unavailable');
         } catch (Throwable $e) {
-            error_log('[admin.showtimes.update] unexpected failure: ' . $e->getMessage());
+            error_log('[admin.showtimes.update] unexpected failure: ' . ExceptionSummary::of($e));
             return $this->jsonError(503, 'service_unavailable');
         }
 
@@ -265,7 +266,7 @@ final class AdminShowtimeController
 
     private function updateCommitOutcomeUnknown(UpdateShowtimeException $e, ?int $showtimeId): Response
     {
-        error_log('[admin.showtimes.update] commit outcome unknown: ' . $e->getMessage());
+        error_log('[admin.showtimes.update] commit outcome unknown: ' . ExceptionSummary::of($e));
         $payload = ['ok' => false, 'error' => 'commit_outcome_unknown'];
         if ($showtimeId !== null) {
             $payload['showtime_id'] = $showtimeId;
@@ -277,7 +278,7 @@ final class AdminShowtimeController
     /** CALLER_TRANSACTION, TRANSACTION_BEGIN_FAILED, TRANSACTION_CLOSE_FAILED, ROLLBACK_FAILED và lý do lạ. */
     private function updaterUnavailable(UpdateShowtimeException $e): Response
     {
-        error_log('[admin.showtimes.update] updater unavailable: ' . $e->getMessage());
+        error_log('[admin.showtimes.update] updater unavailable: ' . ExceptionSummary::of($e));
         return $this->jsonError(503, 'service_unavailable');
     }
 
@@ -293,7 +294,7 @@ final class AdminShowtimeController
 
     private function commitOutcomeUnknown(CreateShowtimeException $e): Response
     {
-        error_log('[admin.showtimes.create] commit outcome unknown: ' . $e->getMessage());
+        error_log('[admin.showtimes.create] commit outcome unknown: ' . ExceptionSummary::of($e));
         $payload = ['ok' => false, 'error' => 'commit_outcome_unknown'];
         $candidateId = $e->context()['showtime_id'] ?? null;
         if (is_int($candidateId) && $candidateId > 0) {
@@ -305,7 +306,7 @@ final class AdminShowtimeController
 
     private function creatorUnavailable(CreateShowtimeException $e): Response
     {
-        error_log('[admin.showtimes.create] creator unavailable: ' . $e->getMessage());
+        error_log('[admin.showtimes.create] creator unavailable: ' . ExceptionSummary::of($e));
         return $this->jsonError(503, 'service_unavailable');
     }
 
@@ -345,7 +346,7 @@ final class AdminShowtimeController
 
     private function publishCommitOutcomeUnknown(PublishException $e): Response
     {
-        error_log('[admin.showtimes.publish] commit outcome unknown: ' . $e->getMessage());
+        error_log('[admin.showtimes.publish] commit outcome unknown: ' . ExceptionSummary::of($e));
         $payload = ['ok' => false, 'error' => 'commit_outcome_unknown'];
         $showtimeId = $e->context()['showtime_id'] ?? null;
         if (is_int($showtimeId) && $showtimeId > 0) {
@@ -357,7 +358,7 @@ final class AdminShowtimeController
 
     private function publisherUnavailable(PublishException $e): Response
     {
-        error_log('[admin.showtimes.publish] publisher unavailable: ' . $e->getMessage());
+        error_log('[admin.showtimes.publish] publisher unavailable: ' . ExceptionSummary::of($e));
         return $this->jsonError(503, 'service_unavailable');
     }
 
@@ -381,7 +382,7 @@ final class AdminShowtimeController
 
     private function cancelCommitOutcomeUnknown(CancelShowtimeException $e, int $showtimeId): Response
     {
-        error_log('[admin.showtimes.cancel] commit outcome unknown: ' . $e->getMessage());
+        error_log('[admin.showtimes.cancel] commit outcome unknown: ' . ExceptionSummary::of($e));
 
         return $this->json(503, [
             'ok' => false,
@@ -392,7 +393,7 @@ final class AdminShowtimeController
 
     private function cancellerUnavailable(CancelShowtimeException $e): Response
     {
-        error_log('[admin.showtimes.cancel] canceller unavailable: ' . $e->getMessage());
+        error_log('[admin.showtimes.cancel] canceller unavailable: ' . ExceptionSummary::of($e));
         return $this->jsonError(503, 'service_unavailable');
     }
 

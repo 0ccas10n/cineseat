@@ -7,6 +7,8 @@ return [
     'timezone'   => 'Asia/Ho_Chi_Minh',
     'app_name'   => 'Cinema Booking',
     'app_url'    => getenv('CINEMA_APP_URL') ?: 'http://localhost:8080',
+    // Khóa TokenVault "kid:base64[,…]", khóa đầu active (F1c). Bắt buộc ở production.
+    'app_keys'   => getenv('CINEMA_APP_KEYS') ?: '',
 
     // Session + CSRF config (đợt Identity/Auth, batch A — chưa wired toàn bộ).
     // Cookie Secure flag điều khiển bằng app_env: production bắt buộc bật.

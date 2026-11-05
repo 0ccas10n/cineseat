@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
+use App\Core\ExceptionSummary;
 use App\Core\AppContext;
 use App\Core\Request;
 use App\Core\Response;
@@ -65,7 +66,7 @@ final class AdminShowtimePageController
         try {
             $csrf = $this->csrfData();
         } catch (Throwable $e) {
-            error_log('[admin.showtimes.page] csrf token unavailable: ' . $e->getMessage());
+            error_log('[admin.showtimes.page] csrf token unavailable: ' . ExceptionSummary::of($e));
             return $this->unavailable();
         }
 
@@ -83,7 +84,7 @@ final class AdminShowtimePageController
             $rooms = $this->rooms->listActiveForAdmin();
             $csrf = $this->csrfData();
         } catch (Throwable $e) {
-            error_log('[admin.showtimes.page] create form unavailable: ' . $e->getMessage());
+            error_log('[admin.showtimes.page] create form unavailable: ' . ExceptionSummary::of($e));
             return $this->unavailable();
         }
 

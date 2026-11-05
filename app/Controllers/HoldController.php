@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
+use App\Core\ExceptionSummary;
 use App\Core\AppContext;
 use App\Core\Request;
 use App\Core\Response;
@@ -206,7 +207,7 @@ final class HoldController
         try {
             $this->idempotency->fail((int) $claim->id, (string) $claim->leaseToken, $status);
         } catch (Throwable $e) {
-            error_log('[holds.create] idempotency fail() lỗi: ' . get_class($e) . ': ' . $e->getMessage());
+            error_log('[holds.create] idempotency fail() lỗi: ' . ExceptionSummary::of($e));
         }
     }
 
@@ -263,13 +264,13 @@ final class HoldController
 
     private function commitUnknown(string $operation, HoldException $e): Response
     {
-        error_log("[holds.{$operation}] commit outcome unknown: " . $e->getMessage());
+        error_log("[holds.{$operation}] commit outcome unknown: " . ExceptionSummary::of($e));
         return $this->error(503, 'commit_outcome_unknown');
     }
 
     private function unavailable(string $operation, Throwable $e): Response
     {
-        error_log("[holds.{$operation}] unavailable: " . get_class($e) . ': ' . $e->getMessage());
+        error_log("[holds.{$operation}] unavailable: " . ExceptionSummary::of($e));
         return $this->error(503, 'service_unavailable');
     }
 

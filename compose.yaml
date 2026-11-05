@@ -36,6 +36,8 @@ services:
       CINEMA_DB_NAME: ${CINEMA_DB_NAME:-cinema_booking}
       CINEMA_DB_USER: ${CINEMA_DB_USER:-cinema_app}
       CINEMA_DB_PASSWORD: ${CINEMA_DB_PASSWORD:?CINEMA_DB_PASSWORD is required}
+      # Khóa TokenVault (F1c). Trống ⇒ dev chỉ cảnh báo [boot]; production bắt buộc có.
+      CINEMA_APP_KEYS: ${CINEMA_APP_KEYS:-}
     networks:
       - cinema_net
 

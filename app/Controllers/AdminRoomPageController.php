@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
+use App\Core\ExceptionSummary;
 use App\Core\AppContext;
 use App\Core\Request;
 use App\Core\Response;
@@ -50,7 +51,7 @@ final class AdminRoomPageController
             $csrfToken = $this->context->csrf->getOrCreateToken((int) $session['id']);
             $cinemas = $this->rooms->listActiveCinemasForAdmin();
         } catch (Throwable $e) {
-            error_log('[admin.rooms.page] page unavailable: ' . $e->getMessage());
+            error_log('[admin.rooms.page] page unavailable: ' . ExceptionSummary::of($e));
             return $this->html(503, '', 'health/unavailable', ['page_title' => '503 — Service Unavailable']);
         }
 

@@ -103,4 +103,56 @@ final class HealthControllerTest extends TestCase
         $this->assertSame(503, $response->getStatus());
         $this->assertStringNotContainsString('some-secret-12345', $response->getBody());
     }
+
+    /**
+     * F1c D11: exception message (PII/token) không được vào error log — chỉ ExceptionSummary.
+     */
+    public function testDbFailureLogContainsSummaryNotMessage(): void
+    {
+        $tmp = tempnam(sys_get_temp_dir(), 'f1c-health-');
+        $this->assertNotFalse($tmp);
+        $previous = ini_set('error_log', $tmp);
+        try {
+            $controller = new HealthController(new View(), new HealthModel(new Database(null, new HealthSentinelThrowingPdo())));
+
+            $response = $controller->check(Request::forTest('GET', '/health'));
+            $log = (string) file_get_contents($tmp);
+        } finally {
+            ini_set('error_log', $previous === false ? '' : $previous);
+            unlink($tmp);
+        }
+
+        $this->assertSame(503, $response->getStatus());
+        $this->assertStringContainsString('[health] DB failure: class=PDOException', $log);
+        $this->assertStringNotContainsString('f1c.sentinel@example.test', $log);
+        $this->assertStringNotContainsString('f1cHEALTHSENT', $log);
+    }
+}
+
+/**
+ * PDO giả: mọi truy vấn ném PDOException có email/token sentinel trong message.
+ */
+final class HealthSentinelThrowingPdo extends PDO
+{
+    private const MESSAGE = "SQLSTATE[23000]: Duplicate entry 'f1c.sentinel@example.test' token=f1cHEALTHSENT";
+
+    public function __construct()
+    {
+        parent::__construct('sqlite::memory:');
+    }
+
+    public function query(string $query, ?int $fetchMode = null, mixed ...$fetchModeArgs): \PDOStatement|false
+    {
+        throw new PDOException(self::MESSAGE);
+    }
+
+    public function prepare(string $query, array $options = []): \PDOStatement|false
+    {
+        throw new PDOException(self::MESSAGE);
+    }
+
+    public function exec(string $statement): int|false
+    {
+        throw new PDOException(self::MESSAGE);
+    }
 }

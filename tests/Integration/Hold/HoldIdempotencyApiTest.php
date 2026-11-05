@@ -299,6 +299,33 @@ final class HoldIdempotencyApiTest extends TestCase
         $this->assertSame(0, $this->holdCount($fx['showtimeId']));
     }
 
+    /** F1c: lỗi 503 khi claim không ghi idempotency key, cookie secret hay CSRF token vào error log. */
+    public function testClaimFailure503DoesNotLogRequestSecrets(): void
+    {
+        $fx = $this->makeFixture();
+        [$secret, $token] = $this->startGuest($fx['showtimeId']);
+        $key = $this->newKey();
+        $fault = $this->faultPdo();
+        $fault->failExecute(self::CLAIM_SQL, 1, 1213);
+
+        $tmp = tempnam(sys_get_temp_dir(), 'f1c-hold-');
+        $this->assertNotFalse($tmp);
+        $previous = ini_set('error_log', $tmp);
+        try {
+            $response = $this->dispatchOn($fault, $this->createRequest($fx['showtimeId'], [$fx['seats'][2]], $secret, $token, $key));
+            $log = (string) file_get_contents($tmp);
+        } finally {
+            ini_set('error_log', $previous === false ? '' : $previous);
+            unlink($tmp);
+        }
+
+        $this->assertError($response, 503, 'service_unavailable');
+        $this->assertStringContainsString('[holds.create.claim] unavailable: class=', $log);
+        foreach (['idempotency key' => $key, 'session secret' => $secret, 'csrf token' => $token] as $what => $value) {
+            $this->assertStringNotContainsString($value, $log, "{$what} lộ trong error log");
+        }
+    }
+
     public function testInvalidIdempotencyKeyIs422(): void
     {
         $fx = $this->makeFixture();
