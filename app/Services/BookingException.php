@@ -18,6 +18,7 @@ final class BookingException extends RuntimeException
     public const BOOKING_NOT_FOUND = 'BOOKING_NOT_FOUND';
     public const BOOKING_EXPIRED = 'BOOKING_EXPIRED';
     public const BOOKING_NOT_CANCELLABLE = 'BOOKING_NOT_CANCELLABLE';
+    public const INVALID_BOOKING = 'INVALID_BOOKING';
     public const INCONSISTENT_STATE = 'INCONSISTENT_STATE';
     public const CALLER_TRANSACTION = 'CALLER_TRANSACTION';
     public const COMMIT_OUTCOME_UNKNOWN = 'COMMIT_OUTCOME_UNKNOWN';
@@ -64,6 +65,7 @@ final class BookingException extends RuntimeException
             self::BOOKING_NOT_FOUND,
             self::BOOKING_EXPIRED,
             self::BOOKING_NOT_CANCELLABLE,
+            self::INVALID_BOOKING,
         ], true);
     }
 

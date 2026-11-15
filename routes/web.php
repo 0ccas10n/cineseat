@@ -10,6 +10,7 @@ use App\Controllers\AdminShowtimeController;
 use App\Controllers\AdminShowtimePageController;
 use App\Controllers\AuthController;
 use App\Controllers\BookingController;
+use App\Controllers\ConcessionController;
 use App\Controllers\HealthController;
 use App\Controllers\HoldController;
 use App\Controllers\HomeController;
@@ -21,6 +22,7 @@ use App\Core\Router;
 use App\Core\View;
 use App\Middleware\RoleMiddleware;
 use App\Models\HealthModel;
+use App\Models\Concession;
 use App\Models\Movie;
 use App\Models\Room;
 use App\Models\Seat;
@@ -102,7 +104,11 @@ $database = $context->database();
     );
     $bookingControllerFactory = static fn(): BookingController => new BookingController(
         $context,
-        new BookingService($database)
+        new BookingService($database),
+        new IdempotencyService($database)
+    );
+    $concessionControllerFactory = static fn(): ConcessionController => new ConcessionController(
+        new Concession($database)
     );
     // Múi giờ hiển thị lấy thẳng từ config, không phụ thuộc entrypoint đã gọi date_default_timezone_set().
     $displayTimezone = (string) ((require dirname(__DIR__) . '/config/app.php')['timezone'] ?? 'UTC');
@@ -274,6 +280,9 @@ $database = $context->database();
     $router->get('/api/bookings/current', static fn(Request $request): Response => $bookingControllerFactory()->current($request));
     $router->post('/api/bookings', static fn(Request $request): Response => $bookingControllerFactory()->create($request));
     $router->post('/api/bookings/cancel', static fn(Request $request): Response => $bookingControllerFactory()->cancel($request));
+
+    // GET /api/concessions — danh mục đồ ăn công khai (M1b); không rơi vào nhánh before-hook `/api/bookings`.
+    $router->get('/api/concessions', static fn(Request $request): Response => $concessionControllerFactory()->list($request));
 
     // GET /health: Router → HealthController → HealthModel → View.
     // Model thực hiện SELECT NOW(); controller và view không truy vấn DB.

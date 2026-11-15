@@ -67,7 +67,7 @@ try {
                 $write(['outcome' => $view['outcome'], 'code' => $view['code'], 'status' => $view['status']]);
                 exit(0);
             case 'cancel':
-                $result = $service->cancelPending((int) $userId, (string) $code);
+                $result = $service->cancelPending((int) $userId, (int) $sessionId, (string) $code);
                 $write(['outcome' => $result['outcome'], 'code' => $result['code'], 'status' => $result['status']]);
                 exit(0);
             case 'expire':

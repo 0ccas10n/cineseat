@@ -37,6 +37,8 @@ trait HoldFixtureTrait
         'showtime_seats' => 'showtime_id, seat_id',
         'bookings' => 'id',
         'booking_items' => 'id',
+        'booking_concessions' => 'id',
+        'concessions' => 'id',
         'seat_holds' => 'id',
         'user_sessions' => 'id',
         'idempotency_keys' => 'id',
@@ -322,10 +324,19 @@ trait HoldFixtureTrait
     {
         $showtimeIds = $this->ids['showtimes'] ?? [];
         $this->deleteWhereIn('booking_items', 'showtime_id', $showtimeIds, false);
+        if ($showtimeIds !== []) {
+            // booking_concessions không có showtime_id; dọn qua booking_id của đúng các suất test sở hữu.
+            $placeholders = implode(', ', array_fill(0, count($showtimeIds), '?'));
+            $this->pdo->prepare(
+                "DELETE FROM booking_concessions WHERE booking_id IN (
+                    SELECT id FROM bookings WHERE showtime_id IN ({$placeholders})
+                )"
+            )->execute(array_values($showtimeIds));
+        }
         $this->deleteWhereIn('showtime_seats', 'showtime_id', $showtimeIds, false);
         $this->deleteWhereIn('bookings', 'showtime_id', $showtimeIds, false);
         $this->deleteWhereIn('seat_holds', 'showtime_id', $showtimeIds, false);
-        foreach (['showtimes', 'seats', 'seat_types', 'rooms', 'movies', 'cinemas'] as $table) {
+        foreach (['showtimes', 'seats', 'seat_types', 'rooms', 'movies', 'cinemas', 'concessions'] as $table) {
             $this->deleteWhereIn($table, 'id', $this->ids[$table] ?? [], true);
             unset($this->ids[$table]);
         }
