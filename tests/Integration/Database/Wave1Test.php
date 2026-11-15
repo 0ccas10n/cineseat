@@ -23,11 +23,9 @@ use PHPUnit\Framework\TestCase;
  * mỗi case — KHÔNG để lại dữ liệu. Dùng prefix 'w1test-' (wave 1 test)
  * cho mọi giá trị do test tạo để tránh xung đột với dữ liệu sẵn có.
  *
- * Test DDL (down + up cycle) yêu cầu database rỗng để xác minh
- * idempotent. Trên `cinema_booking_test` hiện có dữ liệu seed từ phiên 9
- * (3 roles, 1 cinema, 2 rooms, 126 seats, 3 fixture movies, ...), nên
- * KHÔNG thể chạy down + up cycle mà không phá dữ liệu có sẵn. Test
- * down + up được đánh dấu skipped với ghi chú rõ lý do.
+ * Chu trình DDL migrate up → down → up cần database rỗng nên KHÔNG nằm ở
+ * class này: đã chuyển sang `tests/Integration/Destructive/FreshDatabaseTest.php`
+ * (group `destructive`), chỉ chạy trên disposable verify stack (F1d).
  *
  * Schema `cinema_booking_test` đã được apply ở phiên 8 và được seed ở
  * phiên 9. Test này CHỈ verify schema + constraints hiện có, không viết
@@ -532,32 +530,6 @@ final class Wave1Test extends TestCase
                 $this->pdo->rollBack();
             }
         }
-    }
-
-    // ================== 8. Down + up cycle ==================
-
-    /**
-     * Yêu cầu tiêu chí 3.1.4: "down xoá sạch; chạy up lại idempotent".
-     * Trên `cinema_booking_test` hiện có dữ liệu seed (3 roles, 1 cinema,
-     * 2 rooms, 126 seats, 3 fixture movies, 3 fixture genres, 4 fixture
-     * movie_genres, 6 genres + 8 movie_genres tính cả pre-existing).
-     * Chạy down sẽ xoá hết bảng nghiệp vụ, mất dữ liệu đó. Không thể
-     * tự phá DB đang có dữ liệu để chạy test này (lệnh người dùng).
-     *
-     * Cách cô lập khi cần: tạo database rỗng `cinema_booking_w1test` qua
-     * root, grant quyền cho cinema_app trên DB đó, chạy migrate + seed
-     * cycle trong đó. Hiện tại chưa có test DB phụ này.
-     */
-    public function testDownAndUpCycleRequiresEmptyDatabase(): void
-    {
-        $this->markTestSkipped(
-            'Cần database rỗng để xác minh down + up cycle mà không phá dữ '
-            . 'liệu. cinema_booking_test hiện có seed data. Cách cô lập: '
-            . 'tạo cinema_booking_w1test rỗng qua root, grant cinema_app, '
-            . 'chạy bin/migrate.php up + bin/seed.php seed + bin/migrate.php '
-            . 'down + bin/migrate.php up lại. CHƯA kiểm chứng tự động; cần '
-            . 'người dùng chốt phương án trước khi tạo DB phụ.'
-        );
     }
 
     // ================== helpers ==================

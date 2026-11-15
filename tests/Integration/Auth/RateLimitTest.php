@@ -683,6 +683,9 @@ final class RateLimitTest extends TestCase
     /**
      * Chờ tới mốc trigger của `maybeCleanup()`: giây DB có `unix % 10 === 0`
      * VÀ còn >= 500ms trong giây đó, để `check()` chắc chắn đọc được mốc này.
+     *
+     * Vòng poll KHÔNG gọi assertion (F1d D12) ⇒ tổng assertion không phụ thuộc thời gian chờ;
+     * parse lỗi ⇒ fail ngay; tới mốc ⇒ đúng một assertion rồi return.
      */
     private function awaitCleanupTrigger(): void
     {
@@ -690,9 +693,12 @@ final class RateLimitTest extends TestCase
         do {
             $raw = (string) $this->authPdo()->query('SELECT UTC_TIMESTAMP(6)')->fetchColumn();
             $now = DateTimeImmutable::createFromFormat('Y-m-d H:i:s.u', $raw, new DateTimeZone('UTC'));
-            $this->assertInstanceOf(DateTimeImmutable::class, $now);
+            if ($now === false) {
+                $this->fail('UTC_TIMESTAMP(6) không parse được: ' . $raw);
+            }
             $micro = (int) $now->format('u');
             if ((int) $now->format('U') % 10 === 0 && $micro < 500000) {
+                $this->assertInstanceOf(DateTimeImmutable::class, $now);
                 return;
             }
             usleep(100_000);

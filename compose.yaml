@@ -1,9 +1,11 @@
 # Docker Compose cho dự án cinema_booking (môi trường phát triển).
 #
 # Chuẩn Compose V2, dùng `docker compose` (không có dấu gạch ngang).
-# Hai service:
-#   - app: PHP 8.4 + Apache, build từ docker/php/Dockerfile.
-#   - db:  MySQL 8.4, có healthcheck và named volume.
+# Ba service:
+#   - app:       PHP 8.4 + Apache, build từ docker/php/Dockerfile.
+#   - db:        MySQL 8.4, có healthcheck và named volume.
+#   - scheduler: cùng image app, chạy bin/scheduler.php (vòng 30 s, job trong
+#                config/scheduler.php); healthcheck theo heartbeat (F1d).
 #
 # Quy tắc:
 # - Web chỉ bind localhost:8080 trên host (127.0.0.1:8080:80).
@@ -66,6 +68,35 @@ services:
       timeout: 5s
       retries: 20
       start_period: 30s
+    networks:
+      - cinema_net
+
+  # F1d: tiến trình nền, cùng image app (không build riêng, không publish cổng).
+  # Dừng bằng SIGTERM của `docker stop`; healthcheck đọc heartbeat do scheduler ghi mỗi tick.
+  scheduler:
+    image: cinema_booking_app:dev
+    command: ["php", "bin/scheduler.php"]
+    working_dir: /var/www/html
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - ./:/var/www/html
+    environment:
+      CINEMA_APP_ENV: ${CINEMA_APP_ENV:-development}
+      CINEMA_DB_HOST: db
+      CINEMA_DB_PORT: 3306
+      CINEMA_DB_NAME: ${CINEMA_DB_NAME:-cinema_booking}
+      CINEMA_DB_USER: ${CINEMA_DB_USER:-cinema_app}
+      CINEMA_DB_PASSWORD: ${CINEMA_DB_PASSWORD:?CINEMA_DB_PASSWORD is required}
+      CINEMA_APP_KEYS: ${CINEMA_APP_KEYS:-}
+    healthcheck:
+      test: ["CMD", "php", "bin/scheduler.php", "--health", "--max-age=90"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 45s
     networks:
       - cinema_net
 
