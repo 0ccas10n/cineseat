@@ -8,7 +8,7 @@ declare(strict_types=1);
  * - interval_seconds: chu kỳ tick (1..3600).
  * - job_timeout_seconds: hạn mỗi job (1..interval_seconds); quá hạn ⇒ SIGKILL.
  * - jobs: tên (^[a-z0-9-]{1,40}$) ⇒ [đường dẫn script tương đối repo, ...tham số].
- *   M1/M2d đăng ký thêm job ở đây (expire-bookings, reconcile-payments).
+ *   M2d đăng ký thêm job ở đây (reconcile-payments).
  */
 
 return [
@@ -16,5 +16,6 @@ return [
     'job_timeout_seconds' => 25,
     'jobs' => [
         'expire-holds' => ['bin/expire-holds.php'],
+        'expire-bookings' => ['bin/expire-bookings.php'],
     ],
 ];

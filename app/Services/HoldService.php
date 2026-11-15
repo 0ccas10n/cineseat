@@ -48,6 +48,7 @@ final class HoldService
     private readonly Showtime $showtimes;
     private readonly ShowtimeSeat $seats;
     private readonly HoldExpiry $expiry;
+    private readonly BookingExpiry $bookingExpiry;
     /** Cùng Database (cùng PDO) với service ⇒ completion idempotency nằm trong cùng commit với hold. */
     private readonly IdempotencyService $idempotency;
 
@@ -60,6 +61,7 @@ final class HoldService
         $this->showtimes = new Showtime($database);
         $this->seats = new ShowtimeSeat($database);
         $this->expiry = new HoldExpiry($database);
+        $this->bookingExpiry = new BookingExpiry($database);
         $this->idempotency = new IdempotencyService($database);
     }
 
@@ -442,6 +444,7 @@ final class HoldService
         // Ghi trước khi biết có hold tới hạn hay không: coi như đã thử ghi để phân loại lỗi commit đúng.
         $this->writesAttempted = true;
         $this->expiry->expireDue($showtimeId, $now);
+        $this->bookingExpiry->expireDue($showtimeId, $now);
     }
 
     /** @param list<int> $seatIds */

@@ -202,6 +202,67 @@ final class ShowtimeSeat extends Model
         );
     }
 
+    /** @return list<array{seat_id:int,seat_code:string,seat_type:string,price_vnd:int}> */
+    public function lockHeldDetailsByHold(int $showtimeId, int $holdId): array
+    {
+        $rows = $this->fetchAll(
+            "SELECT seat_id, seat_code_snapshot, seat_type_snapshot, price_vnd
+             FROM showtime_seats
+             WHERE showtime_id = ? AND hold_id = ? AND status = 'held'
+             ORDER BY seat_id ASC FOR UPDATE",
+            [$showtimeId, $holdId]
+        );
+        return array_map(static fn (array $row): array => [
+            'seat_id' => (int) $row['seat_id'],
+            'seat_code' => (string) $row['seat_code_snapshot'],
+            'seat_type' => (string) $row['seat_type_snapshot'],
+            'price_vnd' => (int) $row['price_vnd'],
+        ], $rows);
+    }
+
+    /** @param list<int> $seatIds */
+    public function markPendingPayment(
+        int $showtimeId,
+        array $seatIds,
+        int $holdId,
+        int $bookingId,
+        string $expiresAt,
+        string $now
+    ): int {
+        return $this->execute(
+            "UPDATE showtime_seats
+             SET status = 'pending_payment', booking_id = ?, expires_at = ?, version = version + 1, updated_at = ?
+             WHERE showtime_id = ? AND seat_id IN (" . $this->placeholders($seatIds) . ")
+               AND status = 'held' AND hold_id = ?",
+            [$bookingId, $expiresAt, $now, $showtimeId, ...$seatIds, $holdId]
+        );
+    }
+
+    /** @return list<int> */
+    public function lockByBooking(int $showtimeId, int $bookingId): array
+    {
+        $rows = $this->fetchAll(
+            "SELECT seat_id FROM showtime_seats
+             WHERE showtime_id = ? AND booking_id = ? AND status = 'pending_payment'
+             ORDER BY seat_id ASC FOR UPDATE",
+            [$showtimeId, $bookingId]
+        );
+        return array_map(static fn (array $row): int => (int) $row['seat_id'], $rows);
+    }
+
+    /** @param list<int> $seatIds */
+    public function releasePending(int $showtimeId, array $seatIds, int $bookingId, string $now): int
+    {
+        return $this->execute(
+            "UPDATE showtime_seats
+             SET status = 'available', hold_id = NULL, booking_id = NULL, expires_at = NULL,
+                 version = version + 1, updated_at = ?
+             WHERE showtime_id = ? AND seat_id IN (" . $this->placeholders($seatIds) . ")
+               AND status = 'pending_payment' AND booking_id = ?",
+            [$now, $showtimeId, ...$seatIds, $bookingId]
+        );
+    }
+
     /** @param list<int> $values */
     private function placeholders(array $values): string
     {

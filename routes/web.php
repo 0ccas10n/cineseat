@@ -9,6 +9,7 @@ use App\Controllers\AdminRoomPageController;
 use App\Controllers\AdminShowtimeController;
 use App\Controllers\AdminShowtimePageController;
 use App\Controllers\AuthController;
+use App\Controllers\BookingController;
 use App\Controllers\HealthController;
 use App\Controllers\HoldController;
 use App\Controllers\HomeController;
@@ -27,6 +28,7 @@ use App\Models\Showtime;
 use App\Models\ShowtimeSeat;
 use App\Services\AdminMovieService;
 use App\Services\AdminRoomService;
+use App\Services\BookingService;
 use App\Services\HoldService;
 use App\Services\IdempotencyService;
 use App\Services\ShowtimeCanceller;
@@ -98,6 +100,10 @@ $database = $context->database();
         new HoldService($database),
         new IdempotencyService($database)
     );
+    $bookingControllerFactory = static fn(): BookingController => new BookingController(
+        $context,
+        new BookingService($database)
+    );
     // Múi giờ hiển thị lấy thẳng từ config, không phụ thuộc entrypoint đã gọi date_default_timezone_set().
     $displayTimezone = (string) ((require dirname(__DIR__) . '/config/app.php')['timezone'] ?? 'UTC');
     $adminShowtimePageControllerFactory = static fn(): AdminShowtimePageController => new AdminShowtimePageController(
@@ -120,7 +126,8 @@ $database = $context->database();
         $view,
         $identityPaths,
         $adminShowtimePageControllerFactory,
-        $holdControllerFactory
+        $holdControllerFactory,
+        $bookingControllerFactory
     ): ?Response {
         // Guard quản trị chạy đúng một lần và không rơi xuống chuỗi Identity.
         $path = $request->getPath();
@@ -169,6 +176,26 @@ $database = $context->database();
             if ($path === '/api/holds') {
                 $limited = $context->rateLimit->handle($request, 'hold', $session);
                 return $limited?->withHeader('Content-Type', 'application/json; charset=utf-8');
+            }
+            return null;
+        }
+
+        // API đặt vé dùng session/CSRF riêng để không rơi xuống chuỗi Identity hay tính rate limit hold.
+        if ($path === '/api/bookings' || str_starts_with($path, '/api/bookings/')) {
+            $session = $context->loadSession($request);
+            if ($session !== null && !$context->refreshSession()) {
+                $session = null;
+            }
+            if ($request->getMethod() !== 'POST') {
+                return null;
+            }
+            if ($session === null) {
+                return $bookingControllerFactory()->error(401, 'no_session');
+            }
+            $token = $request->getPost($context->csrf->fieldName())
+                ?? $request->getHeader($context->csrf->headerName());
+            if (!$context->csrf->validateToken((int) $session['id'], is_scalar($token) ? (string) $token : null)) {
+                return $bookingControllerFactory()->error(403, 'invalid_csrf');
             }
             return null;
         }
@@ -243,6 +270,10 @@ $database = $context->database();
     $router->post('/api/holds', static fn(Request $request): Response => $holdControllerFactory()->create($request));
     $router->post('/api/holds/replace', static fn(Request $request): Response => $holdControllerFactory()->replace($request));
     $router->post('/api/holds/release', static fn(Request $request): Response => $holdControllerFactory()->release($request));
+
+    $router->get('/api/bookings/current', static fn(Request $request): Response => $bookingControllerFactory()->current($request));
+    $router->post('/api/bookings', static fn(Request $request): Response => $bookingControllerFactory()->create($request));
+    $router->post('/api/bookings/cancel', static fn(Request $request): Response => $bookingControllerFactory()->cancel($request));
 
     // GET /health: Router → HealthController → HealthModel → View.
     // Model thực hiện SELECT NOW(); controller và view không truy vấn DB.

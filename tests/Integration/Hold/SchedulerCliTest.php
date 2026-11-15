@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace App\Tests\Integration\Hold;
 
 use App\Core\Database;
+use App\Services\BookingService;
 use App\Services\HoldService;
+use App\Tests\Integration\Booking\BookingFixtureTrait;
 use App\Tests\Support\ProcessRunnerTrait;
 use PHPUnit\Framework\TestCase;
 
@@ -20,7 +22,7 @@ use PHPUnit\Framework\TestCase;
  */
 final class SchedulerCliTest extends TestCase
 {
-    use HoldFixtureTrait;
+    use BookingFixtureTrait;
     use ProcessRunnerTrait;
 
     private HoldService $service;
@@ -70,10 +72,34 @@ final class SchedulerCliTest extends TestCase
         $this->assertFileExists($this->heartbeat);
         $heartbeat = json_decode((string) file_get_contents($this->heartbeat), true, 512, JSON_THROW_ON_ERROR);
         $this->assertIsArray($heartbeat);
-        $this->assertSame(['expire-holds' => 0], $heartbeat['jobs']);
+        $this->assertSame(['expire-holds' => 0, 'expire-bookings' => 0], $heartbeat['jobs']);
         clearstatcache(true, $this->heartbeat);
         $this->assertLessThanOrEqual(5, time() - (int) filemtime($this->heartbeat));
         $this->assertFileDoesNotExist($this->heartbeat . '.tmp');
+    }
+
+    /** B04 mở rộng: đơn quá hạn được thu hồi qua job scheduler mà không cần request nào. */
+    public function testSchedulerExpiresBookingWithoutRequest(): void
+    {
+        $fx = $this->makeFixture();
+        $customer = $this->makeCustomer();
+        $holdCode = $this->holdFor($customer['sessionId'], $fx['showtimeId'], [$fx['seats'][0]]);
+        $bookingService = new BookingService(new Database(null, $this->pdo));
+        $booking = $bookingService->createFromHold($customer['sessionId'], $customer['userId'], $holdCode);
+        $this->forceBookingExpired($booking['code']);
+
+        $run = $this->runSchedulerOnce();
+
+        $this->assertSame(0, $run['exit'], $this->describe($run));
+        $this->assertStringContainsString('[scheduler] job=expire-bookings exit=0', $run['stdout']);
+        $this->assertStringContainsString('expired_bookings=1 showtimes=1', $run['stdout']);
+
+        $this->assertSame('expired', $this->bookingByCode($booking['code'])['status']);
+
+        $this->assertFileExists($this->heartbeat);
+        $heartbeat = json_decode((string) file_get_contents($this->heartbeat), true, 512, JSON_THROW_ON_ERROR);
+        $this->assertIsArray($heartbeat);
+        $this->assertSame(['expire-holds' => 0, 'expire-bookings' => 0], $heartbeat['jobs']);
     }
 
     /**
