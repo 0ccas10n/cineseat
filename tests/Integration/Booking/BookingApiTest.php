@@ -59,22 +59,175 @@ final class BookingApiTest extends TestCase
         }
     }
 
-    public function testGuestSessionIsLoginRequired(): void
+    public function testGuestCreateWithContactSucceeds(): void
+    {
+        $fx = $this->makeFixture();
+        [$secret, $token] = $this->startGuest($fx['showtimeId']);
+        $this->trackSessionBySecret($secret);
+        $hold = $this->createHold($fx, $secret, $token);
+
+        $body = $this->json($this->dispatch($this->post('/api/bookings', [
+            'hold_code' => $hold['code'],
+            'contact' => ['name' => 'Khách vãng lai', 'email' => 'guest-http@example.com'],
+        ], $secret, $token)), 201);
+        $this->assertTrue($body['ok']);
+
+        $current = $this->json($this->dispatch($this->get('/api/bookings/current', ['code' => $body['booking']['code']], $secret)), 200);
+        $this->assertSame($body['booking']['code'], $current['booking']['code']);
+
+        [$otherSecret] = $this->startGuest($fx['showtimeId']);
+        $this->trackSessionBySecret($otherSecret);
+        $this->assertError(
+            $this->dispatch($this->get('/api/bookings/current', ['code' => $body['booking']['code']], $otherSecret)),
+            404,
+            'booking_not_found'
+        );
+    }
+
+    public function testGuestCreateWithoutContactIs422(): void
     {
         $fx = $this->makeFixture();
         [$secret, $token] = $this->startGuest($fx['showtimeId']);
         $sessionId = $this->trackSessionBySecret($secret);
         $hold = $this->createHold($fx, $secret, $token);
-        $requests = [
-            $this->post('/api/bookings', ['hold_code' => $hold['code']], $secret, $token),
-            $this->get('/api/bookings/current', ['code' => str_repeat('0', 48)], $secret),
-            $this->post('/api/bookings/cancel', ['code' => str_repeat('0', 48)], $secret, $token),
+        $before = $this->httpDatabaseState($sessionId);
+
+        $body = $this->assertError(
+            $this->dispatch($this->post('/api/bookings', ['hold_code' => $hold['code']], $secret, $token)),
+            422,
+            'invalid_booking'
+        );
+
+        $this->assertSame('name', $body['field']);
+        $this->assertSame($before, $this->httpDatabaseState($sessionId));
+    }
+
+    public function testCreateWithComboOverHttp(): void
+    {
+        $fx = $this->makeFixture();
+        [$secret, $token, $sessionId] = $this->loginCustomer($fx['showtimeId']);
+        $hold = $this->createHold($fx, $secret, $token);
+        $concessionId = $this->seedConcession(['price_vnd' => 25000]);
+
+        $body = $this->json($this->dispatch($this->post('/api/bookings', [
+            'hold_code' => $hold['code'],
+            'concessions' => [['concession_id' => (string) $concessionId, 'quantity' => '2']],
+        ], $secret, $token)), 201);
+
+        $this->assertCount(1, $body['booking']['concessions']);
+        $this->assertSame(50000, $body['booking']['concessions'][0]['line_total_vnd']);
+        $this->assertSame($body['booking']['subtotal_vnd'], $body['booking']['total_vnd']);
+    }
+
+    public function testCreateRejectsInactiveComboOverHttp(): void
+    {
+        $fx = $this->makeFixture();
+        [$secret, $token, $sessionId] = $this->loginCustomer($fx['showtimeId']);
+        $hold = $this->createHold($fx, $secret, $token);
+        $inactive = $this->seedConcession(['is_active' => 0]);
+        $before = $this->httpDatabaseState($sessionId);
+
+        $body = $this->assertError($this->dispatch($this->post('/api/bookings', [
+            'hold_code' => $hold['code'],
+            'concessions' => [['concession_id' => (string) $inactive, 'quantity' => '1']],
+        ], $secret, $token)), 422, 'invalid_booking');
+
+        $this->assertSame('concession_id', $body['field']);
+        $this->assertSame($before, $this->httpDatabaseState($sessionId));
+    }
+
+    public function testCreateWithIdempotencyKeyReplaysSameBooking(): void
+    {
+        $fx = $this->makeFixture();
+        [$secret, $token] = $this->loginCustomer($fx['showtimeId']);
+        $hold = $this->createHold($fx, $secret, $token);
+        $concessionA = $this->seedConcession(['price_vnd' => 20000]);
+        $concessionB = $this->seedConcession(['price_vnd' => 30000]);
+        $key = 'idem-' . bin2hex(random_bytes(8));
+        $post = [
+            'hold_code' => $hold['code'],
+            'concessions' => [
+                ['concession_id' => (string) $concessionA, 'quantity' => '1'],
+                ['concession_id' => (string) $concessionB, 'quantity' => '2'],
+            ],
         ];
-        foreach ($requests as $request) {
-            $before = $this->httpDatabaseState($sessionId);
-            $this->assertError($this->dispatch($request), 401, 'login_required');
-            $this->assertSame($before, $this->httpDatabaseState($sessionId));
-        }
+
+        $first = $this->json($this->dispatch($this->postWithIdempotencyKey($post, $secret, $token, $key)), 201);
+        $this->assertCount(2, $first['booking']['concessions']);
+        $this->assertSame(1, $this->bookingCountForShowtime($fx['showtimeId']));
+
+        $replayResponse = $this->dispatch($this->postWithIdempotencyKey($post, $secret, $token, $key));
+        $second = $this->json($replayResponse, 200);
+
+        $this->assertSame('true', $replayResponse->getHeaders()['Idempotent-Replayed'] ?? null);
+        $this->assertSame($first['booking']['code'], $second['booking']['code']);
+        $this->assertSame($first['booking']['concessions'], $second['booking']['concessions']);
+        // Vẫn đúng 1 booking/booking_concessions — replay không tạo đơn hay trừ ghế/đồ ăn lần hai.
+        $this->assertSame(1, $this->bookingCountForShowtime($fx['showtimeId']));
+
+        // Đảo thứ tự dòng combo cùng key ⇒ cùng hash (D8-style canonical sort) ⇒ vẫn replay, không 409.
+        $reordered = $post;
+        $reordered['concessions'] = array_reverse($post['concessions']);
+        $reorderedResponse = $this->dispatch($this->postWithIdempotencyKey($reordered, $secret, $token, $key));
+        $this->assertSame('true', $reorderedResponse->getHeaders()['Idempotent-Replayed'] ?? null);
+        $this->json($reorderedResponse, 200);
+
+        $conflict = $this->postWithIdempotencyKey(['hold_code' => str_repeat('1', 48)], $secret, $token, $key);
+        $this->assertError($this->dispatch($conflict), 409, 'idempotency_key_reused');
+    }
+
+    public function testInvalidIdempotencyKeyFormatIs422(): void
+    {
+        $fx = $this->makeFixture();
+        [$secret, $token] = $this->loginCustomer($fx['showtimeId']);
+        $hold = $this->createHold($fx, $secret, $token);
+        $request = $this->postWithIdempotencyKey(['hold_code' => $hold['code']], $secret, $token, 'short');
+
+        $this->assertError($this->dispatch($request), 422, 'invalid_idempotency_key');
+    }
+
+    public function testGuestCurrentAndCancelNoLongerRequireLogin(): void
+    {
+        $fx = $this->makeFixture();
+        [$secret, $token] = $this->startGuest($fx['showtimeId']);
+        $this->trackSessionBySecret($secret);
+
+        // Guest hợp lệ (có session) nhưng mã không tồn tại ⇒ lỗi nghiệp vụ 404, không còn 401.
+        $this->assertError(
+            $this->dispatch($this->get('/api/bookings/current', ['code' => str_repeat('0', 48)], $secret)),
+            404,
+            'booking_not_found'
+        );
+        $this->assertError(
+            $this->dispatch($this->post('/api/bookings/cancel', ['code' => str_repeat('0', 48)], $secret, $token)),
+            404,
+            'booking_not_found'
+        );
+    }
+
+    public function testCancelAndCurrentAllowGuestWithoutLogin(): void
+    {
+        $fx = $this->makeFixture();
+        [$secret, $token] = $this->startGuest($fx['showtimeId']);
+        $this->trackSessionBySecret($secret);
+        $hold = $this->createHold($fx, $secret, $token);
+        $created = $this->json($this->dispatch($this->post('/api/bookings', [
+            'hold_code' => $hold['code'],
+            'contact' => ['name' => 'Khách vãng lai', 'email' => 'guest-cancel-http@example.com'],
+        ], $secret, $token)), 201);
+
+        $current = $this->json($this->dispatch($this->get('/api/bookings/current', ['code' => $created['booking']['code']], $secret)), 200);
+        $this->assertSame($created['booking']['code'], $current['booking']['code']);
+
+        $cancelled = $this->json($this->dispatch($this->post('/api/bookings/cancel', ['code' => $created['booking']['code']], $secret, $token)), 200);
+        $this->assertSame('cancelled', $cancelled['booking']['status']);
+    }
+
+    public function testNoSessionAtAllIs401(): void
+    {
+        $this->assertError($this->dispatch(Request::forTest('GET', '/api/bookings/current', query: [
+            'code' => str_repeat('0', 48),
+        ])), 401, 'no_session');
     }
 
     public function testCreateThenReplayOverHttp(): void
@@ -297,6 +450,13 @@ final class BookingApiTest extends TestCase
      *
      * @return array<string,list<array<string,mixed>>>
      */
+    private function bookingCountForShowtime(int $showtimeId): int
+    {
+        $statement = $this->pdo->prepare('SELECT COUNT(*) FROM bookings WHERE showtime_id = ?');
+        $statement->execute([$showtimeId]);
+        return (int) $statement->fetchColumn();
+    }
+
     private function httpDatabaseState(int $sessionId): array
     {
         $state = $this->databaseState();
@@ -360,6 +520,15 @@ final class BookingApiTest extends TestCase
     {
         $server = $token === null ? [] : ['HTTP_X_CSRF_TOKEN' => $token];
         return Request::forTest('POST', $path, post: $post, server: $server, cookies: ['cinema_session' => $secret]);
+    }
+
+    /** @param array<string,mixed> $post */
+    private function postWithIdempotencyKey(array $post, string $secret, string $token, string $key): Request
+    {
+        return Request::forTest('POST', '/api/bookings', post: $post, server: [
+            'HTTP_X_CSRF_TOKEN' => $token,
+            'HTTP_IDEMPOTENCY_KEY' => $key,
+        ], cookies: ['cinema_session' => $secret]);
     }
 
     private function dispatch(Request $request): Response

@@ -56,6 +56,12 @@ final class Booking extends Model
     }
 
     /** @return array<string,mixed>|null */
+    public function findById(int $id): ?array
+    {
+        return $this->fetchOne('SELECT ' . self::COLUMNS . ' FROM bookings WHERE id = ? LIMIT 1', [$id]);
+    }
+
+    /** @return array<string,mixed>|null */
     public function findByPublicCode(string $code): ?array
     {
         return $this->fetchOne(

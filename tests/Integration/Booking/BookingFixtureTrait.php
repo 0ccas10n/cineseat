@@ -57,6 +57,31 @@ trait BookingFixtureTrait
         return $statement->fetchAll();
     }
 
+    /** @return list<array<string,mixed>> */
+    private function bookingConcessionsOf(int $bookingId): array
+    {
+        $statement = $this->pdo->prepare('SELECT * FROM booking_concessions WHERE booking_id = ? ORDER BY id');
+        $statement->execute([$bookingId]);
+        return $statement->fetchAll();
+    }
+
+    /** @param array<string,mixed> $overrides */
+    private function seedConcession(array $overrides = []): int
+    {
+        $defaults = [
+            'sku' => 'sku-' . bin2hex(random_bytes(6)),
+            'name' => 'Combo test ' . bin2hex(random_bytes(3)),
+            'price_vnd' => 20000,
+            'is_active' => 1,
+        ];
+        $row = $overrides + $defaults;
+        $this->pdo->prepare(
+            'INSERT INTO concessions (sku, name, price_vnd, is_active, created_at, updated_at)
+             VALUES (?, ?, ?, ?, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))'
+        )->execute([$row['sku'], $row['name'], $row['price_vnd'], $row['is_active']]);
+        return $this->track('concessions');
+    }
+
     /** Cùng mốc DB cho đơn và ghế, để expiry được kích hoạt mà không phải chờ đồng hồ thật. */
     private function forceBookingExpired(string $code): void
     {

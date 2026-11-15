@@ -305,7 +305,7 @@ final class BookingServiceTest extends TestCase
         $code = $this->holdFor($customer['sessionId'], $fx['showtimeId'], array_slice($fx['seats'], 0, 2));
         $booking = $this->service->createFromHold($customer['sessionId'], $customer['userId'], $code);
 
-        $cancelled = $this->service->cancelPending($customer['userId'], $booking['code']);
+        $cancelled = $this->service->cancelPending($customer['userId'], $customer['sessionId'], $booking['code']);
 
         $this->assertSame([
             'outcome' => BookingService::CANCELLED, 'code' => $booking['code'], 'status' => 'cancelled',
@@ -323,7 +323,7 @@ final class BookingServiceTest extends TestCase
         $this->assertSame('consumed', $this->holdByCode($code)['status']);
         $before = $this->databaseState();
 
-        $again = $this->service->cancelPending($customer['userId'], $booking['code']);
+        $again = $this->service->cancelPending($customer['userId'], $customer['sessionId'], $booking['code']);
 
         $this->assertSame([
             'outcome' => BookingService::ALREADY_CLOSED, 'code' => $booking['code'], 'status' => 'cancelled',
@@ -340,7 +340,7 @@ final class BookingServiceTest extends TestCase
         $booking = $this->service->createFromHold($customer['sessionId'], $customer['userId'], $code);
         $this->forceBookingExpired($booking['code']);
 
-        $error = $this->rejected(fn () => $this->service->cancelPending($customer['userId'], $booking['code']));
+        $error = $this->rejected(fn () => $this->service->cancelPending($customer['userId'], $customer['sessionId'], $booking['code']));
 
         $this->assertSame(BookingException::BOOKING_EXPIRED, $error->reason());
         $row = $this->bookingByCode($booking['code']);
@@ -367,7 +367,7 @@ final class BookingServiceTest extends TestCase
             foreach (['current', 'cancelPending'] as $method) {
                 $before = $this->databaseState();
 
-                $error = $this->rejected(fn () => $this->service->$method($other['userId'], $bookingCode));
+                $error = $this->rejected(fn () => $this->service->$method($other['userId'], $other['sessionId'], $bookingCode));
 
                 $this->assertSame(BookingException::BOOKING_NOT_FOUND, $error->reason());
                 $this->assertSame($before, $this->databaseState());
@@ -384,7 +384,7 @@ final class BookingServiceTest extends TestCase
         $this->forceBookingExpired($booking['code']);
         $before = $this->databaseState();
 
-        $view = $this->service->current($customer['userId'], $booking['code']);
+        $view = $this->service->current($customer['userId'], $customer['sessionId'], $booking['code']);
 
         $this->assertSame('expired', $view['status']);
         $this->assertSame($booking['code'], $view['code']);
@@ -405,7 +405,7 @@ final class BookingServiceTest extends TestCase
         $customer = $this->makeCustomer();
         $code = $this->holdFor($customer['sessionId'], $fx['showtimeId'], array_slice($fx['seats'], 0, 2));
         $first = $this->service->createFromHold($customer['sessionId'], $customer['userId'], $code);
-        $cancelled = $this->service->cancelPending($customer['userId'], $first['code']);
+        $cancelled = $this->service->cancelPending($customer['userId'], $customer['sessionId'], $first['code']);
         $this->assertSame(BookingService::CANCELLED, $cancelled['outcome']);
         $before = $this->databaseState();
 
@@ -418,6 +418,260 @@ final class BookingServiceTest extends TestCase
         $this->assertCount(2, $this->itemsOf((int) $this->bookingByCode($first['code'])['id']));
         $this->assertSame('consumed', $this->holdByCode($code)['status']);
         $this->assertSame($before, $this->databaseState());
+    }
+
+    public function testConcessionTotalComputedServerSide(): void
+    {
+        $fx = $this->makeFixture();
+        $customer = $this->makeCustomer();
+        $code = $this->holdFor($customer['sessionId'], $fx['showtimeId'], [$fx['seats'][0]]);
+        $concessionA = $this->seedConcession(['price_vnd' => 20000]);
+        $concessionB = $this->seedConcession(['price_vnd' => 35000]);
+
+        $view = $this->service->createFromHold($customer['sessionId'], $customer['userId'], $code, [], [
+            ['concession_id' => $concessionA, 'quantity' => 2],
+            ['concession_id' => $concessionB, 'quantity' => 1],
+        ]);
+
+        $this->assertSame('created', $view['outcome']);
+        $this->assertSame(75000 + 40000 + 35000, $view['totalVnd']);
+        $this->assertSame($view['totalVnd'], $view['subtotalVnd']);
+        $this->assertCount(2, $view['concessions']);
+        $booking = $this->bookingByCode($view['code']);
+        $this->assertSame($view['totalVnd'], (int) $booking['subtotal_vnd']);
+        $rows = $this->bookingConcessionsOf((int) $booking['id']);
+        $this->assertCount(2, $rows);
+        $byConcessionId = [];
+        foreach ($rows as $row) {
+            $byConcessionId[(int) $row['concession_id']] = $row;
+        }
+        $this->assertSame(40000, (int) $byConcessionId[$concessionA]['line_total_vnd']);
+        $this->assertSame(35000, (int) $byConcessionId[$concessionB]['line_total_vnd']);
+    }
+
+    public function testInactiveConcessionRejected(): void
+    {
+        $fx = $this->makeFixture();
+        $customer = $this->makeCustomer();
+        $code = $this->holdFor($customer['sessionId'], $fx['showtimeId'], [$fx['seats'][0]]);
+        $inactive = $this->seedConcession(['is_active' => 0]);
+        $before = $this->databaseState();
+
+        $error = $this->rejected(fn () => $this->service->createFromHold(
+            $customer['sessionId'],
+            $customer['userId'],
+            $code,
+            [],
+            [['concession_id' => $inactive, 'quantity' => 1]]
+        ));
+
+        $this->assertSame(BookingException::INVALID_BOOKING, $error->reason());
+        $this->assertSame('concession_id', $error->context()['field']);
+        $this->assertSame(0, $this->bookingCount($fx['showtimeId']));
+        $this->assertSame('active', $this->holdByCode($code)['status']);
+        $this->assertSame($before, $this->databaseState());
+    }
+
+    public function testUnknownConcessionIdRejected(): void
+    {
+        $fx = $this->makeFixture();
+        $customer = $this->makeCustomer();
+        $code = $this->holdFor($customer['sessionId'], $fx['showtimeId'], [$fx['seats'][0]]);
+        $before = $this->databaseState();
+
+        $error = $this->rejected(fn () => $this->service->createFromHold(
+            $customer['sessionId'],
+            $customer['userId'],
+            $code,
+            [],
+            [['concession_id' => 999999999, 'quantity' => 1]]
+        ));
+
+        $this->assertSame(BookingException::INVALID_BOOKING, $error->reason());
+        $this->assertSame('concession_id', $error->context()['field']);
+        $this->assertSame(0, $this->bookingCount($fx['showtimeId']));
+        $this->assertSame($before, $this->databaseState());
+    }
+
+    public function testDuplicateConcessionIdRejected(): void
+    {
+        $fx = $this->makeFixture();
+        $customer = $this->makeCustomer();
+        $code = $this->holdFor($customer['sessionId'], $fx['showtimeId'], [$fx['seats'][0]]);
+        $concessionId = $this->seedConcession();
+        $before = $this->databaseState();
+
+        $error = $this->rejected(fn () => $this->service->createFromHold(
+            $customer['sessionId'],
+            $customer['userId'],
+            $code,
+            [],
+            [
+                ['concession_id' => $concessionId, 'quantity' => 1],
+                ['concession_id' => $concessionId, 'quantity' => 2],
+            ]
+        ));
+
+        $this->assertSame(BookingException::INVALID_BOOKING, $error->reason());
+        $this->assertSame('concession_id', $error->context()['field']);
+        $this->assertSame(0, $this->bookingCount($fx['showtimeId']));
+        $this->assertSame($before, $this->databaseState());
+    }
+
+    public function testQuantity21Rejected(): void
+    {
+        $fx = $this->makeFixture();
+        $customer = $this->makeCustomer();
+        $code = $this->holdFor($customer['sessionId'], $fx['showtimeId'], [$fx['seats'][0]]);
+        $concessionId = $this->seedConcession();
+        $before = $this->databaseState();
+
+        $error = $this->rejected(fn () => $this->service->createFromHold(
+            $customer['sessionId'],
+            $customer['userId'],
+            $code,
+            [],
+            [['concession_id' => $concessionId, 'quantity' => 21]]
+        ));
+
+        $this->assertSame(BookingException::INVALID_BOOKING, $error->reason());
+        $this->assertSame('quantity', $error->context()['field']);
+        $this->assertSame(0, $this->bookingCount($fx['showtimeId']));
+        $this->assertSame($before, $this->databaseState());
+    }
+
+    public function testTooManyConcessionLinesRejected(): void
+    {
+        $fx = $this->makeFixture();
+        $customer = $this->makeCustomer();
+        $code = $this->holdFor($customer['sessionId'], $fx['showtimeId'], [$fx['seats'][0]]);
+        $lines = [];
+        for ($i = 0; $i < 11; $i++) {
+            $lines[] = ['concession_id' => $this->seedConcession(), 'quantity' => 1];
+        }
+        $before = $this->databaseState();
+
+        $error = $this->rejected(fn () => $this->service->createFromHold(
+            $customer['sessionId'],
+            $customer['userId'],
+            $code,
+            [],
+            $lines
+        ));
+
+        $this->assertSame(BookingException::INVALID_BOOKING, $error->reason());
+        $this->assertSame('concessions', $error->context()['field']);
+        $this->assertSame(0, $this->bookingCount($fx['showtimeId']));
+        $this->assertSame($before, $this->databaseState());
+    }
+
+    public function testNoConcessionsStillWorks(): void
+    {
+        $fx = $this->makeFixture();
+        $customer = $this->makeCustomer();
+        $code = $this->holdFor($customer['sessionId'], $fx['showtimeId'], [$fx['seats'][0]]);
+
+        $view = $this->service->createFromHold($customer['sessionId'], $customer['userId'], $code);
+
+        $this->assertSame([], $view['concessions']);
+    }
+
+    public function testGuestCanReadAndCancelOwnBooking(): void
+    {
+        $fx = $this->makeFixture();
+        $guestSessionId = $this->makeSession();
+        $code = $this->holdFor($guestSessionId, $fx['showtimeId'], [$fx['seats'][0]]);
+
+        $created = $this->service->createFromHold($guestSessionId, null, $code, [
+            'name' => 'Khách vãng lai', 'email' => 'guest-booking@example.com',
+        ]);
+        $this->assertSame('created', $created['outcome']);
+
+        $view = $this->service->current(null, $guestSessionId, $created['code']);
+        $this->assertSame($created['code'], $view['code']);
+
+        $cancelled = $this->service->cancelPending(null, $guestSessionId, $created['code']);
+        $this->assertSame(BookingService::CANCELLED, $cancelled['outcome']);
+    }
+
+    public function testGuestBookingVisibleAfterLoginSameSession(): void
+    {
+        $fx = $this->makeFixture();
+        $guestSessionId = $this->makeSession();
+        $code = $this->holdFor($guestSessionId, $fx['showtimeId'], [$fx['seats'][0]]);
+        $created = $this->service->createFromHold($guestSessionId, null, $code, [
+            'name' => 'Khách vãng lai', 'email' => 'guest-login@example.com',
+        ]);
+        $newUserId = $this->makeCustomer()['userId'];
+        // Mô phỏng rotate khi login (AuthService::establishSessionForUser giữ nguyên id).
+        $this->pdo->prepare('UPDATE user_sessions SET user_id = ? WHERE id = ?')->execute([$newUserId, $guestSessionId]);
+
+        $view = $this->service->current($newUserId, $guestSessionId, $created['code']);
+
+        $this->assertSame($created['code'], $view['code']);
+    }
+
+    public function testOtherGuestSessionCannotReadBooking(): void
+    {
+        $fx = $this->makeFixture();
+        $guestSessionId = $this->makeSession();
+        $otherSessionId = $this->makeSession();
+        $code = $this->holdFor($guestSessionId, $fx['showtimeId'], [$fx['seats'][0]]);
+        $created = $this->service->createFromHold($guestSessionId, null, $code, [
+            'name' => 'Khách vãng lai', 'email' => 'guest-other@example.com',
+        ]);
+
+        $error = $this->rejected(fn () => $this->service->current(null, $otherSessionId, $created['code']));
+        $this->assertSame(BookingException::BOOKING_NOT_FOUND, $error->reason());
+
+        $cancelError = $this->rejected(fn () => $this->service->cancelPending(5, $otherSessionId, $created['code']));
+        $this->assertSame(BookingException::BOOKING_NOT_FOUND, $cancelError->reason());
+    }
+
+    public function testLoggedInUserStillOwnsBySessionIndependentId(): void
+    {
+        $fx = $this->makeFixture();
+        $customer = $this->makeCustomer();
+        $code = $this->holdFor($customer['sessionId'], $fx['showtimeId'], [$fx['seats'][0]]);
+        $booking = $this->service->createFromHold($customer['sessionId'], $customer['userId'], $code);
+        $otherSessionId = $this->makeSession();
+
+        $view = $this->service->current($customer['userId'], $otherSessionId, $booking['code']);
+
+        $this->assertSame($booking['code'], $view['code']);
+    }
+
+    public function testReplayReportsEffectiveExpiryWithoutWriting(): void
+    {
+        $fx = $this->makeFixture();
+        $customer = $this->makeCustomer();
+        $code = $this->holdFor($customer['sessionId'], $fx['showtimeId'], [$fx['seats'][0]]);
+        $booking = $this->service->createFromHold($customer['sessionId'], $customer['userId'], $code);
+        $this->forceBookingExpired($booking['code']);
+        $bookingId = (int) $this->bookingByCode($booking['code'])['id'];
+        $before = $this->databaseState();
+
+        $view = $this->service->replay($customer['userId'], $customer['sessionId'], $bookingId, 201);
+
+        $this->assertSame('expired', $view['status']);
+        $this->assertSame($booking['code'], $view['code']);
+        $this->assertSame($before, $this->databaseState());
+        $row = $this->bookingByCode($booking['code']);
+        $this->assertSame('pending_payment', $row['status']);
+    }
+
+    public function testReplayRejectsForeignSession(): void
+    {
+        $fx = $this->makeFixture();
+        $owner = $this->makeCustomer();
+        $other = $this->makeCustomer();
+        $code = $this->holdFor($owner['sessionId'], $fx['showtimeId'], [$fx['seats'][0]]);
+        $booking = $this->service->createFromHold($owner['sessionId'], $owner['userId'], $code);
+        $bookingId = (int) $this->bookingByCode($booking['code'])['id'];
+
+        $error = $this->rejected(fn () => $this->service->replay($other['userId'], $other['sessionId'], $bookingId, 201));
+
+        $this->assertSame(BookingException::INCONSISTENT_STATE, $error->reason());
     }
 
     /** @param callable():mixed $call */
