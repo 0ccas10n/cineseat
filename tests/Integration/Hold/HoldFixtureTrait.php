@@ -35,6 +35,8 @@ trait HoldFixtureTrait
         'movies' => 'id',
         'showtimes' => 'id',
         'showtime_seats' => 'showtime_id, seat_id',
+        'bookings' => 'id',
+        'booking_items' => 'id',
         'seat_holds' => 'id',
         'user_sessions' => 'id',
         'idempotency_keys' => 'id',
@@ -319,7 +321,9 @@ trait HoldFixtureTrait
     private function deleteOwned(): void
     {
         $showtimeIds = $this->ids['showtimes'] ?? [];
+        $this->deleteWhereIn('booking_items', 'showtime_id', $showtimeIds, false);
         $this->deleteWhereIn('showtime_seats', 'showtime_id', $showtimeIds, false);
+        $this->deleteWhereIn('bookings', 'showtime_id', $showtimeIds, false);
         $this->deleteWhereIn('seat_holds', 'showtime_id', $showtimeIds, false);
         foreach (['showtimes', 'seats', 'seat_types', 'rooms', 'movies', 'cinemas'] as $table) {
             $this->deleteWhereIn($table, 'id', $this->ids[$table] ?? [], true);
