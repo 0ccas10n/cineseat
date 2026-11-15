@@ -15,7 +15,8 @@ use PHPUnit\Framework\TestCase;
  *  - SELECT DATABASE() trên kết nối PHẢI là 'cinema_booking_test'
  *    (không chỉ dựa vào env CINEMA_DB_NAME).
  *  - Từ chối DB trong FORBIDDEN_DATABASES.
- *  - Từ chối nếu schema đợt 1 chưa migrate.
+ *  (Ca "từ chối khi schema chưa migrate" cần DB rỗng — đã chuyển sang
+ *  tests/Integration/Destructive/FreshDatabaseTest.php, chỉ chạy trên disposable verify stack.)
  *
  * Test gọi CLI qua proc_open (subprocess) để kiểm tra exit code + stdout/stderr
  * thật. KHÔNG reset DB; chỉ đọc trạng thái và skip khi cần.
@@ -72,29 +73,6 @@ final class SeedCliGuardTest extends TestCase
         $this->assertNotSame(0, $proc['exit']);
         // Không assertion message cụ thể — chỉ cần tool từ chối, không
         // âm thầm chạy tiếp.
-    }
-
-    public function testRefusesWhenSchemaNotMigratedYet(): void
-    {
-        // Kỳ vọng: nếu DB test chưa có đủ 8 bảng nghiệp vụ đợt 1
-        // (trừ users/user_roles/user_sessions), tool in gợi ý migrate và
-        // thoát khác 0.
-        //
-        // Trong thực tế sau phiên 8, schema đã migrate. Test này skip nếu
-        // schema đã sẵn sàng; chỉ chạy khi bảng nghiệp vụ đợt 1 vắng.
-        $this->requireTestDbExists();
-        $schemaReady = $this->schemaWave1Ready();
-        if ($schemaReady) {
-            $this->markTestSkipped(
-                'Schema đợt 1 đã có sẵn; test này chỉ chạy khi schema rỗng.'
-            );
-        }
-        $proc = $this->runSeedCli([
-            'CINEMA_DB_NAME' => 'cinema_booking_test',
-            'CINEMA_APP_ENV' => 'dev',
-        ]);
-        $this->assertNotSame(0, $proc['exit']);
-        $this->assertStringContainsString('migrate', $proc['stderr']);
     }
 
     public function testAcceptsDevEnvOnTestDbWithSchemaReady(): void

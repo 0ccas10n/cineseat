@@ -11,8 +11,15 @@
         </testsuite>
         <testsuite name="integration">
             <directory>tests/Integration</directory>
+            <!-- F1d D3: test cần DB rỗng chạy riêng qua phpunit.destructive.xml -->
+            <exclude>tests/Integration/Destructive</exclude>
         </testsuite>
     </testsuites>
+    <groups>
+        <exclude>
+            <group>destructive</group>
+        </exclude>
+    </groups>
     <source>
         <include>
             <directory>app</directory>

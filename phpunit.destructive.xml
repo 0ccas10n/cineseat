@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  F1d (D1/D3): suite RIÊNG cho test cần database rỗng (group destructive).
+  Chỉ chạy trên disposable verify stack, kèm CINEMA_DESTRUCTIVE_DB_OK=1:
+    vendor/bin/phpunit -c phpunit.destructive.xml
+  Suite mặc định (phpunit.xml) loại thư mục này.
+-->
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="vendor/autoload.php"
+         colors="true"
+         failOnWarning="true"
+         failOnRisky="true">
+    <testsuites>
+        <testsuite name="destructive">
+            <directory>tests/Integration/Destructive</directory>
+        </testsuite>
+    </testsuites>
+</phpunit>

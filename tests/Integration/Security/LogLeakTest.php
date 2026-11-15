@@ -287,7 +287,9 @@ final class LogLeakTest extends TestCase
     {
         clearstatcache();
         $handle = fopen($file, 'rb');
-        $this->assertIsResource($handle);
+        if ($handle === false) {
+            $this->fail("Không mở được log {$file}");
+        }
         try {
             fseek($handle, $this->offsets[$file]);
             return (string) stream_get_contents($handle);

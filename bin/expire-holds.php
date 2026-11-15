@@ -11,7 +11,7 @@ declare(strict_types=1);
  * Tính đúng KHÔNG phụ thuộc lệnh này: mọi thao tác giữ ghế tự thu hồi hold tới hạn
  * dưới khóa suất (HoldService). CLI chỉ trả ghế về sớm cho suất không có request nào.
  * DB là nguồn sự thật nên chạy lại bất kỳ lúc nào (kể cả sau restart) đều an toàn.
- * shortcut: chưa gắn cron/scheduler; cần nối trước khi chạy thật nhiều suất.
+ * Chạy định kỳ: job `expire-holds` đăng ký trong config/scheduler.php, chạy bởi bin/scheduler.php (F1d).
  *
  * Mỗi suất một transaction riêng; lỗi ở một suất không chặn suất khác.
  * In `expired_holds=<n> showtimes=<m>`. Exit: 0 ổn, 1 có lỗi DB, 2 sai tham số.
