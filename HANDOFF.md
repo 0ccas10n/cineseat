@@ -6,6 +6,19 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 
 ## Công việc hiện tại (snapshot)
 
+**Phiên 64 (17/11/2026) — M2d1a đã commit; TASKS 9.4 giữ 🟡, còn M2d1b/M2d2/M2d3.** C1 `b91caa90420e843a4060e90047d4718bf1709b22`; commit docs này là C2, chỉ `TASKS.md` + `HANDOFF.md`. Người dùng duyệt C1/C2 trong lượt này; local, không push.
+
+- **Plan:** M2d chia 4 batch theo `docs/plans/2026-11-16-m2d-payment-jobs-routes-ui.md`. U1–U5 do người dùng chốt 16/11/2026; U4 chỉ đánh dấu `manual_review`, không tái dùng audit/query để suy diễn capture hoặc tạo review/refund mới. Opus soát S2/S3: read service/replay theo consumer ở M2d2; kiểm allocation trước confirm, lỗi markSold/issuer/SQL bất thường vẫn rollback toàn bộ.
+- **Writer M2d1a:** Codex. Manifest 11 → 13 path do người dùng duyệt thêm `PaymentGatewayRegistry.php` + unit test: kiểm link fake bằng `fakeConfig` tin cậy, không qua `testOverrides`. C1 đúng 12 PHP + plan; không stage `AGENTS.md`, `docs/ai-tooling.md` hoặc untracked legacy.
+- **Phạm vi M2d1a:** đóng attempt active khi expiry/cancel/mismatch/confirm (L2), giữ lịch đối soát; IPN khi attempt `creating` (P01/P19); U1 lệch ghế giữ capture + review; mốc 120s đủ microsecond; URL fake không tin ⇒ unknown. Sau sửa P2, `applyCreateResult` khóa showtime→DB now mới→booking→toàn bộ attempts ID tăng trước UPDATE; chỉ encrypt/ghi pending/trả URL khi attempt creating, booking pending_payment và chưa chạm cả hai deadline; terminal không bị response muộn ghi đè. Gateway ngoài transaction; P07 có 2/10 worker.
+- **Sự cố fixture F2 (writer báo cáo):** mutation đầu để lại fixture `showtime_id=23509`; người dùng duyệt dọn đúng bộ đó, 23 bảng về 0 dòng và dữ liệu ngoài fixture giữ nguyên. Harness được sửa để nhả mutex coordinator trước khi chờ server session; chạy lại F2 có đúng failure invariant, khôi phục byte/hash production và không residue. Chi tiết cleanup/RED/GREEN ở plan; không chạy lại DB trong lượt docs/commit.
+- **Review độc lập (phiên Codex khác):** lượt 1 CHANGES_REQUESTED — P2 `applyCreateResult` chưa khóa đúng thứ tự; đã sửa; lượt 2 PASS (Standards 0, Spec 0). Chỉ SOURCE_INSPECTION; SHA256 13/13 đầu=cuối khớp bàn giao P2, 8 path không đổi khớp lượt review trước. Test là số writer báo cáo (REPORTED_ONLY đối với reviewer), không phải runtime mới của reviewer hay lượt commit.
+- **Verify cuối do writer báo cáo:** full suite hai lần liên tiếp đều `OK (1989 tests, 29242 assertions)`; regression Integration Payment `87 tests, 1910 assertions`, Unit Payment `31 tests, 71 assertions`, Booking `87 tests, 2558 assertions`, Hold `116 tests, 2752 assertions`. Lint 12/12 PHP và hash host/container 12/12; không chạy lại Docker/DB/PHPUnit ở lượt review/commit.
+- **Git:** branch `feature/m2d-payment-jobs-routes-ui` tách từ `52a5c1b1aace9ae376e0ff5fb37803a52d8dfa75`; main vẫn `fd8f93ab2ca1370080b722a8868be34956c310f4`, chưa merge/push. Trước stage C1 kiểm mới SHA256 13/13 khớp reviewer và blob staged khớp working tree; index đúng 13 path, whitespace check đạt. C2 chỉ hai file tài liệu; bảo toàn thay đổi dirty/untracked ngoài phạm vi.
+- **Bước tiếp:** M2d1b — QueryResult + reconcile + lease + scheduler 3 job; U4 chỉ đánh dấu `manual_review`. Chưa bắt đầu M2d1b/M2d2/M2d3; chưa HTTP/browser/demo, chưa nghiệm thu toàn Task 9.4/M2.
+
+### Lịch sử snapshot Phiên 63
+
 **Phiên 63 (16/11/2026) — M2c (TASKS 9.3 + 9.9) ✅; C1 `3a387d19f4cf00c2608bf26582b11681a6c78df4`, commit docs này là C2.** Branch `feature/m2c-payment-review-refund`; base nghiệp vụ `89be3bb`. Người dùng duyệt C1/C2 trong lượt đóng task; local, không push. Plan và bàn giao runtime: `docs/plans/2026-11-16-m2c-payment-reviews-refunds.md` (từ dòng 304).
 
 - **Writer:** Codex, không phải Sol — lệch phân vai đã chốt. Codex review bù M2a+M2b có 3 finding F1–F3, đã xử lý trong M2c: F1 kiểm tập ghế chính xác chỉ ở confirm; F2 test khóa payment trước mutex showtime; F3 đóng unmatched transaction với mọi Throwable.
