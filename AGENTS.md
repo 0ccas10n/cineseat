@@ -239,3 +239,13 @@ Workspace có đúng **6 skill** trong `.agents/skills/`. Chỉ đọc `SKILL.md
 4. **Không tự ý cài thêm skill** — mục 6.6. Bộ hiện tại là tối thiểu. Cài thêm chỉ khi người dùng yêu cầu rõ.
 5. **Không copy `AGENTS.md` / `CLAUDE.md` / config riêng của repo nguồn** vào workspace. Repo nguồn ở `research/mattpocock-skills/`, đã gitignore.
 6. **Skill `diagnosing-bugs` có script `scripts/hitl-loop.template.sh`** — chỉ là template. Copy rồi sửa khi cần, không chạy nguyên bản.
+
+### 8.2. Graphify (knowledge graph code, cài mức user — không thuộc bộ skill workspace)
+
+Chi tiết cài đặt, phạm vi và cách gỡ: `docs/ai-tooling.md` mục 3.6.
+
+1. Khi có `graphify-out/graph.json`, dùng `graphify query` / `graphify path` / `graphify explain` để định hướng **trước khi** grep rộng hoặc mở nhiều file (luồng đi qua đâu, cái gì phụ thuộc cái gì, test nào chạm tới code). Tra một symbol cụ thể thì grep vẫn rẻ hơn.
+2. Graph chỉ là bản đồ: **vẫn đọc file thật trước khi sửa** (mục 6.1). Graph không thể hiện điều kiện rẽ nhánh, thứ tự gọi, liên kết JS → API PHP hay controller → view; cạnh `INFERRED` phải kiểm lại trong code.
+3. Sau khi sửa code PHP/JS, chạy `graphify update .` (chỉ AST, không tốn token LLM) để graph không bị cũ. Nếu `graphify` không có trong PATH, dùng `python -m graphify update .`.
+4. **Không chạy `/graphify .` không cờ** hoặc dựng graph cho `docs/`/file `.md` khi chưa được người dùng duyệt — bước semantic extraction dùng sub-agent đọc tài liệu và tốn nhiều token. Phạm vi quét đã lưu ở `graphify-out/.graphify_build.json`.
+5. `graphify-out/` là output sinh tự động, đã gitignore — không commit, không trích dẫn như nguồn sự thật thay cho code.

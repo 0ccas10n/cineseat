@@ -64,3 +64,6 @@ public/uploads/*
 # ===== Database dump cục bộ =====
 *.sql.bak
 *.dump
+
+# graphify (knowledge graph sinh tự động, không commit)
+graphify-out/
