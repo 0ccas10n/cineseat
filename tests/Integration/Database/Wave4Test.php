@@ -577,7 +577,7 @@ final class Wave4Test extends TestCase
                 . "merchant_account_code, protocol_version, merchant_ref, amount_vnd, currency, "
                 . "status, request_id, encryption_key_id) "
                 . "VALUES ('w4test-pt-uq1', {$bkId}, 'momo', 'M1', 'v1', 'w4test-mr-uq1', "
-                . "100000, 'VND', 'pending', 'w4test-req-uq1', 'k1')"
+                . "100000, 'VND', 'failed', 'w4test-req-uq1', 'k1')"
             );
             $this->expectException(PDOException::class);
             $this->pdo->exec(
@@ -696,7 +696,7 @@ final class Wave4Test extends TestCase
                 . "merchant_account_code, protocol_version, merchant_ref, amount_vnd, currency, "
                 . "status, request_id, encryption_key_id) "
                 . "VALUES ('w4test-pt-pm-a', {$bkId}, 'momo', 'M1', 'v1', 'w4test-mr-pm1', "
-                . "100000, 'VND', 'pending', 'w4test-req-pm-a', 'k1')"
+                . "100000, 'VND', 'failed', 'w4test-req-pm-a', 'k1')"
             );
             // Trùng (provider, merchant_account_code, merchant_ref) với row 1
             // nhưng khác public_code và request_id → bị từ chối vì UQ đang
@@ -754,7 +754,7 @@ final class Wave4Test extends TestCase
                 . "merchant_account_code, protocol_version, merchant_ref, amount_vnd, currency, "
                 . "status, request_id, encryption_key_id) "
                 . "VALUES ('w4test-pt-pm-c', {$bkId}, 'momo', 'M1', 'v1', 'w4test-mr-pm2', "
-                . "100000, 'VND', 'pending', 'w4test-req-pm-c', 'k1')"
+                . "100000, 'VND', 'failed', 'w4test-req-pm-c', 'k1')"
             );
             $this->pdo->exec(
                 "INSERT INTO payment_transactions (public_code, booking_id, provider, "
@@ -801,7 +801,7 @@ final class Wave4Test extends TestCase
                 . "merchant_account_code, protocol_version, merchant_ref, gateway_transaction_id, "
                 . "amount_vnd, currency, status, request_id, encryption_key_id) "
                 . "VALUES ('w4test-pt-gw-a', {$bkId}, 'vnpay', 'V1', 'v1', 'w4test-mr-gw1', "
-                . "'gw-1', 100000, 'VND', 'pending', 'w4test-req-gw-a', 'k1')"
+                . "'gw-1', 100000, 'VND', 'failed', 'w4test-req-gw-a', 'k1')"
             );
             // Trùng (provider, merchant_account_code, gateway_transaction_id)
             // với row 1; khác public_code, request_id, merchant_ref.
@@ -859,7 +859,7 @@ final class Wave4Test extends TestCase
                 . "merchant_account_code, protocol_version, merchant_ref, gateway_transaction_id, "
                 . "amount_vnd, currency, status, request_id, encryption_key_id) "
                 . "VALUES ('w4test-pt-null-gw-a', {$bkId}, 'momo', 'M2', 'v1', 'w4test-mr-n1', "
-                . "NULL, 100000, 'VND', 'pending', 'w4test-req-n-a', 'k1')"
+                . "NULL, 100000, 'VND', 'failed', 'w4test-req-n-a', 'k1')"
             );
             $this->pdo->exec(
                 "INSERT INTO payment_transactions (public_code, booking_id, provider, "
@@ -904,7 +904,7 @@ final class Wave4Test extends TestCase
                 . "merchant_account_code, protocol_version, merchant_ref, amount_vnd, currency, "
                 . "status, request_id, encryption_key_id) "
                 . "VALUES ('w4test-pt-rq-a', {$bkId}, 'momo', 'M3', 'v1', 'w4test-mr-rq1', "
-                . "100000, 'VND', 'pending', 'w4test-req-rq-shared', 'k1')"
+                . "100000, 'VND', 'failed', 'w4test-req-rq-shared', 'k1')"
             );
             // Trùng request_id với row 1, khác mọi thứ khác → fail vì UQ
             // request_id, không phải UQ public_code.
