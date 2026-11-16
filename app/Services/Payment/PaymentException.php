@@ -16,6 +16,10 @@ final class PaymentException extends RuntimeException
     public const ATTEMPT_IN_PROGRESS = 'ATTEMPT_IN_PROGRESS';
     public const PROVIDER_NOT_ALLOWED = 'PROVIDER_NOT_ALLOWED';
     public const INCONSISTENT_STATE = 'INCONSISTENT_STATE';
+    /** Không tra được `payment_transactions` theo merchant_ref (applyVerified, M2b). */
+    public const NOTIFICATION_TRANSACTION_NOT_FOUND = 'NOTIFICATION_TRANSACTION_NOT_FOUND';
+    /** Ca ngoài phạm vi M2b (late/duplicate/mismatch) — D1 plan M2b, chờ M2c xử lý thật. */
+    public const OUTCOME_REQUIRES_REVIEW = 'OUTCOME_REQUIRES_REVIEW';
     public const CALLER_TRANSACTION = 'CALLER_TRANSACTION';
     public const COMMIT_OUTCOME_UNKNOWN = 'COMMIT_OUTCOME_UNKNOWN';
     public const TRANSACTION_CLOSE_FAILED = 'TRANSACTION_CLOSE_FAILED';

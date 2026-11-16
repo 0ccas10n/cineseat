@@ -14,8 +14,11 @@ use PHPUnit\Framework\TestCase;
  * marker của chính request + status (không có đường pass thay thế). Trước mọi assert vắng
  * sentinel, errorLogBarrier() bảo đảm error log (qua piped sed) đã ghi xong.
  *
- * Batch sau (M2b, M3a, M4a, M5b, M8a) thêm ca thật bằng sendRequest + waitForMarkedLine
- * + assertSentinelAbsentFromLogs.
+ * M2b (applyVerified) không thêm route nên không thêm ca thật ở ĐÂY — log-leak của M2b là
+ * test mức DB/file log trực tiếp trong `PaymentServiceApplyVerifiedTest.php` (không qua Apache,
+ * vì chưa có route — xem D3, plan docs/plans/2026-11-16-m2b-payment-confirm-core.md). Batch có
+ * route thật đầu tiên (dự kiến M2d) + M3a/M4a/M5b/M8a mới thêm ca thật bằng sendRequest +
+ * waitForMarkedLine + assertSentinelAbsentFromLogs.
  */
 final class LogLeakTest extends TestCase
 {

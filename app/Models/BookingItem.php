@@ -55,4 +55,22 @@ final class BookingItem extends Model
             'priceVnd' => (int) $row['final_price_vnd'],
         ], $rows);
     }
+
+    /**
+     * Đọc KHÔNG khóa (`TicketIssuer`, M2b) — dòng `booking_items` bất biến sau khi tạo
+     * (M1b), booking đã bị `applyVerified` khóa `FOR UPDATE` nên không ai ghi thêm được.
+     *
+     * @return list<array{id:int,seatId:int}>
+     */
+    public function findSeatIdsByBooking(int $bookingId): array
+    {
+        $rows = $this->fetchAll(
+            'SELECT id, seat_id FROM booking_items WHERE booking_id = ? ORDER BY seat_id ASC',
+            [$bookingId]
+        );
+        return array_map(static fn (array $row): array => [
+            'id' => (int) $row['id'],
+            'seatId' => (int) $row['seat_id'],
+        ], $rows);
+    }
 }
