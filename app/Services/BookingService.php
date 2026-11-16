@@ -13,6 +13,7 @@ use App\Models\SeatHold;
 use App\Models\Showtime;
 use App\Models\ShowtimeSeat;
 use App\Models\User;
+use App\Models\PaymentTransaction;
 use DateTimeImmutable;
 use DateTimeZone;
 use InvalidArgumentException;
@@ -303,6 +304,16 @@ final class BookingService
                 throw BookingException::of(BookingException::INCONSISTENT_STATE, 'Trạng thái booking không hợp lệ.');
             }
             $bookingId = (int) $booking['id'];
+            $payments = new PaymentTransaction($this->database);
+            $activeIds = [];
+            foreach ($payments->lockByBookingId($bookingId) as $attempt) {
+                if (in_array($attempt['status'], ['creating', 'pending', 'unknown'], true)) {
+                    $activeIds[] = (int) $attempt['id'];
+                }
+            }
+            if ($payments->closeActive($activeIds, $now) !== count($activeIds)) {
+                throw BookingException::of(BookingException::INCONSISTENT_STATE, 'Không đóng đủ attempt khi hủy đơn.');
+            }
             $seatIds = $this->seats->lockByBooking($showtimeId, $bookingId);
             if ($seatIds === [] || $this->seats->releasePending($showtimeId, $seatIds, $bookingId, $now) !== count($seatIds)) {
                 throw BookingException::of(BookingException::INCONSISTENT_STATE, 'Không thả đủ ghế khi hủy booking.');

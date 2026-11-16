@@ -55,6 +55,16 @@ final class FakeGatewayTest extends TestCase
         $this->assertSame('a b&c', $query['code']);
     }
 
+    public function testPaymentLinkBindsRefAmountAndSignature(): void
+    {
+        $gateway = new FakeGateway(self::SECRET);
+        $query = ['code' => 'ref-1', 'amount' => '75000', 'sig' => hash_hmac('sha256', 'ref-1|75000', self::SECRET)];
+        $this->assertSame(['merchantRef' => 'ref-1', 'amountVnd' => 75000], $gateway->verifyPaymentLink($query));
+        $query['amount'] = '75001';
+        $this->expectException(InvalidSignature::class);
+        $gateway->verifyPaymentLink($query);
+    }
+
     public function testVerifyNotificationAcceptsValidSuccess(): void
     {
         $notification = (new FakeGateway(self::SECRET))->verifyNotification([], $this->body('ref-1', 90000, 'success'), '');

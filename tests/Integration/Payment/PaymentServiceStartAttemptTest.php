@@ -17,6 +17,7 @@ use App\Services\BookingService;
 use App\Services\Crypto\TokenVault;
 use App\Services\IdempotencyService;
 use App\Services\Payment\PaymentException;
+use App\Services\Payment\FakeGateway;
 use App\Services\Payment\PaymentGatewayRegistry;
 use App\Services\Payment\PaymentService;
 use App\Tests\Integration\Booking\BookingFixtureTrait;
@@ -89,6 +90,55 @@ final class PaymentServiceStartAttemptTest extends TestCase
         $this->assertSame(false, $observed, 'createPayment() không được chạy trong lúc transaction DB còn mở.');
     }
 
+    public function testCreatingCaptureBeforeCreateResponseIsNotDowngraded(): void
+    {
+        $this->assertEarlyNotificationWins(VerifiedNotification::CAPTURED, CreateResult::ACCEPTED);
+    }
+
+    public function testCreatingFailureBeforeCreateResponseStaysFailed(): void
+    {
+        $this->assertEarlyNotificationWins(VerifiedNotification::FAILED, CreateResult::ACCEPTED);
+    }
+
+    public function testCreateUnknownAfterEarlyCaptureDoesNotDowngradeSucceeded(): void
+    {
+        $this->assertEarlyNotificationWins(VerifiedNotification::CAPTURED, CreateResult::UNKNOWN);
+    }
+
+    /** Callback dùng service thật khi create chưa trả về; assertion nằm ngoài catch gateway. */
+    private function assertEarlyNotificationWins(string $notificationOutcome, string $createOutcome): void
+    {
+        $bookingCode = $this->pendingBooking();
+        $callbackError = null;
+        $gateway = $this->doubleGateway(function (PaymentRequest $request) use ($notificationOutcome, $createOutcome, &$callbackError): CreateResult {
+            $notification = new VerifiedNotification(
+                $request->merchantRef, 'early-' . $request->merchantRef, $request->amountVnd,
+                $notificationOutcome, hash('sha256', $request->merchantRef . $notificationOutcome, true), null, []
+            );
+            try {
+                $this->service()->applyVerified('fake', $notification, 'early-notification', 'ipn');
+            } catch (Throwable $e) {
+                $callbackError = $e;
+            }
+            $accepted = (new FakeGateway(self::FAKE_SECRET))->createPayment($request);
+            return new CreateResult($accepted->redirectUrl, null, [], $createOutcome);
+        });
+
+        $view = $this->serviceWithGateway($gateway)->startAttempt(
+            $bookingCode, 'fake', $this->customer['userId'], $this->customer['sessionId']
+        );
+
+        $this->assertNull($callbackError, 'IPN verified phải xử lý được attempt creating: ' . ($callbackError?->getMessage() ?? ''));
+        $status = $notificationOutcome === VerifiedNotification::CAPTURED ? 'succeeded' : 'failed';
+        $this->assertSame($status, $view['status']);
+        $this->assertNull($view['redirectUrl']);
+        $row = $this->paymentByCode($view['paymentCode']);
+        $this->assertSame($status, $row['status']);
+        $this->assertNull($row['payment_url_ciphertext']);
+        $this->assertSame($notificationOutcome === VerifiedNotification::CAPTURED ? 75000 : null, $row['captured_amount_vnd']);
+        $this->assertSame($notificationOutcome === VerifiedNotification::CAPTURED ? 'confirmed' : 'pending_payment', $this->bookingByCode($bookingCode)['status']);
+    }
+
     /** B01/P07 khuôn: 2 connection thật cùng gọi startAttempt trên cùng booking. */
     public function testConcurrentStartAttemptOnlyOneSucceeds(): void
     {
@@ -124,6 +174,88 @@ final class PaymentServiceStartAttemptTest extends TestCase
         $this->assertSame(0, $this->countAttemptsForBooking($bookingCode));
     }
 
+    /** @dataProvider paymentWindowCases */
+    public function testNewAttemptRequiresFull120SecondsAtMicrosecondPrecision(string $delta, bool $allowed): void
+    {
+        $bookingCode = $this->pendingBooking();
+        try {
+            $this->pdo->exec('SET timestamp = ' . $this->dbNow()->getTimestamp() . '.500000');
+            $now = $this->dbNow();
+            $this->assertSame('500000', $now->format('u'), 'Clock fixture phải giữ phần microsecond.');
+            $expires = $this->at($now->modify($delta));
+            $this->pdo->prepare('UPDATE bookings SET expires_at = ? WHERE public_code = ?')->execute([$expires, $bookingCode]);
+            if (!$allowed) {
+                $this->assertThrowsReason(
+                    fn () => $this->service()->startAttempt($bookingCode, 'fake', $this->customer['userId'], $this->customer['sessionId']),
+                    PaymentException::PAYMENT_WINDOW_TOO_SHORT
+                );
+                $this->assertSame(0, $this->countAttemptsForBooking($bookingCode));
+            } else {
+                $view = $this->service()->startAttempt($bookingCode, 'fake', $this->customer['userId'], $this->customer['sessionId']);
+                $this->assertSame('pending', $view['status']);
+            }
+        } finally {
+            $this->pdo->exec('SET timestamp = 0');
+        }
+    }
+
+    public static function paymentWindowCases(): array
+    {
+        return ['below' => ['+120 seconds -1 microsecond', false], 'equal' => ['+120 seconds', true]];
+    }
+
+    /** @dataProvider fakeRedirectCases */
+    public function testUntrustedFakeCreateUrlBecomesUnknownWithoutRedirect(string $case, bool $trusted): void
+    {
+        $bookingCode = $this->pendingBooking();
+        $calls = 0;
+        $gateway = $this->doubleGateway(function (PaymentRequest $request) use ($case, &$calls): CreateResult {
+            $calls++;
+            $ref = $case === 'wrong_ref' ? 'other-ref' : $request->merchantRef;
+            $amount = $request->amountVnd + ($case === 'wrong_amount' ? 1 : 0);
+            $query = ['code' => $ref, 'amount' => (string) $amount, 'sig' => hash_hmac('sha256', $ref . '|' . $amount, self::FAKE_SECRET)];
+            if ($case === 'bad_sig') {
+                $query['sig'] = str_repeat('0', 64);
+            } elseif ($case === 'array') {
+                $query['amount'] = ['75000'];
+            } elseif ($case === 'extra') {
+                $query['return'] = 'https://evil.invalid';
+            }
+            $url = ($case === 'wrong_path' ? '/other' : '/payments/fake/pay') . '?'
+                . http_build_query($query, '', '&', PHP_QUERY_RFC3986);
+            if ($case === 'external') {
+                $url = 'https://evil.invalid' . $url;
+            } elseif ($case === 'fragment') {
+                $url .= '#fragment';
+            } elseif ($case === 'duplicate') {
+                $url .= '&amount=' . $amount;
+            }
+            return new CreateResult($url, null, [], CreateResult::ACCEPTED);
+        });
+
+        $view = $this->serviceWithGateway($gateway)->startAttempt($bookingCode, 'fake', $this->customer['userId'], $this->customer['sessionId']);
+
+        $this->assertSame(1, $calls, 'Không gọi create lại để kiểm URL.');
+        $this->assertSame($trusted ? 'pending' : 'unknown', $view['status']);
+        $row = $this->paymentByCode($view['paymentCode']);
+        if (!$trusted) {
+            $this->assertNull($view['redirectUrl']);
+            $this->assertNull($row['payment_url_ciphertext']);
+        } else {
+            $this->assertSame($view['redirectUrl'], $this->tokenVault->decrypt($row['payment_url_ciphertext'], $row['encryption_key_id']));
+        }
+    }
+
+    public static function fakeRedirectCases(): array
+    {
+        $cases = [];
+        foreach (['external', 'wrong_path', 'wrong_ref', 'wrong_amount', 'bad_sig', 'array', 'extra', 'fragment', 'duplicate'] as $case) {
+            $cases[$case] = [$case, false];
+        }
+        $cases['valid'] = ['valid', true];
+        return $cases;
+    }
+
     public function testStartAttemptRejectsBookingNotPending(): void
     {
         $bookingCode = $this->pendingBooking();
@@ -133,6 +265,45 @@ final class PaymentServiceStartAttemptTest extends TestCase
             fn () => $this->service()->startAttempt($bookingCode, 'fake', $this->customer['userId'], $this->customer['sessionId']),
             PaymentException::BOOKING_NOT_PENDING
         );
+    }
+
+    /**
+     * Deadline/trạng thái thay đổi khi gateway đang xử lý không được sinh URL mới.
+     * @dataProvider closedCreateResultCases
+     */
+    public function testAcceptedCreateResultForClosedBookingNeverStoresOrReturnsUrl(string $state): void
+    {
+        $bookingCode = $this->pendingBooking();
+        $gateway = $this->recordingGateway(function () use ($state, $bookingCode): void {
+            if (in_array($state, ['expired', 'cancelled'], true)) {
+                $this->pdo->prepare('UPDATE bookings SET status = ? WHERE public_code = ?')->execute([$state, $bookingCode]);
+            } elseif ($state === 'booking_deadline') {
+                $this->pdo->prepare('UPDATE bookings SET expires_at = UTC_TIMESTAMP(6) WHERE public_code = ?')->execute([$bookingCode]);
+            } else {
+                $this->pdo->prepare('UPDATE showtimes SET sales_close_at = UTC_TIMESTAMP(6) WHERE id = ?')->execute([$this->showtimeId]);
+            }
+        });
+        $view = $this->serviceWithGateway($gateway)->startAttempt(
+            $bookingCode, 'fake', $this->customer['userId'], $this->customer['sessionId']
+        );
+        $this->assertNull($view['redirectUrl'], 'Booking đóng/quá hạn không được trả URL của response muộn.');
+        $payment = $this->paymentByCode($view['paymentCode']);
+        $this->assertNull($payment['payment_url_ciphertext']);
+        $this->assertSame('expired', $payment['status']);
+        $this->assertSame('expired', $view['status']);
+        $this->assertSame('pending', $payment['reconciliation_state']);
+        $this->assertNotNull($payment['local_closed_at']);
+        $this->assertSame($payment['local_closed_at'], $payment['next_reconcile_at']);
+    }
+
+    public static function closedCreateResultCases(): array
+    {
+        return [
+            'expired' => ['expired'],
+            'cancelled' => ['cancelled'],
+            'booking_deadline' => ['booking_deadline'],
+            'sales_deadline' => ['sales_deadline'],
+        ];
     }
 
     public function testStartAttemptRejectsForeignSessionOrUser(): void
@@ -318,7 +489,7 @@ final class PaymentServiceStartAttemptTest extends TestCase
     {
         return $this->doubleGateway(function (PaymentRequest $request) use ($onCreate): CreateResult {
             $onCreate();
-            return new CreateResult('/payments/fake/pay?code=' . $request->merchantRef, null, [], CreateResult::ACCEPTED);
+            return (new FakeGateway(self::FAKE_SECRET))->createPayment($request);
         });
     }
 

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 /**
  * bin/expire-bookings.php — thu hồi đơn pending_payment đã tới hạn (dọn định kỳ).
+ * M2d1a: service đóng attempt active thành expired và lên lịch đối soát trước khi thả ghế.
  *
  * Lệnh:
  *   php bin/expire-bookings.php [--limit=N]   (N = 1..1000 suất mỗi lần, mặc định 100)

@@ -7,6 +7,7 @@ namespace App\Services;
 use App\Core\Database;
 use App\Models\Booking;
 use App\Models\ShowtimeSeat;
+use App\Models\PaymentTransaction;
 use LogicException;
 
 /** Chỉ thu hồi allocation còn thuộc đơn tới hạn, trong transaction đã khóa suất. */
@@ -28,7 +29,19 @@ final class BookingExpiry
         }
 
         $expired = 0;
-        foreach ($this->bookings->lockDuePending($showtimeId, $now) as $booking) {
+        $due = $this->bookings->lockDuePending($showtimeId, $now);
+        $payments = new PaymentTransaction($this->database);
+        $activeIds = [];
+        // Khóa tất cả booking rồi toàn bộ attempt ID tăng trước vòng release ghế.
+        foreach ($payments->lockByBookingIds(array_column($due, 'id')) as $attempt) {
+            if (in_array($attempt['status'], ['creating', 'pending', 'unknown'], true)) {
+                $activeIds[] = (int) $attempt['id'];
+            }
+        }
+        if ($payments->closeActive($activeIds, $now) !== count($activeIds)) {
+            throw BookingException::of(BookingException::INCONSISTENT_STATE, 'Không đóng đủ attempt của đơn tới hạn.');
+        }
+        foreach ($due as $booking) {
             $bookingId = $booking['id'];
             $seatIds = $this->seats->lockByBooking($showtimeId, $bookingId);
             if ($seatIds !== [] && $this->seats->releasePending($showtimeId, $seatIds, $bookingId, $now) !== count($seatIds)) {

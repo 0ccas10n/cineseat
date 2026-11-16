@@ -65,6 +65,26 @@ final class FakeGateway implements PaymentGateway
         );
     }
 
+    /**
+     * Xác minh link giả lập mà không trả signature/secret ra caller.
+     * @param array<string,mixed> $query
+     * @return array{merchantRef:string,amountVnd:int}
+     */
+    public function verifyPaymentLink(array $query): array
+    {
+        $ref = $query['code'] ?? null;
+        $amount = $query['amount'] ?? null;
+        $signature = $query['sig'] ?? null;
+        if (
+            count($query) !== 3 || !is_string($ref) || $ref === '' || !is_string($amount) || !is_string($signature)
+            || !hash_equals(hash_hmac('sha256', $ref . '|' . $amount, $this->secret), $signature)
+            || preg_match('/\A[1-9][0-9]{0,15}\z/D', $amount) !== 1
+        ) {
+            throw new InvalidSignature('Link thanh toán fake không hợp lệ.');
+        }
+        return ['merchantRef' => $ref, 'amountVnd' => (int) $amount];
+    }
+
     public function verifyNotification(array $query, array $body, string $rawBody): VerifiedNotification
     {
         $ref = $body['merchant_ref'] ?? null;

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\Unit\Payment;
 
 use App\Contracts\Payment\UnsupportedProvider;
+use App\Contracts\Payment\InvalidSignature;
 use App\Services\Payment\FakeGateway;
 use App\Services\Payment\PaymentGatewayRegistry;
 use PHPUnit\Framework\TestCase;
@@ -104,6 +105,33 @@ final class PaymentGatewayRegistryTest extends TestCase
         $registry = new PaymentGatewayRegistry(['fake'], 'development', self::FAKE_CONFIG, ['fake' => $double]);
 
         $this->assertSame($double, $registry->forProvider('fake'));
+    }
+
+    /** Link phải dùng secret cấu hình, không dùng secret của adapter override. */
+    public function testVerifyFakeLinkIgnoresOverrideAndReturnsNoSecret(): void
+    {
+        $override = new FakeGateway('override-secret');
+        $registry = new PaymentGatewayRegistry(['fake'], 'test', self::FAKE_CONFIG, ['fake' => $override]);
+        $query = ['code' => 'ref', 'amount' => '75000', 'sig' => hash_hmac('sha256', 'ref|75000', 'unit-secret')];
+        $this->assertSame(['merchantRef' => 'ref', 'amountVnd' => 75000], $registry->verifyFakePaymentLink($query));
+        $this->assertSame($override, $registry->forProvider('fake'));
+        $this->assertSame(['fake'], $registry->enabledProviders());
+        $query['sig'] = hash_hmac('sha256', 'ref|75000', 'override-secret');
+        $this->expectException(InvalidSignature::class);
+        $registry->verifyFakePaymentLink($query);
+    }
+
+    /** @dataProvider fakeLinkGuardCases */
+    public function testVerifyFakeLinkRespectsRegistryGuard(string $env): void
+    {
+        $registry = new PaymentGatewayRegistry([], $env, self::FAKE_CONFIG, ['fake' => new FakeGateway('override')]);
+        $this->expectException(UnsupportedProvider::class);
+        $registry->verifyFakePaymentLink([]);
+    }
+
+    public static function fakeLinkGuardCases(): array
+    {
+        return ['disabled' => ['test'], 'production' => ['production']];
     }
 
     public function testFromConfigFiltersBlankEntries(): void
