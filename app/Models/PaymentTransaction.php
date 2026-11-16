@@ -49,6 +49,28 @@ final class PaymentTransaction extends Model
         );
     }
 
+    /** Khóa attempt theo id (applyVerified, sau khi đã khóa showtime→booking — D6/D7 M2b). */
+    public function lockById(int $id): ?array
+    {
+        return $this->fetchOne(
+            'SELECT ' . self::COLUMNS . ' FROM payment_transactions WHERE id = ? LIMIT 1 FOR UPDATE',
+            [$id]
+        );
+    }
+
+    /**
+     * Đọc KHÔNG khóa để tra `booking_id`/`showtime_id` từ merchant_ref TRƯỚC khi mở
+     * transaction (database-design.md dòng 128: "tra ID trước bằng đọc không khóa").
+     */
+    public function findByProviderMerchantRef(string $provider, string $merchantAccountCode, string $merchantRef): ?array
+    {
+        return $this->fetchOne(
+            'SELECT ' . self::COLUMNS . ' FROM payment_transactions
+             WHERE provider = ? AND merchant_account_code = ? AND merchant_ref = ? LIMIT 1',
+            [$provider, $merchantAccountCode, $merchantRef]
+        );
+    }
+
     /** Chỉ cập nhật nếu còn `creating` — không đè nếu IPN đã vượt (chưa có IPN ở M2a, vẫn đúng ngay). */
     public function markPending(
         int $id,
@@ -80,6 +102,42 @@ final class PaymentTransaction extends Model
         return $this->execute(
             "UPDATE payment_transactions SET status = 'unknown', version = version + 1, updated_at = ?
              WHERE id = ? AND status = 'creating'",
+            [$now, $id]
+        );
+    }
+
+    /** `pending`/`unknown` → `succeeded` (applyVerified, confirm). */
+    public function markSucceeded(
+        int $id,
+        int $capturedAmountVnd,
+        ?string $gatewayTransactionId,
+        ?string $providerPaidAt,
+        string $now
+    ): int {
+        // Review độc lập (F2): COALESCE — notification xác nhận không mang gateway_transaction_id
+        // (NULL) không được xóa giá trị markPending đã lưu trước đó (khóa UQ provider+merchant_
+        // account+gateway_tx dùng cột này để đối soát; adapter thật M3/M4 có thể hợp lệ không gửi
+        // lại id trong IPN xác nhận).
+        return $this->execute(
+            "UPDATE payment_transactions
+             SET status = 'succeeded', captured_amount_vnd = ?, captured_observed_at = ?,
+                 provider_paid_at = ?, local_closed_at = ?,
+                 gateway_transaction_id = COALESCE(?, gateway_transaction_id),
+                 version = version + 1, updated_at = ?
+             WHERE id = ? AND status IN ('pending', 'unknown')",
+            [$capturedAmountVnd, $now, $providerPaidAt, $now, $gatewayTransactionId, $now, $id]
+        );
+    }
+
+    /**
+     * `pending`/`unknown` → `failed` khi gateway báo thất bại rõ ràng qua notification
+     * (applyVerified) — khác `markFailed()` chỉ chuyển từ `creating` (startAttempt, M2a).
+     */
+    public function markFailedByNotification(int $id, string $now): int
+    {
+        return $this->execute(
+            "UPDATE payment_transactions SET status = 'failed', version = version + 1, updated_at = ?
+             WHERE id = ? AND status IN ('pending', 'unknown')",
             [$now, $id]
         );
     }

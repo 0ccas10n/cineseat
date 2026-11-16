@@ -39,6 +39,10 @@ trait HoldFixtureTrait
         'booking_items' => 'id',
         'booking_concessions' => 'id',
         'payment_transactions' => 'id',
+        'payment_notifications' => 'id',
+        'tickets' => 'id',
+        'booking_access_tokens' => 'id',
+        'outbox_messages' => 'id',
         'concessions' => 'id',
         'seat_holds' => 'id',
         'user_sessions' => 'id',
@@ -324,6 +328,9 @@ trait HoldFixtureTrait
     private function deleteOwned(): void
     {
         $showtimeIds = $this->ids['showtimes'] ?? [];
+        // tickets CÓ showtime_id (khác booking_concessions/payment_transactions dưới) — xóa
+        // trước booking_items vì FK composite fk_tickets_booking_item_composite RESTRICT (M2b).
+        $this->deleteWhereIn('tickets', 'showtime_id', $showtimeIds, false);
         $this->deleteWhereIn('booking_items', 'showtime_id', $showtimeIds, false);
         if ($showtimeIds !== []) {
             // booking_concessions không có showtime_id; dọn qua booking_id của đúng các suất test sở hữu.
@@ -333,10 +340,42 @@ trait HoldFixtureTrait
                     SELECT id FROM bookings WHERE showtime_id IN ({$placeholders})
                 )"
             )->execute(array_values($showtimeIds));
+            // payment_notifications không có showtime_id; dọn qua transaction_id của đúng các
+            // payment_transactions thuộc suất test. PHẢI xóa trước payment_transactions (FK
+            // fk_payment_notifications_tx RESTRICT, M2b).
+            $this->pdo->prepare(
+                "DELETE FROM payment_notifications WHERE transaction_id IN (
+                    SELECT id FROM payment_transactions WHERE booking_id IN (
+                        SELECT id FROM bookings WHERE showtime_id IN ({$placeholders})
+                    )
+                )"
+            )->execute(array_values($showtimeIds));
+            // Booking đã confirmed (M2b) giữ FK ngược bookings.confirmed_payment_id → chính dòng
+            // payment_transactions sắp xóa (fk_bookings_confirmed_payment RESTRICT) — PHẢI gỡ
+            // tham chiếu đó TRƯỚC, đổi tạm status khỏi 'confirmed' trong CÙNG UPDATE để không vi
+            // phạm CHECK ck_bookings_confirmed_payment_required; dòng này sắp bị xóa hẳn ngay sau.
+            $this->pdo->prepare(
+                "UPDATE bookings SET status = 'cancelled', confirmed_payment_id = NULL
+                 WHERE showtime_id IN ({$placeholders}) AND confirmed_payment_id IS NOT NULL"
+            )->execute(array_values($showtimeIds));
             // payment_transactions không có showtime_id; dọn qua booking_id như booking_concessions.
             // PHẢI xóa trước bookings (FK fk_payment_transactions_booking RESTRICT).
             $this->pdo->prepare(
                 "DELETE FROM payment_transactions WHERE booking_id IN (
+                    SELECT id FROM bookings WHERE showtime_id IN ({$placeholders})
+                )"
+            )->execute(array_values($showtimeIds));
+            // booking_access_tokens không có showtime_id; dọn qua booking_id (M2b). FK CASCADE
+            // tới bookings nên không BẮT BUỘC xóa trước, nhưng xóa tường minh cho rõ (D8).
+            $this->pdo->prepare(
+                "DELETE FROM booking_access_tokens WHERE booking_id IN (
+                    SELECT id FROM bookings WHERE showtime_id IN ({$placeholders})
+                )"
+            )->execute(array_values($showtimeIds));
+            // outbox_messages không có FK nghiệp vụ nào (không bị chặn nếu bỏ qua, nhưng sẽ tích
+            // rác mồ côi qua các lần test) — dọn theo aggregate_type/aggregate_id (M2b).
+            $this->pdo->prepare(
+                "DELETE FROM outbox_messages WHERE aggregate_type = 'booking' AND aggregate_id IN (
                     SELECT id FROM bookings WHERE showtime_id IN ({$placeholders})
                 )"
             )->execute(array_values($showtimeIds));

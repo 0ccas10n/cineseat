@@ -88,6 +88,27 @@ final class Booking extends Model
         );
     }
 
+    /** @return array<string,mixed>|null */
+    public function lockById(int $id): ?array
+    {
+        return $this->fetchOne(
+            'SELECT ' . self::COLUMNS . ' FROM bookings WHERE id = ? LIMIT 1 FOR UPDATE',
+            [$id]
+        );
+    }
+
+    /** `pending_payment` → `confirmed` (PaymentService::applyVerified, M2b). */
+    public function confirmPending(int $id, int $paymentId, string $now): int
+    {
+        return $this->execute(
+            "UPDATE bookings
+             SET status = 'confirmed', confirmed_payment_id = ?, confirmed_at = ?,
+                 version = version + 1, updated_at = ?
+             WHERE id = ? AND status = 'pending_payment'",
+            [$paymentId, $now, $now, $id]
+        );
+    }
+
     /**
      * Suất đang có đơn pending_payment tới hạn — đọc không khóa, chỉ để CLI biết suất nào
      * cần khóa; việc thu hồi đọc lại dưới khóa suất.

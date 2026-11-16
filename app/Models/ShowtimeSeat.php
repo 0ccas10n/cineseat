@@ -250,6 +250,24 @@ final class ShowtimeSeat extends Model
         return array_map(static fn (array $row): int => (int) $row['seat_id'], $rows);
     }
 
+    /**
+     * `pending_payment` của đúng booking → `sold` (applyVerified, confirm). `hold_id` giữ
+     * nguyên (đã bất biến từ lúc `markPendingPayment`, không đụng — CHECK `ck_showtime_seats_sold_nulls`
+     * chỉ bắt `booking_id NOT NULL`/`expires_at NULL`, không bắt `hold_id`).
+     *
+     * @param list<int> $seatIds
+     */
+    public function markSold(int $showtimeId, array $seatIds, int $bookingId, string $now): int
+    {
+        return $this->execute(
+            "UPDATE showtime_seats
+             SET status = 'sold', expires_at = NULL, version = version + 1, updated_at = ?
+             WHERE showtime_id = ? AND seat_id IN (" . $this->placeholders($seatIds) . ")
+               AND status = 'pending_payment' AND booking_id = ?",
+            [$now, $showtimeId, ...$seatIds, $bookingId]
+        );
+    }
+
     /** @param list<int> $seatIds */
     public function releasePending(int $showtimeId, array $seatIds, int $bookingId, string $now): int
     {
