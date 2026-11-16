@@ -1,0 +1,317 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Tests\Integration\Booking;
+
+use App\Core\AppContext;
+use App\Core\Database;
+use App\Core\Request;
+use App\Core\Response;
+use App\Core\Router;
+use DateTimeImmutable;
+use DateTimeZone;
+use PDO;
+use PHPUnit\Framework\TestCase;
+
+/**
+ * Integration test khung trang `/checkout` (Task 8.3, M1c) — MySQL thật.
+ *
+ * @group integration
+ *
+ * Seam: `Router::dispatch()` với đúng closure production (`routes/web.php`) →
+ * `CheckoutController` → `Showtime::findBookableById` → View → Response.
+ * Trang KHÔNG đọc ghế/hold/booking (JS tự tải qua API đã có) nên fixture chỉ
+ * cần cinema/room/movie/showtime — khuôn rút gọn từ `ShowtimeSeatsIntegrationTest`.
+ *
+ * Quy tắc: chỉ dùng `cinema_booking_test` (guard trước mọi DML); fixture trong
+ * transaction, ROLLBACK ở tearDown kể cả khi setUp lỗi.
+ */
+final class CheckoutPageTest extends TestCase
+{
+    private const PREFIX = 'checkouttest-';
+
+    private PDO $pdo;
+    private int $cinemaId;
+    private int $roomId;
+    private int $movieId;
+
+    protected function setUp(): void
+    {
+        $dsn = sprintf(
+            'mysql:host=%s;port=%s;dbname=cinema_booking_test;charset=utf8mb4',
+            getenv('CINEMA_DB_HOST') ?: 'db',
+            getenv('CINEMA_DB_PORT') ?: '3306'
+        );
+        $this->pdo = new SessionCountingPdo(
+            $dsn,
+            getenv('CINEMA_DB_USER') ?: 'cinema_app',
+            getenv('CINEMA_DB_PASSWORD') ?: '',
+            [
+                PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+                PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+            ]
+        );
+
+        $actual = (string) $this->pdo->query('SELECT DATABASE()')->fetchColumn();
+        $this->assertSame(
+            'cinema_booking_test',
+            $actual,
+            "BẮT BUỘC chạy trên cinema_booking_test, đang ở '{$actual}'"
+        );
+
+        $this->pdo->beginTransaction();
+        try {
+            $this->cinemaId = $this->createCinema();
+            $this->roomId = $this->createRoom();
+            $this->movieId = $this->createMovie('published');
+        } catch (\Throwable $e) {
+            if ($this->pdo->inTransaction()) {
+                $this->pdo->rollBack();
+            }
+            throw $e;
+        }
+    }
+
+    protected function tearDown(): void
+    {
+        if ($this->pdo->inTransaction()) {
+            $this->pdo->rollBack();
+        }
+    }
+
+    public function testValidShowtimeRendersCheckoutShell(): void
+    {
+        $showtimeId = $this->createBookableShowtime();
+
+        $response = $this->dispatch('GET', '/checkout', ['showtime_id' => (string) $showtimeId]);
+
+        $this->assertSame(200, $response->getStatus());
+        $body = $response->getBody();
+        $this->assertStringContainsString('data-showtime-id="' . $showtimeId . '"', $body);
+        $this->assertStringContainsString('data-bookings-api="/api/bookings"', $body);
+        $this->assertStringContainsString('data-holds-api="/api/holds"', $body);
+        $this->assertStringContainsString('data-concessions-api="/api/concessions"', $body);
+        $this->assertStringContainsString('Phim Checkout Test', $body);
+        $this->assertStringContainsString('id="contact-name"', $body);
+        $this->assertStringContainsString('id="contact-email"', $body);
+        $this->assertStringContainsString('id="contact-phone"', $body);
+        $this->assertStringContainsString('id="checkout-submit"', $body);
+        $this->assertStringContainsString('id="checkout-cancel"', $body);
+        $this->assertStringContainsString('/assets/js/checkout.js', $body);
+        $this->assertStringNotContainsString('<?php', $body, 'View phải render sạch, không lộ mã PHP chưa parse');
+    }
+
+    public function testMissingShowtimeIdIs404(): void
+    {
+        $this->assertSame(404, $this->dispatch('GET', '/checkout')->getStatus());
+    }
+
+    /** @dataProvider invalidIdProvider */
+    public function testInvalidShowtimeIdIs404(string $raw): void
+    {
+        $this->assertSame(404, $this->dispatch('GET', '/checkout', ['showtime_id' => $raw])->getStatus());
+    }
+
+    /** @return array<string,array{0:string}> */
+    public static function invalidIdProvider(): array
+    {
+        return [
+            'rỗng'       => [''],
+            'thập phân'  => ['1.5'],
+            'khoa học'   => ['1e3'],
+            'âm'         => ['-1'],
+            'vượt int64' => ['99999999999999999999'],
+        ];
+    }
+
+    public function testShowtimeNotOnSaleIs404(): void
+    {
+        // Suất đã đóng bán (sales_close_at trong quá khứ).
+        $closedId = $this->createShowtime('open', -7200, -3600, 7200);
+
+        $this->assertSame(404, $this->dispatch('GET', '/checkout', ['showtime_id' => (string) $closedId])->getStatus());
+    }
+
+    public function testUnknownShowtimeIdIs404(): void
+    {
+        $response = $this->dispatch('GET', '/checkout', ['showtime_id' => '9223372036854775807']);
+
+        $this->assertSame(404, $response->getStatus());
+    }
+
+    public function testPageDoesNotLoadSessionOrSetCookie(): void
+    {
+        $showtimeId = $this->createBookableShowtime();
+        $sessionsBefore = $this->countSessions();
+        $this->pdo->sessionQueryCount = 0;
+
+        // Gửi KÈM cookie: nếu route bị lỡ đưa vào `$identityPaths`, hook sẽ
+        // load session và query `user_sessions`. Không có cookie thì assertion
+        // "0 query" không chứng minh được gì.
+        $response = $this->dispatch(
+            'GET',
+            '/checkout',
+            ['showtime_id' => (string) $showtimeId],
+            ['cinema_session' => self::PREFIX . 'khong-ton-tai']
+        );
+
+        $this->assertSame(200, $response->getStatus());
+        $this->assertSame(0, $this->pdo->sessionQueryCount, 'GET /checkout KHÔNG được query bảng user_sessions');
+        $this->assertArrayNotHasKey('Set-Cookie', $response->getHeaders());
+        $this->assertSame($sessionsBefore, $this->countSessions(), 'KHÔNG được tạo row session mới');
+    }
+
+    // ==============================================================
+    // Helper
+    // ==============================================================
+
+    /**
+     * @param array<string,mixed> $query
+     * @param array<string,mixed> $cookies
+     */
+    private function dispatch(string $method, string $path, array $query = [], array $cookies = []): Response
+    {
+        $context = new AppContext(
+            [
+                'app_env'  => 'development',
+                'timezone' => 'UTC',
+                'session'  => [
+                    'cookie_name'               => 'cinema_session',
+                    'ttl_guest_idle_seconds'    => 86400,
+                    'ttl_auth_idle_seconds'     => 86400,
+                    'ttl_auth_absolute_seconds' => 604800,
+                ],
+                'csrf'      => [
+                    'field_name'  => '_csrf_token',
+                    'header_name' => 'X-CSRF-Token',
+                    'payload_key' => 'csrf',
+                ],
+                'rate_limit' => [
+                    'login'    => ['window_seconds' => 900, 'per_session' => 10, 'per_ip' => 50, 'per_email_ip' => 5],
+                    'register' => ['window_seconds' => 900, 'per_session' => 5, 'per_ip' => 20, 'per_email_ip' => 3],
+                ],
+            ],
+            new Database(null, $this->pdo)
+        );
+
+        $router = new Router();
+        $register = require dirname(__DIR__, 3) . '/routes/web.php';
+        $register($router, $context);
+
+        $result = $router->dispatch(Request::forTest($method, $path, $query, [], [], $cookies));
+
+        return $result instanceof Response
+            ? $context->attachSessionCookie($result)
+            : Response::ok(is_string($result) ? $result : '');
+    }
+
+    private function countSessions(): int
+    {
+        return (int) $this->pdo->query('SELECT COUNT(*) FROM user_sessions')->fetchColumn();
+    }
+
+    private function createCinema(): int
+    {
+        $stmt = $this->pdo->prepare(
+            'INSERT INTO cinemas (code, name, address, timezone, is_active, created_at, updated_at)
+             VALUES (?, ?, ?, ?, 1, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))'
+        );
+        $stmt->execute([
+            'CHKTEST-' . bin2hex(random_bytes(4)),
+            'Checkout Test Cinema',
+            'Test',
+            'Asia/Ho_Chi_Minh',
+        ]);
+
+        return (int) $this->pdo->lastInsertId();
+    }
+
+    private function createRoom(): int
+    {
+        $stmt = $this->pdo->prepare(
+            'INSERT INTO rooms (cinema_id, code, name, row_count, col_count, layout_version,
+                                is_active, created_at, updated_at)
+             VALUES (?, ?, ?, 6, 6, 1, 1, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))'
+        );
+        $stmt->execute([
+            $this->cinemaId,
+            'CK' . bin2hex(random_bytes(4)),
+            'Checkout Test Room',
+        ]);
+
+        return (int) $this->pdo->lastInsertId();
+    }
+
+    private function createMovie(string $status): int
+    {
+        $stmt = $this->pdo->prepare(
+            'INSERT INTO movies (slug, title, duration_minutes, status, created_at, updated_at)
+             VALUES (?, ?, 100, ?, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))'
+        );
+        $stmt->execute([self::PREFIX . 'movie-' . bin2hex(random_bytes(4)), 'Phim Checkout Test', $status]);
+
+        return (int) $this->pdo->lastInsertId();
+    }
+
+    private function createBookableShowtime(): int
+    {
+        return $this->createShowtime('open', -3600, 3600, 7200);
+    }
+
+    private function createShowtime(
+        string $status,
+        int $salesOpenOffset,
+        int $salesCloseOffset,
+        int $startsOffset
+    ): int {
+        $now = new DateTimeImmutable('now', new DateTimeZone('UTC'));
+        $startsAt = $now->modify(sprintf('%+d seconds', $startsOffset));
+        $endsAt = $startsAt->modify('+2 hours');
+
+        $stmt = $this->pdo->prepare(
+            'INSERT INTO showtimes (movie_id, room_id, starts_at, ends_at, occupied_until,
+                                    sales_open_at, sales_close_at, movie_title_snapshot,
+                                    duration_minutes_snapshot, status, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, 100, ?, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))'
+        );
+        $stmt->execute([
+            $this->movieId,
+            $this->roomId,
+            $this->at($startsAt),
+            $this->at($endsAt),
+            $this->at($endsAt->modify('+30 minutes')),
+            $this->at($now->modify(sprintf('%+d seconds', $salesOpenOffset))),
+            $this->at($now->modify(sprintf('%+d seconds', $salesCloseOffset))),
+            'Phim Checkout Test',
+            $status,
+        ]);
+
+        return (int) $this->pdo->lastInsertId();
+    }
+
+    private function at(DateTimeImmutable $moment): string
+    {
+        return $moment->format('Y-m-d H:i:s.u');
+    }
+}
+
+/**
+ * PDO đếm số câu chạm bảng `user_sessions` — để chứng minh route public KHÔNG
+ * load session (chỉ đếm, KHÔNG chặn, KHÔNG DDL). Bản sao có chủ đích của
+ * `ShowtimeSeatsIntegrationTest::SessionCountingPdo` (namespace khác nhau,
+ * không trùng tên lớp thật).
+ */
+final class SessionCountingPdo extends PDO
+{
+    public int $sessionQueryCount = 0;
+
+    #[\ReturnTypeWillChange]
+    public function prepare(string $query, array $options = []): \PDOStatement|false
+    {
+        if (str_contains($query, 'user_sessions')) {
+            $this->sessionQueryCount++;
+        }
+        return parent::prepare($query, $options);
+    }
+}

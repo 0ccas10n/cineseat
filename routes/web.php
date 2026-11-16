@@ -10,6 +10,7 @@ use App\Controllers\AdminShowtimeController;
 use App\Controllers\AdminShowtimePageController;
 use App\Controllers\AuthController;
 use App\Controllers\BookingController;
+use App\Controllers\CheckoutController;
 use App\Controllers\ConcessionController;
 use App\Controllers\HealthController;
 use App\Controllers\HoldController;
@@ -109,6 +110,10 @@ $database = $context->database();
     );
     $concessionControllerFactory = static fn(): ConcessionController => new ConcessionController(
         new Concession($database)
+    );
+    $checkoutControllerFactory = static fn(): CheckoutController => new CheckoutController(
+        $view,
+        new Showtime($database)
     );
     // Múi giờ hiển thị lấy thẳng từ config, không phụ thuộc entrypoint đã gọi date_default_timezone_set().
     $displayTimezone = (string) ((require dirname(__DIR__) . '/config/app.php')['timezone'] ?? 'UTC');
@@ -270,6 +275,11 @@ $database = $context->database();
     // GET /api/showtime-seats?showtime_id=N — trạng thái ghế JSON cho AJAX.
     // Cùng bộ kiểm như trang: id sai → JSON 400, suất không bán → 404.
     $router->get('/api/showtime-seats', static fn(Request $request): Response => $showtimeControllerFactory()->seatsApi($request));
+
+    // GET /checkout?showtime_id=N — khung trang thanh toán (Task 8.3). Public, không
+    // nằm trong `$identityPaths` ⇒ không load/refresh session, không set cookie; mọi
+    // dữ liệu động (hold, combo, đơn) do checkout.js tự tải qua API đã có.
+    $router->get('/checkout', static fn(Request $request): Response => $checkoutControllerFactory()->index($request));
 
     // API giữ ghế (Task 4.3 bước 6); session/CSRF/rate limit ở before-hook `/api/holds`.
     $router->get('/api/holds/current', static fn(Request $request): Response => $holdControllerFactory()->current($request));
