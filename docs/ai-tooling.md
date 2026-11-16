@@ -198,6 +198,28 @@ Cài từ `https://github.com/obra/superpowers` commit `bb92a77741419a4ab5f06e71
 | `obra/superpowers/writing-skills` / `using-superpowers` | `using-superpowers` được thiết kế cho plugin Superpowers đầy đủ với hook `sessionStart`; vẫn có thể đọc nội dung nếu copy lẻ vào `.agents/skills/` nhưng **chưa xác minh** hành vi auto-invoke có hoạt động hay không khi không có hook. **Chưa cài** ở phiên 10 vì dự án chọn phương án A (copy 3 skill chọn lọc); người dùng chưa yêu cầu cài. |
 | Plugin Superpowers đầy đủ (`/add-plugin superpowers`) | Đã đánh giá phiên 10: plugin cài qua Cursor Marketplace; inject `using-superpowers` qua hook `sessionStart`. **Chưa cài** vì (a) người dùng chọn phương án A; (b) chưa cần auto-invoke `brainstorming` trước mọi câu; (c) `using-git-worktrees` có thể xung đột với quy trình nhánh hiện tại. Xét lại khi cần workflow có structured plan + subagent dispatch + worktree. |
 
+### 3.6. Công cụ cài ở mức user (ngoài workspace) — `graphify`
+
+Người dùng duyệt cài ngày 16/11/2026, phạm vi **mức user, không hook**. Skill này **không** nằm trong `.agents/skills/`, không tính vào bộ skill của workspace và không thuộc nguồn quy tắc dự án; ghi lại ở đây để agent/người dùng biết nó có mặt trên máy.
+
+| Mục | Giá trị |
+|---|---|
+| Package | `graphifyy` 0.9.111 trên PyPI (tên tạm có hai chữ "y"; CLI và skill vẫn tên `graphify`) |
+| Trang chủ / nguồn | https://graphify.com — repo GitHub `Graphify-Labs/graphify` (trước đây `safishamsi/graphify`) |
+| License | Apache-2.0 (theo `License-Expression` trong metadata package) |
+| Cách cài | `pip install --user graphifyy` (Python 3.12 trên host), rồi `graphify install --platform claude` chạy từ thư mục home |
+| File được tạo | `~/.claude/skills/graphify/SKILL.md` + `references/*.md` (8 file) + `.graphify_version`; `~/.claude/CLAUDE.md` mới tạo, chỉ chứa 3 dòng đăng ký `/graphify` (áp dụng cho mọi dự án trên máy) |
+| Hook | **Không cài.** Đã so hash trước/sau: `~/.claude/settings.json`, `.claude/settings.json`, `.claude/settings.local.json`, `CLAUDE.md` của repo không đổi. **Không** chạy `graphify claude install` (hook PreToolUse trước Glob/Grep) hay `graphify install --project` |
+| Thay đổi trong repo | Chỉ thêm `graphify-out/` vào `.gitignore` (output sinh tự động, không commit) |
+| CLI | `graphify.exe` nằm ở `%LOCALAPPDATA%\Packages\PythonSoftwareFoundation.Python.3.12_qbz5n2kfra8p0\LocalCache\local-packages\Python312\Scripts\` — **chưa có trong PATH**; trong Claude Code dùng `/graphify .` |
+
+- **Phạm vi graph hiện tại (16/11/2026):** chỉ code (AST, 0 token LLM), gốc quét là project root, gồm `app/`, `tests/`, `routes/`, `config/`, `public/` (279 file → 4526 node). Loại trừ lưu trong `graphify-out/.graphify_build.json`: `docs/`, `research/`, `repo_clone/`, `vendor/`, `storage/`, `docker/`, `scripts/`, `bin/`, `database/` và file `*.md`/`*.yaml`/`*.json`/`*.xml`/`*.log` ở root — để không phát sinh semantic extraction tốn token. Cập nhật sau khi sửa code: `python -m graphify update .` (chỉ AST, không LLM).
+- **Chức năng:** quét thư mục (code, tài liệu, ảnh…) thành knowledge graph trong `graphify-out/` gồm `graph.html` (xem tương tác), `GRAPH_REPORT.md` (tóm tắt) và `graph.json` (truy vấn được).
+- **Lưu ý kích hoạt:** `description` của skill rất rộng ("any question about a codebase… especially when `graphify-out/` exists"), nên model có thể tự gọi khi đã có `graphify-out/`. Graph chỉ là bản chụp — **không thay thế** việc đọc file liên quan trước khi sửa (`AGENTS.md` mục 6.1). Sau khi code đổi, phải chạy lại hoặc xóa `graphify-out/` để tránh dùng graph cũ.
+- **Codex (16/11/2026):** người dùng duyệt cài thêm cho Codex bằng `graphify install --platform codex`, chạy từ thư mục home. Lệnh này chỉ chép skill vào `~/.codex/skills/graphify/` (`SKILL.md` + `references/`). Đã so hash: `~/.codex/config.toml`, `~/.codex/AGENTS.md`, `AGENTS.md` của repo và `~/.claude/CLAUDE.md` không đổi; không có `hooks.json` nào được tạo. **Không** chạy `graphify codex install` (lệnh đó ghi một mục `## graphify` vào `AGENTS.md`). Chưa xác minh trong phiên Codex mới rằng catalog có `graphify`. Codex dùng chung `graphify-out/` ở project root.
+- **Công cụ khác:** theo mục 6.1, Cursor cũng nạp `~/.claude/skills/`, nên skill này có thể xuất hiện trong Cursor. Chưa xác minh.
+- **Gỡ cài:** `pip uninstall graphifyy`, xóa `~/.claude/skills/graphify/`, `~/.codex/skills/graphify/` và `~/.claude/CLAUDE.md` (nếu file đó vẫn chỉ chứa phần graphify).
+
 ---
 
 ## 4. Cấu trúc file đã cài (13 file, tổng ~46.5 KB)
@@ -318,6 +340,8 @@ Phiên Codex ngày 24/10/2026 đã liệt kê đúng sáu skill project từ `.a
 
 `CLAUDE.md` ở root dùng một dòng `@AGENTS.md` để import nguồn quy tắc chung, không import ngược từ `AGENTS.md` nên không có vòng. Chưa xác minh trong một phiên Claude Code mới rằng import và sáu skill trong `.agents/skills/` đều được nhận diện; cần mở phiên mới, hỏi agent nêu nguồn instruction đã nạp và yêu cầu đọc thử một skill cụ thể.
 
+Ngoài skill trong repo, Claude Code còn nạp skill mức user `graphify` từ `~/.claude/skills/graphify/` (xem mục 3.6). Ngay sau khi cài ngày 16/11/2026, chính phiên Claude Code đang chạy đã liệt kê `graphify` trong danh sách skill khả dụng. Đây chỉ là bằng chứng discovery của phiên đó; chưa chạy thử `/graphify .` trên repo.
+
 ### 6.5. Phân biệt rõ các trạng thái
 
 - **File đã cài** = artifact đã có trong workspace (hiện có 13 file dưới `.agents/skills/`: 12 file skill/metadata và 1 LICENSE).
@@ -331,6 +355,7 @@ Việc **đọc file SKILL.md** chỉ chứng minh agent có thể làm theo tà
 
 ## 7. Lịch sử cập nhật
 
+- **16/11/2026:** cài skill `graphify` ở mức user (không hook) theo yêu cầu người dùng; thêm mục 3.6, một đoạn ở mục 6.4 và dòng `graphify-out/` trong `.gitignore`. Không đổi bộ skill workspace. Cùng ngày: cài thêm cho Codex (`~/.codex/skills/graphify/`), mở rộng graph sang `tests`/`routes`/`config`/`public`, và theo yêu cầu người dùng thêm quy ước dùng graphify ở `AGENTS.md` mục 8.2.
 - **18/10/2026 (phiên 9):** cập nhật `docs/ai-tooling.md` (chỉ phần bảng "Skill KHÔNG cài" — thêm 1 dòng `affaan-m/ECC`), `HANDOFF.md` (ghi nhận phiên 9). **Phạm vi phiên 9: 1 dòng trong bảng mục 3.5, không động đến phần còn lại của file.**
 - **18/10/2026 (phiên 10):**
   - **Cài file mới:** 3 file `SKILL.md` trong `.agents/skills/{verification-before-completion,writing-plans,receiving-code-review}/` — byte-identical với `obra/superpowers` commit `bb92a777`, LF, không BOM.
