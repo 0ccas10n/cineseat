@@ -54,4 +54,7 @@ return [
 
     // RBAC theo permission (F1b); AppContext dựng App\Core\Permissions từ khoá này.
     'permissions' => require __DIR__ . '/permissions.php',
+
+    // Cổng thanh toán (M2a); registry chặn `fake` ở production.
+    'payment' => require __DIR__ . '/payment.php',
 ];

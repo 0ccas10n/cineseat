@@ -1,0 +1,69 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services\Payment;
+
+use RuntimeException;
+use Throwable;
+
+/** Phân biệt từ chối nghiệp vụ với lỗi không xác nhận được transaction (khuôn BookingException). */
+final class PaymentException extends RuntimeException
+{
+    public const BOOKING_NOT_FOUND = 'BOOKING_NOT_FOUND';
+    public const BOOKING_NOT_PENDING = 'BOOKING_NOT_PENDING';
+    public const PAYMENT_WINDOW_TOO_SHORT = 'PAYMENT_WINDOW_TOO_SHORT';
+    public const ATTEMPT_IN_PROGRESS = 'ATTEMPT_IN_PROGRESS';
+    public const PROVIDER_NOT_ALLOWED = 'PROVIDER_NOT_ALLOWED';
+    public const INCONSISTENT_STATE = 'INCONSISTENT_STATE';
+    public const CALLER_TRANSACTION = 'CALLER_TRANSACTION';
+    public const COMMIT_OUTCOME_UNKNOWN = 'COMMIT_OUTCOME_UNKNOWN';
+    public const TRANSACTION_CLOSE_FAILED = 'TRANSACTION_CLOSE_FAILED';
+    public const ROLLBACK_FAILED = 'ROLLBACK_FAILED';
+
+    /** @param array<string,mixed> $context */
+    private function __construct(
+        string $message,
+        private readonly array $context,
+        ?Throwable $previous = null,
+        ?Throwable $graftedFrom = null
+    ) {
+        if ($graftedFrom !== null) {
+            $message .= ' [gốc: ' . $graftedFrom->getMessage() . ']';
+        }
+        parent::__construct($message, 0, $previous);
+    }
+
+    /** @param array<string,mixed> $context */
+    public static function of(
+        string $reason,
+        string $message,
+        array $context = [],
+        ?Throwable $previous = null,
+        ?Throwable $graftedFrom = null
+    ): self {
+        return new self($message, ['reason' => $reason] + $context, $previous, $graftedFrom);
+    }
+
+    public function reason(): string
+    {
+        return $this->context['reason'];
+    }
+
+    public function isClientError(): bool
+    {
+        return in_array($this->reason(), [
+            self::BOOKING_NOT_FOUND,
+            self::BOOKING_NOT_PENDING,
+            self::PAYMENT_WINDOW_TOO_SHORT,
+            self::ATTEMPT_IN_PROGRESS,
+            self::PROVIDER_NOT_ALLOWED,
+        ], true);
+    }
+
+    /** @return array<string,mixed> */
+    public function context(): array
+    {
+        return $this->context;
+    }
+}

@@ -38,6 +38,7 @@ trait HoldFixtureTrait
         'bookings' => 'id',
         'booking_items' => 'id',
         'booking_concessions' => 'id',
+        'payment_transactions' => 'id',
         'concessions' => 'id',
         'seat_holds' => 'id',
         'user_sessions' => 'id',
@@ -329,6 +330,13 @@ trait HoldFixtureTrait
             $placeholders = implode(', ', array_fill(0, count($showtimeIds), '?'));
             $this->pdo->prepare(
                 "DELETE FROM booking_concessions WHERE booking_id IN (
+                    SELECT id FROM bookings WHERE showtime_id IN ({$placeholders})
+                )"
+            )->execute(array_values($showtimeIds));
+            // payment_transactions không có showtime_id; dọn qua booking_id như booking_concessions.
+            // PHẢI xóa trước bookings (FK fk_payment_transactions_booking RESTRICT).
+            $this->pdo->prepare(
+                "DELETE FROM payment_transactions WHERE booking_id IN (
                     SELECT id FROM bookings WHERE showtime_id IN ({$placeholders})
                 )"
             )->execute(array_values($showtimeIds));
