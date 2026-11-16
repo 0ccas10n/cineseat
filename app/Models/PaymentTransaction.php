@@ -58,6 +58,40 @@ final class PaymentTransaction extends Model
         );
     }
 
+    /** Khóa toàn bộ attempt theo ID trước ghế/review, kể cả attempt terminal nhận tiền muộn. */
+    public function lockByBookingId(int $bookingId): array
+    {
+        return $this->lockByBookingIds([$bookingId]);
+    }
+
+    /** @param list<int> $bookingIds */
+    public function lockByBookingIds(array $bookingIds): array
+    {
+        if ($bookingIds === []) {
+            return [];
+        }
+        return $this->fetchAll(
+            'SELECT ' . self::COLUMNS . ' FROM payment_transactions WHERE booking_id IN ('
+            . implode(', ', array_fill(0, count($bookingIds), '?')) . ') ORDER BY id ASC FOR UPDATE',
+            $bookingIds
+        );
+    }
+
+    /** Local close không chứng minh provider chưa thu; giữ lịch đối soát ref cũ. @param list<int> $ids */
+    public function closeActive(array $ids, string $now): int
+    {
+        if ($ids === []) {
+            return 0;
+        }
+        return $this->execute(
+            "UPDATE payment_transactions SET status = 'expired', local_closed_at = COALESCE(local_closed_at, ?),
+             reconciliation_state = 'pending', next_reconcile_at = ?, reconcile_locked_until = NULL,
+             reconcile_locked_by = NULL, version = version + 1, updated_at = ? WHERE id IN ("
+            . implode(', ', array_fill(0, count($ids), '?')) . ") AND status IN ('creating', 'pending', 'unknown')",
+            [$now, $now, $now, ...$ids]
+        );
+    }
+
     /**
      * Đọc KHÔNG khóa để tra `booking_id`/`showtime_id` từ merchant_ref TRƯỚC khi mở
      * transaction (database-design.md dòng 128: "tra ID trước bằng đọc không khóa").
@@ -106,7 +140,7 @@ final class PaymentTransaction extends Model
         );
     }
 
-    /** `pending`/`unknown` → `succeeded` (applyVerified, confirm). */
+    /** IPN có thể đến khi create còn đang chờ response; không bỏ sót capture sớm. */
     public function markSucceeded(
         int $id,
         int $capturedAmountVnd,
@@ -124,20 +158,20 @@ final class PaymentTransaction extends Model
                  provider_paid_at = ?, local_closed_at = ?,
                  gateway_transaction_id = COALESCE(?, gateway_transaction_id),
                  version = version + 1, updated_at = ?
-             WHERE id = ? AND status IN ('pending', 'unknown')",
+             WHERE id = ? AND status IN ('creating', 'pending', 'unknown')",
             [$capturedAmountVnd, $now, $providerPaidAt, $now, $gatewayTransactionId, $now, $id]
         );
     }
 
     /**
-     * `pending`/`unknown` → `failed` khi gateway báo thất bại rõ ràng qua notification
+     * `creating`/`pending`/`unknown` → `failed` khi gateway báo thất bại rõ ràng qua notification
      * (applyVerified) — khác `markFailed()` chỉ chuyển từ `creating` (startAttempt, M2a).
      */
     public function markFailedByNotification(int $id, string $now): int
     {
         return $this->execute(
             "UPDATE payment_transactions SET status = 'failed', version = version + 1, updated_at = ?
-             WHERE id = ? AND status IN ('pending', 'unknown')",
+             WHERE id = ? AND status IN ('creating', 'pending', 'unknown')",
             [$now, $id]
         );
     }
@@ -165,5 +199,15 @@ final class PaymentTransaction extends Model
     public function findById(int $id): ?array
     {
         return $this->fetchOne('SELECT ' . self::COLUMNS . ' FROM payment_transactions WHERE id = ? LIMIT 1', [$id]);
+    }
+
+    /** Caller đã giữ khóa attempt; thay state sẽ vô hiệu lease cũ nếu có. */
+    public function setReconciliation(int $id, string $state, ?string $nextAt, string $now): int
+    {
+        return $this->execute(
+            'UPDATE payment_transactions SET reconciliation_state = ?, next_reconcile_at = ?,
+             reconcile_locked_until = NULL, reconcile_locked_by = NULL, version = version + 1, updated_at = ? WHERE id = ?',
+            [$state, $nextAt, $now, $id]
+        );
     }
 }

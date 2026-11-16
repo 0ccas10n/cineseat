@@ -85,4 +85,17 @@ final class PaymentGatewayRegistry
             default => throw UnsupportedProvider::of($provider),
         };
     }
+
+    /**
+     * Cùng guard allowlist; chữ ký luôn dùng config tin cậy, không dùng testOverrides.
+     * @param array<string,mixed> $query
+     * @return array{merchantRef:string,amountVnd:int}
+     */
+    public function verifyFakePaymentLink(array $query): array
+    {
+        if ($this->appEnv === 'production' || !$this->isEnabled('fake')) {
+            throw UnsupportedProvider::of('fake');
+        }
+        return (new FakeGateway((string) $this->fakeConfig['secret']))->verifyPaymentLink($query);
+    }
 }

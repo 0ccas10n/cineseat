@@ -4,10 +4,8 @@ declare(strict_types=1);
 
 /**
  * Worker CLI cho race test PaymentService::applyVerified / startAttempt chạy ĐỒNG THỜI —
- * KHÔNG phải code production. Khuôn tests/Support/payment_worker.php (M2a) — viết file MỚI,
- * KHÔNG sửa payment_worker.php/PaymentServiceStartAttemptTest.php (M2a đã đóng) — vì
- * applyVerified cần nhiều field hơn tiện truyền qua argv positional, nên tham số biến đổi đi
- * qua 1 file JSON ("job") do test ghi trước khi fork.
+ * KHÔNG phải code production. Dùng job JSON cho applyVerified/expiry và gateway barrier
+ * của phase create-result; giữ payment_worker.php (M2a) nguyên trạng.
  *
  * Mỗi process dùng một connection MySQL riêng, báo connection id rồi chờ barrier — khuôn
  * tests/Support/booking_worker.php (B01/B04) + payment_worker.php (P07).
@@ -24,6 +22,13 @@ declare(strict_types=1);
  */
 
 use App\Contracts\Payment\VerifiedNotification;
+use App\Contracts\Payment\CreateResult;
+use App\Contracts\Payment\PaymentRequest;
+use App\Contracts\Payment\PaymentQuery;
+use App\Contracts\Payment\QueryResult;
+use App\Contracts\Payment\NotificationOutcome;
+use App\Contracts\Payment\GatewayAckResponse;
+use App\Contracts\PaymentGateway;
 use App\Core\Database;
 use App\Services\BookingException;
 use App\Services\BookingService;
@@ -31,6 +36,7 @@ use App\Services\Crypto\TokenVault;
 use App\Services\Payment\PaymentException;
 use App\Services\Payment\PaymentGatewayRegistry;
 use App\Services\Payment\PaymentService;
+use App\Services\Payment\FakeGateway;
 
 require __DIR__ . '/../../vendor/autoload.php';
 
@@ -62,24 +68,83 @@ try {
     $tokenVault = TokenVault::fromKeySpec('k1:' . base64_encode(str_repeat('a', 32)));
     $service = new PaymentService($database, $registry, $tokenVault);
 
-    file_put_contents((string) $readyFile, json_encode([
-        'role' => $role,
-        'connection_id' => (int) $pdo->query('SELECT CONNECTION_ID()')->fetchColumn(),
-    ]));
+    $waitAtBarrier = static function () use ($pdo, $role, $readyFile, $barrierFile): void {
+        file_put_contents((string) $readyFile, json_encode([
+            'role' => $role,
+            'connection_id' => (int) $pdo->query('SELECT CONNECTION_ID()')->fetchColumn(),
+        ]));
 
-    $deadline = microtime(true) + 30.0;
-    while (true) {
-        clearstatcache(true, (string) $barrierFile);
-        if (@file_get_contents((string) $barrierFile) === 'go') {
-            break;
+        $deadline = microtime(true) + 30.0;
+        while (true) {
+            clearstatcache(true, (string) $barrierFile);
+            if (@file_get_contents((string) $barrierFile) === 'go') {
+                break;
+            }
+            if (microtime(true) > $deadline) {
+                throw new RuntimeException('barrier timeout');
+            }
+            usleep(500);
         }
-        if (microtime(true) > $deadline) {
-            throw new RuntimeException('barrier timeout');
-        }
-        usleep(500);
+    };
+    if ($job['action'] === 'start_attempt_delayed_create') {
+        // Barrier đặt ở gateway: tx tạo attempt đã commit trước khi coordinator giữ mutex.
+        $gateway = new class ($waitAtBarrier, new FakeGateway((string) $job['fakeSecret'])) implements PaymentGateway {
+            public function __construct(private readonly Closure $barrier, private readonly FakeGateway $fake)
+            {
+            }
+
+            public function provider(): string
+            {
+                return $this->fake->provider();
+            }
+
+            public function merchantAccountCode(): string
+            {
+                return $this->fake->merchantAccountCode();
+            }
+
+            public function protocolVersion(): string
+            {
+                return $this->fake->protocolVersion();
+            }
+
+            public function createPayment(PaymentRequest $request): CreateResult
+            {
+                ($this->barrier)();
+                return $this->fake->createPayment($request);
+            }
+
+            public function verifyNotification(array $query, array $body, string $rawBody): VerifiedNotification
+            {
+                return $this->fake->verifyNotification($query, $body, $rawBody);
+            }
+
+            public function query(PaymentQuery $query): QueryResult
+            {
+                return $this->fake->query($query);
+            }
+
+            public function acknowledge(NotificationOutcome $outcome): GatewayAckResponse
+            {
+                return $this->fake->acknowledge($outcome);
+            }
+        };
+        $registry = PaymentGatewayRegistry::fromConfig(
+            ['enabled_providers' => ['fake'], 'fake' => ['secret' => (string) $job['fakeSecret']]],
+            'test',
+            ['fake' => $gateway]
+        );
+        $service = new PaymentService($database, $registry, $tokenVault);
+    } else {
+        $waitAtBarrier();
     }
 
     try {
+        if ($job['action'] === 'expire_bookings') {
+            $expired = (new BookingService($database))->expireDueBookings((int) $job['showtimeId']);
+            $write(['outcome' => 'expired', 'expiredBookings' => $expired]);
+            exit(0);
+        }
         if ($job['action'] === 'cancel_pending') {
             $view = (new BookingService($database))->cancelPending(
                 $job['userId'] === null ? null : (int) $job['userId'],
@@ -89,14 +154,14 @@ try {
             $write(['outcome' => $view['status']]);
             exit(0);
         }
-        if ($job['action'] === 'start_attempt') {
+        if (in_array($job['action'], ['start_attempt', 'start_attempt_delayed_create'], true)) {
             $view = $service->startAttempt(
                 (string) $job['bookingCode'],
                 (string) $job['provider'],
                 $job['userId'] === null ? null : (int) $job['userId'],
                 (int) $job['sessionId']
             );
-            $write(['outcome' => $view['outcome'], 'paymentCode' => $view['paymentCode']]);
+            $write(['outcome' => $view['outcome'], 'paymentCode' => $view['paymentCode'], 'redirectUrl' => $view['redirectUrl']]);
             exit(0);
         }
 
@@ -118,7 +183,12 @@ try {
             (string) $job['rawBody'],
             (string) $job['source']
         );
-        $write(['outcome' => $outcome->outcome, 'paymentTransactionId' => $outcome->paymentTransactionId]);
+        $write([
+            'outcome' => $outcome->outcome,
+            'paymentTransactionId' => $outcome->paymentTransactionId,
+            'reviewId' => $outcome->reviewId,
+            'refundId' => $outcome->refundId,
+        ]);
         exit(0);
     } catch (PaymentException $e) {
         $write(['outcome' => 'exception', 'reason' => $e->reason()]);

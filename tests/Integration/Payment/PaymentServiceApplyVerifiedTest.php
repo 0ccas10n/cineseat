@@ -213,16 +213,29 @@ final class PaymentServiceApplyVerifiedTest extends TestCase
      * F1: kiểm đúng phần tử, không chỉ số lượng allocation.
      * @dataProvider allocationMismatchCases
      */
-    public function testConfirmRejectsPartialSeatAllocationAndRollsBackCapture(bool $sameCount): void
+    public function testAllocationMismatchPreservesCaptureAndCreatesIntegrityReview(string $kind, bool $terminal): void
     {
         $fx = $this->pendingAttempt(seatCount: 2, guest: true);
+        if ($terminal) {
+            $failed = $this->notificationFor($fx['attempt'], 150000, VerifiedNotification::FAILED);
+            $this->service()->applyVerified('fake', $failed, $this->rawBodyFor($failed), 'ipn');
+        }
         $booking = $this->bookingByCode($fx['bookingCode']);
         $items = $this->itemsOf((int) $booking['id']);
         $this->pdo->prepare(
             "UPDATE showtime_seats SET status = 'available', booking_id = NULL, hold_id = NULL, expires_at = NULL
              WHERE showtime_id = ? AND seat_id = ?"
         )->execute([$this->showtimeId, $items[1]['seat_id']]);
-        if ($sameCount) {
+        if ($kind === 'empty') {
+            $this->pdo->prepare("UPDATE showtime_seats SET status = 'available', booking_id = NULL, hold_id = NULL, expires_at = NULL WHERE booking_id = ?")
+                ->execute([$booking['id']]);
+        }
+        $other = $this->makeCustomer();
+        $otherHold = $this->holdFor($other['sessionId'], $this->showtimeId, [(int) $items[1]['seat_id']]);
+        $otherView = $this->bookingService->createFromHold($other['sessionId'], $other['userId'], $otherHold);
+        $otherBooking = $this->bookingByCode($otherView['code']);
+        $otherSeats = $this->seatStatusesOf((int) $otherBooking['id']);
+        if ($kind === 'same_count') {
             $this->pdo->prepare(
                 "UPDATE showtime_seats SET status = 'pending_payment', booking_id = ?, hold_id = ?, expires_at = ?
                  WHERE showtime_id = ? AND status = 'available' AND seat_id <> ? ORDER BY seat_id LIMIT 1"
@@ -230,22 +243,51 @@ final class PaymentServiceApplyVerifiedTest extends TestCase
         }
         $notification = $this->notificationFor($fx['attempt'], (int) $fx['attempt']['amount_vnd'], VerifiedNotification::CAPTURED);
 
-        $this->assertThrowsReason(
-            fn () => $this->service()->applyVerified('fake', $notification, $this->rawBodyFor($notification), 'ipn'),
-            PaymentException::INCONSISTENT_STATE
-        );
-
-        $this->assertSame('pending_payment', $this->bookingByCode($fx['bookingCode'])['status']);
-        $this->assertSame('pending', $this->paymentByCode($fx['paymentCode'])['status']);
+        $outcome = null;
+        $caught = null;
+        try {
+            $outcome = $this->service()->applyVerified('fake', $notification, $this->rawBodyFor($notification), 'ipn');
+        } catch (PaymentException $e) {
+            $caught = $e;
+        }
+        $payment = $this->paymentByCode($fx['paymentCode']);
+        $this->assertSame(150000, $payment['captured_amount_vnd'], 'Lệch tập ghế không được làm mất capture đã verified.');
+        $this->assertNull($caught, $caught?->getMessage() ?? '');
+        $this->assertSame(ApplyOutcome::UNKNOWN_OUTCOME, $outcome->outcome);
+        $this->assertSame('cancelled', $this->bookingByCode($fx['bookingCode'])['status']);
+        $this->assertSame('succeeded', $payment['status']);
+        $this->assertSame(150000, (int) $payment['captured_amount_vnd']);
+        $this->assertSame('manual_review', $payment['reconciliation_state']);
+        $this->assertSame([], $this->seatStatusesOf((int) $booking['id']));
+        $this->assertSame($otherBooking, $this->bookingByCode($otherView['code']));
+        $this->assertSame($otherSeats, $this->seatStatusesOf((int) $otherBooking['id']));
         $this->assertCount(0, $this->ticketsOf((int) $booking['id']));
         $this->assertCount(0, $this->outboxOf((int) $booking['id']));
         $this->assertSame(0, $this->countAccessTokens((int) $booking['id']));
-        $this->assertNull($this->notificationByEventKey($notification->eventKey));
+        $this->assertSame('unknown_outcome', $this->notificationByEventKey($notification->eventKey)['result_code']);
+        $review = $this->pdo->prepare('SELECT * FROM payment_reviews WHERE transaction_id = ?');
+        $review->execute([$payment['id']]);
+        $rows = $review->fetchAll();
+        $this->assertCount(1, $rows);
+        $this->assertSame('unknown_outcome', $rows[0]['reason']);
+        $this->assertSame('allocation_integrity', $rows[0]['notes']);
+        $this->assertSame('open', $rows[0]['status']);
+        $this->assertSame((int) $rows[0]['id'], $outcome->reviewId);
+        $refund = $this->pdo->prepare('SELECT COUNT(*) FROM refunds WHERE transaction_id = ?');
+        $refund->execute([$payment['id']]);
+        $this->assertSame(0, (int) $refund->fetchColumn());
+        $this->assertNull($outcome->refundId);
     }
 
     public static function allocationMismatchCases(): array
     {
-        return ['missing_seat' => [false], 'same_count_wrong_seat' => [true]];
+        $cases = [];
+        foreach (['missing', 'same_count', 'empty'] as $kind) {
+            foreach ([false, true] as $terminal) {
+                $cases[$kind . ($terminal ? '_terminal' : '_pending')] = [$kind, $terminal];
+            }
+        }
+        return $cases;
     }
 
     /** P11/P15: đơn đã hủy vẫn phải ghi nhận capture và yêu cầu bù trừ. */
@@ -282,23 +324,6 @@ final class PaymentServiceApplyVerifiedTest extends TestCase
         $this->assertSame($attempt['merchant_account_code'], $refunds[0]['merchant_account_code']);
         $this->assertSame('requested', $refunds[0]['status']);
         $this->assertNull($refunds[0]['requested_by']);
-    }
-
-    public function testTerminalCaptureWithPartialAllocationRollsBack(): void
-    {
-        $fx = $this->pendingAttempt(seatCount: 2, guest: false);
-        $failed = $this->notificationFor($fx['attempt'], (int) $fx['attempt']['amount_vnd'], VerifiedNotification::FAILED);
-        $this->service()->applyVerified('fake', $failed, $this->rawBodyFor($failed), 'ipn');
-        $booking = $this->bookingByCode($fx['bookingCode']);
-        $items = $this->itemsOf((int) $booking['id']);
-        $this->pdo->prepare("UPDATE showtime_seats SET status = 'available', booking_id = NULL, hold_id = NULL, expires_at = NULL WHERE showtime_id = ? AND seat_id = ?")
-            ->execute([$this->showtimeId, $items[1]['seat_id']]);
-        $capture = $this->notificationFor($fx['attempt'], (int) $fx['attempt']['amount_vnd'], VerifiedNotification::CAPTURED);
-        $this->assertThrowsReason(fn () => $this->service()->applyVerified('fake', $capture, $this->rawBodyFor($capture), 'ipn'), PaymentException::INCONSISTENT_STATE);
-        $this->assertSame('failed', $this->paymentByCode($fx['paymentCode'])['status']);
-        $this->assertNull($this->paymentByCode($fx['paymentCode'])['captured_amount_vnd']);
-        $this->assertSame('pending_payment', $this->bookingByCode($fx['bookingCode'])['status']);
-        $this->assertCount(0, $this->ticketsOf((int) $booking['id']));
     }
 
     public function testLateCorrectCaptureOnFailedAttemptAutoConfirmsWhenNoCompetingAttempt(): void
@@ -789,26 +814,87 @@ final class PaymentServiceApplyVerifiedTest extends TestCase
     // Review Focus 2b — 2 connection thật
     // ==============================================================
 
-    public function testConcurrentIdenticalNotificationsConfirmOnce(): void
+    /** @dataProvider callbackWorkerCounts */
+    public function testTenConcurrentCapturedNotificationsIssueOneTicketSetAndOutbox(int $workers): void
     {
         $fx = $this->pendingAttempt(seatCount: 1, guest: true);
         $notification = $this->notificationFor($fx['attempt'], (int) $fx['attempt']['amount_vnd'], VerifiedNotification::CAPTURED);
         $job = $this->applyVerifiedJob($notification, 'ipn');
 
-        $outcomes = $this->runJobRace($this->showtimeId, [
-            ['role' => 'w1', 'job' => $job],
-            ['role' => 'w2', 'job' => $job],
-        ]);
+        $specs = [];
+        for ($i = 1; $i <= $workers; $i++) {
+            $specs[] = ['role' => 'w' . $i, 'job' => $job];
+        }
+        $outcomes = $this->runJobRace($this->showtimeId, $specs);
 
         $confirmed = array_values(array_filter($outcomes, static fn (array $o): bool => $o['outcome'] === ApplyOutcome::CONFIRMED));
         $replayed = array_values(array_filter($outcomes, static fn (array $o): bool => $o['outcome'] === ApplyOutcome::REPLAYED));
         $this->assertCount(1, $confirmed, 'Đúng một worker confirm: ' . json_encode($outcomes));
-        $this->assertCount(1, $replayed, 'Worker còn lại phải replayed: ' . json_encode($outcomes));
+        $this->assertCount($workers - 1, $replayed, 'Worker còn lại phải replayed: ' . json_encode($outcomes));
 
         $booking = $this->bookingByCode($fx['bookingCode']);
         $this->assertCount(1, $this->ticketsOf((int) $booking['id']));
         $this->assertCount(1, $this->outboxOf((int) $booking['id']));
         $this->assertSame(1, $this->countNotificationsByEventKey($notification->eventKey));
+    }
+
+    public static function callbackWorkerCounts(): array
+    {
+        return ['two' => [2], 'ten' => [10]];
+    }
+
+    /** Response gateway chỉ được áp sau mutex; barrier nằm sau commit tạo attempt. */
+    public function testCreateResultWaitsForShowtimeWithoutHoldingPaymentLocks(): void
+    {
+        $fx = $this->bookingWithSeats(1, guest: false);
+        $outcomes = $this->runJobRace($this->showtimeId, [['role' => 'create', 'job' => [
+            'action' => 'start_attempt_delayed_create', 'provider' => 'fake',
+            'bookingCode' => $fx['bookingCode'], 'userId' => $this->customer['userId'],
+            'sessionId' => $this->customer['sessionId'], 'fakeSecret' => self::FAKE_SECRET,
+        ]]], createResultPhase: true);
+        $this->assertSame('pending', $outcomes['create']['outcome']);
+        $this->assertNotNull($outcomes['create']['redirectUrl']);
+        $this->assertSame('pending', $this->paymentByCode($outcomes['create']['paymentCode'])['status']);
+    }
+
+    /** Self-check worker action thật trước khi dùng nó làm bằng chứng race. */
+    public function testExpiryWorkerActionUsesRealBookingService(): void
+    {
+        $fx = $this->pendingAttempt(seatCount: 1, guest: false);
+        $this->forceBookingExpired($fx['bookingCode']);
+        $outcomes = $this->runJobRace($this->showtimeId, [['role' => 'expiry', 'job' => [
+            'action' => 'expire_bookings', 'showtimeId' => $this->showtimeId, 'fakeSecret' => self::FAKE_SECRET,
+        ]]]);
+        $this->assertSame('expired', $outcomes['expiry']['outcome']);
+        $this->assertSame(1, $outcomes['expiry']['expiredBookings']);
+        $this->assertSame('expired', $this->bookingByCode($fx['bookingCode'])['status']);
+    }
+
+    public function testExpiryAndCapturedIpnRaceReadsClockAfterMutex(): void
+    {
+        $fx = $this->pendingAttempt(seatCount: 1, guest: false);
+        $deadline = $this->at($this->dbNow()->modify('+5 seconds'));
+        $this->pdo->prepare('UPDATE bookings SET expires_at = ? WHERE public_code = ?')->execute([$deadline, $fx['bookingCode']]);
+        $this->pdo->prepare('UPDATE showtime_seats SET expires_at = ? WHERE booking_id = ?')
+            ->execute([$deadline, $fx['attempt']['booking_id']]);
+        $capture = $this->notificationFor($fx['attempt'], 75000, VerifiedNotification::CAPTURED);
+        $outcomes = $this->runJobRace($this->showtimeId, [
+            ['role' => 'expiry', 'job' => ['action' => 'expire_bookings', 'showtimeId' => $this->showtimeId, 'fakeSecret' => self::FAKE_SECRET]],
+            ['role' => 'apply', 'job' => $this->applyVerifiedJob($capture, 'ipn')],
+        ], $deadline);
+        $this->assertSame('late_capture', $outcomes['apply']['outcome']);
+        $this->assertSame('expired', $outcomes['expiry']['outcome']);
+        $this->assertContains($outcomes['expiry']['expiredBookings'], [0, 1]);
+        $booking = $this->bookingByCode($fx['bookingCode']);
+        $this->assertSame('expired', $booking['status']);
+        $this->assertNull($booking['confirmed_payment_id']);
+        $this->assertSame([], $this->seatStatusesOf((int) $booking['id']));
+        $this->assertCount(0, $this->ticketsOf((int) $booking['id']));
+        $this->assertFinancialRows(
+            new ApplyOutcome($outcomes['apply']['outcome'], $fx['bookingCode'], $outcomes['apply']['paymentTransactionId'],
+                $outcomes['apply']['reviewId'], $outcomes['apply']['refundId']),
+            $fx['attempt'], 75000, 'late_capture'
+        );
     }
 
     /**
@@ -906,6 +992,121 @@ final class PaymentServiceApplyVerifiedTest extends TestCase
             $this->assertCount(1, $this->ticketsOf((int) $booking['id']));
         }
         $this->assertSame('succeeded', $this->paymentByCode($fx['paymentCode'])['status']);
+    }
+
+    public function testAmountMismatchClosesOtherActiveAttemptAndSchedulesReconciliation(): void
+    {
+        $fx = $this->competingAttemptFixture();
+        $capture = $this->notificationFor($fx['attempt'], 75001, VerifiedNotification::CAPTURED);
+        $outcome = $this->service()->applyVerified('fake', $capture, $this->rawBodyFor($capture), 'ipn');
+        $this->assertSame('amount_mismatch', $outcome->outcome);
+        $this->assertLocallyClosed($this->paymentByCode($fx['competing']['public_code']));
+        $this->assertSame(75001, $this->paymentByCode($fx['paymentCode'])['captured_amount_vnd']);
+        $this->assertFinancialRows($outcome, $fx['attempt'], 75001, 'amount_mismatch');
+    }
+
+    public function testTerminalWinnerClosesCompetingAttemptWithoutBlockingConfirmation(): void
+    {
+        $fx = $this->competingAttemptFixture();
+        $capture = $this->notificationFor($fx['attempt'], 75000, VerifiedNotification::CAPTURED);
+        $outcome = $this->service()->applyVerified('fake', $capture, $this->rawBodyFor($capture), 'ipn');
+        $this->assertSame('confirmed', $outcome->outcome);
+        $this->assertLocallyClosed($this->paymentByCode($fx['competing']['public_code']));
+        $this->assertSame((int) $fx['attempt']['id'], (int) $this->bookingByCode($fx['bookingCode'])['confirmed_payment_id']);
+    }
+
+    public function testClosedLoserCaptureStillCreatesOneCompensation(): void
+    {
+        $fx = $this->competingAttemptFixture();
+        $first = $this->notificationFor($fx['attempt'], 75000, VerifiedNotification::CAPTURED);
+        $this->service()->applyVerified('fake', $first, $this->rawBodyFor($first), 'ipn');
+        $this->assertLocallyClosed($this->paymentByCode($fx['competing']['public_code']));
+        $booking = $this->bookingByCode($fx['bookingCode']);
+        $tickets = $this->ticketsOf((int) $booking['id']);
+        $second = $this->notificationFor($fx['competing'], 75000, VerifiedNotification::CAPTURED);
+        $outcome = $this->service()->applyVerified('fake', $second, $this->rawBodyFor($second), 'ipn');
+        $this->assertSame('duplicate_capture', $outcome->outcome);
+        $this->assertFinancialRows($outcome, $fx['competing'], 75000, 'duplicate_capture');
+        $this->assertSame($booking, $this->bookingByCode($fx['bookingCode']));
+        $this->assertSame($tickets, $this->ticketsOf((int) $booking['id']));
+        $this->service()->applyVerified('fake', $second, $this->rawBodyFor($second), 'ipn');
+        $this->assertOneReviewAndRefund((int) $fx['competing']['id']);
+    }
+
+    public function testIntegrityMismatchClosesCompetingActiveAttempt(): void
+    {
+        $fx = $this->competingAttemptFixture();
+        $this->pdo->prepare("UPDATE showtime_seats SET status = 'available', booking_id = NULL, hold_id = NULL, expires_at = NULL WHERE booking_id = ?")
+            ->execute([$fx['attempt']['booking_id']]);
+        $capture = $this->notificationFor($fx['attempt'], 75000, VerifiedNotification::CAPTURED);
+        $outcome = $this->service()->applyVerified('fake', $capture, $this->rawBodyFor($capture), 'ipn');
+        $this->assertSame('unknown_outcome', $outcome->outcome);
+        $this->assertLocallyClosed($this->paymentByCode($fx['competing']['public_code']));
+        $this->assertNull($outcome->refundId);
+    }
+
+    public function testCancelClosesAttemptsBeforeReleasingSeats(): void
+    {
+        $fx = $this->pendingAttempt(seatCount: 1, guest: false);
+        $this->bookingService->cancelPending($this->customer['userId'], $this->customer['sessionId'], $fx['bookingCode']);
+        $this->assertLocallyClosed($this->paymentByCode($fx['paymentCode']));
+        $this->assertSame([], $this->seatStatusesOf((int) $fx['attempt']['booking_id']));
+    }
+
+    /** @dataProvider expiryAttemptStates */
+    public function testExpirySchedulesCreatingPendingUnknownButKeepsSucceeded(string $status): void
+    {
+        $fx = $this->pendingAttempt(seatCount: 1, guest: false);
+        if ($status === 'succeeded') {
+            $capture = $this->notificationFor($fx['attempt'], 75000, VerifiedNotification::CAPTURED);
+            $this->service()->applyVerified('fake', $capture, $this->rawBodyFor($capture), 'ipn');
+        } else {
+            $this->pdo->prepare('UPDATE payment_transactions SET status = ? WHERE id = ?')->execute([$status, $fx['attempt']['id']]);
+        }
+        $before = $this->paymentByCode($fx['paymentCode']);
+        $this->forceBookingExpired($fx['bookingCode']);
+        $expired = $this->bookingService->expireDueBookings($this->showtimeId);
+        if ($status === 'succeeded') {
+            $this->assertSame(0, $expired);
+            $this->assertSame($before, $this->paymentByCode($fx['paymentCode']));
+        } else {
+            $this->assertSame(1, $expired);
+            $this->assertLocallyClosed($this->paymentByCode($fx['paymentCode']));
+            $this->assertSame([], $this->seatStatusesOf((int) $fx['attempt']['booking_id']));
+        }
+    }
+
+    public static function expiryAttemptStates(): array
+    {
+        return ['creating' => ['creating'], 'pending' => ['pending'], 'unknown' => ['unknown'], 'succeeded' => ['succeeded']];
+    }
+
+    public function testStaleExpiryDoesNotCloseFutureBookingAttempt(): void
+    {
+        $fx = $this->pendingAttempt(seatCount: 1, guest: false);
+        $before = $this->paymentByCode($fx['paymentCode']);
+        $this->assertSame(0, $this->bookingService->expireDueBookings($this->showtimeId));
+        $this->assertSame($before, $this->paymentByCode($fx['paymentCode']));
+    }
+
+    /** Attempt đầu terminal để UQ cho phép tạo attempt cạnh tranh đúng nghiệp vụ. */
+    private function competingAttemptFixture(): array
+    {
+        $fx = $this->pendingAttempt(seatCount: 1, guest: false);
+        $failed = $this->notificationFor($fx['attempt'], 75000, VerifiedNotification::FAILED);
+        $this->service()->applyVerified('fake', $failed, $this->rawBodyFor($failed), 'ipn');
+        $view = $this->service()->startAttempt($fx['bookingCode'], 'fake', $this->customer['userId'], $this->customer['sessionId']);
+        return $fx + ['competing' => $this->paymentByCode($view['paymentCode'])];
+    }
+
+    private function assertLocallyClosed(array $payment): void
+    {
+        $this->assertSame('expired', $payment['status']);
+        $this->assertNull($payment['captured_amount_vnd']);
+        $this->assertNotNull($payment['local_closed_at']);
+        $this->assertSame($payment['local_closed_at'], $payment['next_reconcile_at']);
+        $this->assertSame('pending', $payment['reconciliation_state']);
+        $this->assertNull($payment['active_booking_id']);
     }
 
     private function assertOneReviewAndRefund(int $attemptId): void
@@ -1135,7 +1336,7 @@ final class PaymentServiceApplyVerifiedTest extends TestCase
      * @param list<array{role:string,job:array<string,mixed>}> $specs
      * @return array<string,array<string,mixed>> kết quả theo role
      */
-    private function runJobRace(int $showtimeId, array $specs): array
+    private function runJobRace(int $showtimeId, array $specs, ?string $releaseNotBefore = null, bool $createResultPhase = false): array
     {
         $script = dirname(__DIR__, 2) . '/Support/payment_apply_worker.php';
         $dsn = sprintf('mysql:host=%s;port=%s;dbname=cinema_booking_test;charset=utf8mb4', getenv('CINEMA_DB_HOST'), getenv('CINEMA_DB_PORT'));
@@ -1145,10 +1346,13 @@ final class PaymentServiceApplyVerifiedTest extends TestCase
         $procs = [];
         $primary = null;
         $outcomes = [];
+        $connectionIds = [];
 
         try {
-            $this->pdo->beginTransaction();
-            $this->pdo->prepare('SELECT id FROM showtimes WHERE id = ? FOR UPDATE')->execute([$showtimeId]);
+            if (!$createResultPhase) {
+                $this->pdo->beginTransaction();
+                $this->pdo->prepare('SELECT id FROM showtimes WHERE id = ? FOR UPDATE')->execute([$showtimeId]);
+            }
             $coordinator = (int) $this->pdo->query('SELECT CONNECTION_ID()')->fetchColumn();
 
             foreach ($specs as $spec) {
@@ -1173,6 +1377,14 @@ final class PaymentServiceApplyVerifiedTest extends TestCase
             }
 
             $connectionIds = $this->waitForReady($procs);
+            if ($createResultPhase) {
+                $this->pdo->beginTransaction();
+                $this->pdo->prepare('SELECT id FROM showtimes WHERE id = ? FOR UPDATE')->execute([$showtimeId]);
+                $check = $this->pdo->prepare("SELECT COUNT(*) FROM payment_transactions p JOIN bookings b ON b.id = p.booking_id
+                    WHERE b.showtime_id = ? AND p.status = 'creating' AND p.payment_url_ciphertext IS NULL");
+                $check->execute([$showtimeId]);
+                $this->assertSame(1, (int) $check->fetchColumn(), 'Self-check: worker đã commit creating và đang chờ response gateway.');
+            }
             file_put_contents($barrier, 'go');
             $this->assertTrue(
                 $this->waitForShowtimeWaits($connectionIds, $coordinator, $showtimeId),
@@ -1184,11 +1396,17 @@ final class PaymentServiceApplyVerifiedTest extends TestCase
                 "SELECT COUNT(*) FROM performance_schema.data_locks l
                  JOIN performance_schema.threads t ON t.THREAD_ID = l.THREAD_ID
                  WHERE l.OBJECT_SCHEMA = DATABASE()
-                   AND l.OBJECT_NAME IN ('payment_transactions', 'payment_notifications')
+                   AND l.OBJECT_NAME IN ('payment_transactions', 'payment_notifications', 'payment_reviews', 'refunds')
                    AND l.LOCK_STATUS = 'GRANTED' AND t.PROCESSLIST_ID IN ({$in})"
             );
             $locks->execute($connectionIds);
             $this->assertSame(0, (int) $locks->fetchColumn(), 'F2: worker giữ khóa payment trước mutex showtime.');
+            if ($releaseNotBefore !== null) {
+                $this->assertLessThan($releaseNotBefore, $this->at($this->dbNow()), 'Cả hai worker phải thực sự chờ trước deadline.');
+                while ($this->at($this->dbNow()) < $releaseNotBefore) {
+                    usleep(10000);
+                }
+            }
             if ($this->pdo->commit() !== true) {
                 throw new RuntimeException('Coordinator commit() trả về false.');
             }
@@ -1199,6 +1417,27 @@ final class PaymentServiceApplyVerifiedTest extends TestCase
         }
 
         $exited = $this->stopWorkers($procs);
+        // Process đã thoát: nhả mutex trước khi chờ server nhận disconnect của query bị chặn.
+        // Chưa DELETE fixture ở đây; chỉ rollback transaction coordinator do harness sở hữu.
+        if ($exited && $this->pdo->inTransaction()) {
+            $this->pdo->rollBack();
+        }
+        if ($exited && $connectionIds !== []) {
+            $check = $this->pdo->prepare('SELECT COUNT(*) FROM information_schema.PROCESSLIST WHERE ID IN ('
+                . implode(', ', array_fill(0, count($connectionIds), '?')) . ')');
+            $until = microtime(true) + 5.0;
+            do {
+                $check->execute($connectionIds);
+                if ((int) $check->fetchColumn() === 0) {
+                    break;
+                }
+                usleep(10000);
+            } while (microtime(true) < $until);
+            $check->execute($connectionIds);
+            if ((int) $check->fetchColumn() !== 0) {
+                $exited = false;
+            }
+        }
         if (!$exited) {
             $this->cleanupBlocked = "worker chưa xác nhận thoát; giữ thư mục {$tmpDir}";
         } else {

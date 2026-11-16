@@ -7,6 +7,7 @@ namespace App\Services\Payment;
 use App\Contracts\Payment\CreateResult;
 use App\Contracts\Payment\PaymentRequest;
 use App\Contracts\Payment\VerifiedNotification;
+use App\Contracts\Payment\InvalidSignature;
 use App\Contracts\PaymentGateway;
 use App\Core\Database;
 use App\Models\Booking;
@@ -95,6 +96,26 @@ final class PaymentService
         $gateway = $this->registry->forProvider($provider);
         $result = $this->callGatewayOutsideTransaction($gateway, $bookingId, $merchantRef, $amountVnd);
 
+        if ($result?->outcome === CreateResult::ACCEPTED && $provider === 'fake') {
+            try {
+                $parts = parse_url($result->redirectUrl);
+                if (
+                    !is_array($parts) || array_diff(array_keys($parts), ['path', 'query']) !== []
+                    || ($parts['path'] ?? '') !== '/payments/fake/pay'
+                    || count(explode('&', $parts['query'] ?? '')) !== 3
+                ) {
+                    throw new InvalidSignature('URL thanh toán fake không hợp lệ.');
+                }
+                parse_str($parts['query'], $query);
+                $link = $this->registry->verifyFakePaymentLink($query);
+                if ($link['merchantRef'] !== $merchantRef || $link['amountVnd'] !== $amountVnd) {
+                    throw new InvalidSignature('Link fake không thuộc attempt vừa tạo.');
+                }
+            } catch (InvalidSignature) {
+                // Không tin response create: giữ ref cũ để đối soát, không redirect khách.
+                $result = null;
+            }
+        }
         return $this->applyCreateResult($attemptId, $result);
     }
 
@@ -172,7 +193,12 @@ final class PaymentService
             $showtime = $this->showtimes->lockById($showtimeId);
             $now = (string) $this->database->pdo()->query('SELECT UTC_TIMESTAMP(6)')->fetchColumn();
             $booking = $this->bookings->lockById($bookingId);
-            $attempt = $this->payments->lockById($attemptId);
+            $attempt = null;
+            foreach ($this->payments->lockByBookingId($bookingId) as $lockedAttempt) {
+                if ((int) $lockedAttempt['id'] === $attemptId) {
+                    $attempt = $lockedAttempt;
+                }
+            }
             if ($showtime === null || $booking === null || $attempt === null || (int) $attempt['booking_id'] !== $bookingId) {
                 throw PaymentException::of(PaymentException::INCONSISTENT_STATE, 'Showtime/booking/attempt biến mất giữa lúc khóa.');
             }
@@ -225,7 +251,7 @@ final class PaymentService
         string $now
     ): ApplyOutcome {
         $attemptId = (int) $attempt['id'];
-        $attemptOpen = in_array($attempt['status'], ['pending', 'unknown'], true);
+        $attemptOpen = in_array($attempt['status'], ['creating', 'pending', 'unknown'], true);
         if ($notification->outcome === VerifiedNotification::FAILED && $attemptOpen) {
             if ($this->payments->markFailedByNotification($attemptId, $now) !== 1) {
                 throw PaymentException::of(PaymentException::INCONSISTENT_STATE, 'Không ghi được failed.');
@@ -261,6 +287,16 @@ final class PaymentService
             : $this->payments->markSucceededFromTerminal($attemptId, $notification->amountVnd, $notification->gatewayTransactionId, $notification->providerPaidAt, $now);
         if ($changed !== 1) {
             throw PaymentException::of(PaymentException::INCONSISTENT_STATE, 'Không ghi nhận được capture.');
+        }
+        // Tiền đã ghi cho incoming; local close cửa sổ còn lại trước khi đụng allocation.
+        $activeIds = [];
+        foreach ($this->payments->lockByBookingId((int) $booking['id']) as $other) {
+            if (in_array($other['status'], ['creating', 'pending', 'unknown'], true)) {
+                $activeIds[] = (int) $other['id'];
+            }
+        }
+        if ($this->payments->closeActive($activeIds, $now) !== count($activeIds)) {
+            throw PaymentException::of(PaymentException::INCONSISTENT_STATE, 'Không đóng đủ attempt còn active.');
         }
 
         // Bước 2: chỉ nhánh confirm kiểm tập ghế; ghế đơn đã đóng có thể được phân bổ lại.
@@ -324,11 +360,11 @@ final class PaymentService
         return new ApplyOutcome($reason, (string) $booking['public_code'], (int) $attempt['id'], $reviewId, $refundId);
     }
 
-    private function recordReview(int $attemptId, string $reason, string $now): int
+    private function recordReview(int $attemptId, string $reason, string $now, ?string $notes = null): int
     {
         $reviews = new PaymentReview($this->database);
         try {
-            return $reviews->insert(['transactionId' => $attemptId, 'reason' => $reason, 'notes' => $reason, 'now' => $now]);
+            return $reviews->insert(['transactionId' => $attemptId, 'reason' => $reason, 'notes' => $notes ?? $reason, 'now' => $now]);
         } catch (PDOException $e) {
             if (($e->errorInfo[1] ?? null) !== 1062 || !str_contains($e->getMessage(), 'uq_payment_reviews_tx_reason')) {
                 throw $e;
@@ -354,13 +390,16 @@ final class PaymentService
         $showtimeId = (int) $showtime['id'];
 
         $seatIds = $this->seats->lockByBooking($showtimeId, $bookingId);
-        if ($seatIds === []) {
-            throw PaymentException::of(PaymentException::INCONSISTENT_STATE, "Booking {$bookingId} pending_payment không có ghế pending_payment.");
-        }
-        // F1: chỉ nhánh cấp vé kiểm toàn bộ allocation; lệch thì rollback cả capture vừa ghi.
+        // U1: kiểm dưới khóa trước mutation confirm; giữ tiền thật khi allocation lệch.
         $itemSeatIds = array_column((new BookingItem($this->database))->findSeatIdsByBooking($bookingId), 'seatId');
-        if ($itemSeatIds !== $seatIds) {
-            throw PaymentException::of(PaymentException::INCONSISTENT_STATE, 'Tập ghế của booking_items không khớp allocation.');
+        if ($seatIds === [] || $itemSeatIds !== $seatIds) {
+            $this->closePendingBookingAndReleaseSeats($booking, 'cancelled', $now);
+            $reviewId = $this->recordReview($attemptId, ApplyOutcome::UNKNOWN_OUTCOME, $now, 'allocation_integrity');
+            if ($this->payments->setReconciliation($attemptId, 'manual_review', null, $now) !== 1) {
+                throw PaymentException::of(PaymentException::INCONSISTENT_STATE, 'Không ghi được trạng thái đối soát integrity.');
+            }
+            $this->notifications->markProcessed($notificationId, ApplyOutcome::UNKNOWN_OUTCOME, $now);
+            return new ApplyOutcome(ApplyOutcome::UNKNOWN_OUTCOME, (string) $booking['public_code'], $attemptId, $reviewId);
         }
         if ($this->bookings->confirmPending($bookingId, $attemptId, $now) !== 1) {
             throw PaymentException::of(PaymentException::INCONSISTENT_STATE, "Không chuyển được booking {$bookingId} sang confirmed.");
@@ -543,11 +582,10 @@ final class PaymentService
         if ($booking['status'] !== 'pending_payment') {
             throw PaymentException::of(PaymentException::BOOKING_NOT_PENDING, 'Booking không ở trạng thái pending_payment.');
         }
-        $remaining = $this->utc((string) $booking['expires_at'])->getTimestamp() - $this->utc($now)->getTimestamp();
-        if ($remaining < self::MIN_SECONDS_REMAINING) {
+        if ($this->utc((string) $booking['expires_at']) < $this->utc($now)->modify('+' . self::MIN_SECONDS_REMAINING . ' seconds')) {
             throw PaymentException::of(
                 PaymentException::PAYMENT_WINDOW_TOO_SHORT,
-                "Còn {$remaining} giây tới hạn, dưới ngưỡng " . self::MIN_SECONDS_REMAINING . 's.'
+                'Thời gian tới hạn dưới ngưỡng ' . self::MIN_SECONDS_REMAINING . 's.'
             );
         }
 
@@ -578,32 +616,58 @@ final class PaymentService
     /** @return array{outcome:string, paymentCode:string, redirectUrl:?string, status:string} */
     private function applyCreateResult(int $attemptId, ?CreateResult $result): array
     {
+        $preAttempt = $this->payments->findById($attemptId);
+        $preBooking = $preAttempt === null ? null : $this->bookings->findById((int) $preAttempt['booking_id']);
+        if ($preBooking === null) {
+            throw PaymentException::of(PaymentException::INCONSISTENT_STATE, 'Không tìm thấy booking của attempt vừa tạo.');
+        }
+        $bookingId = (int) $preBooking['id'];
+        $showtimeId = (int) $preBooking['showtime_id'];
         $context = ['attempt_id' => $attemptId];
 
-        return $this->transaction($context, function () use ($attemptId, $result): array {
+        return $this->transaction($context, function () use ($attemptId, $result, $bookingId, $showtimeId): array {
+            $showtime = $this->showtimes->lockById($showtimeId);
             $now = (string) $this->database->pdo()->query('SELECT UTC_TIMESTAMP(6)')->fetchColumn();
-            $this->writesAttempted = true;
-
-            if ($result === null || $result->outcome === CreateResult::UNKNOWN) {
-                $this->payments->markUnknown($attemptId, $now);
-            } elseif ($result->outcome === CreateResult::REJECTED) {
-                $this->payments->markFailed($attemptId, $now);
-            } else {
-                ['ciphertext' => $ciphertext, 'keyId' => $keyId] = $this->tokenVault->encrypt($result->redirectUrl);
-                $this->payments->markPending($attemptId, $ciphertext, $keyId, $result->gatewayTransactionId, $now);
+            $booking = $this->bookings->lockById($bookingId);
+            $attempt = null;
+            foreach ($this->payments->lockByBookingId($bookingId) as $lockedAttempt) {
+                if ((int) $lockedAttempt['id'] === $attemptId) {
+                    $attempt = $lockedAttempt;
+                }
             }
-
-            // Đọc lại trạng thái THẬT — UPDATE có thể đã trả 0 dòng nếu một nhánh khác (IPN,
-            // chưa có ở M2a) vượt trước; không coi là lỗi, chỉ không ghi đè.
-            $attempt = $this->payments->findById($attemptId);
-            if ($attempt === null) {
-                throw PaymentException::of(PaymentException::INCONSISTENT_STATE, 'Attempt vừa tạo không còn tồn tại.');
+            if ($showtime === null || $booking === null || $attempt === null || (int) $booking['showtime_id'] !== $showtimeId) {
+                throw PaymentException::of(PaymentException::INCONSISTENT_STATE, 'Showtime/booking/attempt biến mất giữa lúc khóa create result.');
+            }
+            $redirectUrl = null;
+            // IPN/expiry có thể thắng trong lúc gateway chưa trả; không encrypt URL terminal.
+            if ($attempt['status'] === 'creating') {
+                $this->writesAttempted = true;
+                if (
+                    $booking['status'] !== 'pending_payment'
+                    || $this->utc($now) >= $this->utc((string) $booking['expires_at'])
+                    || $this->utc($now) >= $this->utc((string) $showtime['sales_close_at'])
+                ) {
+                    // Local close không chứng minh provider chưa thu; giữ ref để đối soát D3/D4.
+                    $changed = $this->payments->closeActive([$attemptId], $now);
+                } elseif ($result === null || $result->outcome === CreateResult::UNKNOWN) {
+                    $changed = $this->payments->markUnknown($attemptId, $now);
+                } elseif ($result->outcome === CreateResult::REJECTED) {
+                    $changed = $this->payments->markFailed($attemptId, $now);
+                } else {
+                    ['ciphertext' => $ciphertext, 'keyId' => $keyId] = $this->tokenVault->encrypt($result->redirectUrl);
+                    $changed = $this->payments->markPending($attemptId, $ciphertext, $keyId, $result->gatewayTransactionId, $now);
+                    $redirectUrl = $result->redirectUrl;
+                }
+                if ($changed !== 1) {
+                    throw PaymentException::of(PaymentException::INCONSISTENT_STATE, 'Không ghi được create result dưới khóa.');
+                }
+                $attempt = $this->payments->findById($attemptId);
             }
 
             return [
                 'outcome' => $attempt['status'],
                 'paymentCode' => (string) $attempt['public_code'],
-                'redirectUrl' => $attempt['status'] === 'pending' ? ($result?->redirectUrl) : null,
+                'redirectUrl' => $redirectUrl,
                 'status' => (string) $attempt['status'],
             ];
         });
