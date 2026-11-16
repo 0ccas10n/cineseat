@@ -57,4 +57,14 @@ final class PaymentNotification extends Model
             [$provider, $eventKeyBinary]
         );
     }
+
+    /** Sau khóa showtime/booking/attempt, đọc dòng dedupe để replay hoặc xử lý legacy. */
+    public function lockByProviderEventKey(string $provider, string $eventKeyBinary): ?array
+    {
+        return $this->fetchOne(
+            'SELECT ' . self::COLUMNS . ' FROM payment_notifications
+             WHERE provider = ? AND event_key = ? LIMIT 1 FOR UPDATE',
+            [$provider, $eventKeyBinary]
+        );
+    }
 }

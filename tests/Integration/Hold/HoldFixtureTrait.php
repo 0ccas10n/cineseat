@@ -40,6 +40,8 @@ trait HoldFixtureTrait
         'booking_concessions' => 'id',
         'payment_transactions' => 'id',
         'payment_notifications' => 'id',
+        'payment_reviews' => 'id',
+        'refunds' => 'id',
         'tickets' => 'id',
         'booking_access_tokens' => 'id',
         'outbox_messages' => 'id',
@@ -340,6 +342,16 @@ trait HoldFixtureTrait
                     SELECT id FROM bookings WHERE showtime_id IN ({$placeholders})
                 )"
             )->execute(array_values($showtimeIds));
+            // FK refund → review → attempt: chỉ dọn các dòng thuộc suất fixture sở hữu.
+            foreach (['refunds', 'payment_reviews'] as $table) {
+                $this->pdo->prepare(
+                    "DELETE FROM {$table} WHERE transaction_id IN (
+                        SELECT id FROM payment_transactions WHERE booking_id IN (
+                            SELECT id FROM bookings WHERE showtime_id IN ({$placeholders})
+                        )
+                    )"
+                )->execute(array_values($showtimeIds));
+            }
             // payment_notifications không có showtime_id; dọn qua transaction_id của đúng các
             // payment_transactions thuộc suất test. PHẢI xóa trước payment_transactions (FK
             // fk_payment_notifications_tx RESTRICT, M2b).

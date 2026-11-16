@@ -10,8 +10,11 @@ use App\Contracts\Payment\VerifiedNotification;
 use App\Contracts\PaymentGateway;
 use App\Core\Database;
 use App\Models\Booking;
+use App\Models\BookingItem;
 use App\Models\PaymentNotification;
+use App\Models\PaymentReview;
 use App\Models\PaymentTransaction;
+use App\Models\Refund;
 use App\Models\Showtime;
 use App\Models\ShowtimeSeat;
 use App\Services\BookingAccessPolicy;
@@ -97,11 +100,34 @@ final class PaymentService
 
     /**
      * Xác nhận một `VerifiedNotification` đã qua kiểm chữ ký (M2a's `verifyNotification()`,
-     * ném TRƯỚC khi gọi tới đây) — M2b. `$rawBody` chỉ dùng tính `payment_notifications.payload_hash`,
-     * không parse lại. Phạm vi D1 (plan M2b): chỉ xử lý confirm sạch + fail rõ ràng; mọi ca khác
-     * ghi audit rồi ném `OUTCOME_REQUIRES_REVIEW` (chờ M2c).
+     * ném TRƯỚC khi gọi tới đây). `$rawBody` chỉ dùng tính payload_hash, không parse lại.
+     * Ghi tiền thật trước phân loại; confirm/review/refund và dedupe nằm cùng transaction.
+     * Chỉ retry deadlock/timeout sau rollback xác nhận, không retry commit outcome unknown.
      */
     public function applyVerified(
+        string $provider,
+        VerifiedNotification $notification,
+        string $rawBody,
+        string $source
+    ): ApplyOutcome {
+        for ($try = 0; $try < 2; $try++) {
+            try {
+                return $this->applyVerifiedOnce($provider, $notification, $rawBody, $source);
+            } catch (PDOException $e) {
+                if (
+                    $try !== 0 || !in_array((int) ($e->errorInfo[1] ?? 0), [1213, 1205], true)
+                    || $this->database->pdo()->inTransaction()
+                ) {
+                    throw $e;
+                }
+                // Retry toàn nghiệp vụ sau rollback, không gọi gateway hay tái dùng state cũ.
+                usleep(random_int(1000, 10000));
+            }
+        }
+        throw PaymentException::of(PaymentException::INCONSISTENT_STATE, 'Vượt giới hạn retry payment.');
+    }
+
+    private function applyVerifiedOnce(
         string $provider,
         VerifiedNotification $notification,
         string $rawBody,
@@ -131,28 +157,28 @@ final class PaymentService
         $showtimeId = (int) $preBooking['showtime_id'];
         $context = ['attempt_id' => $attemptId, 'booking_id' => $bookingId, 'provider' => $provider];
 
-        try {
-            return $this->transaction($context, function () use (
-                $provider,
-                $notification,
-                $rawBody,
-                $source,
-                $attemptId,
-                $bookingId,
-                $showtimeId
-            ): ApplyOutcome|PaymentException {
-                // D6/D7 (sửa): khóa showtime → booking → attempt TRƯỚC khi ghi payment_notifications
-                // — FK của nó tới payment_transactions khiến InnoDB khóa chia sẻ dòng attempt ngay
-                // lúc INSERT, nên dòng attempt phải đã bị TA tự khóa X trước đó.
-                $showtime = $this->showtimes->lockById($showtimeId);
-                $now = (string) $this->database->pdo()->query('SELECT UTC_TIMESTAMP(6)')->fetchColumn();
-                $booking = $this->bookings->lockById($bookingId);
-                $attempt = $this->payments->lockById($attemptId);
-                if ($showtime === null || $booking === null || $attempt === null || (int) $attempt['booking_id'] !== $bookingId) {
-                    throw PaymentException::of(PaymentException::INCONSISTENT_STATE, 'Showtime/booking/attempt biến mất giữa lúc khóa.');
-                }
+        return $this->transaction($context, function () use (
+            $provider,
+            $notification,
+            $rawBody,
+            $source,
+            $attemptId,
+            $bookingId,
+            $showtimeId
+        ): ApplyOutcome {
+            // D6/D7 (sửa): khóa showtime → booking → attempt TRƯỚC khi ghi payment_notifications
+            // — FK của nó tới payment_transactions khiến InnoDB khóa chia sẻ dòng attempt ngay
+            // lúc INSERT, nên dòng attempt phải đã bị TA tự khóa X trước đó.
+            $showtime = $this->showtimes->lockById($showtimeId);
+            $now = (string) $this->database->pdo()->query('SELECT UTC_TIMESTAMP(6)')->fetchColumn();
+            $booking = $this->bookings->lockById($bookingId);
+            $attempt = $this->payments->lockById($attemptId);
+            if ($showtime === null || $booking === null || $attempt === null || (int) $attempt['booking_id'] !== $bookingId) {
+                throw PaymentException::of(PaymentException::INCONSISTENT_STATE, 'Showtime/booking/attempt biến mất giữa lúc khóa.');
+            }
 
-                $this->writesAttempted = true;
+            $this->writesAttempted = true;
+            try {
                 $notificationId = $this->notifications->insertReceived([
                     'provider' => $provider,
                     'eventKey' => $notification->eventKey,
@@ -165,18 +191,28 @@ final class PaymentService
                     'safePayload' => json_encode($notification->rawSafe, JSON_THROW_ON_ERROR),
                     'now' => $now,
                 ]);
-
-                return $this->branchAndApply($notification, $notificationId, $booking, $attempt, $showtime, $now);
-            });
-        } catch (PDOException $e) {
-            if (!$this->isProviderEventDuplicate($e)) {
-                throw $e;
+            } catch (PDOException $e) {
+                if (!$this->isProviderEventDuplicate($e)) {
+                    throw $e;
+                }
+                $existing = $this->notifications->lockByProviderEventKey($provider, $notification->eventKey);
+                if ($existing === null || (int) $existing['transaction_id'] !== $attemptId) {
+                    throw PaymentException::of(PaymentException::INCONSISTENT_STATE, 'Event trùng không thuộc attempt đang khóa.');
+                }
+                $notificationId = (int) $existing['id'];
+                if (in_array($existing['result_code'], [
+                    'confirmed', 'failed_by_gateway', 'replayed', 'late_capture',
+                    'duplicate_capture', 'amount_mismatch', 'unknown_outcome', 'ignored',
+                ], true)) {
+                    return new ApplyOutcome(ApplyOutcome::REPLAYED, (string) $booking['public_code'], $attemptId);
+                }
+                if ($existing['result_code'] !== 'deferred_review') {
+                    throw PaymentException::of(PaymentException::INCONSISTENT_STATE, 'Event trùng có result_code không hỗ trợ.');
+                }
             }
-            // D7 (sửa): trùng UQ (provider,event_key) ⇒ transaction() đã rollback toàn bộ (nhả cả
-            // 3 khóa) qua catch(Throwable) của chính nó trước khi ném lại $e tới đây — đọc lại
-            // KHÔNG khóa, ngoài transaction đã đóng.
-            return $this->resolveReplay($provider, $notification->eventKey, $attemptId, (string) $preBooking['public_code']);
-        }
+
+            return $this->branchAndApply($notification, $notificationId, $booking, $attempt, $showtime, $now);
+        });
     }
 
     /** @param array<string,mixed> $booking @param array<string,mixed> $attempt @param array<string,mixed> $showtime */
@@ -187,41 +223,126 @@ final class PaymentService
         array $attempt,
         array $showtime,
         string $now
-    ): ApplyOutcome|PaymentException {
-        $bookingId = (int) $booking['id'];
+    ): ApplyOutcome {
         $attemptId = (int) $attempt['id'];
-        $amountMatches = $notification->amountVnd === (int) $attempt['amount_vnd'];
         $attemptOpen = in_array($attempt['status'], ['pending', 'unknown'], true);
-
-        if (
-            $notification->outcome === VerifiedNotification::CAPTURED
-            && $amountMatches && $booking['status'] === 'pending_payment' && $attemptOpen
-        ) {
-            return $this->confirm($notification, $notificationId, $booking, $attempt, $showtime, $now);
-        }
-
         if ($notification->outcome === VerifiedNotification::FAILED && $attemptOpen) {
             if ($this->payments->markFailedByNotification($attemptId, $now) !== 1) {
-                throw PaymentException::of(PaymentException::INCONSISTENT_STATE, "Không chuyển được attempt {$attemptId} sang failed.");
+                throw PaymentException::of(PaymentException::INCONSISTENT_STATE, 'Không ghi được failed.');
             }
             $this->notifications->markProcessed($notificationId, 'failed_by_gateway', $now);
             return new ApplyOutcome(ApplyOutcome::FAILED, (string) $booking['public_code'], $attemptId);
         }
+        if (
+            $notification->outcome === VerifiedNotification::CAPTURED && $attempt['status'] === 'succeeded'
+            && $notification->amountVnd === (int) $attempt['captured_amount_vnd']
+            && ($notification->gatewayTransactionId === null || $attempt['gateway_transaction_id'] === null
+                || $notification->gatewayTransactionId === $attempt['gateway_transaction_id'])
+        ) {
+            $this->notifications->markProcessed($notificationId, 'replayed', $now);
+            return new ApplyOutcome(ApplyOutcome::REPLAYED, (string) $booking['public_code'], $attemptId);
+        }
+        if ($notification->outcome === VerifiedNotification::CAPTURED && $attempt['status'] === 'succeeded') {
+            $reviewId = $this->recordReview($attemptId, ApplyOutcome::UNKNOWN_OUTCOME, $now);
+            $this->notifications->markProcessed($notificationId, ApplyOutcome::UNKNOWN_OUTCOME, $now);
+            return new ApplyOutcome(ApplyOutcome::UNKNOWN_OUTCOME, (string) $booking['public_code'], $attemptId, $reviewId);
+        }
+        if ($notification->outcome === VerifiedNotification::FAILED && in_array($attempt['status'], ['succeeded', 'failed', 'expired'], true)) {
+            $this->notifications->markProcessed($notificationId, ApplyOutcome::IGNORED, $now);
+            return new ApplyOutcome(ApplyOutcome::IGNORED, (string) $booking['public_code'], $attemptId);
+        }
+        if ($notification->outcome !== VerifiedNotification::CAPTURED) {
+            throw PaymentException::of(PaymentException::INCONSISTENT_STATE, 'Outcome/trạng thái attempt chưa hỗ trợ.');
+        }
 
-        // D1: ngoài phạm vi M2b (lệch số tiền khi CAPTURED, booking đã đóng, hoặc attempt đã ở
-        // trạng thái cuối) — ghi audit rồi trả exception làm giá trị (transaction() commit dòng
-        // payment_notifications TRƯỚC rồi mới ném, không âm thầm bỏ qua — chờ M2c xử lý thật).
-        $this->notifications->markProcessed($notificationId, 'deferred_review', $now);
-        return PaymentException::of(
-            PaymentException::OUTCOME_REQUIRES_REVIEW,
-            'Notification ngoài phạm vi M2b (lệch số tiền/booking đã đóng/attempt đã kết thúc) — chờ M2c.',
-            ['notification_id' => $notificationId, 'booking_id' => $bookingId, 'attempt_id' => $attemptId]
-        );
+        // Bước 1: luôn ghi tiền thật trước khi phân loại theo booking; mọi bước chung một tx.
+        $changed = $attemptOpen
+            ? $this->payments->markSucceeded($attemptId, $notification->amountVnd, $notification->gatewayTransactionId, $notification->providerPaidAt, $now)
+            : $this->payments->markSucceededFromTerminal($attemptId, $notification->amountVnd, $notification->gatewayTransactionId, $notification->providerPaidAt, $now);
+        if ($changed !== 1) {
+            throw PaymentException::of(PaymentException::INCONSISTENT_STATE, 'Không ghi nhận được capture.');
+        }
+
+        // Bước 2: chỉ nhánh confirm kiểm tập ghế; ghế đơn đã đóng có thể được phân bổ lại.
+        if ($notification->amountVnd !== (int) $attempt['amount_vnd']) {
+            if ($booking['status'] === 'pending_payment') {
+                $this->closePendingBookingAndReleaseSeats($booking, 'cancelled', $now);
+            }
+            return $this->recordReviewAndRefund($notification, $notificationId, $booking, $attempt, ApplyOutcome::AMOUNT_MISMATCH, $now);
+        }
+        if ($booking['status'] === 'confirmed') {
+            return $this->recordReviewAndRefund($notification, $notificationId, $booking, $attempt, ApplyOutcome::DUPLICATE_CAPTURE, $now);
+        }
+        if (in_array($booking['status'], ['expired', 'cancelled'], true)) {
+            return $this->recordReviewAndRefund($notification, $notificationId, $booking, $attempt, ApplyOutcome::LATE_CAPTURE, $now);
+        }
+        if ($booking['status'] !== 'pending_payment') {
+            throw PaymentException::of(PaymentException::INCONSISTENT_STATE, 'Trạng thái booking không hỗ trợ capture.');
+        }
+        if (
+            $this->utc($now) >= $this->utc((string) $booking['expires_at'])
+            || $this->utc($now) >= $this->utc((string) $showtime['sales_close_at'])
+        ) {
+            $this->closePendingBookingAndReleaseSeats($booking, 'expired', $now);
+            return $this->recordReviewAndRefund($notification, $notificationId, $booking, $attempt, ApplyOutcome::LATE_CAPTURE, $now);
+        }
+        return $this->confirm($notificationId, $booking, $attempt, $showtime, $now);
+    }
+
+    /** Đóng đơn và chỉ thả allocation còn thuộc đúng đơn dưới khóa showtime/booking. */
+    private function closePendingBookingAndReleaseSeats(array $booking, string $toStatus, string $now): void
+    {
+        $showtimeId = (int) $booking['showtime_id'];
+        $bookingId = (int) $booking['id'];
+        $seatIds = $this->seats->lockByBooking($showtimeId, $bookingId);
+        if ($seatIds !== [] && $this->seats->releasePending($showtimeId, $seatIds, $bookingId, $now) !== count($seatIds)) {
+            throw PaymentException::of(PaymentException::INCONSISTENT_STATE, 'Không thả đủ allocation của đơn.');
+        }
+        if ($this->bookings->markStatus($bookingId, 'pending_payment', $toStatus, $now) !== 1) {
+            throw PaymentException::of(PaymentException::INCONSISTENT_STATE, 'Không đóng được booking pending.');
+        }
+    }
+
+    /** Tái dùng review/refund dưới khóa attempt; không ghi raw payload vào notes. */
+    private function recordReviewAndRefund(
+        VerifiedNotification $notification,
+        int $notificationId,
+        array $booking,
+        array $attempt,
+        string $reason,
+        string $now
+    ): ApplyOutcome {
+        $reviewId = $this->recordReview((int) $attempt['id'], $reason, $now);
+        $refund = (new Refund($this->database))->lockByReviewId($reviewId);
+        $refundId = $refund === null
+            ? (new RefundService($this->database))->requestCompensation(
+                (int) $attempt['id'], $reviewId, $notification->amountVnd,
+                (string) $attempt['provider'], (string) $attempt['merchant_account_code'], $reason . ': capture compensation', $now
+            )
+            : (int) $refund['id'];
+        $this->notifications->markProcessed($notificationId, $reason, $now);
+        return new ApplyOutcome($reason, (string) $booking['public_code'], (int) $attempt['id'], $reviewId, $refundId);
+    }
+
+    private function recordReview(int $attemptId, string $reason, string $now): int
+    {
+        $reviews = new PaymentReview($this->database);
+        try {
+            return $reviews->insert(['transactionId' => $attemptId, 'reason' => $reason, 'notes' => $reason, 'now' => $now]);
+        } catch (PDOException $e) {
+            if (($e->errorInfo[1] ?? null) !== 1062 || !str_contains($e->getMessage(), 'uq_payment_reviews_tx_reason')) {
+                throw $e;
+            }
+            $existing = $reviews->lockByTransactionAndReason($attemptId, $reason);
+            if ($existing === null) {
+                throw PaymentException::of(PaymentException::INCONSISTENT_STATE, 'Review trùng nhưng không đọc lại được.');
+            }
+            return (int) $existing['id'];
+        }
     }
 
     /** @param array<string,mixed> $booking @param array<string,mixed> $attempt @param array<string,mixed> $showtime */
     private function confirm(
-        VerifiedNotification $notification,
         int $notificationId,
         array $booking,
         array $attempt,
@@ -236,8 +357,10 @@ final class PaymentService
         if ($seatIds === []) {
             throw PaymentException::of(PaymentException::INCONSISTENT_STATE, "Booking {$bookingId} pending_payment không có ghế pending_payment.");
         }
-        if ($this->payments->markSucceeded($attemptId, $notification->amountVnd, $notification->gatewayTransactionId, $notification->providerPaidAt, $now) !== 1) {
-            throw PaymentException::of(PaymentException::INCONSISTENT_STATE, "Không chuyển được attempt {$attemptId} sang succeeded.");
+        // F1: chỉ nhánh cấp vé kiểm toàn bộ allocation; lệch thì rollback cả capture vừa ghi.
+        $itemSeatIds = array_column((new BookingItem($this->database))->findSeatIdsByBooking($bookingId), 'seatId');
+        if ($itemSeatIds !== $seatIds) {
+            throw PaymentException::of(PaymentException::INCONSISTENT_STATE, 'Tập ghế của booking_items không khớp allocation.');
         }
         if ($this->bookings->confirmPending($bookingId, $attemptId, $now) !== 1) {
             throw PaymentException::of(PaymentException::INCONSISTENT_STATE, "Không chuyển được booking {$bookingId} sang confirmed.");
@@ -266,39 +389,6 @@ final class PaymentService
         $this->notifications->markProcessed($notificationId, 'confirmed', $now);
 
         return new ApplyOutcome(ApplyOutcome::CONFIRMED, (string) $booking['public_code'], $attemptId);
-    }
-
-    private function resolveReplay(string $provider, string $eventKeyBinary, int $attemptId, string $bookingCode): ApplyOutcome
-    {
-        $existing = $this->notifications->findByProviderEventKey($provider, $eventKeyBinary);
-        if ($existing === null) {
-            throw PaymentException::of(
-                PaymentException::INCONSISTENT_STATE,
-                'UQ (provider,event_key) báo trùng nhưng không đọc lại được dòng cũ.'
-            );
-        }
-        $resultCode = (string) $existing['result_code'];
-        // Review độc lập (F3): CHỈ coi là "đã lặp lại an toàn" cho đúng 2 kết quả đã xử lý xong
-        // thật — liệt trắng, không suy ra ngầm bằng cách loại trừ 'deferred_review'. Bất kỳ
-        // result_code khác (NULL, 'transaction_not_found', hoặc mã mới M2c thêm sau) đều phải
-        // ném, không được âm thầm trả REPLAYED.
-        if ($resultCode === 'confirmed' || $resultCode === 'failed_by_gateway') {
-            $existingAttemptId = $existing['transaction_id'] !== null ? (int) $existing['transaction_id'] : $attemptId;
-            return new ApplyOutcome(ApplyOutcome::REPLAYED, $bookingCode, $existingAttemptId);
-        }
-        if ($resultCode === 'deferred_review') {
-            // D7: replay của một ca chưa từng xử lý xong KHÔNG được coi là "đã lặp lại an toàn".
-            throw PaymentException::of(
-                PaymentException::OUTCOME_REQUIRES_REVIEW,
-                'Notification đã từng deferred_review — chờ M2c xử lý lại.',
-                ['notification_id' => $existing['id']]
-            );
-        }
-        throw PaymentException::of(
-            PaymentException::INCONSISTENT_STATE,
-            "Replay của payment_notifications {$existing['id']} có result_code không xử lý được: " . ($resultCode === '' ? '(rỗng/NULL)' : $resultCode) . '.',
-            ['notification_id' => $existing['id']]
-        );
     }
 
     /**
@@ -336,11 +426,11 @@ final class PaymentService
             if ($pdo->commit() !== true) {
                 throw new PDOException('PDO::commit() returned false.');
             }
-        } catch (PDOException $e) {
+        } catch (Throwable $e) {
             if ($pdo->inTransaction()) {
-                $pdo->rollBack();
+                $this->rollbackOrReport($pdo, $e, ['provider' => $provider]);
             }
-            if (!$this->isProviderEventDuplicate($e)) {
+            if (!$e instanceof PDOException || !$this->isProviderEventDuplicate($e)) {
                 throw $e;
             }
             // Đã ghi từ lần gọi trước (replay của chính ca "không khớp") — không cần ghi lại.
@@ -530,9 +620,8 @@ final class PaymentService
     }
 
     /**
-     * Ném exception thì rollback; trả exception (từ M2b `applyVerified`, nhánh `deferred_review` —
-     * D1 plan M2b) thì commit phần đã ghi (ví dụ audit `payment_notifications`) rồi MỚI ném (khuôn
-     * `BookingService::transaction()`).
+     * Ném exception thì rollback; trả exception làm giá trị thì commit trước khi ném
+     * (giữ hợp đồng transaction từ M2a/M2b). applyVerified M2c không còn deferred_review mới.
      *
      * @template T
      * @param array<string,mixed> $context

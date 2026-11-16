@@ -142,6 +142,25 @@ final class PaymentTransaction extends Model
         );
     }
 
+    /** Capture xác minh đến sau nhãn terminal: đổi status và số tiền trong cùng UPDATE để giữ CHECK. */
+    public function markSucceededFromTerminal(
+        int $id,
+        int $capturedAmountVnd,
+        ?string $gatewayTransactionId,
+        ?string $providerPaidAt,
+        string $now
+    ): int {
+        return $this->execute(
+            "UPDATE payment_transactions
+             SET status = 'succeeded', captured_amount_vnd = ?, captured_observed_at = ?,
+                 provider_paid_at = ?, local_closed_at = ?,
+                 gateway_transaction_id = COALESCE(?, gateway_transaction_id),
+                 version = version + 1, updated_at = ?
+             WHERE id = ? AND status IN ('failed','expired') AND captured_amount_vnd IS NULL",
+            [$capturedAmountVnd, $now, $providerPaidAt, $now, $gatewayTransactionId, $now, $id]
+        );
+    }
+
     /** @return array<string,mixed>|null */
     public function findById(int $id): ?array
     {

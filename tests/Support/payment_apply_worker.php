@@ -25,6 +25,8 @@ declare(strict_types=1);
 
 use App\Contracts\Payment\VerifiedNotification;
 use App\Core\Database;
+use App\Services\BookingException;
+use App\Services\BookingService;
 use App\Services\Crypto\TokenVault;
 use App\Services\Payment\PaymentException;
 use App\Services\Payment\PaymentGatewayRegistry;
@@ -78,17 +80,29 @@ try {
     }
 
     try {
+        if ($job['action'] === 'cancel_pending') {
+            $view = (new BookingService($database))->cancelPending(
+                $job['userId'] === null ? null : (int) $job['userId'],
+                (int) $job['sessionId'],
+                (string) $job['bookingCode']
+            );
+            $write(['outcome' => $view['status']]);
+            exit(0);
+        }
         if ($job['action'] === 'start_attempt') {
             $view = $service->startAttempt(
                 (string) $job['bookingCode'],
                 (string) $job['provider'],
-                (int) $job['userId'],
+                $job['userId'] === null ? null : (int) $job['userId'],
                 (int) $job['sessionId']
             );
             $write(['outcome' => $view['outcome'], 'paymentCode' => $view['paymentCode']]);
             exit(0);
         }
 
+        if (!in_array($job['action'], ['apply_verified', 'reprocess_deferred'], true)) {
+            throw new RuntimeException('Job payment không được hỗ trợ.');
+        }
         $notification = new VerifiedNotification(
             (string) $job['merchantRef'],
             $job['gatewayTransactionId'] ?? null,
@@ -107,6 +121,9 @@ try {
         $write(['outcome' => $outcome->outcome, 'paymentTransactionId' => $outcome->paymentTransactionId]);
         exit(0);
     } catch (PaymentException $e) {
+        $write(['outcome' => 'exception', 'reason' => $e->reason()]);
+        exit(3);
+    } catch (BookingException $e) {
         $write(['outcome' => 'exception', 'reason' => $e->reason()]);
         exit(3);
     }
