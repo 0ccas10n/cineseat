@@ -1,0 +1,547 @@
+/**
+ * Trang thanh toán: chạy production `public/assets/js/checkout.js` trong jsdom với fetch giả.
+ *
+ * DOM lấy từ chính view `app/Views/booking/checkout.php` (thay 3 biểu thức escape bằng giá
+ * trị cố định), nên id/data-* luôn khớp production. Kiểm: không có hold ⇒ link quay lại chọn
+ * ghế; có hold ⇒ xem ghế/combo (textContent, không HTML từ server), đếm ngược theo
+ * `server_now`, đặt vé KHÔNG gửi trường giá/Idempotency-Key, khoá nút khi đang gửi, lỗi theo
+ * mã (hold hết hạn/422 theo field/mạng lỗi/…), tải lại trang phục hồi đơn qua
+ * `sessionStorage` + `GET /api/bookings/current`, hủy đơn + lỗi hủy theo mã.
+ *
+ * Repo không có package.json; jsdom nạp qua `require`, nên NODE_PATH trỏ tới node_modules có jsdom:
+ *   NODE_PATH=<thư mục node_modules có jsdom> node tests/JavaScript/CheckoutPageTest.mjs
+ * CHECKOUT_JS=<file> chạy với bản JS khác (bản đột biến) thay cho file production.
+ * Exit: 0 khi mọi check đạt, 1 khi có check sai, 2 khi lỗi setup.
+ *
+ * Đây KHÔNG phải kiểm tra trình duyệt thật: jsdom không áp CSS và không render ảnh.
+ */
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+
+const here = (relative) => fileURLToPath(new URL(relative, import.meta.url));
+
+let failures = 0;
+let checks = 0;
+function check(label, actual, expected) {
+    checks += 1;
+    if (JSON.stringify(actual) === JSON.stringify(expected)) {
+        console.log(`ok   ${label}`);
+        return;
+    }
+    failures += 1;
+    console.log(`FAIL ${label}\n  expected: ${JSON.stringify(expected)}\n  actual:   ${JSON.stringify(actual)}`);
+}
+
+const HOLD_CODE = 'a'.repeat(48);
+const BOOKING_CODE = 'b'.repeat(48);
+const iso = (ms) => new Date(ms).toISOString().replace('Z', '000Z');
+
+function viewHtml() {
+    let source = fs.readFileSync(here('../../app/Views/booking/checkout.php'), 'utf8');
+    source = source.replace(/^<\?php[\s\S]*?\?>\s*/, '');
+    const values = { title: 'Phim Test', info_line: '20:00 10/11/2030 · Rạp · Phòng R1', id: '1' };
+    source = source.replace(/<\?= \$this->escape\(\$showtime\['(\w+)'\]\) \?>/g, (match, name) => {
+        if (!(name in values)) {
+            throw new Error(`View có biến chưa biết: showtime['${name}']`);
+        }
+        return values[name];
+    });
+    if (source.includes('<?')) {
+        throw new Error('View còn mã PHP chưa thay.');
+    }
+    return source;
+}
+
+function holdJson(seatIds, serverNowMs, ttlMs = 300000) {
+    return {
+        code: HOLD_CODE,
+        showtime_id: 1,
+        seat_ids: seatIds,
+        status: 'active',
+        expires_at: iso(serverNowMs + ttlMs),
+        hard_expires_at: iso(serverNowMs + 900000)
+    };
+}
+
+function holdCurrent(hold, serverNowMs) {
+    return { status: 200, payload: { ok: true, csrf_token: 'tok', csrf_header: 'X-CSRF-Token', hold, server_now: iso(serverNowMs) } };
+}
+
+function noSession(serverNowMs = Date.now()) {
+    return { status: 200, payload: { ok: true, csrf_token: null, csrf_header: 'X-CSRF-Token', hold: null, server_now: iso(serverNowMs) } };
+}
+
+function seatsPayload(seats) {
+    return { status: 200, payload: { ok: true, showtime_id: 1, seats } };
+}
+
+function concessionsPayload(items) {
+    return { status: 200, payload: { ok: true, concessions: items } };
+}
+
+function bookingJson(overrides = {}) {
+    return {
+        code: BOOKING_CODE,
+        status: 'pending_payment',
+        expires_at: iso(Date.now() + 600000),
+        subtotal_vnd: 75000,
+        discount_vnd: 0,
+        total_vnd: 75000,
+        items: [{ seat_code: 'A1', seat_type: 'Standard', price_vnd: 75000 }],
+        concessions: [],
+        ...overrides
+    };
+}
+
+async function main() {
+    const { JSDOM, VirtualConsole } = createRequire(import.meta.url)('jsdom');
+    const scriptPath = process.env.CHECKOUT_JS || here('../../public/assets/js/checkout.js');
+    const scriptSource = fs.readFileSync(scriptPath, 'utf8');
+    console.log(`script: ${scriptPath}`);
+    const html = viewHtml();
+
+    /**
+     * `routes(call)` trả {status,payload}, một Promise (giữ request treo) hoặc ném (mất mạng).
+     * `before(window)` chạy SAU khi gắn fetch giả nhưng TRƯỚC khi nạp script (để set sessionStorage).
+     */
+    async function boot(routes, { before } = {}) {
+        const errors = [];
+        const virtualConsole = new VirtualConsole();
+        virtualConsole.on('jsdomError', (error) => errors.push(String(error && error.message)));
+        const dom = new JSDOM(`<!DOCTYPE html><html><body>${html}</body></html>`, {
+            runScripts: 'outside-only',
+            url: 'http://localhost/checkout?showtime_id=1',
+            virtualConsole
+        });
+        const { window } = dom;
+        const calls = [];
+        window.fetch = (url, init = {}) => {
+            const call = {
+                url: String(url),
+                method: init.method || 'GET',
+                headers: init.headers || {},
+                body: init.body ? Object.fromEntries(new URLSearchParams(init.body)) : null
+            };
+            calls.push(call);
+            let spec;
+            try {
+                spec = routes(call);
+            } catch (error) {
+                return Promise.reject(error);
+            }
+            return Promise.resolve(spec).then((s) => ({ status: s.status, json: () => Promise.resolve(s.payload) }));
+        };
+        if (before) {
+            before(window);
+        }
+        window.eval(scriptSource);
+        const settle = (ms = 40) => new Promise((resolve) => window.setTimeout(resolve, ms));
+        await settle();
+        const doc = window.document;
+        const $ = (id) => doc.getElementById(id);
+        const posts = () => calls.filter((c) => c.method === 'POST');
+        const gets = (pathPrefix) => calls.filter((c) => c.method === 'GET' && c.url.startsWith(pathPrefix));
+        const message = () => $('checkout-message').textContent.trim();
+        return { window, doc, $, calls, posts, gets, settle, message, errors };
+    }
+
+    const defaultRoutes = (overrides = {}) => (call) => {
+        const pathOnly = call.url.split('?')[0];
+        if (call.method === 'GET' && pathOnly === '/api/holds/current') {
+            return overrides.holdCurrent ? overrides.holdCurrent(call) : noSession();
+        }
+        if (call.method === 'GET' && pathOnly === '/api/showtime-seats') {
+            return overrides.seats ? overrides.seats(call) : seatsPayload([]);
+        }
+        if (call.method === 'GET' && pathOnly === '/api/concessions') {
+            return overrides.concessions ? overrides.concessions(call) : concessionsPayload([]);
+        }
+        if (call.method === 'POST' && pathOnly === '/api/bookings') {
+            return overrides.create ? overrides.create(call) : { status: 500, payload: null };
+        }
+        if (call.method === 'GET' && pathOnly === '/api/bookings/current') {
+            return overrides.bookingCurrent ? overrides.bookingCurrent(call) : { status: 404, payload: { ok: false, error: 'booking_not_found' } };
+        }
+        if (call.method === 'POST' && pathOnly === '/api/bookings/cancel') {
+            return overrides.cancel ? overrides.cancel(call) : { status: 500, payload: null };
+        }
+        return { status: 500, payload: null };
+    };
+
+    const seats = [
+        { seat_id: 11, code: 'A1', row_label: 'A', col_index: 1, row_index: null, seat_type: 'Standard', price_vnd: 75000, status: 'held', status_label: 'Tạm bận', selectable: false },
+        { seat_id: 12, code: 'A2', row_label: 'A', col_index: 2, row_index: null, seat_type: 'Standard', price_vnd: 90000, status: 'held', status_label: 'Tạm bận', selectable: false }
+    ];
+    const combos = [
+        { id: 1, sku: 'bap', name: 'Bắp rang', price_vnd: 30000, image_path: null },
+        { id: 2, sku: 'nuoc', name: 'Nước ngọt', price_vnd: 20000, image_path: null }
+    ];
+
+    /** Boot thẳng vào Phase A (review) với 2 ghế + 2 combo, sẵn sàng đặt vé. */
+    async function bootReview(extraOverrides = {}) {
+        const serverNow = Date.now();
+        return boot(defaultRoutes({
+            holdCurrent: () => holdCurrent(holdJson([11, 12], serverNow), serverNow),
+            seats: () => seatsPayload(seats),
+            concessions: () => concessionsPayload(combos),
+            ...extraOverrides
+        }));
+    }
+
+    // ---------------------------------------------------------------
+    // 1. Không có hold: link quay lại chọn ghế, không tải ghế/combo
+    // ---------------------------------------------------------------
+    {
+        const t = await boot(defaultRoutes());
+        check('không hold: báo chưa giữ ghế', t.$('checkout-status').textContent.includes('chưa giữ ghế'), true);
+        check('không hold: có link quay lại chọn ghế', t.message().includes('Chọn ghế'), true);
+        check('không hold: nút đặt vé ẩn', t.$('checkout-submit').hidden, true);
+        check('không hold: không tải seats/concessions', [t.gets('/api/showtime-seats').length, t.gets('/api/concessions').length], [0, 0]);
+        check('không hold: không có lỗi JS không bắt', t.errors, []);
+        t.window.close();
+    }
+
+    // ---------------------------------------------------------------
+    // 2. Review: hiện ghế + combo, nút đặt vé sẵn sàng
+    // ---------------------------------------------------------------
+    {
+        const t = await bootReview();
+        const seatsText = t.$('checkout-seats').textContent;
+        check('review: hiện mã ghế', [seatsText.includes('A1'), seatsText.includes('A2')], [true, true]);
+        check('review: giá ghế đúng', seatsText.includes('75.000'), true);
+        const comboText = t.$('checkout-concessions').textContent;
+        check('review: hiện tên combo', [comboText.includes('Bắp rang'), comboText.includes('Nước ngọt')], [true, true]);
+        check('review: nút đặt vé hiện', t.$('checkout-submit').hidden, false);
+        check('review: nút hủy ẩn (chưa có đơn)', t.$('checkout-cancel').hidden, true);
+        t.window.close();
+    }
+
+    // ---------------------------------------------------------------
+    // 3. Stepper combo cập nhật tổng xem trước
+    // ---------------------------------------------------------------
+    {
+        const t = await bootReview();
+        const plus = () => t.doc.querySelector('[data-combo-plus="1"]').click();
+        const minus = () => t.doc.querySelector('[data-combo-minus="1"]').click();
+        plus();
+        plus();
+        const afterPlus = t.$('checkout-summary').textContent;
+        check('stepper: tổng cộng đúng sau 2 lần +', afterPlus.includes(String(75000 + 90000 + 2 * 30000).replace(/\B(?=(\d{3})+(?!\d))/g, '.')), true);
+        minus();
+        minus();
+        const afterMinus = t.$('checkout-summary').textContent;
+        check('stepper: về 0 thì tổng về lại ghế', afterMinus.includes(String(75000 + 90000).replace(/\B(?=(\d{3})+(?!\d))/g, '.')), true);
+        t.window.close();
+    }
+
+    // ---------------------------------------------------------------
+    // 4. Submit không gửi trường giá/Idempotency-Key, có contact + combo đúng
+    // ---------------------------------------------------------------
+    {
+        const t = await bootReview({ create: () => ({ status: 201, payload: { ok: true, outcome: 'created', booking: bookingJson(), server_now: iso(Date.now()) } }) });
+        t.doc.querySelector('[data-combo-plus="2"]').click();
+        t.$('contact-name').value = 'Khách';
+        t.$('contact-email').value = 'khach@example.com';
+        t.$('checkout-submit').click();
+        await t.settle(80);
+        const post = t.posts().find((c) => c.url === '/api/bookings');
+        check('submit: có hold_code', post.body.hold_code, HOLD_CODE);
+        check('submit: có contact', [post.body['contact[name]'], post.body['contact[email]']], ['Khách', 'khach@example.com']);
+        check('submit: combo đúng dòng', [post.body['concessions[0][concession_id]'], post.body['concessions[0][quantity]']], ['2', '1']);
+        check('submit: KHÔNG có trường giá nào', Object.keys(post.body).some((k) => /price|total|quantity$|^seat_ids/.test(k) && !k.startsWith('concessions[')), false);
+        check('submit: KHÔNG gửi Idempotency-Key', 'Idempotency-Key' in post.headers, false);
+        check('submit: có header CSRF', post.headers['X-CSRF-Token'], 'tok');
+        t.window.close();
+    }
+
+    // ---------------------------------------------------------------
+    // 5. Để trống họ tên: không gửi contact[name]
+    // ---------------------------------------------------------------
+    {
+        const t = await bootReview({ create: () => new Promise(() => {}) });
+        t.$('checkout-submit').click();
+        await t.settle(80);
+        const post = t.posts()[0];
+        check('contact[name] vắng khi để trống', 'contact[name]' in post.body, false);
+        t.window.close();
+    }
+
+    // ---------------------------------------------------------------
+    // 6. Double-click chỉ gửi một request, nút bị khoá trong lúc gửi
+    // ---------------------------------------------------------------
+    {
+        const t = await bootReview({ create: () => new Promise(() => {}) });
+        t.$('checkout-submit').click();
+        t.$('checkout-submit').click();
+        await t.settle(80);
+        check('double-click: chỉ 1 request', t.posts().length, 1);
+        check('double-click: nút bị khoá', t.$('checkout-submit').disabled, true);
+        t.window.close();
+    }
+
+    // ---------------------------------------------------------------
+    // 7. Lỗi 422 invalid_booking: focus đúng input theo field
+    // ---------------------------------------------------------------
+    {
+        const t = await bootReview({ create: () => ({ status: 422, payload: { ok: false, error: 'invalid_booking', field: 'email' } }) });
+        t.$('checkout-submit').click();
+        await t.settle(80);
+        check('422 email: focus vào input email', t.doc.activeElement === t.$('contact-email'), true);
+        check('422 email: thông báo nhắc email', t.message().toLowerCase().includes('email'), true);
+        check('422: không khoá vĩnh viễn, mở lại nút', t.$('checkout-submit').disabled, false);
+        t.window.close();
+    }
+
+    // ---------------------------------------------------------------
+    // 8. hold_expired khi submit: quay về no-hold
+    // ---------------------------------------------------------------
+    {
+        const t = await bootReview({ create: () => ({ status: 410, payload: { ok: false, error: 'hold_expired' } }) });
+        t.$('checkout-submit').click();
+        await t.settle(80);
+        check('hold_expired: quay về no-hold', t.$('checkout-submit').hidden, true);
+        check('hold_expired: báo hết giờ', t.message().toLowerCase().includes('hiệu lực'), true);
+        t.window.close();
+    }
+
+    // ---------------------------------------------------------------
+    // 9. Mất mạng khi submit: khoá vĩnh viễn, gợi ý tải lại
+    // ---------------------------------------------------------------
+    {
+        const t = await bootReview({
+            create: () => { throw new TypeError('Failed to fetch'); }
+        });
+        t.$('checkout-submit').click();
+        await t.settle(80);
+        check('mất mạng: khoá nút vĩnh viễn', t.$('checkout-submit').disabled, true);
+        check('mất mạng: gợi ý tải lại, không bấm lại', t.message().includes('đừng bấm lại') || t.message().toLowerCase().includes('tải lại'), true);
+        check('mất mạng: không có lỗi JS không bắt (reject được catch)', t.errors, []);
+        t.window.close();
+    }
+
+    // ---------------------------------------------------------------
+    // 10. Đếm ngược hold về 0: khoá nút, chuyển no-hold, không tự gửi
+    // ---------------------------------------------------------------
+    {
+        const serverNow = Date.now();
+        const t = await boot(defaultRoutes({
+            holdCurrent: () => holdCurrent(holdJson([11], serverNow, 1200), serverNow),
+            seats: () => seatsPayload([seats[0]]),
+            concessions: () => concessionsPayload(combos)
+        }));
+        await t.settle(2600);
+        check('hết giờ hold: nút đặt vé ẩn', t.$('checkout-submit').hidden, true);
+        check('hết giờ hold: báo hết giờ giữ ghế', t.message().includes('Hết giờ giữ ghế'), true);
+        check('hết giờ hold: không tự gửi POST nào', t.posts().length, 0);
+        t.window.close();
+    }
+
+    // ---------------------------------------------------------------
+    // 11. Tải lại trang sau khi đã đặt vé: phục hồi đúng Phase B
+    // ---------------------------------------------------------------
+    {
+        const t = await boot(defaultRoutes({
+            holdCurrent: () => holdCurrent(null, Date.now()),
+            bookingCurrent: () => ({ status: 200, payload: { ok: true, booking: bookingJson(), server_now: iso(Date.now()) } })
+        }), { before: (window) => window.sessionStorage.setItem('checkout:booking:1', BOOKING_CODE) });
+        check('phục hồi: hiện mã đơn', t.$('checkout-status').textContent.includes(BOOKING_CODE), true);
+        check('phục hồi: nút hủy hiện, đặt vé ẩn', [t.$('checkout-cancel').hidden, t.$('checkout-submit').hidden], [false, true]);
+        check('phục hồi: hiện đúng tổng tiền từ server', t.$('checkout-summary').textContent.includes('75.000'), true);
+        check('phục hồi: KHÔNG tải seats/concessions', [t.gets('/api/showtime-seats').length, t.gets('/api/concessions').length], [0, 0]);
+        t.window.close();
+    }
+
+    // ---------------------------------------------------------------
+    // 12. Mã lưu đã cũ (404): xoá sessionStorage, rơi về Phase A
+    // ---------------------------------------------------------------
+    {
+        const serverNow = Date.now();
+        const t = await boot(defaultRoutes({
+            holdCurrent: () => holdCurrent(holdJson([11], serverNow), serverNow),
+            seats: () => seatsPayload([seats[0]]),
+            concessions: () => concessionsPayload(combos),
+            bookingCurrent: () => ({ status: 404, payload: { ok: false, error: 'booking_not_found' } })
+        }), { before: (window) => window.sessionStorage.setItem('checkout:booking:1', BOOKING_CODE) });
+        check('mã cũ: rơi về review', t.$('checkout-submit').hidden, false);
+        check('mã cũ: sessionStorage đã xoá', t.window.sessionStorage.getItem('checkout:booking:1'), null);
+        t.window.close();
+    }
+
+    // ---------------------------------------------------------------
+    // 13. Hủy thành công: xoá sessionStorage, ẩn nút hủy
+    // ---------------------------------------------------------------
+    {
+        const t = await bootReview({
+            create: () => ({ status: 201, payload: { ok: true, outcome: 'created', booking: bookingJson(), server_now: iso(Date.now()) } }),
+            cancel: () => ({ status: 200, payload: { ok: true, outcome: 'cancelled', booking: { code: BOOKING_CODE, status: 'cancelled' } } })
+        });
+        t.$('checkout-submit').click();
+        await t.settle(80);
+        t.$('checkout-cancel').click();
+        await t.settle(80);
+        check('hủy: đúng 1 POST /cancel', t.posts().filter((c) => c.url === '/api/bookings/cancel').length, 1);
+        check('hủy: báo đã hủy', t.$('checkout-status').textContent.includes('hủy'), true);
+        check('hủy: nút hủy ẩn', t.$('checkout-cancel').hidden, true);
+        check('hủy: sessionStorage đã xoá', t.window.sessionStorage.getItem('checkout:booking:1'), null);
+        check('hủy: không có lỗi JS không bắt', t.errors, []);
+        t.window.close();
+    }
+
+    // ---------------------------------------------------------------
+    // 14. Hủy thất bại (đã hủy từ trước): hỏi lại current, hiện đúng trạng thái
+    // ---------------------------------------------------------------
+    {
+        const t = await bootReview({
+            create: () => ({ status: 201, payload: { ok: true, outcome: 'created', booking: bookingJson(), server_now: iso(Date.now()) } }),
+            cancel: () => ({ status: 409, payload: { ok: false, error: 'booking_not_cancellable' } }),
+            bookingCurrent: () => ({ status: 200, payload: { ok: true, booking: bookingJson({ status: 'cancelled' }), server_now: iso(Date.now()) } })
+        });
+        t.$('checkout-submit').click();
+        await t.settle(80);
+        t.$('checkout-cancel').click();
+        await t.settle(80);
+        check('hủy thất bại: gọi lại current đúng 1 lần', t.gets('/api/bookings/current').length, 1);
+        check('hủy thất bại: hiện trạng thái thật (đã hủy)', t.$('checkout-status').textContent.includes('hủy'), true);
+        check('hủy thất bại: nút hủy ẩn theo trạng thái mới', t.$('checkout-cancel').hidden, true);
+        t.window.close();
+    }
+
+    // ---------------------------------------------------------------
+    // 15. Đếm ngược booking về 0: hỏi lại current đúng 1 lần, cập nhật trạng thái
+    // ---------------------------------------------------------------
+    {
+        const t = await bootReview({
+            create: () => ({ status: 201, payload: { ok: true, outcome: 'created', booking: bookingJson({ expires_at: iso(Date.now() + 1200) }), server_now: iso(Date.now()) } }),
+            bookingCurrent: () => ({ status: 200, payload: { ok: true, booking: bookingJson({ status: 'expired' }), server_now: iso(Date.now()) } })
+        });
+        t.$('checkout-submit').click();
+        await t.settle(80);
+        await t.settle(2600);
+        check('hết hạn booking: gọi current đúng 1 lần', t.gets('/api/bookings/current').length, 1);
+        check('hết hạn booking: hiện đã hết hạn', t.$('checkout-status').textContent.includes('hết hạn'), true);
+        check('hết hạn booking: nút hủy ẩn', t.$('checkout-cancel').hidden, true);
+        t.window.close();
+    }
+
+    // ---------------------------------------------------------------
+    // 16. Double-click hủy chỉ gửi một request
+    // ---------------------------------------------------------------
+    {
+        const t = await bootReview({
+            create: () => ({ status: 201, payload: { ok: true, outcome: 'created', booking: bookingJson(), server_now: iso(Date.now()) } }),
+            cancel: () => new Promise(() => {})
+        });
+        t.$('checkout-submit').click();
+        await t.settle(80);
+        t.$('checkout-cancel').click();
+        t.$('checkout-cancel').click();
+        await t.settle(80);
+        check('double-click hủy: chỉ 1 request', t.posts().filter((c) => c.url === '/api/bookings/cancel').length, 1);
+        check('double-click hủy: nút bị khoá', t.$('checkout-cancel').disabled, true);
+        t.window.close();
+    }
+
+    // ---------------------------------------------------------------
+    // 17. (review H1) Tải lại với mã lưu nhưng đơn đã hủy/hết hạn: hiện ĐÚNG trạng thái,
+    // không mặc định "chờ thanh toán"; sessionStorage được dọn.
+    // ---------------------------------------------------------------
+    {
+        const t = await boot(defaultRoutes({
+            holdCurrent: () => holdCurrent(null, Date.now()),
+            bookingCurrent: () => ({ status: 200, payload: { ok: true, booking: bookingJson({ status: 'cancelled' }), server_now: iso(Date.now()) } })
+        }), { before: (window) => window.sessionStorage.setItem('checkout:booking:1', BOOKING_CODE) });
+        check('H1: KHÔNG hiện "chờ thanh toán" cho đơn đã hủy', t.$('checkout-status').textContent.includes('chờ thanh toán'), false);
+        check('H1: hiện đúng trạng thái đã hủy', t.$('checkout-status').textContent.includes('hủy'), true);
+        check('H1: nút hủy ẩn', t.$('checkout-cancel').hidden, true);
+        check('H1: sessionStorage đã xoá', t.window.sessionStorage.getItem('checkout:booking:1'), null);
+        check('H1: không có lỗi JS không bắt', t.errors, []);
+        t.window.close();
+    }
+
+    // ---------------------------------------------------------------
+    // 18. (review M1) Submit mất mạng (chưa rõ kết quả) rồi tải lại: hold đã bị tiêu thụ
+    // (consumed) ⇒ phục hồi đúng đơn đã tạo qua resubmit cùng hold_code, không tạo đơn mới.
+    // ---------------------------------------------------------------
+    {
+        const serverNow = Date.now();
+        let createCalls = 0;
+        const t1 = await bootReview({
+            create: () => { createCalls += 1; throw new TypeError('Failed to fetch'); }
+        });
+        t1.$('checkout-submit').click();
+        await t1.settle(80);
+        check('M1: lần gửi đầu mất mạng, khoá nút', t1.$('checkout-submit').disabled, true);
+        check('M1: đã lưu pending-hold để phục hồi', t1.window.sessionStorage.getItem('checkout:pending-hold:1'), HOLD_CODE);
+        t1.window.close();
+
+        // "Tải lại trang": boot MỚI, không còn hold (đã consumed), nhưng pending-hold vẫn còn
+        // từ phiên trước (sessionStorage của test 1 đã đóng cửa sổ — mô phỏng lại thủ công vì
+        // mỗi `boot()` tạo JSDOM/window riêng, không dùng chung sessionStorage thật).
+        const t2 = await boot(defaultRoutes({
+            holdCurrent: () => holdCurrent(null, serverNow),
+            create: () => { createCalls += 1; return { status: 200, payload: { ok: true, outcome: 'existing', booking: bookingJson(), server_now: iso(serverNow) } }; }
+        }), { before: (window) => window.sessionStorage.setItem('checkout:pending-hold:1', HOLD_CODE) });
+        check('M1: phục hồi đúng đơn qua resubmit cùng hold_code', t2.$('checkout-status').textContent.includes(BOOKING_CODE), true);
+        check('M1: resubmit chỉ gọi create đúng 1 lần ở bước phục hồi', t2.posts().filter((c) => c.url === '/api/bookings').length, 1);
+        check('M1: resubmit dùng lại đúng hold_code đã lưu', t2.posts()[0].body.hold_code, HOLD_CODE);
+        check('M1: pending-hold đã xoá sau khi phục hồi', t2.window.sessionStorage.getItem('checkout:pending-hold:1'), null);
+        t2.window.close();
+    }
+
+    // ---------------------------------------------------------------
+    // 19. (review M2) Tải lại gặp lỗi tạm thời khi đọc đơn đã lưu: KHÔNG xoá mã lưu,
+    // chỉ báo chưa đọc được + gợi ý tải lại.
+    // ---------------------------------------------------------------
+    {
+        const t = await boot(defaultRoutes({
+            holdCurrent: () => holdCurrent(null, Date.now()),
+            bookingCurrent: () => ({ status: 503, payload: { ok: false, error: 'service_unavailable' } })
+        }), { before: (window) => window.sessionStorage.setItem('checkout:booking:1', BOOKING_CODE) });
+        check('M2: KHÔNG xoá mã lưu khi lỗi tạm thời', t.window.sessionStorage.getItem('checkout:booking:1'), BOOKING_CODE);
+        check('M2: báo chưa đọc được + gợi ý tải lại', t.message().toLowerCase().includes('tải lại'), true);
+        t.window.close();
+    }
+
+    // ---------------------------------------------------------------
+    // 20. (review L3) holds/current lỗi mạng: báo "chưa tải được", KHÔNG báo nhầm "chưa giữ ghế".
+    // ---------------------------------------------------------------
+    {
+        const t = await boot((call) => {
+            if (call.method === 'GET' && call.url.startsWith('/api/holds/current')) {
+                throw new TypeError('Failed to fetch');
+            }
+            return { status: 500, payload: null };
+        });
+        check('L3: KHÔNG báo nhầm chưa giữ ghế', t.$('checkout-status').textContent.includes('chưa giữ ghế'), false);
+        check('L3: báo chưa tải được trạng thái giữ ghế', t.$('checkout-status').textContent.includes('Không tải được'), true);
+        t.window.close();
+    }
+
+    // ---------------------------------------------------------------
+    // 21. (review L5) Khoá vĩnh viễn khi submit mất mạng: đếm ngược hold bị dừng hẳn,
+    // không tự đổi thông báo khoá thành "Hết giờ giữ ghế" sau đó.
+    // ---------------------------------------------------------------
+    {
+        const serverNow = Date.now();
+        const t = await boot(defaultRoutes({
+            holdCurrent: () => holdCurrent(holdJson([11], serverNow, 1200), serverNow),
+            seats: () => seatsPayload([seats[0]]),
+            concessions: () => concessionsPayload(combos),
+            create: () => { throw new TypeError('Failed to fetch'); }
+        }));
+        t.$('checkout-submit').click();
+        await t.settle(2600);
+        check('L5: vẫn giữ thông báo khoá, không bị đè bởi hết giờ hold', t.message().toLowerCase().includes('đừng bấm lại'), true);
+        check('L5: không tự gửi thêm request nào', t.posts().length, 1);
+        t.window.close();
+    }
+
+    console.log(`\n${checks - failures}/${checks} checks passed`);
+    process.exit(failures === 0 ? 0 : 1);
+}
+
+main().catch((error) => {
+    console.error('SETUP ERROR', error);
+    process.exit(2);
+});

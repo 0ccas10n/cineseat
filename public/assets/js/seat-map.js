@@ -68,6 +68,8 @@
     /** Khoá vĩnh viễn tới khi tải lại trang (kết quả chưa rõ / mất phiên / suất ngừng bán). */
     var writeLocked = false;
     var countdownTimer = null;
+    /** Link "Tiếp tục thanh toán" (Task 8.3) — dựng động, view không có sẵn. */
+    var holdContinueLink = null;
 
     // ---------------------------------------------------------------
     // Tải trạng thái
@@ -491,6 +493,7 @@
         if (!holdEnabled) {
             return;
         }
+        ensureHoldContinueLink();
         if (hold === null) {
             holdState.textContent = 'Bạn chưa giữ ghế nào.';
             holdCountdown.textContent = '';
@@ -500,9 +503,28 @@
         }
         holdCountdown.hidden = hold === null;
         holdRelease.hidden = hold === null;
+        if (holdContinueLink) {
+            holdContinueLink.hidden = hold === null;
+            if (hold !== null) {
+                holdContinueLink.href = '/checkout?showtime_id=' + encodeURIComponent(showtimeId);
+            }
+        }
         holdSubmit.textContent = hold === null ? 'Giữ ghế đã chọn' : 'Cập nhật ghế đang giữ';
         holdSubmit.disabled = writeBusy || writeLocked;
         holdRelease.disabled = writeBusy || writeLocked;
+    }
+
+    /** Dựng link "Tiếp tục thanh toán" một lần, cạnh nút Bỏ giữ (Task 8.3 — D3). */
+    function ensureHoldContinueLink() {
+        if (holdContinueLink !== null) {
+            return;
+        }
+        holdContinueLink = document.createElement('a');
+        holdContinueLink.id = 'hold-continue';
+        holdContinueLink.className = 'btn btn-outline-primary btn-sm';
+        holdContinueLink.textContent = 'Tiếp tục thanh toán';
+        holdContinueLink.hidden = true;
+        holdRelease.parentNode.appendChild(holdContinueLink);
     }
 
     /**
