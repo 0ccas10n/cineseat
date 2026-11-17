@@ -69,7 +69,7 @@ final class AppContext
      * @param array<string,mixed> $appConfig nội dung config/app.php
      * @param Database|null        $database  test inject PDO qua đây
      */
-    public function __construct(array $appConfig, ?Database $database = null)
+    public function __construct(private readonly array $appConfig, ?Database $database = null)
     {
         $this->database = $database ?? new Database();
 
@@ -101,6 +101,21 @@ final class AppContext
     public function database(): Database
     {
         return $this->database;
+    }
+
+    public function appEnv(): string
+    {
+        return (string) ($this->appConfig['app_env'] ?? 'development');
+    }
+
+    public function paymentConfig(): array
+    {
+        return $this->appConfig['payment'] ?? [];
+    }
+
+    public function appKeys(): string
+    {
+        return (string) ($this->appConfig['app_keys'] ?? '');
     }
 
     /** 16 byte ngẫu nhiên → 32 hex; không đọc header client, không trả ra response (D7). */

@@ -18,6 +18,46 @@ final class PaymentGatewayRegistryTest extends TestCase
 {
     private const FAKE_CONFIG = ['secret' => 'unit-secret', 'merchant_account_code' => 'FAKE', 'protocol_version' => 'fake-v1'];
 
+    public function testAvailableProvidersExcludesUnimplementedAndDisabledAdapters(): void
+    {
+        $actual = (new PaymentGatewayRegistry(['fake', 'vnpay', 'payos', 'momo'], 'test', self::FAKE_CONFIG))->availableProviders();
+        $this->assertSame([['code' => 'fake', 'label' => 'Thanh toán giả lập (dev/test)']], $actual);
+        $this->assertSame([], (new PaymentGatewayRegistry(['vnpay', 'payos', 'momo'], 'production', []))->availableProviders());
+        $this->assertSame([], (new PaymentGatewayRegistry([], 'test', []))->availableProviders());
+    }
+
+    public function testFakeNotificationFieldsUseTrustedConfigAndGuard(): void
+    {
+        $registry = new PaymentGatewayRegistry(['fake'], 'test', self::FAKE_CONFIG, ['fake' => new FakeGateway('wrong')]);
+        $fields = $registry->fakeNotificationFields('ref', 75000, 'success');
+        $this->assertIsArray($fields);
+        $this->assertSame(hash_hmac('sha256', 'ref|75000|success', 'unit-secret'), $fields['sig']);
+        foreach (['test', 'production'] as $env) {
+            try {
+                (new PaymentGatewayRegistry([], $env, []))->fakeNotificationFields('ref', 1, 'success');
+                $this->fail('Cổng bị tắt không được ký payload.');
+            } catch (UnsupportedProvider) {
+                $this->addToAssertionCount(1);
+            }
+        }
+    }
+
+    public function testPaymentConfigDefaultsDistinguishUnsetAndEmpty(): void
+    {
+        $oldEnv = getenv('CINEMA_APP_ENV');
+        $oldProviders = getenv('CINEMA_PAYMENT_PROVIDERS');
+        try {
+            foreach ([['production', false, []], ['test', false, ['fake']], ['test', '', []], ['production', '', []]] as [$env, $providers, $expected]) {
+                putenv('CINEMA_APP_ENV=' . $env);
+                putenv($providers === false ? 'CINEMA_PAYMENT_PROVIDERS' : 'CINEMA_PAYMENT_PROVIDERS=' . $providers);
+                $this->assertSame($expected, (require dirname(__DIR__, 3) . '/config/payment.php')['enabled_providers']);
+            }
+        } finally {
+            putenv($oldEnv === false ? 'CINEMA_APP_ENV' : 'CINEMA_APP_ENV=' . $oldEnv);
+            putenv($oldProviders === false ? 'CINEMA_PAYMENT_PROVIDERS' : 'CINEMA_PAYMENT_PROVIDERS=' . $oldProviders);
+        }
+    }
+
     public function testForProviderFakeReturnsFakeGatewayOutsideProduction(): void
     {
         foreach (['development', 'test', 'dev'] as $env) {

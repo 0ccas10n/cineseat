@@ -63,13 +63,26 @@ if (($appConfig['debug'] ?? false) === true) {
     error_reporting(E_ALL & ~E_DEPRECATED & ~E_STRICT);
 }
 
-$request = Request::capture();
+// PHP đặt Content-Type ở CONTENT_TYPE, còn getHeader chỉ đọc các khóa HTTP_*.
+$request = Request::capture()->withAttribute('__contentType', (string) ($_SERVER['CONTENT_TYPE'] ?? ''));
 $context = new AppContext($appConfig);
 
 $router = new Router();
 /** @var callable $registerRoutes */
 $registerRoutes = require dirname(__DIR__) . '/routes/web.php';
-$registerRoutes($router, $context);
+try {
+    $registerRoutes($router, $context);
+} catch (Throwable $e) {
+    // Không log message/trace: lỗi cấu hình có thể mang vật liệu bí mật.
+    error_log('[boot] payment configuration invalid: ' . get_class($e));
+    http_response_code(503);
+    header('Content-Type: text/html; charset=utf-8');
+    echo '<!DOCTYPE html><html lang="vi"><head><meta charset="utf-8">'
+        . '<title>503 — Service Unavailable</title></head><body>'
+        . '<h1>503</h1><p>Dịch vụ tạm thời không sẵn sàng. Vui lòng thử lại sau.</p>'
+        . '</body></html>';
+    return;
+}
 
 try {
     $response = $router->dispatch($request);

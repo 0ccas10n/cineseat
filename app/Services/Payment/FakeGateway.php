@@ -85,6 +85,20 @@ final class FakeGateway implements PaymentGateway
         return ['merchantRef' => $ref, 'amountVnd' => (int) $amount];
     }
 
+    /** Payload giả lập do server ký, không nhận secret từ trình duyệt. */
+    public function notificationFields(string $merchantRef, int $amountVnd, string $result): array
+    {
+        if ($merchantRef === '' || $amountVnd < 1 || $amountVnd > 9999999999999999 || !isset(self::RESULTS[$result])) {
+            throw new \InvalidArgumentException('Payload fake không hợp lệ.');
+        }
+        return [
+            'merchant_ref' => $merchantRef,
+            'amount_vnd' => (string) $amountVnd,
+            'result' => $result,
+            'sig' => hash_hmac('sha256', "{$merchantRef}|{$amountVnd}|{$result}", $this->secret),
+        ];
+    }
+
     public function verifyNotification(array $query, array $body, string $rawBody): VerifiedNotification
     {
         $ref = $body['merchant_ref'] ?? null;

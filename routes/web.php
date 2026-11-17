@@ -15,6 +15,7 @@ use App\Controllers\ConcessionController;
 use App\Controllers\HealthController;
 use App\Controllers\HoldController;
 use App\Controllers\HomeController;
+use App\Controllers\PaymentController;
 use App\Controllers\ShowtimeController;
 use App\Core\AppContext;
 use App\Core\Request;
@@ -34,6 +35,10 @@ use App\Services\AdminRoomService;
 use App\Services\BookingService;
 use App\Services\HoldService;
 use App\Services\IdempotencyService;
+use App\Services\Payment\PaymentGatewayRegistry;
+use App\Services\Payment\PaymentReadService;
+use App\Services\Payment\PaymentService;
+use App\Services\Crypto\TokenVault;
 use App\Services\ShowtimeCanceller;
 use App\Services\ShowtimeCreator;
 use App\Services\ShowtimePublisher;
@@ -58,6 +63,23 @@ use App\Services\ShowtimeUpdater;
 return static function (Router $router, AppContext $context): void {
 $view = new View();
 $database = $context->database();
+    $paymentRegistry = PaymentGatewayRegistry::fromConfig($context->paymentConfig(), $context->appEnv());
+    $paymentControllerFactory = static fn(): PaymentController => new PaymentController(
+        $context,
+        new PaymentReadService($database, $paymentRegistry),
+        new IdempotencyService($database),
+        $paymentRegistry,
+        $view,
+        static fn(): PaymentService => new PaymentService($database, $paymentRegistry, TokenVault::fromKeySpec($context->appKeys()))
+    );
+
+    $router->post('/api/bookings/pay', static fn(Request $r): Response => $paymentControllerFactory()->pay($r));
+    $router->get('/api/bookings/payment-status', static fn(Request $r): Response => $paymentControllerFactory()->status($r));
+    $router->get('/payments/return', static fn(Request $r): Response => $paymentControllerFactory()->returned($r));
+    if ($context->appEnv() !== 'production' && $paymentRegistry->isEnabled('fake')) {
+        $router->get('/payments/fake/pay', static fn(Request $r): Response => $paymentControllerFactory()->fakePay($r));
+        $router->post('/api/payments/fake/ipn', static fn(Request $r): Response => $paymentControllerFactory()->fakeIpn($r));
+    }
 
     $homeControllerFactory = static fn(): HomeController => new HomeController(
         $view,
@@ -191,6 +213,16 @@ $database = $context->database();
             return null;
         }
 
+        // GET chỉ load; pay hoãn refresh đến sau validation/crypto để request bị từ chối không ghi.
+        if (in_array($path, ['/api/bookings/pay', '/api/bookings/payment-status', '/payments/return', '/payments/fake/pay'], true)) {
+            try {
+                $context->loadSession($request);
+            } catch (PDOException $e) {
+                error_log('[payments] session storage failure: ' . \App\Core\ExceptionSummary::of($e));
+                return new Response(503, ['Content-Type' => 'application/json; charset=utf-8', 'Cache-Control' => 'no-store'], '{"ok":false}');
+            }
+            return null;
+        }
         // API đặt vé dùng session/CSRF riêng để không rơi xuống chuỗi Identity hay tính rate limit hold.
         if ($path === '/api/bookings' || str_starts_with($path, '/api/bookings/')) {
             $session = $context->loadSession($request);

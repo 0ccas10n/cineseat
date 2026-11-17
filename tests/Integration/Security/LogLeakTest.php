@@ -28,6 +28,47 @@ final class LogLeakTest extends TestCase
     /** @var array<string, int> */
     private array $offsets = [];
 
+    #[DataProvider('paymentTargets')]
+    public function testPaymentRoutesDoNotLogPaymentUrlSignatureRefOrSecret(string $method, string $path, int $status): void
+    {
+        [$ref, $signature, $secret, $urlToken] = [self::sentinel(), self::sentinel(), self::sentinel(), self::sentinel()];
+        $beforeMarker = self::newMarker();
+        $afterMarker = self::newMarker();
+        $this->sendRequest('GET', '/__f1c-probe-' . $beforeMarker);
+        $this->waitForMarkedLine($beforeMarker, 404);
+        $payload = http_build_query([
+            'merchant_ref' => $ref, 'sig' => $signature, 'secret' => $secret,
+            'redirect_url' => 'https://payment.example/pay?token=' . $urlToken,
+            'amount_vnd' => '75000', 'result' => 'success',
+        ]);
+        $response = $this->sendRequest($method, $path . '?' . $payload,
+            ['Content-Type: application/x-www-form-urlencoded', 'Referer: https://payment.example/pay?sig=' . $signature],
+            $method === 'POST' ? $payload : null);
+        $this->assertSame($status, $response['status']);
+        $this->assertNoCookie($response);
+        $this->sendRequest('GET', '/__f1c-probe-' . $afterMarker);
+        $this->waitForMarkedLine($afterMarker, 404);
+        // Hai marker bao chính request route cố định; không cần đưa marker hay test seam vào production.
+        $bytes = $this->newLogBytes(self::ACCESS_LOG);
+        $begin = strpos($bytes, $beforeMarker);
+        $end = strpos($bytes, $afterMarker);
+        $this->assertNotFalse($begin);
+        $this->assertNotFalse($end);
+        $window = substr($bytes, $begin, $end - $begin);
+        $this->assertSame(1, substr_count($window, '"' . $method . ' ' . $path . ' HTTP/1.1" ' . $status . ' '));
+        $this->assertSentinelAbsentFromLogs($ref, $signature, $secret, $urlToken);
+        $this->assertStringNotContainsString('payment.example', $this->newLogBytes(self::ERROR_LOG));
+    }
+
+    public static function paymentTargets(): array
+    {
+        return [
+            'pay' => ['POST', '/api/bookings/pay', 401],
+            'IPN' => ['POST', '/api/payments/fake/ipn', 400],
+            'fake page' => ['GET', '/payments/fake/pay', 401],
+        ];
+    }
+
     protected function setUp(): void
     {
         if (getenv('CINEMA_VERIFY_STACK') !== '1') {

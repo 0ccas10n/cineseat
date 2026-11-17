@@ -20,6 +20,19 @@ final class FakeGatewayTest extends TestCase
 {
     private const SECRET = 'unit-test-secret';
 
+    public function testNotificationFieldsRoundTripAndRejectInvalidResult(): void
+    {
+        $gateway = new FakeGateway(self::SECRET);
+        foreach (['success' => 'captured', 'fail' => 'failed'] as $result => $outcome) {
+            $fields = $gateway->notificationFields('round-trip', 75000, $result);
+            $this->assertIsArray($fields);
+            $this->assertSame(hash_hmac('sha256', 'round-trip|75000|' . $result, self::SECRET), $fields['sig']);
+            $this->assertSame($outcome, $gateway->verifyNotification([], $fields, http_build_query($fields))->outcome);
+        }
+        $this->expectException(\InvalidArgumentException::class);
+        $gateway->notificationFields('round-trip', 75000, 'unknown');
+    }
+
     public function testImplementsContractAndReportsProvider(): void
     {
         $gateway = new FakeGateway(self::SECRET);

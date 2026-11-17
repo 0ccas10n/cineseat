@@ -23,6 +23,18 @@ final class FrontControllerBootTest extends TestCase
     // 16 byte ⇒ sai độ dài khóa; dùng để kiểm không lộ vật liệu khóa.
     private const B16 = 'QUJDREVGR0hJSktMTU5PUA==';
 
+    public function testBootFailsWhenProductionConfigListsFake(): void
+    {
+        foreach (['/', '/health'] as $path) {
+            $run = $this->runFront('front', $this->productionEnv($this->validSpec()) + ['CINEMA_PAYMENT_PROVIDERS' => 'fake'], [], $path);
+            $this->assertSame(503, $run['json']['status']);
+            $this->assertStringContainsString('<h1>503</h1>', $run['json']['body']);
+            $this->assertStringContainsString('[boot] payment configuration invalid:', $run['log']);
+            $this->assertStringNotContainsString('Stack trace', $run['json']['body'] . $run['log']);
+            $this->assertStringNotContainsString('fake-dev-secret', $run['json']['body'] . $run['log']);
+        }
+    }
+
     private string $sentinel = '';
 
     /** Seam chỉ cho test: gọi ngay sau proc_open (nhận pid) để ép lỗi giữa chừng. */
