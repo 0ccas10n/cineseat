@@ -21,7 +21,7 @@ final class PaymentNotification extends Model
 
     /**
      * @param array{provider:string,eventKey:string,merchantRef:string,transactionId:?int,
-     *              source:string,observedAmountVnd:int,signatureValid:bool,payloadHash:string,
+     *              source:string,observedAmountVnd:?int,signatureValid:bool,payloadHash:string,
      *              safePayload:string,now:string} $row
      */
     public function insertReceived(array $row): int
@@ -66,5 +66,25 @@ final class PaymentNotification extends Model
              WHERE provider = ? AND event_key = ? LIMIT 1 FOR UPDATE',
             [$provider, $eventKeyBinary]
         );
+    }
+
+    /** Đọc dưới mutex showtime; audit legacy không được diễn dịch thành bằng chứng tiền. */
+    public function hasDeferredReview(int $attemptId): bool
+    {
+        return $this->fetchOne(
+            "SELECT id FROM payment_notifications WHERE transaction_id = ? AND result_code = 'deferred_review' LIMIT 1",
+            [$attemptId]
+        ) !== null;
+    }
+
+    /** Safety scan không khóa, chia cùng limit/budget với query candidates. @return list<int> */
+    public function findDeferredAttemptIds(int $limit): array
+    {
+        return array_map(static fn (array $row): int => (int) $row['id'], $this->fetchAll(
+            "SELECT p.id FROM payment_transactions p WHERE p.reconciliation_state <> 'manual_review'
+             AND EXISTS (SELECT 1 FROM payment_notifications n WHERE n.transaction_id = p.id
+                         AND n.result_code = 'deferred_review')
+             ORDER BY COALESCE(p.next_reconcile_at, p.created_at), p.id LIMIT " . $limit
+        ));
     }
 }

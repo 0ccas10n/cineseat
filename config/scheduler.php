@@ -17,5 +17,6 @@ return [
     'jobs' => [
         'expire-holds' => ['bin/expire-holds.php'],
         'expire-bookings' => ['bin/expire-bookings.php'],
+        'reconcile-payments' => ['bin/reconcile-payments.php'],
     ],
 ];

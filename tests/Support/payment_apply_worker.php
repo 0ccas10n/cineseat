@@ -36,6 +36,7 @@ use App\Services\Crypto\TokenVault;
 use App\Services\Payment\PaymentException;
 use App\Services\Payment\PaymentGatewayRegistry;
 use App\Services\Payment\PaymentService;
+use App\Services\Payment\PaymentReconciler;
 use App\Services\Payment\FakeGateway;
 
 require __DIR__ . '/../../vendor/autoload.php';
@@ -86,10 +87,12 @@ try {
             usleep(500);
         }
     };
-    if ($job['action'] === 'start_attempt_delayed_create') {
+    if (in_array($job['action'], ['start_attempt_delayed_create', 'reconcile_once', 'reconcile_delayed_query'], true)) {
         // Barrier đặt ở gateway: tx tạo attempt đã commit trước khi coordinator giữ mutex.
-        $gateway = new class ($waitAtBarrier, new FakeGateway((string) $job['fakeSecret'])) implements PaymentGateway {
-            public function __construct(private readonly Closure $barrier, private readonly FakeGateway $fake)
+        $gateway = new class ($waitAtBarrier, new FakeGateway((string) $job['fakeSecret']), $job) implements PaymentGateway {
+            public int $queryCalls = 0;
+
+            public function __construct(private readonly Closure $barrier, private readonly FakeGateway $fake, private readonly array $job)
             {
             }
 
@@ -110,7 +113,9 @@ try {
 
             public function createPayment(PaymentRequest $request): CreateResult
             {
-                ($this->barrier)();
+                if ($this->job['action'] === 'start_attempt_delayed_create') {
+                    ($this->barrier)();
+                }
                 return $this->fake->createPayment($request);
             }
 
@@ -121,7 +126,11 @@ try {
 
             public function query(PaymentQuery $query): QueryResult
             {
-                return $this->fake->query($query);
+                $this->queryCalls++;
+                if ($this->job['action'] === 'reconcile_delayed_query') {
+                    ($this->barrier)();
+                }
+                return new QueryResult($this->job['queryStatus'] ?? 'not_found', $this->job['queryAmount'] ?? null, []);
             }
 
             public function acknowledge(NotificationOutcome $outcome): GatewayAckResponse
@@ -135,11 +144,27 @@ try {
             ['fake' => $gateway]
         );
         $service = new PaymentService($database, $registry, $tokenVault);
+        if ($job['action'] === 'reconcile_once') {
+            $waitAtBarrier();
+        }
     } else {
         $waitAtBarrier();
     }
 
     try {
+        if (in_array($job['action'], ['reconcile_once', 'reconcile_delayed_query'], true)) {
+            $started = hrtime(true);
+            $run = (new PaymentReconciler($database, $registry, $service))->run($job['limit'] ?? 20, $job['budget'] ?? 20);
+            $write(['outcome' => 'reconciled', 'run' => $run, 'queryCount' => $gateway->queryCalls,
+                'elapsedMs' => (hrtime(true) - $started) / 1_000_000]);
+            exit(0);
+        }
+        if ($job['action'] === 'apply_query') {
+            $result = $service->applyVerified('fake', new QueryResult($job['queryStatus'], $job['queryAmount'], []), '', 'query',
+                (int) $job['attemptId'], $job['owner']);
+            $write(['outcome' => $result->outcome]);
+            exit(0);
+        }
         if ($job['action'] === 'expire_bookings') {
             $expired = (new BookingService($database))->expireDueBookings((int) $job['showtimeId']);
             $write(['outcome' => 'expired', 'expiredBookings' => $expired]);
