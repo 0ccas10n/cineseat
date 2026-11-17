@@ -120,6 +120,26 @@ final class PaymentService
         return $this->applyCreateResult($attemptId, $result);
     }
 
+    /** Đọc lại resource hiện tại khi replay key; không gọi lại gateway. */
+    public function replayAttempt(?int $userId, int $sessionId, int $attemptId): array
+    {
+        $attempt = $this->payments->findReplaySnapshot($attemptId);
+        if ($attempt === null || !BookingAccessPolicy::canAccess($attempt, $userId, $sessionId)) {
+            throw $this->notFound();
+        }
+        $url = null;
+        if ($attempt['status'] === 'pending' && $attempt['booking_status'] === 'pending_payment'
+            && $attempt['booking_expires_at'] > $attempt['server_now'] && $attempt['sales_close_at'] > $attempt['server_now']
+            && ($attempt['gateway_expires_at'] === null || $attempt['gateway_expires_at'] > $attempt['server_now'])
+            && $attempt['payment_url_ciphertext'] !== null) {
+            $url = $this->tokenVault->decrypt($attempt['payment_url_ciphertext'], $attempt['encryption_key_id']);
+        }
+        return [
+            'outcome' => $attempt['status'], 'paymentCode' => $attempt['public_code'],
+            'redirectUrl' => $url, 'status' => $attempt['status'],
+        ];
+    }
+
     /**
      * Xác nhận một `VerifiedNotification` đã qua kiểm chữ ký (M2a's `verifyNotification()`,
      * ném TRƯỚC khi gọi tới đây). `$rawBody` chỉ dùng tính payload_hash, không parse lại.

@@ -12,9 +12,12 @@ declare(strict_types=1);
  * `fake.secret` không phải bí mật thật — FakeGateway không nhận tiền — nhưng vẫn đọc từ env
  * để dev/test có thể đổi; mặc định ghi rõ không dùng cho production.
  */
+$configuredProviders = getenv('CINEMA_PAYMENT_PROVIDERS');
+$defaultProviders = (getenv('CINEMA_APP_ENV') ?: 'development') === 'production' ? '' : 'fake';
+
 return [
     'enabled_providers' => array_values(array_filter(
-        array_map('trim', explode(',', (string) (getenv('CINEMA_PAYMENT_PROVIDERS') ?: 'fake'))),
+        array_map('trim', explode(',', $configuredProviders === false ? $defaultProviders : $configuredProviders)),
         static fn (string $provider): bool => $provider !== ''
     )),
     'fake' => [

@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 >
-> **Trạng thái: ĐÃ CHỐT HƯỚNG và U1–U5 ngày 16/11/2026, chia 4 batch M2d1a→M2d1b→M2d2→M2d3. Opus đã duyệt plan; M2d1a đã review độc lập PASS và commit. M2d1b đã triển khai/verification, dừng ở gate1b chờ reviewer độc lập; chưa bắt đầu M2d2/M2d3. Phần quyền chỉ-plan tiếp theo là snapshot lịch sử trước thực thi; bàn giao runtime mới ở cuối file.** Dòng hướng dẫn skill phía trên là khuôn của `writing-plans`, không phải xác nhận runtime có các skill `superpowers:*`; không cài skill, tạo worktree hay dispatch sub-agent. Một writer tại một thời điểm và reviewer độc lập. Quyền lượt lập plan chỉ cho đọc + Git read-only và ghi duy nhất file này; không Docker/DB/PHPUnit, sửa code/TASKS/HANDOFF hoặc Git mutation. Áp dụng thêm S2 (read service/replay theo consumer M2d2) và S3 (F1 xử lý trước mutation confirm, không thêm rollback từng phần/seam mới).
+> **Trạng thái: ĐÃ CHỐT HƯỚNG và U1–U5 ngày 16/11/2026, chia 4 batch M2d1a→M2d1b→M2d2→M2d3. M2d1a đã review độc lập PASS và commit. M2d1b đã review độc lập PASS, commit C1 `7c9211d` / C2 `850eec2`. M2d2 đã triển khai và verification (cặp full suite cuối đạt), chờ reviewer độc lập; M2d3 chưa bắt đầu. Phần quyền chỉ-plan tiếp theo là snapshot lịch sử trước thực thi; bàn giao runtime mới ở cuối file.** Dòng hướng dẫn skill phía trên là khuôn của `writing-plans`, không phải xác nhận runtime có các skill `superpowers:*`; không cài skill, tạo worktree hay dispatch sub-agent. Một writer tại một thời điểm và reviewer độc lập. Quyền lượt lập plan chỉ cho đọc + Git read-only và ghi duy nhất file này; không Docker/DB/PHPUnit, sửa code/TASKS/HANDOFF hoặc Git mutation. Áp dụng thêm S2 (read service/replay theo consumer M2d2) và S3 (F1 xử lý trước mutation confirm, không thêm rollback từng phần/seam mới).
 
 **Goal:** Hoàn tất M2 với expiry/reconciliation phục hồi từ DB, API thanh toán có idempotency và ACK sau commit, fake chỉ dev/test, checkout chọn cổng và trang chờ polling 3 giây; demo đặt → fake → confirmed + tickets.
 
@@ -859,3 +859,185 @@ Không có summary skipped/warnings/deprecations/incomplete. Số56/905 của ru
 Đối chiếu mới: host `Get-FileHash -Algorithm SHA256` và container `exec -T app php` stdin (`hash_file('sha256', $path)` từng path), cả hai exit0, so theo path/hash sau chuẩn hóa LF/CRLF output: **14/14 khớp**. Sau ghi dòng bằng chứng này sẽ tính lại hash plan cuối và đối chiếu lần cuối. Plan là path14; self-hash cuối ghi trong reply, không tự ghi hash vòng tròn vào chính plan. `git diff --check -- tests/Integration/Payment/PaymentReconcilerTest.php docs/plans/2026-11-16-m2d-payment-jobs-routes-ui.md` exit0.
 
 **Trạng thái:** đã sửa P2 test và verification nêu trên đạt; chờ reviewer độc lập, chưa commit/C1/C2/official close. Không tiếp M2d2/M2d3. Cơ chế thực dùng: receiving-code-review, tdd (mutation sensitivity), run-tests, verification-before-completion; harness PHPUnit/FaultInjectingPdo và bản sao class trong bộ nhớ. Không sub-agent, plugin/hook Ponytail hoặc clock injection ở lượt sửa này. Không graphify update vì output ngoài phạm vi cho phép.
+
+## Bàn giao M2d2 — 17/11/2026, writer Codex
+
+### Quyền, snapshot và kế hoạch thực thi đã duyệt
+
+Writer duy nhất: Codex; reviewer phải là phiên khác. Branch `feature/m2d-payment-jobs-routes-ui`, HEAD đầu lượt `850eec2b0fa274469770569f4c1dfa978936a46f`. Không Git mutation/lifecycle/migrate/seed; không ghi TASKS/HANDOFF. Manifest thực tế **19 path** theo prompt writer, gồm 18 path PHP/code/test/view/config và plan này; không phát sinh path code ngoài manifest. Snapshot SHA256 các file source ngoài output sinh tự động được giữ trong bộ nhớ tool đầu lượt để đối chiếu postflight; không ghi scratch file vào repo.
+
+Thực thi native, không sub-agent: (1) config/registry/boot → (2) read/replay → (3) GET status/return/fake → (4) pay/idempotency → (5) IPN/ACK → (6) log leak, sau đó regression, hai full suite liên tiếp trên code cuối, lint/hash/diff/postflight và graph AST. Các seam/test/value/interface là Task 3/4 và prompt writer đã duyệt; không mở rộng sang M2d3. Khung LogicException/HTTP503 chỉ phục vụ harness RED; đã bỏ catch LogicException tạm trong test sau GREEN.
+
+- Q-A: ba getter AppContext lấy từ đúng appConfig constructor inject, không nguồn env mới cho payment/keys.
+- Q-B: availableProviders = enabled ∩ adapter triển khai, chỉ fake; ký notification bằng fakeConfig tin cậy, không qua testOverrides; guard production/disabled như verifyFakePaymentLink.
+- Q-C: provider chưa có adapter bị loại khỏi danh sách và pay trả 422 trước claim. Hook pay chỉ load; controller validate/session/CSRF/provider/crypto trước refresh rồi claim, nên invalid provider không ghi cả user_sessions (snapshot test).
+- Q-D: registry dựng khi đăng ký route; exception boot trả 503 HTML tĩnh, chỉ log class, giữ nguyên TokenVault boot guard.
+- Q-E: chỉ ps/exec app ở stack verify đã duyệt. Sandbox lần đầu từ chối Docker Engine; cùng lệnh ps được auto-review cho phép chạy ngoài sandbox, không thay đổi stack.
+- Wiring bổ sung trong manifest: Request::getHeader chỉ đọc HTTP_* và không có getter CONTENT_TYPE. public/index.php gắn attribute __contentType từ CONTENT_TYPE; controller đọc attribute này (fallback HTTP header abstraction cho caller), không đọc global. Test Apache thật IPN form trả400 do invalid signature chứng minh qua content-type gate, không415; không sửa Request.
+- Q17: adapter thật tương lai là VNPay (M3) và payOS (M4a); MoMo hoãn. Không sửa các mục lịch sử cũ ở plan; không thêm adapter/nhãn/nhánh production cho cổng chưa triển khai.
+
+### Preflight thực tế
+
+`docker compose -f compose.verify.yaml -p cbcancelapiverify20261030a ps -a`: exit0, app Up3h, db Up3h healthy (mysql8.4.11). `... exec -T app printenv CINEMA_VERIFY_STACK CINEMA_APP_ENV CINEMA_DB_NAME`: exit0, `1/test/cinema_booking_test`. `... exec -T app php` nhận PHP qua PowerShell here-string stdin, require vendor/autoload.php + Database, SELECT DATABASE()/@@server_uuid/VERSION()/IS_USED_LOCK: exit0, DB cinema_booking_test, UUID `ac980b57-d44b-11f1-bed6-eea7761b6d84`, MySQL8.4.11, lock NULL; SELECT seat_types id2 active trả1. Lượt đầu kiểm lock dùng tên cinema_booking_hold_fixture; postflight bên dưới kiểm đúng tên harness cinema_booking_test:fixture-dml. Đọc compose.verify.yaml xác nhận bind mount repo và DB test cố định, không đọc/in secret .env. Không dùng UUID hiện tại làm expected.
+
+Graphify CLI/Python trong sandbox không truy cập được; đã đọc graph.json bằng Node, tìm node/edge EXTRACTED cho AppContext, PaymentService, IdempotencyService và BookingController để định hướng, rồi đọc source thật. AST update cuối lượt được ghi riêng bên dưới; query không phải bằng chứng invariant.
+
+### Lệnh harness và bằng chứng RED/GREEN
+
+Mọi test dưới dùng nguyên prefix PowerShell:
+
+```powershell
+docker compose -f compose.verify.yaml -p cbcancelapiverify20261030a exec -T -e CINEMA_VERIFY_SERVER_UUID=ac980b57-d44b-11f1-bed6-eea7761b6d84 app vendor/bin/phpunit --colors=never --display-skipped --display-warnings --display-deprecations --display-incomplete <arguments>
+```
+
+Lệnh đơn nối `exit $LASTEXITCODE`; nhóm tuần tự foreach in `TARGET_EXIT=$LASTEXITCODE` cho từng process, không lấy exit của foreach làm kết quả PHPUnit. PHPUnit10.5.66/PHP8.4.13. Các summary/exit sau là runtime mới trong lượt này.
+
+| Slice / arguments sau prefix | Exit | Output thật / assertion RED |
+|---|---:|---|
+| RED1 `--filter testAvailableProvidersExcludesUnimplementedAndDisabledAdapters\|testFakeNotificationFieldsUseTrustedConfigAndGuard\|testPaymentConfigDefaultsDistinguishUnsetAndEmpty tests/Unit/Payment/PaymentGatewayRegistryTest.php` (filter là một argument, không escape pipe trong giá trị truyền) | 1 | `Tests: 3, Assertions: 3, Failures: 3.` null khác provider array; null không phải array; production unset actual ['fake'] expected [] |
+| RED1 `--filter testNotificationFieldsRoundTripAndRejectInvalidResult tests/Unit/Payment/FakeGatewayTest.php` | 1 | `Tests: 1, Assertions: 1, Failures: 1.` null không phải array |
+| RED1 `--filter testBootFailsWhenProductionConfigListsFake tests/Integration/Security/FrontControllerBootTest.php` | 1 | `Tests: 1, Assertions: 4, Failures: 1.` actual200 expected503 |
+| GREEN1 `tests/Unit/Payment/PaymentGatewayRegistryTest.php` | 0 | `OK (18 tests, 45 assertions)` |
+| GREEN1 `tests/Unit/Payment/FakeGatewayTest.php` | 0 | `OK (17 tests, 44 assertions)` |
+| GREEN1 `tests/Integration/Security/FrontControllerBootTest.php` | 0 | `OK (10 tests, 83 assertions)` |
+| RED2 `tests/Integration/Payment/PaymentReadServiceTest.php` | 1 | `Tests: 4, Assertions: 48, Failures: 3.` status/replay null không phải array; fakePayment null khác expected bound array. Test availableProviders đã GREEN từ slice1, không gọi là RED nghiệp vụ mới |
+| GREEN2 lần1 cùng file | 2 | `Tests: 4, Assertions: 64, Errors: 1.` fixture vi phạm ck_payment_transactions_succeeded_requires_captured khi seed succeeded |
+| GREEN2 lần2 cùng file | 2 | `Tests: 4, Assertions: 65, Errors: 1.` fixture vi phạm ck_payment_transactions_failed_or_expired_no_captured khi đổi từ succeeded sang expired. Sửa captured_amount_vnd tương ứng state, không bỏ CHECK/assert |
+| GREEN2 lần3 cùng file | 0 | `OK (4 tests, 69 assertions)` |
+| RED3 `tests/Integration/Payment/PaymentRoutesTest.php` (7 test lúc đó) | 2 | `Tests: 7, Assertions: 78, Errors: 1, Failures: 6.` sáu assertion HTTP503 khác200/401; production404 harness gọi getStatus trên string (Router notFound render string + http_response_code), sửa harness kiểm code404 và inventory. Không tính error này là RED nghiệp vụ |
+| GREEN3 cùng file | 0 | `OK (7 tests, 106 assertions)`; production fake route inventory contract đã GREEN ngay khi đăng ký route có guard, không gắn RED giả |
+| RED4 `--filter testPay tests/Integration/Payment/PaymentRoutesTest.php` | 2 | `Tests: 11, Assertions: 132, Errors: 1, Failures: 8.` 503 khác404/400/201/409/422; missing-key harness decode body rỗng gây JsonException, không tính lỗi parse là RED |
+| RED4 bổ sung `--filter testPayMissingEncryptionKeyDoesNotClaimOrMutate tests/Integration/Payment/PaymentRoutesTest.php` sau thêm assert content-type trước decode | 1 | `Tests: 1, Assertions: 12, Failures: 1.` actual Content-Type '' không starts application/json |
+| GREEN4 `tests/Integration/Payment/PaymentRoutesTest.php` | 0 | `OK (16 tests, 275 assertions)` |
+| RED5 `--filter Ipn\|IpnAcknowledges\|VnpayRef tests/Integration/Payment/PaymentRoutesTest.php` (filter một argument như trên) | 1 | `Tests: 16, Assertions: 181, Failures: 16.` guards503 khác400/413/404; eight outcomes503 khác200; fault503 thiếu Content-Type JSON |
+| RED5 bổ sung `--filter testLostCommitAckRetryReplaysExactlyOnce tests/Integration/Payment/PaymentRoutesTest.php` (tên không được filter trước chọn) | 1 | `Tests: 1, Assertions: 12, Failures: 1.` Content-Type '' không starts application/json |
+| GREEN5 `tests/Integration/Payment/PaymentRoutesTest.php` | 0 | `OK (34 tests, 588 assertions)` |
+| GREEN6 `tests/Integration/Security/LogLeakTest.php` | 0 | `OK (11 tests, 184 assertions)`; ba ca payment trên Apache thật là contract test trên logging/redaction đã GREEN, không sửa logging để dựng RED giả |
+| Regression sau chuyển pay refresh vào sau validation: `tests/Integration/Payment/PaymentRoutesTest.php` | 0 | `OK (34 tests, 588 assertions)` |
+| Bổ sung contract state/manual_review/expiry: `tests/Integration/Payment/PaymentReadServiceTest.php` | 0 | `OK (4 tests, 73 assertions)` |
+| Bổ sung replay creating thật (phase2 rollback sau tx1 đã complete key), IPN missing-key: `tests/Integration/Payment/PaymentRoutesTest.php` | 0 | `OK (35 tests, 601 assertions)` |
+
+Hai test testPayExact120SecondBoundary và testPayRejectsUntrustedFakeRedirect là HTTP contract trên core M2d1a đã GREEN, không RED nghiệp vụ core mới. Ban đầu test lost-create chỉ mô phỏng gateway throw→unknown; bản cuối dùng FaultInjectingPdo commit phase2 rollback_then_throw, xác nhận503 rồi replay200 creating/null URL, đúng1 create/attempt/key. Không sửa helper, không production querystring seam. Tám outcome apply dùng state/notification thật, không stub ApplyOutcome; observer acknowledge assert accepted + đúng reason + không còn transaction. Lỗi 1213/1205 exhaust hai lần trả503/Retry-After1; commit uncertain/rollback error không ACK hoặc đọc lại connection đó. Test unmatched ref tự sở hữu event ngẫu nhiên và xóa đúng orphan audit theo provider/event/ref/transaction_id NULL trong finally, không dọn residue ngoài fixture.
+
+Slice1/2 lint qua stdin PHP chạy passthru php -l tuần tự cho các file đã thay (15 path tại thời điểm đó): exit0, mỗi file `No syntax errors detected`. Bằng chứng lint cuối đủ18 path, regression, full suite, hash/postflight và trạng thái cuối được append tiếp bên dưới.
+
+### Verification cuối — code đã cố định
+
+Targeted/regression cuối (cùng prefix PHPUnit ở trên, mỗi target một process, foreach tuần tự dừng nếu exit khác0):
+
+| Arguments | Exit | Output summary thật |
+|---|---:|---|
+| tests/Unit/Payment/PaymentGatewayRegistryTest.php | 0 | OK (18 tests, 45 assertions) |
+| tests/Unit/Payment/FakeGatewayTest.php | 0 | OK (17 tests, 44 assertions) |
+| tests/Integration/Security/FrontControllerBootTest.php | 0 | OK (10 tests, 83 assertions) |
+| tests/Integration/Payment/PaymentReadServiceTest.php | 0 | OK (4 tests, 73 assertions) |
+| tests/Integration/Payment/PaymentRoutesTest.php | 0 | OK (35 tests, 601 assertions) |
+| tests/Integration/Security/LogLeakTest.php | 0 | OK (11 tests, 184 assertions) |
+| tests/Integration/Payment/ | 0 | OK (193 tests, 3755 assertions) |
+| tests/Unit/Payment/ | 0 | OK (38 tests, 92 assertions) |
+| tests/Integration/Booking/BookingApiTest.php | 0 | OK (27 tests, 1611 assertions) |
+| tests/Integration/Booking/CheckoutPageTest.php | 0 | OK (10 tests, 35 assertions) |
+| tests/Integration/Auth/PermissionMatrixTest.php | 0 | OK (19 tests, 539 assertions) |
+| tests/Integration/Hold/ | 0 | OK (119 tests, 2817 assertions) |
+
+Không có summary skipped/warnings/deprecations/incomplete. Các dòng unavailable/commit outcome unknown là error_log an toàn từ ca fault; kết luận dựa trên exit/summary thật. Payment runtime03:11.794; Hold01:06.501. Read/Routes sau chỉnh style lần cuối được chạy lại trong bảng này, không dùng kết quả cũ thay thế.
+
+Lint cuối: PowerShell truyền PHP qua stdin vào `docker compose -f compose.verify.yaml -p cbcancelapiverify20261030a exec -T app php`, `$paths` là18 path code trong manifest theo đúng thứ tự bảng hash cuối; chạy `foreach ($paths as $path) { passthru('php -l '.escapeshellarg($path), $exit); if ($exit !== 0) { exit($exit); } }`. Exit0; đủ18 dòng `No syntax errors detected`, marker `LINT_OK 18/18`. Supplement untracked: Node đọc sáu file mới, kiểm regex merge markers/trailing spaces: exit0 `NEW_FILE_WHITESPACE_OK 6/6`. Giữ EOF không newline của AppContext và public/index như HEAD; không format phần cũ ngoài diff.
+
+`graphify update .` AST-only thực tế chạy bằng interpreter đã lưu: `$py=Get-Content graphify-out/.graphify_python; & $py -m graphify update .; exit $LASTEXITCODE`, quyền exec ngoài sandbox được auto-review chấp nhận. Exit0: re-extract18/288 code files; rebuilt4839nodes/15836edges/179communities. Cảnh báo view/index không có symbols và labels cũ chỉ là giới hạn extractor/nhãn, không chạy semantic extraction/LLM/label. Output/backup chỉ ở graphify-out đã gitignore.
+
+Đối chiếu read-only snapshot397file đầu lượt và403file sau code cuối (rg --files --hidden, loại .git/vendor/storage/graphify-out/.env/research/node_modules; không hash secret .env): đúng19path thay đổi/thêm mới trong manifest, 0file mất, không source nào ngoài manifest đổi. `Resolve-Path .env` và cwd đều xác nhận project C:\Users\KhangNguyen\Downloads\cinema_booking; không in nội dung/secret .env. `git diff --check -- <19 path manifest>` exit0; warning CRLF→LF ở public/index là Git advisory, không có whitespace finding. HEAD vẫn850eec2b0fa274469770569f4c1dfa978936a46f.
+
+Full suite được chạy sau tất cả regression, **đúng hai lần liên tiếp**, chưa sửa code giữa hai lần. Lệnh PowerShell thực tế truyền script PHP dưới qua here-string stdin vào:
+
+```powershell
+docker compose -f compose.verify.yaml -p cbcancelapiverify20261030a exec -T -e CINEMA_VERIFY_SERVER_UUID=ac980b57-d44b-11f1-bed6-eea7761b6d84 app php
+exit $LASTEXITCODE
+```
+
+Script PHP có `$paths` =18path code/test/view/config theo bảng hash cuối (không gồm plan để được append bằng chứng trong khi code cố định), rồi:
+
+```php
+$hashes=static function()use($paths):array{$out=[];foreach($paths as $p){$h=hash_file('sha256',$p);if($h===false){throw new RuntimeException('HASH_FAILED');}$out[$p]=$h;}return $out;};
+$frozen=$hashes();
+echo 'CODE_SNAPSHOT_SHA256=',hash('sha256',json_encode($frozen,JSON_THROW_ON_ERROR)),PHP_EOL;
+foreach([1,2] as $run){
+    if($hashes()!==$frozen){throw new RuntimeException('CODE_CHANGED_BEFORE_FULL_SUITE');}
+    echo 'FULL_RUN_',$run,'_SNAPSHOT_OK',PHP_EOL;
+    passthru('vendor/bin/phpunit --colors=never --display-skipped --display-warnings --display-deprecations --display-incomplete',$exit);
+    echo 'FULL_RUN_',$run,'_EXIT=',$exit,PHP_EOL;
+    if($exit!==0){exit($exit);}
+    if($hashes()!==$frozen){throw new RuntimeException('CODE_CHANGED_DURING_FULL_SUITE');}
+}
+echo 'FULL_PAIR_OK CODE_UNCHANGED 18/18',PHP_EOL;
+```
+
+Marker snapshot bắt đầu: `CODE_SNAPSHOT_SHA256=2ad84b2783820d9ea3d791131a8c74b9de301ecf7be581121780528355c57242`. Output/exit của cả cặp, hash host-container và postflight sẽ ghi ở phần tiếp theo sau khi process thật kết thúc; không dùng kết quả full suite M2d1b làm bằng chứng M2d2.
+
+### Bổ sung contract Q17 sau cặp full suite đầu
+
+Cặp trước sửa bổ sung đã kết thúc đầy đủ: run1 exit0 `OK (2109 tests, 31267 assertions)`,08:25.115/72MB; run2 exit0 cùng summary,08:17.558/72MB; parent exit0 `FULL_PAIR_OK CODE_UNCHANGED 18/18`. Không sửa code giữa cặp đó. Các dòng [seed] là output test seed/guard sẵn có trong default suite, không chạy seed/migrate standalone.
+
+Khi đối chiếu literal Q17 phát hiện return với provider chưa triển khai nhưng chưa có session đi qua owner guard trước, trả401 thay vì404. Bổ sung assertion vào testReturnCannotConfirmFromBrowserSuccessFlag cho cả ba cổng chưa triển khai, không thêm test file/path. Lệnh cùng prefix PHPUnit ở trên + `--filter testReturnCannotConfirmFromBrowserSuccessFlag tests/Integration/Payment/PaymentRoutesTest.php`: RED exit1 `Tests: 1, Assertions: 11, Failures: 1.` body `{"ok":false,"error":"no_session"}`, actual401 expected404. Sau đó chỉ di chuyển owner() xuống sau guard provider trong PaymentController::returned. GREEN cùng lệnh exit0 `OK (1 test, 22 assertions)`; toàn PaymentRoutesTest exit0 `OK (35 tests, 608 assertions)`,00:24.899/16MB. Bất biến browser success không confirm và snapshot readonly giữ nguyên; thêm7assertion.
+
+Theo quyền người dùng: code đổi sau cặp đầu ⇒ chạy lại **cả cặp** đúng hai full suite liên tiếp trên snapshot mới, giữ cả kết quả cặp cũ ở trên. Cặp cuối dùng đúng script/hash guard đã ghi; không sửa code giữa hai lần. Lint lại đủ18PHP: exit0 `LINT_OK 18/18`. Graphify AST update lại2/288file đã đổi; không semantic/docs extraction. Kết quả cặp cuối và postflight ở dưới.
+
+
+### SHA256 snapshot code cuối M2d2
+
+Hash host dưới đây được đọc trên snapshot cặp full suite cuối; không gồm chính plan. Đối chiếu container và postflight được xác nhận sau khi cặp kết thúc ở mục tiếp theo.
+
+| Path | SHA256 host |
+|---|---|
+| app/Controllers/PaymentController.php | 5AED8AF89875398661EAF73DBE6AE0557A8E2D7C6B958B7E4E0DAA7A1148A7F9 |
+| app/Services/Payment/PaymentReadService.php | 610B786CE403EBDD7CF6E442721773B4D54D01E43ED168AD74623CC4A8FE31CC |
+| app/Services/Payment/PaymentService.php | D72C39352598442714EDB0FEE64397B26E243FF80B2FA802DFD465D451A48A05 |
+| app/Services/Payment/PaymentGatewayRegistry.php | 969BDD29CD5C9AF7F48285D9EC7B3ACA7782C999D352149B96D6EDBE1CBC32E5 |
+| app/Models/PaymentTransaction.php | 8B0456DAD6D79372E67D10B4F1B9EF64ADF5A6E4A2D85AE476873BE7357B36C7 |
+| app/Core/AppContext.php | B9C81681BDBBC13852A0F74787005BE67517D69FEE9621373BE109AD4F6D1BF4 |
+| public/index.php | 45517F876830453FEAE22F3AF82DC91BF47CC2C8D2DEC74F641321C4DD4EEFB3 |
+| routes/web.php | 3EFE2D8DEA0C16C1C806D19C40342FA7FE809B680D994A2452E760107594EAAC |
+| config/payment.php | 8AD4CB3EB768503D0D7DEFBF421D720D657BFB037F0DC9972D8BFDC0B1C8C1AC |
+| app/Services/Payment/FakeGateway.php | 8E3987F15D43B2419FFC3F42D7ED800AAC5FCE5D920F178F9B70CE819C324638 |
+| app/Views/payment/fake.php | AF5077916DC6AEEF56F664680A1EDA1676E6BA38D427145D7B675259131D8852 |
+| app/Views/payment/return.php | 35907778C2F3ECE0016886BF84E3542CD0FC8B20927BD0432743FD590B695019 |
+| tests/Integration/Payment/PaymentRoutesTest.php | 6B3BC167E19B3469B82B070D0C03399757EABFC4139339BC8351FBA9F4BA23E0 |
+| tests/Integration/Payment/PaymentReadServiceTest.php | 3504DE3E524BFAF199B8A57171C4DC47FD4C4B65FD81E23ED1828C34622FD452 |
+| tests/Unit/Payment/FakeGatewayTest.php | C1DE3F0D2067D6CEEFE7BCD749D46F692B6660EA8737FBCDF5E422ABF2DFB813 |
+| tests/Unit/Payment/PaymentGatewayRegistryTest.php | 627DB05D374715BBFDB8BE637613372EFDC2CD9613705918434B8BD2CDF6C6EB |
+| tests/Integration/Security/FrontControllerBootTest.php | ABF007CB276C94D1ADC2B81B483B836207E2928BBDE2144D26D4CB761C6DDFA9 |
+| tests/Integration/Security/LogLeakTest.php | 9D2516C565B2D1C4506B438048A5C8C4BC665949193FB85D25AD49E378B4AFC9 |
+
+
+### Kết quả cặp cuối và postflight M2d2
+
+Snapshot cặp cuối: `CODE_SNAPSHOT_SHA256=26c1ccbb4ae93da0e39438652c44e5fd7bb800eee482074f54c0fa57111820b5` (script, lệnh và18path như trên).
+
+| Full suite cuối | Exit | Output summary thật | Time / Memory |
+|---|---:|---|---|
+| Run1 | 0 | OK (2109 tests, 31274 assertions) | 08:10.778 / 72.00MB |
+| Run2, ngay sau run1 | 0 | OK (2109 tests, 31274 assertions) | 08:05.788 / 72.00MB |
+
+Parent exit0: `FULL_RUN_1_EXIT=0`, `FULL_RUN_2_SNAPSHOT_OK`, `FULL_RUN_2_EXIT=0`, `FULL_PAIR_OK CODE_UNCHANGED 18/18`. Không code edit giữa hai run và sau cặp cuối; chỉ append bằng chứng/status plan. Không skipped/warnings/deprecations/incomplete summary. Tổng lượt này có hai cặp: cặp đầu trước bổ sung Q17 và cặp cuối sau sửa; giữ đầy đủ cả bốn kết quả, không chọn bỏ lần cũ.
+
+**Hash:** đọc host bằng Get-FileHash SHA256 cho từng path, container bằng PHP `hash_file('sha256',$path)` qua stdin `docker compose -f compose.verify.yaml -p cbcancelapiverify20261030a exec -T app php`; hai command exit0. Chuẩn hóa separator path và hoa/thường hex rồi so tự động: **18/18 code host=container**, mismatch=[], changedSinceFreeze=[]. Bảng18hash ở trên chính là hash snapshot cuối. Plan được đối chiếu thêm sau lần ghi cuối; self-hash plan nằm trong reply, không ghi vòng tròn vào chính file.
+
+**Postflight chỉ đọc**, lệnh `... exec -T app php` stdin + `exit $LASTEXITCODE`, exit0. Guard env lại1/test/cinema_booking_test; require vendor/autoload.php, Database, rồi SELECT:
+
+- `SELECT DATABASE() AS db,@@server_uuid AS uuid,IS_USED_LOCK('cinema_booking_test:fixture-dml') AS fixture_lock`; expected UUID vẫn từ hồ sơ duyệt, không tự lấy expected từ server.
+- `SELECT COUNT(*) FROM <table>` lần lượt showtimes/bookings/payment_transactions/payment_notifications/payment_reviews/refunds/tickets/booking_access_tokens/outbox_messages/idempotency_keys; assert showtimes10/bookings2 và tám bảng còn lại0.
+- `SELECT b.id,b.status,b.confirmed_payment_id AS payment_id,p.status AS payment_status FROM bookings b LEFT JOIN payment_transactions p ON p.id=b.confirmed_payment_id WHERE b.id IN(1877,1878) ORDER BY b.id`; assert hai row cancelled/null/null.
+
+Output thật:
+
+```text
+POSTFLIGHT_OK {"identity":{"db":"cinema_booking_test","uuid":"ac980b57-d44b-11f1-bed6-eea7761b6d84","fixture_lock":null},"counts":{"showtimes":10,"bookings":2,"payment_transactions":0,"payment_notifications":0,"payment_reviews":0,"refunds":0,"tickets":0,"booking_access_tokens":0,"outbox_messages":0,"idempotency_keys":0},"bookings":[{"id":1877,"status":"cancelled","payment_id":null,"payment_status":null},{"id":1878,"status":"cancelled","payment_id":null,"payment_status":null}]}
+```
+
+Không chạy digest30bảng trong lượt này, không dùng hash DB M2d1b cũ làm bằng chứng mới. Fixture integration tự snapshot/cleanup theo guard hiện có; không xóa residue hoặc kill session ngoài fixture. Đối chiếu source lần cuối:397→403file, đúng19path manifest thay đổi/thêm, 0file mất, không path ngoài manifest thay đổi. AGENTS.md/docs/ai-tooling.md và untracked legacy giữ nguyên. TASKS/HANDOFF không ghi, index không stage, HEAD850eec2 giữ nguyên. Git diff --check cuối và working tree snapshot đọc lại sau ghi plan, ghi trong reply.
+
+**Chưa kiểm / rủi ro còn lại:** chưa browser/jsdom và chưa UI tương tác/polling/demo (M2d3); chưa adapter thật (VNPay M3/payOS M4a, MoMo hoãn Q17); fake query cố ý không external ledger; timing integration vẫn dùng thời gian thật và có thể đỏ khi OS/DB stall dài. LogLeak Apache kiểm ba route với payload/query/Referer sentinel trên đường bị từ chối; fault-controller tạo lỗi chứa message nhạy cảm và output thực chỉ ghi class/code qua ExceptionSummary; chưa có assertion riêng đọc log file cho ca lỗi này. Chưa phải browser happy-flow/demo. Return/fake HTML là khung batch2.
+
+**Cơ chế thực dùng trong batch M2d2:** đọc writing-plans (áp dụng plan đã duyệt, native execution), tdd + tests.md/mocking.md, run-tests, verification-before-completion và graphify. Harness thực chạy: PHPUnit trong stack verify, Router thật/Apache thật, FaultInjectingPdo/Statement có sẵn, Node traversal graph/whitespace self-check. Không jsdom/browser, không sub-agent, không hook/plugin Ponytail và không skill/package mới. Nguyên tắc Ponytail chỉ áp qua AGENTS: đọc trước, sửa nhỏ theo consumer, giữ safety/ownership và kiểm chứng thật.
+
+**Trạng thái: READY_FOR_REVIEW M2d2.** Implementation và automated verification đã thực hiện như trên; review độc lập CHƯA chạy trong lượt writer, C1/C2/commit/official close CHƯA thực hiện. Reviewer phải là phiên khác (phiên này đã ghi M2d). M2d3 chưa bắt đầu; không đóng TASKS9.4/M2.

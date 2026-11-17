@@ -18,6 +18,35 @@ final class PaymentTransaction extends Model
                     reconciliation_state, reconcile_locked_until, reconcile_locked_by,
                     failure_code, version, active_booking_id, created_at, updated_at';
 
+    /** Một consistent read cho owner, đồng hồ DB và attempt được ưu tiên. */
+    public function findBookingStatusSnapshot(string $bookingCode): ?array
+    {
+        return $this->fetchOne(
+            "SELECT b.public_code AS booking_code,b.user_id,b.session_id,b.status AS booking_status,
+                    b.expires_at,UTC_TIMESTAMP(6) AS server_now,p.public_code AS payment_code,
+                    p.status AS payment_status,p.provider,p.reconciliation_state,
+                    EXISTS(SELECT 1 FROM payment_reviews r JOIN payment_transactions rp ON rp.id=r.transaction_id
+                           WHERE rp.booking_id=b.id AND r.status='open') AS open_review
+             FROM bookings b LEFT JOIN payment_transactions p ON p.id=COALESCE(b.confirmed_payment_id,
+                (SELECT a.id FROM payment_transactions a WHERE a.booking_id=b.id
+                 ORDER BY (a.active_booking_id IS NOT NULL) DESC,a.id DESC LIMIT 1))
+             WHERE b.public_code=? LIMIT 1",
+            [$bookingCode]
+        );
+    }
+
+    /** Replay đọc ciphertext cùng owner/thời hạn trong một snapshot, không khóa. */
+    public function findReplaySnapshot(int $attemptId): ?array
+    {
+        return $this->fetchOne(
+            'SELECT p.*,b.user_id,b.session_id,b.status AS booking_status,b.expires_at AS booking_expires_at,
+                    s.sales_close_at,UTC_TIMESTAMP(6) AS server_now
+             FROM payment_transactions p JOIN bookings b ON b.id=p.booking_id
+             JOIN showtimes s ON s.id=b.showtime_id WHERE p.id=? LIMIT 1',
+            [$attemptId]
+        );
+    }
+
     /**
      * @param array{publicCode:string,bookingId:int,provider:string,merchantAccountCode:string,
      *              protocolVersion:string,merchantRef:string,amountVnd:int,requestId:string,

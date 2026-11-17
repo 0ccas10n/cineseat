@@ -62,6 +62,23 @@ final class PaymentGatewayRegistry
         return $this->enabledProviders;
     }
 
+    /** Danh sách cổng đã triển khai dùng cho giao diện thanh toán. */
+    public function availableProviders(): array
+    {
+        return $this->isEnabled('fake')
+            ? [['code' => 'fake', 'label' => 'Thanh toán giả lập (dev/test)']]
+            : [];
+    }
+
+    /** Ký payload từ cấu hình tin cậy sau khi đã kiểm quyền đọc attempt. */
+    public function fakeNotificationFields(string $merchantRef, int $amountVnd, string $result): array
+    {
+        if ($this->appEnv === 'production' || !$this->isEnabled('fake')) {
+            throw UnsupportedProvider::of('fake');
+        }
+        return (new FakeGateway((string) $this->fakeConfig['secret']))->notificationFields($merchantRef, $amountVnd, $result);
+    }
+
     public function isEnabled(string $provider): bool
     {
         return in_array($provider, $this->enabledProviders, true);
