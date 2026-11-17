@@ -210,4 +210,58 @@ final class PaymentTransaction extends Model
             [$state, $nextAt, $now, $id]
         );
     }
+
+    /** Cold scan; NULL đến hạn ngay, dùng created_at để không mất thứ tự chờ. @return list<int> */
+    public function findDueReconcileIds(string $now, int $limit, int $creatingGraceSeconds): array
+    {
+        return array_map(static fn (array $row): int => (int) $row['id'], $this->fetchAll(
+            "SELECT p.id FROM payment_transactions p WHERE p.reconciliation_state = 'pending'
+             AND (p.next_reconcile_at IS NULL OR p.next_reconcile_at <= ?)
+             AND (p.reconcile_locked_until IS NULL OR p.reconcile_locked_until <= ?)
+             AND (p.status <> 'creating' OR p.created_at <= DATE_SUB(?, INTERVAL ? SECOND))
+             AND NOT EXISTS (SELECT 1 FROM payment_notifications n WHERE n.transaction_id=p.id
+                             AND n.result_code='deferred_review')
+             ORDER BY COALESCE(p.next_reconcile_at, p.created_at), p.id LIMIT " . $limit,
+            [$now, $now, $now, $creatingGraceSeconds]
+        ));
+    }
+
+    public function claimReconcile(int $id, string $owner, string $now, string $until): int
+    {
+        return $this->execute(
+            "UPDATE payment_transactions SET reconcile_locked_by=?, reconcile_locked_until=?,
+             version=version+1, updated_at=? WHERE id=? AND reconciliation_state='pending'
+             AND (reconcile_locked_until IS NULL OR reconcile_locked_until <= ?)",
+            [$owner, $until, $now, $id, $now]
+        );
+    }
+
+    /** Owner còn hạn là fencing; token cũ không được ghi hoặc xóa lease của người mới. */
+    public function finishReconcile(int $id, string $owner, string $state, ?string $nextAt, string $now): int
+    {
+        return $this->execute(
+            'UPDATE payment_transactions SET reconciliation_state=?, next_reconcile_at=?,
+             reconcile_locked_by=NULL, reconcile_locked_until=NULL, version=version+1, updated_at=?
+             WHERE id=? AND reconcile_locked_by=? AND reconcile_locked_until > ?',
+            [$state, $nextAt, $now, $id, $owner, $now]
+        );
+    }
+
+    public function stampQueried(int $id, string $owner, string $now): int
+    {
+        return $this->execute(
+            'UPDATE payment_transactions SET last_queried_at=?, version=version+1, updated_at=?
+             WHERE id=? AND reconcile_locked_by=? AND reconcile_locked_until > ?',
+            [$now, $now, $id, $owner, $now]
+        );
+    }
+
+    /** Provider đã nhận creating, nhưng query không cung cấp URL thanh toán. */
+    public function markQueryPending(int $id, string $now): int
+    {
+        return $this->execute(
+            "UPDATE payment_transactions SET status='pending', version=version+1, updated_at=?
+             WHERE id=? AND status='creating'", [$now, $id]
+        );
+    }
 }

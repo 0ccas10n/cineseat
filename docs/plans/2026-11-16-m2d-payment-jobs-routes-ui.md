@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 >
-> **Trạng thái: ĐÃ CHỐT HƯỚNG và U1–U5 ngày 16/11/2026, chia 4 batch M2d1a→M2d1b→M2d2→M2d3. Opus đã duyệt plan; M2d1a đã thực thi và kiểm chứng theo quyền riêng, đang chờ reviewer độc lập tại gate1a. Chưa thực thi1b. Phần quyền chỉ-plan tiếp theo là snapshot lịch sử trước thực thi; bàn giao runtime mới ở cuối file.** Dòng hướng dẫn skill phía trên là khuôn của `writing-plans`, không phải xác nhận runtime có các skill `superpowers:*`; không cài skill, tạo worktree hay dispatch sub-agent. Một writer tại một thời điểm và reviewer độc lập. Quyền lượt này chỉ cho đọc + Git read-only và ghi duy nhất file này; không Docker/DB/PHPUnit, sửa code/TASKS/HANDOFF hoặc Git mutation. Áp dụng thêm S2 (read service/replay theo consumer M2d2) và S3 (F1 xử lý trước mutation confirm, không thêm rollback từng phần/seam mới).
+> **Trạng thái: ĐÃ CHỐT HƯỚNG và U1–U5 ngày 16/11/2026, chia 4 batch M2d1a→M2d1b→M2d2→M2d3. Opus đã duyệt plan; M2d1a đã review độc lập PASS và commit. M2d1b đã triển khai/verification, dừng ở gate1b chờ reviewer độc lập; chưa bắt đầu M2d2/M2d3. Phần quyền chỉ-plan tiếp theo là snapshot lịch sử trước thực thi; bàn giao runtime mới ở cuối file.** Dòng hướng dẫn skill phía trên là khuôn của `writing-plans`, không phải xác nhận runtime có các skill `superpowers:*`; không cài skill, tạo worktree hay dispatch sub-agent. Một writer tại một thời điểm và reviewer độc lập. Quyền lượt lập plan chỉ cho đọc + Git read-only và ghi duy nhất file này; không Docker/DB/PHPUnit, sửa code/TASKS/HANDOFF hoặc Git mutation. Áp dụng thêm S2 (read service/replay theo consumer M2d2) và S3 (F1 xử lý trước mutation confirm, không thêm rollback từng phần/seam mới).
 
 **Goal:** Hoàn tất M2 với expiry/reconciliation phục hồi từ DB, API thanh toán có idempotency và ACK sau commit, fake chỉ dev/test, checkout chọn cổng và trang chờ polling 3 giây; demo đặt → fake → confirmed + tickets.
 
@@ -123,12 +123,12 @@ Người dùng đã chốt cả5 mục ngày16/11/2026. U4 dưới đây **thay 
 
 ### Thuật toán claim/query/apply
 
-1. Cold SELECT không khóa: due `reconciliation_state=pending AND (next_reconcile_at IS NULL OR <= DB now)`; creating chỉ claim sau60s; bao gồm failed/expired chưa có terminal proof, **loại attempt có deferred_review**. Thứ tự due time rồi id, LIMIT; không giữ transaction khi duyệt danh sách. Safety quarantine U4 là bước riêng bên dưới, không nhánh phục hồi audit trong claim.
+1. Cold SELECT không khóa: due `reconciliation_state=pending AND (next_reconcile_at IS NULL OR <= DB now)`; creating chỉ claim sau60s; bao gồm failed/expired chưa có terminal proof, **loại attempt có deferred_review**. Thứ tự `COALESCE(next_reconcile_at, created_at), id`, LIMIT: NULL đến hạn ngay theo predicate, dùng created_at làm mốc đã chờ để không ưu tiên NULL vô hạn trước mọi due time khác. Safety scan quarantine cũng dùng thứ tự này; không giữ transaction khi duyệt danh sách. Safety quarantine U4 là bước riêng bên dưới, không nhánh phục hồi audit trong claim.
 2. Với từng candidate: lookup showtime/booking IDs không khóa → begin READ COMMITTED → showtime → DB now mới → booking → attempts ID tăng → recheck identity, due, state, lease trống/hết hạn và không có deferred_review; claim bằng owner mới và until=now+60s; commit. Không claim settled/manual_review/lease live; candidate stale chỉ skip.
 3. Dựng PaymentQuery từ DB đã lưu, provider registry phải khớp merchant/protocol trước gọi; không ghi metadata từ client. Query adapter **sau commit**, assert `pdo()->inTransaction()===false`.
 4. Apply QueryResult: khóa lại showtime→now→booking→attempts; check `owner===reconcile_locked_by && now<reconcile_locked_until`. Token hết hạn/đổi → không ghi audit/tiền/lease bằng response cũ, báo deferred; owner mới phải query lại. Nếu IPN đã giải quyết row/clear lease, không dùng result cũ. Không giữ/extend lease bằng tác vụ không còn sở hữu.
 5. Apply tiền/dedupe/schedule cùng commit; settlement clear only matching token. Infrastructure exception rollback và propagate, lease tự hết hạn; lỗi commit unknown không dùng lại connection để release. Kill job sau claim/query phục hồi được sau lease, không cần xóa row.
-6. Budget 20s: không claim thêm nếu không đủ 5s cho query kế tiếp; fake trả ngay. `reconcile-payments` arguments `--limit=1..1000`, `--budget-seconds=1..20`; invalid→exit2 trước DB. In counters trên một dòng hợp regex F1d; exit1 nếu có infrastructure failure, 0 nếu chỉ pending/manual; log class/reason an toàn, không request/URL/secret. Không sửa timeout scheduler toàn cục để che job không kết thúc.
+6. Budget tối đa20s tính từ đầu run: claim/quarantine chỉ bắt đầu khi còn ít nhất1,1s (MySQL chờ khóa theo giây nguyên +100ms dự phòng đóng transaction), không ép timeout lên1s khi không đủ thời gian. Sau mutex/toàn bộ khóa và ngay trước mutation kiểm deadline, hết budget rollback không ghi; trước commit kiểm lại, rollback DML chưa commit nếu deadline đã qua. Chờ mutex tối đa floor((remaining−100ms)/1s), cap5s; khóa booking/attempt tiếp theo không chờ thêm, session timeout phục hồi trước nghiệp vụ/commit. Query cần5s+100ms apply reserve; fake trả ngay. Query apply/defer dùng timeout0 suốt statement trong transaction (kể cả DML/unique lock), phục hồi setting trong finally trước commit/rollback; sau retry1205 an toàn mà vẫn tranh khóa thì báo deferred, lease tự hết hạn để query lại, không mở tx khác để clear lease. Lỗi rollback/commit không xác nhận vẫn propagate. `reconcile-payments` arguments `--limit=1..20`, `--budget=1..20`; invalid→exit2 trước DB. In counters trên một dòng hợp regex F1d; exit1 nếu có infrastructure failure, 0 nếu chỉ pending/manual; log class/reason an toàn, không request/URL/secret. Không sửa timeout scheduler toàn cục để che job không kết thúc.
 
 ### Đóng attempt và F1-debt (M2d1a, chưa có reconciler)
 
@@ -215,7 +215,7 @@ Không read service/replayAttempt hoặc test của chúng (S2), không thay fak
 - [ ] RED duy nhất cho U4: `testDeferredReviewAttemptIsQuarantinedWithoutQueryOrFinancialWrites` theo contract safety quarantine. Không tái dùng audit, không query thay chứng cứ, không review/refund mới. Quarantine trước claim; normal candidates có NOT EXISTS deferred_review và recheck dưới khóa.
 - [ ] RED `testReplayedQueryStillAdvancesLastQueriedAndNextDue`, `testSchedulerRunsReconcilePaymentsAndReportsThreeJobs`, `testReconcileCliRejectsArgumentsBeforeOpeningDatabase`, `testReconcileClaimAndIpnRaceNeverLocksAttemptBeforeShowtime`, `testCancelAndQueryCaptureRaceHasOneValidAllocationState`, `testTwoReconcileWorkersClaimSameAttemptOnlyOneQueries`.
 - [ ] Self-check worker query/reconcile action và barriers trước RED nghiệp vụ; dùng adapter double hiện hữu qua registry, không test-only flag ở CLI production. Implement claim→commit→query→new tx apply và nhánh quarantine riêng, dùng schema đã có, không thêm ledger.
-- [ ] GREEN từng nhóm; regression Payment/Booking/Hold + SchedulerCliTest/SchedulerLoopTest + Security/LogLeakTest; race/F2 mutation cho claim với kiểm data_locks. 1213/1205/commit/rollback fault dùng helper hiện có, không thêm seam.
+- [x] GREEN từng nhóm; regression Payment/Booking/Hold + SchedulerCliTest/SchedulerLoopTest + Security/LogLeakTest; race/F2 mutation cho claim với kiểm data_locks. 1213/1205/commit/rollback fault dùng helper hiện có, không thêm seam.
 - [ ] Gate1b riêng: lint/hash/diff14path + source review độc lập + người dùng duyệt C1/C2; run scheduler chỉ khi đã có quyền exec. Không đóng9.4 khi HTTP/UI chưa làm.
 
 ## Chứng minh thứ tự khóa và race (mọi batch dùng cùng protocol)
@@ -626,3 +626,236 @@ Lint12PHP qua PHP_BINARY -l trong app và hash_file('sha256', path), so từng h
 **Postflight:** cùng UUID/DB verify, `FIXTURE_RESIDUE=0; OPEN_OTHER_SESSIONS=0`; compose top app chỉ Apache/logger, không worker PHP. Không cần cleanup residue riêng. Hash21file ngoài phạm vi (AGENTS, ai-tooling, TASKS, HANDOFF và untracked legacy) khớp đầu lượt. Branch/HEAD và index giữ nguyên, không stage/commit/push. git diff --check theo manifest và kiểm whitespace plan untracked được chạy riêng. Hash13path cuối xuất trong báo cáo để reviewer so lại; 8PHP còn lại giữ hash đầu lượt, 4PHP + plan đổi ở lần sửa P2 này.
 
 **Bàn giao:** implementation và verification P2 đã thực hiện; chờ reviewer phiên mới so lại bản sửa, chưa có source verdict độc lập mới, chưa C1/C2/commit/official close. Không bắt đầu M2d1b/2/3; không HTTP/browser verification. Cơ chế dùng thật: receiving-code-review, tdd, run-tests, verification-before-completion; test harness PHPUnit + payment_apply_worker gateway-stage barrier và MySQL lock evidence; AST graph update. Không sub-agent trong lượt sửa, không plugin/hook Ponytail runtime.
+
+## Thực thi M2d1b — 17/11/2026, writer Codex
+
+Quyền lượt mới: chỉ 14 path manifest1b, Git read-only, chỉ exec verify stack `cbcancelapiverify20261030a`; DB chỉ qua test/fixture `cinema_booking_test`. Không ghi TASKS/HANDOFF, không lifecycle/migration/seed/cleanup residue/kill session, không stage/commit/push hoặc bắt đầu M2d2. Nền `abb17d012668e9308cba034f6a99c75f984a48a7`, branch `feature/m2d-payment-jobs-routes-ui`; M2d1a đã re-review độc lập PASS và C1/C2 theo HANDOFF Phiên64.
+
+**Kế hoạch thực thi theo seam đã được người dùng duyệt:** contracts QueryResult/PaymentQuery → applyVerified union dùng pipeline tiền hiện có → reconciler claim/commit/query/apply + owner fencing/U4 → CLI/scheduler → barriers/race/fault → regression/full suite liên tiếp/lint/hash/AST. Không thêm read service/controller/replayAttempt hoặc fake ledger. Test harness thực tế là PHPUnit và `payment_apply_worker.php`; adapter doubles chỉ thay biên gateway qua registry testOverrides. Các seam query/reconciler/CLI ban đầu có no-op để RED kiểm assertion nghiệp vụ, không dùng thiếu class/type error làm bằng chứng.
+
+**Preflight mới:** HEAD/branch khớp; Docker exec trong sandbox bị chặn pipe, chạy lại đúng verify stack ngoài sandbox theo quyền đã cấp. Env `1/test/cinema_booking_test`; baseline early creating IPN exit0 `OK (1 test, 19 assertions)` qua fixture guard UUID `ac980b57-d44b-11f1-bed6-eea7761b6d84`, account/version/DB và teardown so toàn row. Hash29file ngoài phạm vi được chụp để kiểm postflight.
+
+Prefix PHPUnit dưới đây: `docker compose -f compose.verify.yaml -p cbcancelapiverify20261030a exec -T -e CINEMA_VERIFY_SERVER_UUID=ac980b57-d44b-11f1-bed6-eea7761b6d84 app vendor/bin/phpunit --colors=never`.
+
+| Slice | RED thật trước logic tương ứng | GREEN mới |
+|---|---|---|
+| QueryResult validation | exit1 `Tests: 3, Assertions: 3, Failures: 3.` Không ném InvalidArgumentException cho zero amount/noncaptured amount/unknown status. | exit0 `OK (3 tests, 3 assertions)` |
+| Query captured vào pipeline | exit1 `Tests: 1, Assertions: 12, Failures: 1.` expected confirmed, actual ignored trên union no-op. | exit0 `OK (1 test, 21 assertions)` |
+| Reconciler stale creating | exit1 `Tests: 1, Assertions: 11, Failures: 1.` queried expected1, actual0 trên run no-op. | exit0 `OK (1 test, 17 assertions)` |
+| CLI/scheduler | exit1 `Tests: 2, Assertions: 31, Failures: 2.` CLI invalid args trả0 thay2; scheduler thiếu job3. | exit0 `OK (4 tests, 87 assertions)` |
+
+**Checkpoint mở rộng:** reconciler25case exit0 `OK (25 tests, 369 assertions)`; sau thêm fault1213/1205/commit/rollback, requery30s và horizon24h đủ microsecond: exit0 `OK (36 tests, 527 assertions)`. Hai race claim thật (same attempt chỉ1query và claim↔IPN mutex/payment lock) exit0 `OK (2 tests, 50 assertions)`.
+
+**Lỗi test/harness được phân biệt:** cancel đã clear lease nên response query của owner cũ phải bị fence; assertion mong capture ngay từ owner cũ là expectation sai, không sửa production để bỏ fencing. Test được đổi để xác minh owner cũ không ghi, rồi fresh claim cùng ref phục hồi late capture. Một lượt retry fresh worker dùng nhầm action delayed-query với startup mutex nên timeout readiness: exit1 `Tests: 3, Assertions: 74, Failures: 1.`, không cleanup error; đây là harness failure, không tính RED nghiệp vụ. Đổi fresh action thành reconcile_once; các query-stage interleaving/takeover còn lại đã đạt ở lượt đó. Kết quả sau chỉnh và các gate còn lại sẽ ghi tiếp dưới đây.
+
+### Checkpoint sau sửa diagnostic và khi tiếp tục — chưa gate1b
+
+- Query-stage sau sửa fresh action: exit0 `OK (3 tests, 81 assertions)` — cancel fence response cũ rồi fresh claim phục hồi late capture; NOWAIT/IPN trước pending response; hai process takeover với worker cũ không ghi/xóa lease mới.
+- Budget mutex RED mới: exit1 `Tests: 1, Assertions: 18, Failures: 1.`, worker mất8624.97924ms với budget6s, expected<6500ms. Sau giới hạn session innodb_lock_wait_timeout theo budget và phục hồi setting trước nghiệp vụ/commit: exit0 `OK (1 test, 21 assertions)`. Không sửa server/global config.
+- Budget hết sau claim RED mới: exit1 `Tests: 1, Assertions: 13, Failures: 1.`, last_queried_at có giá trị dù không gọi query. Sau tách queryAttempted khi defer do budget: exit0 `OK (1 test, 15 assertions)`, không audit/last_queried giả và không giữ lease.
+- Query qua U1/mismatch: exit0 `OK (2 tests, 34 assertions)` — giữ captured thật, U1 manual_review không refund; mismatch dùng75001 observed và đúng1 compensation requested.
+- Lint checkpoint trước các thay đổi diagnostic mới nhất: exit0 `PHP_LINT=13/13`; git diff --check manifest sạch. Đây chưa phải lint cuối. Graphify query đã chạy được qua Python3.12 ngoài sandbox (AST graph4574node); AST update chưa chạy.
+
+**Diagnostic baseline và quyền bổ sung:** test mới đã giả định sai toàn DB rỗng; chạy exit1 ở assertion showtimes10≠0. Probe chỉ đọc qua fixture ghi `M2D1B_BASELINE={"showtimes":10,"bookings":2,"payment_transactions":0,"payment_notifications":0,"payment_reviews":0,"refunds":0,"tickets":0,"holdtest_showtimes":0,"holdtest_movies":0}`. Các teardown trước đó so toàn row với baseline và đạt; không cleanup dữ liệu có sẵn. Người dùng duyệt sửa riêng assertion trong PaymentReconcilerTest (thuộc manifest), yêu cầu không quét processlist toàn cục, chỉ kiểm worker/session theo connection ID đã ghi; phải xuất id/status/payment/reconciliation metadata hai booking và fail-closed trước DML nếu job có thể đụng attempt ngoài fixture.
+
+Đã sửa source diagnostic thành `testVerifyFixtureBaselineHasNoOwnedResidue`, giữ guard identity/cleanup hiện có; bỏ assertion processlist toàn cục. Harness race vẫn kiểm PROCESSLIST theo đúng connection IDs do worker tạo. ReconcilerTest setUp chặn baseline có payment_transactions ngoài fixture trước DML; worker race chặn attempts không thuộc showtimes fixture; SchedulerCliTest chặn payment candidates và due hold/booking ngoài fixture trước exec. Diagnostic đã thêm SELECT chỉ đọc để xuất hai booking; **chưa có output id/status mới để báo**, không suy đoán từ tổng2.
+
+**Runtime đang chặn:** lệnh diagnostic sau sửa chưa chạy do automatic approval review hết quota (không phải kết luận unsafe). Khi người dùng yêu cầu tiếp tục, biến prefix lưu ở runtime cũ đã mất nên một lệnh bị tạo sai `undefinedvendor/...`; automatic review chặn trước thực thi. Đã sửa thành lệnh Docker literal đúng stack, review cho chạy nhưng Docker trả exit1 `service "app" is not running`. Không tự up/down/build vì quyền chỉ exec. Đã hỏi người dùng khởi động lại stack hoặc duyệt riêng `docker compose -f compose.verify.yaml -p cbcancelapiverify20261030a up -d app db` (không build/down). Chưa F2 mutation, chưa regression đầy đủ, chưa hai full suite liên tiếp, chưa lint/hash host-container cuối hoặc gate1b. Git vẫn HEAD abb17d0, không mutation, chưa M2d2. TASKS/HANDOFF ngoài quyền ghi nên checkpoint nằm tại plan này.
+
+**Kiểm độc lập trong lúc app dừng:** git diff --check manifest exit0, index rỗng. AST-only `py -3.12 -B -m graphify update .` exit0: re-extract12/282, `Rebuilt: 4683 nodes, 15143 edges, 159 communities`, `Code graph updated`; không semantic extraction, không chạy label theo gợi ý CLI. Config scheduler là data file nên extractor báo không symbol, không phải lint failure. Sau checkpoint lint13/13 trước đó chỉ chỉnh thêm source/diagnostic như mô tả, vì vậy vẫn phải lint/hash lại trong container khi stack sẵn sàng. Chưa có source review độc lập M2d1b; writer không tự nhận reviewer của chính diff.
+
+### Tiếp tục sau khi người dùng start lại stack — runtime mới
+
+Người dùng đã tự `docker compose start` (không build/down/tạo container mới). Agent chỉ xác nhận `ps`: app Up, db Up(healthy); env1/test/cinema_booking_test. Lệnh diagnostic qua fixture guard expectedUUID ac980b57-d44b-11f1-bed6-eea7761b6d84 exit0 `OK (1 test, 21 assertions)`, account cinema_app@%, MySQL8.4.11, DB/UUID khớp. Không agent lifecycle hoặc cleanup residue.
+
+**Baseline đã xác minh:** 10showtimes/2bookings; holdtest_showtimes=0, holdtest_movies=0; payment_transactions/payment_notifications/payment_reviews/refunds/tickets=0. Hai booking **1877** và **1878** đều **cancelled**, mỗi row có payment_id=NULL/payment_status=NULL/reconciliation_state=NULL/next_reconcile_at=NULL; không attempt đến hạn để reconciler chạm vào. Guard test chỉ xác nhận owned fixture/payment residue, không yêu cầu xóa baseline. Session worker chỉ kiểm theo connection IDs do harness ghi, không quét tất cả processlist. Mọi teardown so toàn row với baseline; các test/scheduler fail-closed trước DML khi thấy candidate không thuộc fixture.
+
+Slice hiện tại sau diagnostic/guard: QueryResult exit0 `OK (3 tests, 3 assertions)`; PaymentReconciler exit0 `OK (40 tests, 636 assertions)`; ApplyVerified exit0 `OK (68 tests, 1719 assertions)`; SchedulerCli exit0 `OK (4 tests, 96 assertions)`. Bổ sung expiry thật (booking expired, không dùng cancel thay thế), capture từ5status và creating nonfinancial không URL, default limit20 trên21attempt fixture: exit0 `OK (10 tests, 165 assertions)`.
+
+**F2 claim-lock mutation mới:** PowerShell giữ original bytes, chèn đúng1 UPDATE payment_transactions trước showtime mutex trong PaymentReconciler, finally WriteAllBytes khôi phục. Original SHA256 `F334248BC657EE20AC295B608AE2517BD550AD78626F7E5FAE0597791C503EB9`; mutated `3CA8E0AF53134B1CF10C4B0FD8B36C0C29C7AFDCFB8EEEAD94F4F211CA74C772`. `--filter testReconcileClaimAndIpnRaceNeverLocksAttemptBeforeShowtime tests/Integration/Payment/PaymentServiceApplyVerifiedTest.php`: PHPUnit exit1 `Tests: 1, Assertions: 17, Failures: 1.`, failure duy nhất **F2: worker giữ khóa payment trước mutex showtime**, actual2 GRANTED locks thay0; không timeout/worker_error/cleanup error. `F2_BYTE_HASH_RESTORED=True`, restored SHA256 bằng original đầy đủ. Cùng test sau khôi phục exit0 `OK (1 test, 28 assertions)`; diagnostic sau đó exit0 `OK (1 test, 21 assertions)`, inventory và hai booking baseline không đổi. Orchestrator exit0 nghĩa là RED đúng invariant và restore/GREEN/postflight đạt, không diễn giải PHPUnit RED thành pass.
+
+**Smoke CLI/scheduler có việc thật:** `testSchedulerReconcilesOwnedAttemptThroughRealCli` exit0 `OK (1 test, 24 assertions)`: scheduler gọi bin/reconcile-payments.php với1attempt fixture, stdout `claimed=1 queried=1 resolved=0 deferred=1 failed=0`, last_queried_at/next_reconcile_at được ghi, lease NULL, heartbeat đúng3job. Process dùng key test k1 trong env qua ProcessRunnerTrait (không sửa Compose/config secret hoặc thêm test flag production). Fake query vẫn not_found, không ledger; captured/pending/failed/unknown dùng adapter double qua testOverrides. Query timeout5s là contract của adapter; current fake không I/O, adapter HTTP M3/M4 phải đặt timeout trước khi bật scheduler như policy đã chốt. Reconciler giữ reserve5s và từ chối response vượt5s, không giả đó là failed terminal.
+
+**Lint/hash hiện tại:** mọi13PHP chạy `php -l` và `sha256sum` trong app; so từng hash với Get-FileHash host: exit0 `PHP_LINT=13/13; HOST_CONTAINER_SHA256_MATCH=13/13; PHP_WHITESPACE=13/13` (gồm file mới untracked). AST update sau các test mới exit0, re-extract3/282, `Rebuilt: 4690 nodes, 15164 edges, 174 communities`; không LLM/label. Các regression và hai full suite sẽ chốt ở phần bàn giao cuối sau khi có output thật.
+
+## Bàn giao M2d1b — 17/11/2026, dừng ở gate1b
+
+**Writer: Codex.** Implementation và automated verification đã có bằng chứng runtime mới; **chưa source review độc lập, chưa C1/C2/commit/official close**. Reviewer phải ở phiên độc lập, không dùng writer này làm reviewer độc lập của chính diff. Chỉ batch1b; chưa bắt đầu M2d2/M2d3, không HTTP/browser/demo hoặc adapter provider thật.
+
+**File thay đổi:** đúng14path manifest M2d1b ở trên (10modify, 4create: PaymentReconciler, reconcile-payments CLI, PaymentReconcilerTest, QueryResultTest). PaymentQuery thêm metadata optional giữ4argument cũ; QueryResult validation + optional gateway ID/provider paid time. applyVerified nhận union, call IPN4args giữ nguyên; query bind provider/merchant/protocol từ attempt dưới khóa, audit query namespace riêng và observed amount NULL khi noncaptured, không lấy expected giả làm observed. Capture/query failed dùng chung pipeline tài chính M2c/M2d1a; pending/not_found/unknown không tạo vé hoặc tái mở terminal. Dedupe query vẫn tiến clock/schedule; owner cũ không ghi/xóa lease mới.
+
+Reconciler cold scan→showtime→DB now mới→booking→toàn bộ attempts ID tăng; claim commit trước query, apply tx mới kiểm owner+lease live. U2 creating60s/lease60s/requery30s/horizon24h (manual_review + unknown_outcome review, không refund), limit20/budget20s/reserve query5s; session lock wait được giới hạn và phục hồi. Fake query vẫn not_found, không ledger; financial statuses qua adapter double. U4 đúng1test: quarantine manual_review/nextNULL/clear lease, không query/replay/audit mới/review/refund; recheck deferred dưới mutex và loại khỏi cold query candidates. Scheduler chỉ thêm config job3, tick30s/timeout25s không đổi; không sửa bin/scheduler.php.
+
+### Regression mới (mỗi target một process, cùng prefix PHPUnit)
+
+Tất cả exit0, cùng flags `--display-skipped --display-warnings --display-deprecations --display-incomplete`; không summary skipped/warnings/deprecations/incomplete.
+
+| Target | Output thật |
+|---|---|
+| tests/Integration/Payment | `OK (147 tests, 2960 assertions)` |
+| tests/Unit/Payment | `OK (34 tests, 74 assertions)` |
+| tests/Integration/Booking | `OK (87 tests, 2558 assertions)` |
+| tests/Integration/Hold (gồm5case SchedulerCliTest/3job) | `OK (119 tests, 2817 assertions)` |
+| tests/Unit/Bin/SchedulerLoopTest.php | `OK (6 tests, 89 assertions)` |
+| tests/Integration/Security/LogLeakTest.php | `OK (8 tests, 106 assertions)` |
+
+### Hai full suite LIÊN TIẾP trên cùng snapshot
+
+Cùng một PowerShell loop, prefix PHPUnit và4flags ở trên, không filter/directory; default phpunit.xml loại destructive. Chỉ chạy run2 sau run1 exit0 và summary OK sạch; không PHP mutation hoặc test xen giữa. Sau mỗi run so SHA25613PHP + plan với snapshot trước run1.
+
+| Run | Exit | Summary / thời gian |
+|---|---:|---|
+| 1 | 0 | `OK (2055 tests, 30360 assertions)`; `Time: 07:06.741, Memory: 66.00 MB` |
+| 2 | 0 | `OK (2055 tests, 30360 assertions)`; `Time: 07:09.778, Memory: 66.00 MB` |
+
+`FULL_SUITE_1_CODE_HASH_UNCHANGED=13/13; FULL_SUITE_2_CODE_HASH_UNCHANGED=13/13; PLAN_UNCHANGED=True; TWO_CONSECUTIVE_FULL_SUITES_MATCH=True`; outer exit0. Log seed/fault/guard là output các test mặc định hiện có; không agent migrate/seed/lifecycle riêng. Sau cả hai run mới chạy diagnostic postflight: exit0 `OK (1 test, 21 assertions)`, identity/UUID khớp, payment/holdtest residue0, baseline10showtimes và booking1877/1878 cancelled/no-attempt giữ nguyên. Không cleanup residue hoặc KILL session.
+
+### Bằng chứng RED và giới hạn về thứ tự test-first
+
+Các RED thực sự trước logic slice là validation QueryResult, query-capture union no-op, reconciler run no-op, CLI/scheduler2job, hai bug budget; F2 RED mutation đúng GRANTED-lock và restore/GREEN/postflight có output ở trên. Không suy diễn GREEN thành đã quan sát RED riêng từng ca mở rộng; giữ checkbox RED theo kế hoạch thay vì tick hàng loạt khi không có bằng chứng theo từng ca.
+
+Riêng U4 ban đầu chỉ có GREEN sau implementation. Sau hai full suite đã kiểm thêm **RED replay trên scaffold no-op public seam ban đầu**: PHPUnit exit1 `Tests: 1, Assertions: 13, Failures: 1.`, expected manual_review, actual pending; không missing class/type/harness/cleanup error. Đây là kiểm độ nhạy regression sau implementation, **không gọi là TDD đã quan sát trước đó**. Scaffold SHA256 `2303239BA5ED5A4EF0B1A6179DD31A8A9E38748735C06586C01491F77B0CEACC`; finally phục hồi nguyên bytes và SHA256 PaymentReconciler `F334248BC657EE20AC295B608AE2517BD550AD78626F7E5FAE0597791C503EB9`, bằng snapshot của hai full suite. U4 sau restore exit0 `OK (1 test, 20 assertions)`; diagnostic sau đó exit0 `OK (1 test, 21 assertions)`, baseline/residue giữ nguyên. Không source PHP cuối nào khác snapshot đã lint/hash/full-suite; chỉ plan bổ sung bằng chứng sau chạy. Reviewer cần phân biệt RED trước logic và RED replay, không nhận tuyên bố test-first cho toàn bộ từng ca.
+
+**Git/phạm vi:** HEAD `abb17d012668e9308cba034f6a99c75f984a48a7`, branch feature/m2d-payment-jobs-routes-ui; main `fd8f93ab2ca1370080b722a8868be34956c310f4`, index rỗng, không Git mutation. SHA25629file ngoài manifest khớp (TASKS/HANDOFF khớp blob nền C2; các path source1a/dirty/untracked legacy giữ nguyên). TASKS/HANDOFF ngoài quyền ghi, không tự sửa. Bàn giao kèm SHA256 đủ14path trong báo cáo cuối; reviewer chụp lại đầu/cuối để phát hiện thay đổi sau snapshot.
+
+**Cơ chế đã dùng thật:** writing-plans (áp dụng plan đã duyệt, checkpoint tại chính file này), tdd (RED/GREEN slice và phân biệt replay như trên), run-tests, verification-before-completion; harness PHPUnit + worker2process/barrier/NOWAIT/data_lock_waits/data_locks + FaultInjectingPdo/Statement sẵn có; graphify query/update AST-only. Không sub-agent hoặc plugin/hook Ponytail runtime. Không cài dependency/skill/hook. Các phần HTTP/UI/query adapter thật và nghiệm thu toàn Task9.4 vẫn ngoài batch; chờ reviewer độc lập tại gate1b, không tự stage/commit hoặc tiến sang M2d2.
+
+## Sửa F1/F2 sau review M2d1b — 17/11/2026
+
+**Quyền lượt sửa:** người dùng giao sửa hai finding đã được Opus xác minh và chạy RED/GREEN, regression, hai full suite; chỉ manifest14path. Phiên này chuyển sang writer, không tự làm independent re-review. Không sửa TASKS/HANDOFF, AGENTS/docs tooling hoặc untracked legacy; không Git mutation, lifecycle/migrate/seed riêng. Verification dùng đúng stack đang chạy `cbcancelapiverify20261030a`, `compose.verify.yaml`, env1/test/cinema_booking_test, MySQL8.4.11, UUID `ac980b57-d44b-11f1-bed6-eea7761b6d84` theo HANDOFF; VIP2 active. Baseline10showtimes, booking1877/1878 cancelled/no-payment, payment/audit/review/refund/ticket/token/outbox và holdtest residue0.
+
+**Diff sửa review:** PaymentReconciler (reserve1,1s cho cả claim/quarantine, bỏ ép tối thiểu1s, recheck trước ghi/commit và rollback khi hết deadline; query reserve5s+100ms, apply/defer không chờ tranh khóa); PaymentService (riêng QueryResult dùng session timeout0 suốt statement/query-DML, finally phục hồi trước commit/rollback; IPN giữ policy cũ); PaymentTransaction + PaymentNotification (cùng effective due time rồi ID); PaymentReconcilerTest (7case mới, gồm2dataset ordering); plan này (policy và bằng chứng). Tám path còn lại giữ snapshot review.
+
+**F2/index:** NULL vẫn được chọn ngay bằng predicate `next_reconcile_at IS NULL`; `created_at` chỉ là khóa sắp thứ tự fallback, không trì hoãn due hoặc coi NULL là proof provider. Quarantine thường tự rời tập candidate sau manual_review nên không quay lại mỗi30s, nhưng vẫn dùng cùng ưu tiên due để budget/limit không phụ thuộc ID. EXPLAIN query mới trên verify: `p` access `range`, possible/key `idx_payment_transactions_recon_next`, `Using index condition; Using where; Using filesort`; notification dùng `idx_payment_notifications_tx_received`, `Not exists`. Index `(reconciliation_state,next_reconcile_at)` còn lọc được, **không cover ORDER BY COALESCE**; chấp nhận filesort, không thêm migration/index ngoài manifest. Đây là optimizer evidence trên baseline hiện tại, không phải benchmark backlog lớn.
+
+**RED/GREEN thật, cùng PHPUnit10.5.66/PHP8.4.13, flags display-skipped/warnings/deprecations/incomplete:**
+
+| Slice | RED trước sửa | GREEN sau sửa |
+|---|---|---|
+| F1 quarantine: hai candidate, coordinator giữ mutex candidate sau, budget2s | exit1 `Tests: 1, Assertions: 12, Failures: 1.`; elapsed2604.571907ms ≥2000 | exit0 `OK (1 test, 18 assertions)`; candidate bị chặn nguyên row, timeout session phục hồi |
+| F2 public run limit1, ID ngược effective due, gồmNULL; query/quarantine | exit1 `Tests: 2, Assertions: 24, Failures: 2.`; chọn merchant_ref sai và oldest quarantine còn pending | exit0 `OK (2 tests, 30 assertions)` |
+| F1 toàn run: coordinator lấy mutex trong callback query, apply không được chờ vượt6s | exit1 `Tests: 1, Assertions: 12, Failures: 1.`; elapsed8100.437803ms ≥6000 | exit0 nhóm3case quarantine/apply/deadline-sau-mutex `OK (3 tests, 54 assertions)` |
+| F1 deadline qua giữa DML claim và commit | exit1 `Tests: 1, Assertions: 12, Failures: 1.`; lease/version bị commit muộn | exit0 `OK (1 test, 15 assertions)`; rollback nguyên row |
+| F1 query financial DML tranh unique gateway ID với fixture khác | exit1 `Tests: 1, Assertions: 12, Failures: 1.`; elapsed9012.394227ms ≥6000 dù đã giới hạn mutex | exit0 `OK (1 test, 21 assertions)`; giữ timeout0 suốt query transaction, rollback audit/tiền, row fixture khác nguyên vẹn |
+
+Ca recheck sau mutex thêm sau guard, không nhận đã quan sát RED trước guard cho riêng ca này. Hai ca FaultInjectingPdo sleep qua deadline kiểm rollback/no-commit, không dùng elapsed do sleep tiêm này làm bằng chứng bound thời gian I/O. Lỗi commit/rollback không xác nhận vẫn propagate; không clear lease bằng connection không còn đáng tin. Apply tranh mutex1205 sau retry an toàn chỉ deferred và giữ lease tự hết hạn, không ghi audit/tiền từ response bị bỏ; worker sau phải query lại.
+
+**Checkpoint targeted:** exit0 `OK (55 tests, 883 assertions)` cho toàn PaymentReconcilerTest; lint13/13 PHP và git diff --check exit0. Đang chạy regression và hai full suite; chưa có kết quả mới cho các bước đó tại checkpoint này. Hash rows toàn30table baseline trước regression (serialize hỗ trợ cột binary, chỉ xuất digest): `77d8b8e8078cb5f886aac382588e180172c359d4ea6683c869c7edc2517c6cc1`.
+
+### Regression bản PHP cuối sau mở rộng timeout0 đến query-DML
+
+Mỗi target một PHPUnit process trên verify nêu trên; cùng4flags, tất cả exit0, không summary skipped/warnings/deprecations/incomplete. Vòng regression trước khi thêm ca unique-lock cũng đạt nhưng không dùng thay cho kết quả bản cuối dưới đây.
+
+| Target | Summary thật |
+|---|---|
+| tests/Integration/Payment | `OK (154 tests, 3080 assertions)` |
+| tests/Unit/Payment | `OK (34 tests, 74 assertions)` |
+| tests/Integration/Booking | `OK (87 tests, 2558 assertions)` |
+| tests/Integration/Hold | `OK (119 tests, 2817 assertions)` |
+| tests/Unit/Bin/SchedulerLoopTest.php | `OK (6 tests, 89 assertions)` |
+| tests/Integration/Security/LogLeakTest.php | `OK (8 tests, 106 assertions)` |
+| tests/Integration/Hold/SchedulerCliTest.php | `OK (5 tests, 120 assertions)` |
+
+13PHP đã lint lại đủ sau thay đổi cuối và git diff --check exit0. Từ đây giữ nguyên PHP và plan trong khi chạy hai full suite liên tiếp; chưa ghi nhận full suite mới tại checkpoint này.
+
+### Hai full suite liên tiếp và postflight của lượt sửa F1/F2
+
+Cùng PowerShell loop, cùng prefix `docker compose -f compose.verify.yaml -p cbcancelapiverify20261030a exec -T -e CINEMA_VERIFY_SERVER_UUID=ac980b57-d44b-11f1-bed6-eea7761b6d84 app vendor/bin/phpunit` và4flags ở bảng regression; không filter/directory, default phpunit.xml loại destructive. Không PHP/plan mutation hoặc test xen giữa hai run. Không lifecycle/migration/seed riêng; các log seed/fault/guard là ca test mặc định trong full suite.
+
+| Run | Exit | Summary / thời gian |
+|---|---:|---|
+| 1 | 0 | `OK (2062 tests, 30480 assertions)`; `Time: 07:58.161, Memory: 68.00 MB` |
+| 2 | 0 | `OK (2062 tests, 30480 assertions)`; `Time: 07:46.699, Memory: 68.00 MB` |
+
+Sau mỗi run: `CODE_HASH_UNCHANGED=13/13; PLAN_UNCHANGED=True`. Cuối loop: `TWO_CONSECUTIVE_FULL_SUITES_MATCH=True`, outer exit0; không summary skipped/warnings/deprecations/incomplete. Sau đó mới bổ sung bằng chứng vào plan này; PHP vẫn giữ snapshot đã lint/regression/full-suite.
+
+Postflight read-only exit0: identity/UUID vẫn khớp; SHA256 nội dung **toàn30bảng** vẫn `77d8b8e8078cb5f886aac382588e180172c359d4ea6683c869c7edc2517c6cc1`, bằng baseline trước regression. Payment transactions/notifications/reviews/refunds/tickets/access tokens/outbox đều0; holdtest showtimes/movies0; `IS_USED_LOCK('cinema_booking_test:fixture-dml')=NULL`. Booking1877/1878 vẫn cancelled, payment_id/status/reconciliation NULL; full-row digest cũng không đổi. Worker/session cleanup theo connection IDs được race harness kiểm trong các suite đã đạt; không quét processlist toàn cục, không KILL/cleanup residue bổ sung.
+
+**Trạng thái bàn giao:** F1/F2 đã sửa và automated verification mới đạt; **chờ independent re-review, chưa commit/C1/C2/official close**, chưa M2d2/M2d3. Branch `feature/m2d-payment-jobs-routes-ui`, HEAD `abb17d012668e9308cba034f6a99c75f984a48a7`, index rỗng. Sáu path khác snapshot review: PaymentTransaction, PaymentNotification, PaymentService, PaymentReconciler, PaymentReconcilerTest, plan; tám path còn lại giữ nguyên. Manifest14SHA256 cuối và đối chiếu host/container được bàn giao trong reply, không ghi self-hash vòng tròn vào plan.
+
+**Cơ chế lượt sửa:** receiving-code-review, tdd, run-tests, verification-before-completion; harness PHPUnit trên verify + fixture/barrier/data_locks và FaultInjectingPdo hiện có. Không sub-agent, plugin/hook Ponytail hoặc dependency mới trong lượt sửa. Không update graphify AST vì quyền ghi hiện tại giới hạn14path và graph output ngoài manifest; không dùng graph cũ thay source. TASKS/HANDOFF không được ghi trong lượt này.
+
+## Sửa P2 regression quarantine sau Codex re-review — 17/11/2026
+
+**Phạm vi và vai trò:** người dùng giao sửa duy nhất test PHP `tests/Integration/Payment/PaymentReconcilerTest.php`, đồng thời cho ghi bằng chứng/bảng hash vào phần bàn giao của plan này (cả hai thuộc manifest14path). Phiên reviewer đã chuyển thành writer; không tự independent re-review. Không sửa production, không clock injection, không Git mutation/lifecycle/migration/seed riêng; TASKS/HANDOFF ngoài quyền ghi. Branch `feature/m2d-payment-jobs-routes-ui`, HEAD `027046715f34863f04d533fd8df06cc8b6334151`; docs Q17 ngoài phạm vi.
+
+**Diff test:** sleep sau UPDATE giảm từ1.400.000 xuống1.000.000µs. Comment nêu cửa sổ elapsed `(0,9s; 1,9s)`: candidate sau còn dưới1,1s reserve, candidate đầu còn khoảng900ms dự phòng trước mốc1,9s. Thêm `assertSame(1, $fault->executeCount('/FROM showtimes.*FOR UPDATE/s'))` trước kiểm elapsed; regex khớp SQL nhiều dòng thật của `Showtime::lockById` (FROM showtimes … FOR UPDATE). Giữ assert `<2000ms` làm kiểm budget phụ cùng toàn bộ assert manual_review, row candidate bị chặn bất biến, deferred1, query calls0, transaction đóng và session timeout phục hồi. Đảo ngược đúng ba thay đổi này trong bộ nhớ khôi phục hash test gốc `C1C50A4F71FC7A4ABEC8377F8C9C0801BFA2A218D57E2648F58DA3ADD6955A04`.
+
+**Preflight mới:** `docker compose -f compose.verify.yaml -p cbcancelapiverify20261030a ps` exit0: app Up, db healthy; cùng prefix `exec -T app printenv CINEMA_VERIFY_STACK CINEMA_APP_ENV CINEMA_DB_NAME` exit0: `1/test/cinema_booking_test`. Query chỉ đọc qua Database xác nhận UUID `ac980b57-d44b-11f1-bed6-eea7761b6d84` từ HANDOFF, MySQL8.4.11, fixture lock NULL và seat_types ID2 active=1. Sandbox ban đầu từ chối Docker Engine; chạy lại bằng quyền truy cập Docker được auto-review chấp thuận, không đổi stack.
+
+### Mutation RED trong bộ nhớ, production không bị ghi
+
+Chỉ bỏ guard ngoài không tái hiện được lỗi vì claim còn guard riêng và từ chối timeout<1. Mutation mô phỏng policy cũ: reserve claim bằng0 và ép wait tối thiểu1s. Lệnh thực tế: PowerShell truyền PHP qua stdin vào `docker compose -f compose.verify.yaml -p cbcancelapiverify20261030a exec -T -e CINEMA_VERIFY_SERVER_UUID=ac980b57-d44b-11f1-bed6-eea7761b6d84 app php`, rồi `exit $LASTEXITCODE`; PHP được chạy:
+
+```php
+<?php
+require 'vendor/autoload.php';
+$path='app/Services/Payment/PaymentReconciler.php';
+$before=hash_file('sha256',$path);
+$source=file_get_contents($path);
+$source=str_replace('private const CLAIM_RESERVE_NS = 1_100_000_000;', 'private const CLAIM_RESERVE_NS = 0;', $source, $reserve);
+$old='$waitSeconds = min($previousWait, 5, (int) (($deadline - hrtime(true) - self::APPLY_RESERVE_NS) / 1_000_000_000));';
+$new='$waitSeconds = max(1, min($previousWait, 5, (int) (($deadline - hrtime(true) - self::APPLY_RESERVE_NS) / 1_000_000_000)));';
+$source=str_replace($old,$new,$source,$clamp);
+if($reserve!==1||$clamp!==1){throw new RuntimeException('Mutation shape mismatch');}
+eval(substr($source,5));
+$exit=(new PHPUnit\TextUI\Application())->run(['phpunit','--display-skipped','--display-warnings','--display-deprecations','--display-incomplete','--filter','testQuarantineDoesNotStartAnotherMutexWaitWithLessThanOneSecondLeft','tests/Integration/Payment/PaymentReconcilerTest.php']);
+if(hash_file('sha256',$path)!==$before){throw new RuntimeException('Production bytes changed');}
+echo 'MUTATION_MEMORY_ONLY production_sha256=', $before, ' unchanged=true',PHP_EOL;
+exit($exit);
+```
+
+Output thật, exit1; không lỗi setup/cleanup:
+
+```text
+Time: 00:06.111, Memory: 12.00 MB
+Candidate sau không được bắt đầu chờ mutex.
+Failed asserting that 2 is identical to 1.
+/var/www/html/tests/Integration/Payment/PaymentReconcilerTest.php:607
+FAILURES!
+Tests: 1, Assertions: 12, Failures: 1.
+MUTATION_MEMORY_ONLY production_sha256=cb179bf3852cb0b92a8c668f7e83ca51a8cedf6e166240cc4b4d6ad00f2d46d2 unchanged=true
+```
+
+Class mutant chỉ sống trong PHP process đó; process kết thúc là bỏ bản sao, không cần khôi phục file production vì chưa từng ghi bytes. Các lệnh GREEN tiếp theo nạp production nguyên vẹn.
+
+### GREEN và regression mới
+
+Prefix lệnh thật cho bốn run dưới: `docker compose -f compose.verify.yaml -p cbcancelapiverify20261030a exec -T -e CINEMA_VERIFY_SERVER_UUID=ac980b57-d44b-11f1-bed6-eea7761b6d84 app vendor/bin/phpunit --display-skipped --display-warnings --display-deprecations --display-incomplete`, PowerShell nối `exit $LASTEXITCODE` để giữ exit code. PHPUnit10.5.66/PHP8.4.13; không đổi test giữa các run.
+
+| Argument nối sau prefix | Exit | Output summary thật | Time / Memory |
+|---|---:|---|---|
+| `--filter testQuarantineDoesNotStartAnotherMutexWaitWithLessThanOneSecondLeft tests/Integration/Payment/PaymentReconcilerTest.php` | 0 | `OK (1 test, 19 assertions)` | `00:04.322`, `12.00 MB` |
+| `tests/Integration/Payment/PaymentReconcilerTest.php` | 0 | `OK (56 tests, 905 assertions)` | `01:13.198`, `16.00 MB` |
+| `tests/Integration/Payment` | 0 | `OK (154 tests, 3081 assertions)` | `02:43.881`, `18.00 MB` |
+| Không argument: default full suite, đúng1lần | 0 | `OK (2062 tests, 30481 assertions)` | `07:47.373`, `68.00 MB` |
+
+Không có summary skipped/warnings/deprecations/incomplete. Số56/905 của run file là output mới thực tế, không chép số55/883 cũ; Payment/full tăng1assertion đúng assertion mới. Không quan sát dao động quarantine trong bốn run GREEN chứa ca này. Đây là kiểm độ nhạy mutation sau chỉnh test, không tuyên bố TDD trước production logic.
+
+**Lint:** `docker compose -f compose.verify.yaml -p cbcancelapiverify20261030a exec -T app php -l tests/Integration/Payment/PaymentReconcilerTest.php`, exit0: `No syntax errors detected in tests/Integration/Payment/PaymentReconcilerTest.php`. `git diff --check -- tests/Integration/Payment/PaymentReconcilerTest.php` exit0; file test untracked nên kiểm tra ngược bytes ở trên là bằng chứng diff bổ sung, không coi Git đã kiểm nội dung untracked.
+
+**Postflight mới:** query chỉ đọc qua `exec -T app php` stdin, exit0 `POSTFLIGHT_OK`: DATABASE/UUID khớp, fixture lock NULL; payment_transactions/payment_notifications/payment_reviews/refunds/tickets đều0; showtimes10, bookings2. Booking1877/1878 vẫn cancelled, confirmed_payment_id/payment_status NULL. Không chạy lại digest toàn30bảng ở lượt P2, không dùng digest cũ làm bằng chứng mới.
+
+**Thay đổi ngoài phiên:** snapshot hash397file đầu lượt và sau full suite phát hiện `docs/integration-plan.md` đổi hash trong thời gian verification, ngoài hai file writer này ghi. Kiểm tra cuối xác nhận HEAD chuyển từ `0270467` sang `a4ed90893fcb51cfeb1d82873ad68f33a2795653`; `git log 0270467..HEAD --oneline --name-only` cho đúng1commit `a4ed908 docs: replace MoMo step with payOS in integration plan (Q17)`, chỉ `docs/integration-plan.md`. Branch giữ nguyên. Không ghi/khôi phục/dọn file đó và không thực hiện Git mutation; đã báo người dùng. Các production PHP giữ nguyên. Không gọi đây là working tree/HEAD bất biến toàn bộ.
+
+### Bảng SHA256 PHP mới để bàn giao
+
+| Path | SHA256 host |
+|---|---|
+| app/Contracts/Payment/PaymentQuery.php | A754EFDBE1325E0A611C6E33096E5796FB1DB7FC15CCD6357484E3454E9057F9 |
+| app/Contracts/Payment/QueryResult.php | A7889F30CBCB9800B11C6DB939F85988B41D54B11FE4F37178005235B4103202 |
+| app/Models/PaymentTransaction.php | 1066E7D6B5D7135AE231044C8B90C6D20138A5B52D30EEAF18DD33AF6948A3E6 |
+| app/Models/PaymentNotification.php | 4E1041BA7CCCE4C562A12A956B42FFC1E67F135D5C3E0E64E03B863A18C4D141 |
+| app/Services/Payment/PaymentService.php | CD3F779ADF613818F4057B4CE2D44085607E6908D82083F7B31D378623604934 |
+| app/Services/Payment/PaymentReconciler.php | CB179BF3852CB0B92A8C668F7E83CA51A8CEDF6E166240CC4B4D6AD00F2D46D2 |
+| bin/reconcile-payments.php | C97B7A9DA4EC04CBF0F1A25236E5DB396C4283A31ED41AF396DE96FFEAAE2D9D |
+| config/scheduler.php | B3FA43EBCAF051E659FFA34DFD3C4000E4B5AFA2F44F71691E47CAA3DF6B7715 |
+| tests/Integration/Payment/PaymentServiceApplyVerifiedTest.php | 09C34D6E220467A9EC849C1B59BE7791D3049907BF21F2D28B2257713B336297 |
+| tests/Integration/Payment/PaymentReconcilerTest.php | 346C6EE873426714309313CB92EA4854D7FC6C82F7CF8DA2C2957798BA3F806D |
+| tests/Unit/Payment/QueryResultTest.php | 47F63F8E831149459A0C6F0C69018F4E6253675FAE396AD7B358D903C37FBE7A |
+| tests/Integration/Hold/SchedulerCliTest.php | 1EBAE1F265544487CAC47C1DC409D77634998E60BDAB71E22AE0B3F15B9A31E9 |
+| tests/Support/payment_apply_worker.php | 223C281BD70F49FD93794CEF04AF917A3A811376BD7902A13E5394AB0C7C9190 |
+
+Đối chiếu mới: host `Get-FileHash -Algorithm SHA256` và container `exec -T app php` stdin (`hash_file('sha256', $path)` từng path), cả hai exit0, so theo path/hash sau chuẩn hóa LF/CRLF output: **14/14 khớp**. Sau ghi dòng bằng chứng này sẽ tính lại hash plan cuối và đối chiếu lần cuối. Plan là path14; self-hash cuối ghi trong reply, không tự ghi hash vòng tròn vào chính plan. `git diff --check -- tests/Integration/Payment/PaymentReconcilerTest.php docs/plans/2026-11-16-m2d-payment-jobs-routes-ui.md` exit0.
+
+**Trạng thái:** đã sửa P2 test và verification nêu trên đạt; chờ reviewer độc lập, chưa commit/C1/C2/official close. Không tiếp M2d2/M2d3. Cơ chế thực dùng: receiving-code-review, tdd (mutation sensitivity), run-tests, verification-before-completion; harness PHPUnit/FaultInjectingPdo và bản sao class trong bộ nhớ. Không sub-agent, plugin/hook Ponytail hoặc clock injection ở lượt sửa này. Không graphify update vì output ngoài phạm vi cho phép.

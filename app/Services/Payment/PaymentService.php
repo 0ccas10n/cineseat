@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Payment;
 
 use App\Contracts\Payment\CreateResult;
+use App\Contracts\Payment\QueryResult;
 use App\Contracts\Payment\PaymentRequest;
 use App\Contracts\Payment\VerifiedNotification;
 use App\Contracts\Payment\InvalidSignature;
@@ -127,13 +128,37 @@ final class PaymentService
      */
     public function applyVerified(
         string $provider,
-        VerifiedNotification $notification,
+        VerifiedNotification|QueryResult $notification,
         string $rawBody,
-        string $source
+        string $source,
+        ?int $attemptId = null,
+        ?string $reconcileOwner = null
+    ): ApplyOutcome {
+        if ($notification instanceof QueryResult && ($source !== 'query' || $attemptId === null || $reconcileOwner === null)) {
+            throw PaymentException::of(PaymentException::INCONSISTENT_STATE, 'Query cần attempt và lease owner.');
+        }
+        return $this->applyObservation($provider, $notification, $rawBody, $source, $attemptId, $reconcileOwner, false, true);
+    }
+
+    /** Transport fail/budget hết chỉ lên lịch lại; không audit giả khi chưa query. */
+    public function deferReconcile(string $provider, int $attemptId, string $owner, bool $queryAttempted = true): ApplyOutcome
+    {
+        return $this->applyObservation($provider, new QueryResult('unknown', null, []), '', 'query', $attemptId, $owner, true, $queryAttempted);
+    }
+
+    private function applyObservation(
+        string $provider,
+        VerifiedNotification|QueryResult $notification,
+        string $rawBody,
+        string $source,
+        ?int $attemptId,
+        ?string $reconcileOwner,
+        bool $transportFailure,
+        bool $queryAttempted
     ): ApplyOutcome {
         for ($try = 0; $try < 2; $try++) {
             try {
-                return $this->applyVerifiedOnce($provider, $notification, $rawBody, $source);
+                return $this->applyVerifiedOnce($provider, $notification, $rawBody, $source, $attemptId, $reconcileOwner, $transportFailure, $queryAttempted);
             } catch (PDOException $e) {
                 if (
                     $try !== 0 || !in_array((int) ($e->errorInfo[1] ?? 0), [1213, 1205], true)
@@ -150,13 +175,22 @@ final class PaymentService
 
     private function applyVerifiedOnce(
         string $provider,
-        VerifiedNotification $notification,
+        VerifiedNotification|QueryResult $notification,
         string $rawBody,
-        string $source
+        string $source,
+        ?int $queryAttemptId,
+        ?string $reconcileOwner,
+        bool $transportFailure,
+        bool $queryAttempted
     ): ApplyOutcome {
         $merchantAccountCode = $this->registry->forProvider($provider)->merchantAccountCode();
-        $preAttempt = $this->payments->findByProviderMerchantRef($provider, $merchantAccountCode, $notification->merchantRef);
+        $preAttempt = $notification instanceof QueryResult
+            ? $this->payments->findById((int) $queryAttemptId)
+            : $this->payments->findByProviderMerchantRef($provider, $merchantAccountCode, $notification->merchantRef);
         if ($preAttempt === null) {
+            if ($notification instanceof QueryResult) {
+                throw PaymentException::of(PaymentException::INCONSISTENT_STATE, 'Không tìm thấy query attempt.');
+            }
             // Review độc lập (F1): không bỏ qua — ghi audit TRƯỚC khi ném, kể cả khi không có
             // booking/attempt để khóa (không có gì để khóa: đây không phải tiền đã di chuyển
             // trong hệ thống này, chỉ là một notification không khớp được attempt nào).
@@ -185,22 +219,47 @@ final class PaymentService
             $source,
             $attemptId,
             $bookingId,
-            $showtimeId
+            $showtimeId,
+            $reconcileOwner,
+            $transportFailure,
+            $queryAttempted
         ): ApplyOutcome {
             // D6/D7 (sửa): khóa showtime → booking → attempt TRƯỚC khi ghi payment_notifications
             // — FK của nó tới payment_transactions khiến InnoDB khóa chia sẻ dòng attempt ngay
             // lúc INSERT, nên dòng attempt phải đã bị TA tự khóa X trước đó.
-            $showtime = $this->showtimes->lockById($showtimeId);
-            $now = (string) $this->database->pdo()->query('SELECT UTC_TIMESTAMP(6)')->fetchColumn();
-            $booking = $this->bookings->lockById($bookingId);
-            $attempt = null;
-            foreach ($this->payments->lockByBookingId($bookingId) as $lockedAttempt) {
-                if ((int) $lockedAttempt['id'] === $attemptId) {
-                    $attempt = $lockedAttempt;
+            $pdo = $this->database->pdo();
+            $previousWait = null;
+            try {
+                if ($notification instanceof QueryResult) {
+                    // Query đã tốn I/O: tranh khóa thì hoãn theo lease, không chờ thêm ngoài budget run.
+                    $previousWait = (int) $pdo->query('SELECT @@SESSION.innodb_lock_wait_timeout')->fetchColumn();
+                    $pdo->exec('SET SESSION innodb_lock_wait_timeout=0');
                 }
-            }
-            if ($showtime === null || $booking === null || $attempt === null || (int) $attempt['booking_id'] !== $bookingId) {
-                throw PaymentException::of(PaymentException::INCONSISTENT_STATE, 'Showtime/booking/attempt biến mất giữa lúc khóa.');
+                $showtime = $this->showtimes->lockById($showtimeId);
+                $now = (string) $pdo->query('SELECT UTC_TIMESTAMP(6)')->fetchColumn();
+                $booking = $this->bookings->lockById($bookingId);
+                $attempt = null;
+                foreach ($this->payments->lockByBookingId($bookingId) as $lockedAttempt) {
+                    if ((int) $lockedAttempt['id'] === $attemptId) {
+                        $attempt = $lockedAttempt;
+                    }
+                }
+                if ($showtime === null || $booking === null || $attempt === null || (int) $attempt['booking_id'] !== $bookingId) {
+                    throw PaymentException::of(PaymentException::INCONSISTENT_STATE, 'Showtime/booking/attempt biến mất giữa lúc khóa.');
+                }
+
+                if ($notification instanceof QueryResult) {
+                    $gateway = $this->registry->forProvider($provider);
+                    if ($attempt['provider'] !== $provider || $attempt['merchant_account_code'] !== $gateway->merchantAccountCode()
+                        || $attempt['protocol_version'] !== $gateway->protocolVersion()) {
+                        throw PaymentException::of(PaymentException::INCONSISTENT_STATE, 'Binding query không khớp adapter.');
+                    }
+                    return $this->applyQueryUnderLocks($notification, $attempt, $booking, $showtime, (string) $reconcileOwner, $now, $transportFailure, $queryAttempted);
+                }
+            } finally {
+                if ($previousWait !== null) {
+                    $pdo->exec('SET SESSION innodb_lock_wait_timeout=' . $previousWait);
+                }
             }
 
             $this->writesAttempted = true;
@@ -239,6 +298,97 @@ final class PaymentService
 
             return $this->branchAndApply($notification, $notificationId, $booking, $attempt, $showtime, $now);
         });
+    }
+
+    /** Query đã xác thực được chuẩn hóa tại attempt đang khóa; không lấy số tiền expected giả làm observed. */
+    private function applyQueryUnderLocks(
+        QueryResult $query,
+        array $attempt,
+        array $booking,
+        array $showtime,
+        string $owner,
+        string $now,
+        bool $transportFailure,
+        bool $queryAttempted
+    ): ApplyOutcome {
+        $id = (int) $attempt['id'];
+        $ignored = new ApplyOutcome(ApplyOutcome::IGNORED, (string) $booking['public_code'], $id);
+        if ($attempt['reconcile_locked_by'] !== $owner || $attempt['reconcile_locked_until'] === null
+            || $this->utc((string) $attempt['reconcile_locked_until']) <= $this->utc($now)) {
+            return $ignored;
+        }
+        if ($this->notifications->hasDeferredReview($id)) {
+            $this->writesAttempted = true;
+            if ($this->payments->setReconciliation($id, 'manual_review', null, $now) !== 1) {
+                throw PaymentException::of(PaymentException::INCONSISTENT_STATE, 'Không quarantine được query lease.');
+            }
+            return $ignored;
+        }
+        $this->writesAttempted = true;
+        if ($queryAttempted && $this->payments->stampQueried($id, $owner, $now) !== 1) {
+            throw PaymentException::of(PaymentException::INCONSISTENT_STATE, 'Không ghi được query clock dưới lease.');
+        }
+        $safe = ['status' => $query->status, 'captured_amount_vnd' => $query->capturedAmountVnd];
+        $key = hash('sha256', json_encode(['query', $attempt['provider'], $attempt['merchant_account_code'],
+            $attempt['merchant_ref'], $query->status, $query->capturedAmountVnd, $query->gatewayTransactionId], JSON_THROW_ON_ERROR), true);
+        $existing = $this->notifications->lockByProviderEventKey((string) $attempt['provider'], $key);
+        $outcome = $ignored;
+        if ($transportFailure) {
+            $outcome = $ignored;
+        } elseif ($existing === null) {
+            $notificationId = $this->notifications->insertReceived([
+                'provider' => $attempt['provider'], 'eventKey' => $key, 'merchantRef' => $attempt['merchant_ref'],
+                'transactionId' => $id, 'source' => 'query', 'observedAmountVnd' => $query->capturedAmountVnd,
+                'signatureValid' => true, 'payloadHash' => hash('sha256', json_encode($safe, JSON_THROW_ON_ERROR), true),
+                'safePayload' => json_encode($safe, JSON_THROW_ON_ERROR), 'now' => $now,
+            ]);
+            if (in_array($query->status, ['captured', 'failed'], true)) {
+                $normalized = new VerifiedNotification((string) $attempt['merchant_ref'], $query->gatewayTransactionId,
+                    $query->capturedAmountVnd ?? 0, $query->status, $key, $query->providerPaidAt, $safe);
+                $outcome = $this->branchAndApply($normalized, $notificationId, $booking, $attempt, $showtime, $now);
+            } else {
+                if ($this->notifications->markProcessed($notificationId, ApplyOutcome::IGNORED, $now) !== 1) {
+                    throw PaymentException::of(PaymentException::INCONSISTENT_STATE, 'Không ghi được audit query.');
+                }
+            }
+        } else {
+            if ((int) $existing['transaction_id'] !== $id) {
+                throw PaymentException::of(PaymentException::INCONSISTENT_STATE, 'Query dedupe không thuộc attempt.');
+            }
+            $outcome = in_array($query->status, ['captured', 'failed'], true)
+                ? new ApplyOutcome(ApplyOutcome::REPLAYED, (string) $booking['public_code'], $id) : $ignored;
+        }
+        if ($attempt['status'] === 'creating') {
+            if ($query->status === 'pending') {
+                if ($this->payments->markQueryPending($id, $now) !== 1) {
+                    throw PaymentException::of(PaymentException::INCONSISTENT_STATE, 'Không chuyển được creating đã nhận.');
+                }
+            } elseif (in_array($query->status, ['unknown', 'not_found'], true)
+                && $this->utc((string) $attempt['created_at'])->modify('+60 seconds') <= $this->utc($now)) {
+                if ($this->payments->markUnknown($id, $now) !== 1) {
+                    throw PaymentException::of(PaymentException::INCONSISTENT_STATE, 'Không phục hồi được stale creating.');
+                }
+            }
+        }
+        $current = $this->payments->findById($id);
+        $review = $this->database->pdo()->prepare("SELECT id FROM payment_reviews WHERE transaction_id=? AND status='open' LIMIT 1");
+        $review->execute([$id]);
+        $state = $current['reconciliation_state'] === 'manual_review' || $review->fetchColumn() !== false
+            ? 'manual_review' : ($current['status'] === 'succeeded' || $query->status === 'failed' ? 'settled' : 'pending');
+        if ($state === 'pending' && $this->utc((string) $current['created_at'])->modify('+24 hours') <= $this->utc($now)) {
+            $this->recordReview($id, ApplyOutcome::UNKNOWN_OUTCOME, $now, 'reconcile_horizon');
+            $state = 'manual_review';
+        }
+        // U1 có thể đã kết thúc lease trong cùng transaction sau khi kiểm owner ở trên.
+        if ($current['reconcile_locked_by'] === $owner) {
+            $next = $state === 'pending' ? $this->utc($now)->modify('+30 seconds')->format('Y-m-d H:i:s.u') : null;
+            if ($this->payments->finishReconcile($id, $owner, $state, $next, $now) !== 1) {
+                throw PaymentException::of(PaymentException::INCONSISTENT_STATE, 'Không kết thúc được lease query.');
+            }
+        } elseif ($current['reconciliation_state'] !== 'manual_review') {
+            throw PaymentException::of(PaymentException::INCONSISTENT_STATE, 'Lease query thay đổi trong pipeline.');
+        }
+        return $outcome;
     }
 
     /** @param array<string,mixed> $booking @param array<string,mixed> $attempt @param array<string,mixed> $showtime */

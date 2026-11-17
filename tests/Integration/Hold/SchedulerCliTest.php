@@ -7,6 +7,9 @@ namespace App\Tests\Integration\Hold;
 use App\Core\Database;
 use App\Services\BookingService;
 use App\Services\HoldService;
+use App\Services\Crypto\TokenVault;
+use App\Services\Payment\PaymentGatewayRegistry;
+use App\Services\Payment\PaymentService;
 use App\Tests\Integration\Booking\BookingFixtureTrait;
 use App\Tests\Support\ProcessRunnerTrait;
 use PHPUnit\Framework\TestCase;
@@ -72,7 +75,7 @@ final class SchedulerCliTest extends TestCase
         $this->assertFileExists($this->heartbeat);
         $heartbeat = json_decode((string) file_get_contents($this->heartbeat), true, 512, JSON_THROW_ON_ERROR);
         $this->assertIsArray($heartbeat);
-        $this->assertSame(['expire-holds' => 0, 'expire-bookings' => 0], $heartbeat['jobs']);
+        $this->assertSame(['expire-holds' => 0, 'expire-bookings' => 0, 'reconcile-payments' => 0], $heartbeat['jobs']);
         clearstatcache(true, $this->heartbeat);
         $this->assertLessThanOrEqual(5, time() - (int) filemtime($this->heartbeat));
         $this->assertFileDoesNotExist($this->heartbeat . '.tmp');
@@ -99,7 +102,50 @@ final class SchedulerCliTest extends TestCase
         $this->assertFileExists($this->heartbeat);
         $heartbeat = json_decode((string) file_get_contents($this->heartbeat), true, 512, JSON_THROW_ON_ERROR);
         $this->assertIsArray($heartbeat);
-        $this->assertSame(['expire-holds' => 0, 'expire-bookings' => 0], $heartbeat['jobs']);
+        $this->assertSame(['expire-holds' => 0, 'expire-bookings' => 0, 'reconcile-payments' => 0], $heartbeat['jobs']);
+    }
+
+    public function testReconcileCliRejectsArgumentsBeforeOpeningDatabase(): void
+    {
+        $run = $this->runProcess([PHP_BINARY, 'bin/reconcile-payments.php', '--limit=21'],
+            ['CINEMA_DB_HOST' => 'invalid.invalid', 'CINEMA_DB_PASSWORD' => ''], [], 10);
+        $this->assertSame(2, $run['exit'], $this->describe($run));
+    }
+
+    public function testSchedulerRunsReconcilePaymentsAndReportsThreeJobs(): void
+    {
+        $run = $this->runSchedulerOnce();
+        $this->assertSame(0, $run['exit'], $this->describe($run));
+        $this->assertStringContainsString('[scheduler] job=reconcile-payments exit=0', $run['stdout']);
+        $this->assertSame(['expire-holds' => 0, 'expire-bookings' => 0, 'reconcile-payments' => 0],
+            json_decode((string) file_get_contents($this->heartbeat), true)['jobs']);
+    }
+
+    /** Job CLI thật phải query attempt thuộc fixture, không chỉ exit0 khi DB không có việc. */
+    public function testSchedulerReconcilesOwnedAttemptThroughRealCli(): void
+    {
+        $fx = $this->makeFixture();
+        $customer = $this->makeCustomer();
+        $hold = $this->holdFor($customer['sessionId'], $fx['showtimeId'], [$fx['seats'][0]]);
+        $database = new Database(null, $this->pdo);
+        $booking = (new BookingService($database))->createFromHold($customer['sessionId'], $customer['userId'], $hold);
+        $registry = PaymentGatewayRegistry::fromConfig(require dirname(__DIR__, 3) . '/config/payment.php', 'test');
+        $vault = TokenVault::fromKeySpec('k1:' . base64_encode(str_repeat('a', 32)));
+        $payment = (new PaymentService($database, $registry, $vault))->startAttempt(
+            $booking['code'], 'fake', $customer['userId'], $customer['sessionId']
+        );
+        $run = $this->runSchedulerOnce();
+        $this->assertSame(0, $run['exit'], $this->describe($run));
+        $this->assertStringContainsString('claimed=1 queried=1 resolved=0 deferred=1 failed=0', $run['stdout']);
+        $statement = $this->pdo->prepare('SELECT status,last_queried_at,next_reconcile_at,reconcile_locked_by FROM payment_transactions WHERE public_code=?');
+        $statement->execute([$payment['paymentCode']]);
+        $row = $statement->fetch();
+        $this->assertSame('pending', $row['status']);
+        $this->assertNotNull($row['last_queried_at']);
+        $this->assertNotNull($row['next_reconcile_at']);
+        $this->assertNull($row['reconcile_locked_by']);
+        $heartbeat = json_decode((string) file_get_contents($this->heartbeat), true, 512, JSON_THROW_ON_ERROR);
+        $this->assertSame(['expire-holds' => 0, 'expire-bookings' => 0, 'reconcile-payments' => 0], $heartbeat['jobs']);
     }
 
     /**
@@ -109,8 +155,26 @@ final class SchedulerCliTest extends TestCase
      */
     private function runSchedulerOnce(): array
     {
+        $owned = array_values($this->ids['showtimes'] ?? []);
+        $paymentSql = 'SELECT COUNT(*) FROM payment_transactions p JOIN bookings b ON b.id=p.booking_id';
+        if ($owned !== []) {
+            $paymentSql .= ' WHERE b.showtime_id NOT IN (' . implode(',', array_fill(0, count($owned), '?')) . ')';
+        }
+        $payments = $this->pdo->prepare($paymentSql);
+        $payments->execute($owned);
+        $this->assertSame(0, (int) $payments->fetchColumn(), 'Fail-closed: scheduler có payment candidate ngoài fixture.');
+        foreach (['seat_holds' => 'active', 'bookings' => 'pending_payment'] as $table => $status) {
+            $sql = "SELECT COUNT(*) FROM {$table} WHERE status=? AND expires_at<=UTC_TIMESTAMP(6)";
+            if ($owned !== []) {
+                $sql .= ' AND showtime_id NOT IN (' . implode(',', array_fill(0, count($owned), '?')) . ')';
+            }
+            $check = $this->pdo->prepare($sql);
+            $check->execute([$status, ...$owned]);
+            $this->assertSame(0, (int) $check->fetchColumn(), 'Fail-closed: job expiry có candidate không thuộc fixture.');
+        }
         try {
-            $run = $this->runProcess([PHP_BINARY, 'bin/scheduler.php', '--once', "--heartbeat={$this->heartbeat}"], [], [], 60);
+            $run = $this->runProcess([PHP_BINARY, 'bin/scheduler.php', '--once', "--heartbeat={$this->heartbeat}"],
+                ['CINEMA_APP_KEYS' => 'k1:' . base64_encode(str_repeat('a', 32))], [], 60);
         } catch (\Throwable $e) {
             $this->cleanupBlocked = 'scheduler subprocess chưa xác nhận kết thúc: ' . $e->getMessage();
             throw $e;

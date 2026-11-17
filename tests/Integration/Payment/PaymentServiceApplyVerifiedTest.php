@@ -857,6 +857,128 @@ final class PaymentServiceApplyVerifiedTest extends TestCase
         $this->assertSame('pending', $this->paymentByCode($outcomes['create']['paymentCode'])['status']);
     }
 
+    public function testTwoReconcileWorkersClaimSameAttemptOnlyOneQueries(): void
+    {
+        $fx = $this->pendingAttempt(1, false);
+        $job = ['action' => 'reconcile_once', 'fakeSecret' => self::FAKE_SECRET];
+        $outcomes = $this->runJobRace($this->showtimeId, [['role' => 'a','job' => $job], ['role' => 'b','job' => $job]]);
+        $this->assertSame(1, array_sum(array_column($outcomes,'queryCount')));
+        $this->assertSame(1, array_sum(array_column(array_column($outcomes,'run'),'claimed')));
+        $this->assertSame(1, array_sum(array_column(array_column($outcomes,'run'),'queried')));
+        $this->assertNull($this->paymentByCode($fx['paymentCode'])['reconcile_locked_by']);
+    }
+
+    public function testReconcileBudgetBoundsWaitingForShowtimeMutex(): void
+    {
+        $fx = $this->pendingAttempt(1, false);
+        $release = $this->at($this->dbNow()->modify('+9 seconds'));
+        $job = ['action' => 'reconcile_once', 'fakeSecret' => self::FAKE_SECRET, 'budget' => 6];
+        $outcomes = $this->runJobRace($this->showtimeId, [['role' => 'budget', 'job' => $job]], $release);
+        $this->assertLessThan(6500, $outcomes['budget']['elapsedMs'], 'Mutex chậm không được làm run vượt budget.');
+        $this->assertSame(0, $outcomes['budget']['queryCount']);
+        $this->assertNull($this->paymentByCode($fx['paymentCode'])['reconcile_locked_by']);
+    }
+
+    public function testReconcileClaimAndIpnRaceNeverLocksAttemptBeforeShowtime(): void
+    {
+        $fx = $this->pendingAttempt(1, false);
+        $capture = $this->notificationFor($fx['attempt'], 75000,'captured');
+        $outcomes = $this->runJobRace($this->showtimeId, [
+            ['role' => 'reconcile','job' => ['action' => 'reconcile_once','fakeSecret' => self::FAKE_SECRET]],
+            ['role' => 'ipn','job' => $this->applyVerifiedJob($capture,'ipn')],
+        ]);
+        $this->assertSame('confirmed', $outcomes['ipn']['outcome']);
+        $this->assertSame('reconciled', $outcomes['reconcile']['outcome']);
+        $booking = $this->bookingByCode($fx['bookingCode']);
+        $this->assertCount(1, $this->ticketsOf((int) $booking['id']));
+        $this->assertCount(1, $this->outboxOf((int) $booking['id']));
+        $this->assertSame(75000, $this->paymentByCode($fx['paymentCode'])['captured_amount_vnd']);
+    }
+
+    public function testCancelAndQueryCaptureRaceHasOneValidAllocationState(): void
+    {
+        $fx = $this->pendingAttempt(1, false);
+        $job = ['action' => 'reconcile_delayed_query','fakeSecret' => self::FAKE_SECRET,'queryStatus' => 'captured','queryAmount' => 75000];
+        $outcomes = $this->runJobRace($this->showtimeId, [['role' => 'query','job' => $job]], duringQuery:function () use ($fx): void {
+            $this->bookingService->cancelPending($this->customer['userId'], $this->customer['sessionId'], $fx['bookingCode']);
+        });
+        $this->assertSame(1, $outcomes['query']['queryCount']);
+        $booking = $this->bookingByCode($fx['bookingCode']);
+        $this->assertSame('cancelled', $booking['status']);
+        $this->assertCount(0, $this->ticketsOf((int) $booking['id']));
+        $seats = $this->pdo->prepare('SELECT s.status FROM showtime_seats s JOIN booking_items i
+            ON i.showtime_id=s.showtime_id AND i.seat_id=s.seat_id WHERE i.booking_id=? ORDER BY i.seat_id');
+        $seats->execute([$booking['id']]);
+        $this->assertSame(['available'], $seats->fetchAll(PDO::FETCH_COLUMN));
+        $closed = $this->paymentByCode($fx['paymentCode']);
+        $this->assertNull($closed['captured_amount_vnd'], 'Cancel fence lease cũ; response cũ không được ghi tiền.');
+        $this->assertSame('pending', $closed['reconciliation_state']);
+        // Claim mới phục hồi cùng ref sau cancel; bằng chứng capture đi pipeline late bình thường.
+        $fresh = $job;
+        $fresh['action'] = 'reconcile_once';
+        $this->runJobRace($this->showtimeId, [['role' => 'fresh','job' => $fresh]]);
+        $this->assertSame(75000, $this->paymentByCode($fx['paymentCode'])['captured_amount_vnd']);
+        $this->assertOneReviewAndRefund((int) $fx['attempt']['id']);
+    }
+
+    public function testPausedQueryAllowsNowaitLocksAndIpnBeforePendingResponse(): void
+    {
+        $fx = $this->pendingAttempt(1, false);
+        $job = ['action' => 'reconcile_delayed_query','fakeSecret' => self::FAKE_SECRET,'queryStatus' => 'pending'];
+        $outcomes = $this->runJobRace($this->showtimeId, [['role' => 'query','job' => $job]], duringQuery:function () use ($fx): void {
+            $this->pdo->beginTransaction();
+            try {
+                foreach ([['showtimes', $this->showtimeId], ['bookings', $fx['attempt']['booking_id']], ['payment_transactions', $fx['attempt']['id']]] as [$table, $id]) {
+                    $stmt = $this->pdo->prepare("SELECT id FROM {$table} WHERE id=? FOR UPDATE NOWAIT");
+                    $stmt->execute([$id]);
+                    $this->assertSame((int) $id, (int) $stmt->fetchColumn());
+                }
+            } finally { $this->pdo->rollBack(); }
+            $capture = $this->notificationFor($fx['attempt'], 75000,'captured');
+            $this->assertSame('confirmed', $this->service()->applyVerified('fake', $capture,'','ipn')->outcome);
+        });
+        $this->assertSame(1, $outcomes['query']['queryCount']);
+        $row = $this->paymentByCode($fx['paymentCode']);
+        $this->assertSame('succeeded', $row['status']);
+        $this->assertSame('settled', $row['reconciliation_state']);
+        $this->assertCount(1, $this->ticketsOf((int) $fx['attempt']['booking_id']));
+    }
+
+    public function testPausedStaleWorkerCannotClearTakenOverWorkersLease(): void
+    {
+        $fx = $this->pendingAttempt(1, false);
+        $job = ['action' => 'reconcile_delayed_query','fakeSecret' => self::FAKE_SECRET,'queryStatus' => 'pending'];
+        $this->runJobRace($this->showtimeId, [['role' => 'old','job' => $job]], duringQuery:function ($ids, $oldBarrier, $oldProcs) use ($fx, $job): void {
+            $old = $this->paymentByCode($fx['paymentCode']);
+            $this->pdo->beginTransaction();
+            try {
+                $this->pdo->query('SELECT id FROM showtimes WHERE id=' . $this->showtimeId . ' FOR UPDATE');
+                $this->pdo->query('SELECT UTC_TIMESTAMP(6)')->fetchColumn();
+                $this->pdo->query('SELECT id FROM bookings WHERE id=' . $fx['attempt']['booking_id'] . ' FOR UPDATE');
+                $this->pdo->query('SELECT id FROM payment_transactions WHERE booking_id=' . $fx['attempt']['booking_id'] . ' ORDER BY id FOR UPDATE');
+                $this->pdo->prepare('UPDATE payment_transactions SET reconcile_locked_until=UTC_TIMESTAMP(6) WHERE id=?')->execute([$fx['attempt']['id']]);
+                $this->pdo->commit();
+            } finally { if ($this->pdo->inTransaction()) { $this->pdo->rollBack(); } }
+            $this->runJobRace($this->showtimeId, [['role' => 'new','job' => $job]], duringQuery:function () use ($fx, $old, $oldBarrier, $oldProcs): void {
+                $new = $this->paymentByCode($fx['paymentCode']);
+                $this->assertNotSame($old['reconcile_locked_by'], $new['reconcile_locked_by']);
+                file_put_contents($oldBarrier,'go');
+                $oldResult = $this->collect($oldProcs);
+                $this->assertSame(1, $oldResult['old']['queryCount']);
+                $this->assertSame($new, $this->paymentByCode($fx['paymentCode']), 'Stale response không được ghi/xóa lease đang sống của worker mới.');
+            });
+        });
+        $this->assertSame(1, $this->countNotificationsByAttempt((int) $fx['attempt']['id']));
+        $this->assertNull($this->paymentByCode($fx['paymentCode'])['reconcile_locked_by']);
+    }
+
+    private function countNotificationsByAttempt(int $id): int
+    {
+        $stmt = $this->pdo->prepare('SELECT COUNT(*) FROM payment_notifications WHERE transaction_id=?');
+        $stmt->execute([$id]);
+        return (int) $stmt->fetchColumn();
+    }
+
     /** Self-check worker action thật trước khi dùng nó làm bằng chứng race. */
     public function testExpiryWorkerActionUsesRealBookingService(): void
     {
@@ -1122,6 +1244,54 @@ final class PaymentServiceApplyVerifiedTest extends TestCase
     // Helper — fixture
     // ==============================================================
 
+    /** Query sử dụng cùng pipeline confirm với IPN, không tạo pipeline cấp vé riêng. */
+    public function testQueryCapturedUnknownConfirmsBeforeDeadline(): void
+    {
+        $fx = $this->pendingAttempt(1, false);
+        $id = (int) $fx['attempt']['id'];
+        $owner = bin2hex(random_bytes(16));
+        $this->pdo->prepare("UPDATE payment_transactions SET status='unknown', reconcile_locked_by=?,
+            reconcile_locked_until=DATE_ADD(UTC_TIMESTAMP(6), INTERVAL 60 SECOND) WHERE id=?")->execute([$owner, $id]);
+        $outcome = $this->service()->applyVerified('fake', new \App\Contracts\Payment\QueryResult('captured', 75000, []), '', 'query', $id, $owner);
+        $this->assertSame('confirmed', $outcome->outcome);
+        $booking = $this->bookingByCode($fx['bookingCode']);
+        $this->assertSame('confirmed', $booking['status']);
+        $this->assertCount(1, $this->ticketsOf((int) $booking['id']));
+        $this->assertCount(1, $this->outboxOf((int) $booking['id']));
+        $row = $this->paymentByCode($fx['paymentCode']);
+        $this->assertSame(75000, $row['captured_amount_vnd']);
+        $this->assertSame('settled', $row['reconciliation_state']);
+        $this->assertNull($row['reconcile_locked_by']);
+        $this->assertNotNull($row['last_queried_at']);
+    }
+
+    /** @dataProvider queryRetryCases */
+    public function testQueryApplyRetriesOnlySafeTransactionFailures(int $code, int $times): void
+    {
+        $fx = $this->pendingAttempt(1, false);
+        $id = (int) $fx['attempt']['id'];
+        $owner = bin2hex(random_bytes(16));
+        $this->pdo->prepare('UPDATE payment_transactions SET reconcile_locked_by=?,reconcile_locked_until=DATE_ADD(UTC_TIMESTAMP(6),INTERVAL 60 SECOND) WHERE id=?')->execute([$owner, $id]);
+        $fault = $this->faultPdo();
+        $fault->failExecute('/INSERT INTO payment_notifications/', $times, $code, $code === 1213);
+        $service = new PaymentService(new Database(null, $fault), PaymentGatewayRegistry::fromConfig(
+            ['enabled_providers' => ['fake'],'fake' => ['secret' => self::FAKE_SECRET]],'test'), $this->tokenVault);
+        $caught = null;
+        try { $service->applyVerified('fake', new \App\Contracts\Payment\QueryResult('captured', 75000, []),'','query', $id, $owner); }
+        catch (\PDOException $e) { $caught = $e; }
+        $this->assertSame(2, $fault->executeCount('/INSERT INTO payment_notifications/'));
+        $this->assertSame($times === 2, $caught !== null);
+        $this->assertFalse($fault->inTransaction());
+        $this->assertSame($times === 1 ? 75000 : null, $this->paymentByCode($fx['paymentCode'])['captured_amount_vnd']);
+        $this->assertCount($times === 1 ? 1 : 0, $this->ticketsOf((int) $fx['attempt']['booking_id']));
+        $this->assertSame($times === 1 ? 1 : 0, $this->countNotificationsByAttempt($id));
+    }
+
+    public static function queryRetryCases(): array
+    {
+        return [[1213, 1], [1205, 1], [1213, 2], [1205, 2]];
+    }
+
     /** @return array{bookingCode:string,showtimeId:int} */
     private function bookingWithSeats(int $seatCount, bool $guest): array
     {
@@ -1336,8 +1506,21 @@ final class PaymentServiceApplyVerifiedTest extends TestCase
      * @param list<array{role:string,job:array<string,mixed>}> $specs
      * @return array<string,array<string,mixed>> kết quả theo role
      */
-    private function runJobRace(int $showtimeId, array $specs, ?string $releaseNotBefore = null, bool $createResultPhase = false): array
-    {
+    private function runJobRace(
+        int $showtimeId,
+        array $specs,
+        ?string $releaseNotBefore = null,
+        bool $createResultPhase = false,
+        ?\Closure $duringQuery = null
+    ): array {
+        if (array_filter($specs, static fn (array $spec): bool => str_starts_with($spec['job']['action'], 'reconcile_')) !== []) {
+            $owned = array_values($this->ids['showtimes'] ?? []);
+            $this->assertNotEmpty($owned);
+            $check = $this->pdo->prepare('SELECT COUNT(*) FROM payment_transactions p JOIN bookings b ON b.id=p.booking_id
+                WHERE b.showtime_id NOT IN (' . implode(',', array_fill(0, count($owned), '?')) . ')');
+            $check->execute($owned);
+            $this->assertSame(0, (int) $check->fetchColumn(), 'Fail-closed: worker reconcile không được chọn attempt ngoài fixture.');
+        }
         $script = dirname(__DIR__, 2) . '/Support/payment_apply_worker.php';
         $dsn = sprintf('mysql:host=%s;port=%s;dbname=cinema_booking_test;charset=utf8mb4', getenv('CINEMA_DB_HOST'), getenv('CINEMA_DB_PORT'));
         $tmpDir = sys_get_temp_dir() . '/paymentapplyrace-' . bin2hex(random_bytes(6));
@@ -1349,7 +1532,7 @@ final class PaymentServiceApplyVerifiedTest extends TestCase
         $connectionIds = [];
 
         try {
-            if (!$createResultPhase) {
+            if (!$createResultPhase && $duringQuery === null) {
                 $this->pdo->beginTransaction();
                 $this->pdo->prepare('SELECT id FROM showtimes WHERE id = ? FOR UPDATE')->execute([$showtimeId]);
             }
@@ -1377,41 +1560,47 @@ final class PaymentServiceApplyVerifiedTest extends TestCase
             }
 
             $connectionIds = $this->waitForReady($procs);
-            if ($createResultPhase) {
-                $this->pdo->beginTransaction();
-                $this->pdo->prepare('SELECT id FROM showtimes WHERE id = ? FOR UPDATE')->execute([$showtimeId]);
-                $check = $this->pdo->prepare("SELECT COUNT(*) FROM payment_transactions p JOIN bookings b ON b.id = p.booking_id
-                    WHERE b.showtime_id = ? AND p.status = 'creating' AND p.payment_url_ciphertext IS NULL");
-                $check->execute([$showtimeId]);
-                $this->assertSame(1, (int) $check->fetchColumn(), 'Self-check: worker đã commit creating và đang chờ response gateway.');
-            }
-            file_put_contents($barrier, 'go');
-            $this->assertTrue(
-                $this->waitForShowtimeWaits($connectionIds, $coordinator, $showtimeId),
-                'Chưa thấy đủ ' . count($connectionIds) . ' worker chờ khóa hàng showtimes.'
-            );
-            // F2: worker bị chặn ở mutex đầu tiên chưa được lấy khóa FK/attempt/notification.
-            $in = implode(', ', array_fill(0, count($connectionIds), '?'));
-            $locks = $this->pdo->prepare(
-                "SELECT COUNT(*) FROM performance_schema.data_locks l
-                 JOIN performance_schema.threads t ON t.THREAD_ID = l.THREAD_ID
-                 WHERE l.OBJECT_SCHEMA = DATABASE()
-                   AND l.OBJECT_NAME IN ('payment_transactions', 'payment_notifications', 'payment_reviews', 'refunds')
-                   AND l.LOCK_STATUS = 'GRANTED' AND t.PROCESSLIST_ID IN ({$in})"
-            );
-            $locks->execute($connectionIds);
-            $this->assertSame(0, (int) $locks->fetchColumn(), 'F2: worker giữ khóa payment trước mutex showtime.');
-            if ($releaseNotBefore !== null) {
-                $this->assertLessThan($releaseNotBefore, $this->at($this->dbNow()), 'Cả hai worker phải thực sự chờ trước deadline.');
-                while ($this->at($this->dbNow()) < $releaseNotBefore) {
-                    usleep(10000);
+            if ($duringQuery !== null) {
+                $duringQuery($connectionIds, $barrier, $procs);
+                file_put_contents($barrier, 'go');
+                $outcomes = $this->collect($procs);
+            } else {
+                if ($createResultPhase) {
+                    $this->pdo->beginTransaction();
+                    $this->pdo->prepare('SELECT id FROM showtimes WHERE id = ? FOR UPDATE')->execute([$showtimeId]);
+                    $check = $this->pdo->prepare("SELECT COUNT(*) FROM payment_transactions p JOIN bookings b ON b.id = p.booking_id
+                        WHERE b.showtime_id = ? AND p.status = 'creating' AND p.payment_url_ciphertext IS NULL");
+                    $check->execute([$showtimeId]);
+                    $this->assertSame(1, (int) $check->fetchColumn(), 'Self-check: worker đã commit creating và đang chờ response gateway.');
                 }
-            }
-            if ($this->pdo->commit() !== true) {
-                throw new RuntimeException('Coordinator commit() trả về false.');
-            }
+                file_put_contents($barrier, 'go');
+                $this->assertTrue(
+                    $this->waitForShowtimeWaits($connectionIds, $coordinator, $showtimeId),
+                    'Chưa thấy đủ ' . count($connectionIds) . ' worker chờ khóa hàng showtimes.'
+                );
+                // F2: worker bị chặn ở mutex đầu tiên chưa được lấy khóa FK/attempt/notification.
+                $in = implode(', ', array_fill(0, count($connectionIds), '?'));
+                $locks = $this->pdo->prepare(
+                    "SELECT COUNT(*) FROM performance_schema.data_locks l
+                     JOIN performance_schema.threads t ON t.THREAD_ID = l.THREAD_ID
+                     WHERE l.OBJECT_SCHEMA = DATABASE()
+                       AND l.OBJECT_NAME IN ('payment_transactions', 'payment_notifications', 'payment_reviews', 'refunds')
+                       AND l.LOCK_STATUS = 'GRANTED' AND t.PROCESSLIST_ID IN ({$in})"
+                );
+                $locks->execute($connectionIds);
+                $this->assertSame(0, (int) $locks->fetchColumn(), 'F2: worker giữ khóa payment trước mutex showtime.');
+                if ($releaseNotBefore !== null) {
+                    $this->assertLessThan($releaseNotBefore, $this->at($this->dbNow()), 'Cả hai worker phải thực sự chờ trước deadline.');
+                    while ($this->at($this->dbNow()) < $releaseNotBefore) {
+                        usleep(10000);
+                    }
+                }
+                if ($this->pdo->commit() !== true) {
+                    throw new RuntimeException('Coordinator commit() trả về false.');
+                }
 
-            $outcomes = $this->collect($procs);
+                $outcomes = $this->collect($procs);
+            }
         } catch (Throwable $e) {
             $primary = $e;
         }

@@ -11,7 +11,12 @@ final readonly class PaymentQuery
         public string $merchantRef,
         public string $provider,
         public string $merchantAccountCode,
-        public ?string $gatewayTransactionId
+        public ?string $gatewayTransactionId,
+        public ?string $requestId = null,
+        public ?string $protocolVersion = null,
+        public ?string $providerCreatedAt = null,
+        public ?string $providerCreatedAtRaw = null,
+        public ?string $gatewayExpiresAt = null
     ) {
     }
 }
