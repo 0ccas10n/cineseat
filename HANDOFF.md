@@ -6,6 +6,17 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 
 ## Công việc hiện tại (snapshot)
 
+**Phiên 65 (17/11/2026) — M2d1b đã commit; TASKS 9.4 giữ 🟡, còn M2d2/M2d3.** C1 `7c9211d`; commit docs này là C2, chỉ `TASKS.md` + `HANDOFF.md`. Người dùng duyệt C1/C2 trong lượt này; local, không push. Điều phối/commit: Claude Code (Opus); writer code: Codex; review: phiên Codex khác.
+
+- **Phạm vi M2d1b (14 path, gồm plan):** `PaymentQuery`/`QueryResult` mở rộng, `applyVerified` nhánh query; `PaymentReconciler` claim/lease có fencing + takeover; budget deadline với reserve claim 1,1s và apply 100ms, rollback khi quá hạn, `innodb_lock_wait_timeout` giới hạn theo budget và phục hồi qua `finally`; quarantine `deferred_review` chỉ đánh dấu `manual_review` (U4); hai scan cùng thứ tự `COALESCE(next_reconcile_at, created_at), id` (filesort, chưa benchmark backlog lớn); `bin/reconcile-payments.php` + scheduler 3 job. Chi tiết, RED/GREEN và bảng hash: plan M2d từ dòng 723.
+- **Review (phiên Codex khác, read-only):** lượt 1 CHANGES_REQUESTED F1 (budget/deadline) + F2 (thứ tự due) → writer sửa; re-review CHANGES_REQUESTED P2 — test quarantine ngủ 1,4s trong budget 2s, đỏ giả trên máy chậm → chỉ sửa test: ngủ 1s (cửa sổ 0,9s–1,9s) + assert `executeCount('/FROM showtimes.*FOR UPDATE/s') === 1`; không thêm clock injection vào production. Re-review cuối PASS (Standards 0, Spec 0), SOURCE_INSPECTION, SHA256 14/14 khớp. Rủi ro còn lại: test vẫn dựa thời gian thực, stall OS/DB dài có thể đỏ giả.
+- **Verify do writer báo cáo (REPORTED_ONLY với reviewer):** lượt F1/F2 hai full suite liên tiếp `OK (2062 tests, 30480 assertions)`, regression Payment 154/3080, Unit Payment 34/74, Booking 87/2558, Hold 119/2817; lượt P2 mutation RED đúng assertion (actual 2/expected 1), PaymentReconcilerTest 56/905, Payment 154/3081, một full suite `OK (2062 tests, 30481 assertions)`, lint + `git diff --check` exit 0, hash host-container 14/14, postflight không residue. Không chạy lại Docker/DB/PHPUnit trong lượt commit.
+- **Git:** branch `feature/m2d-payment-jobs-routes-ui`. Trước C1 có các commit docs ngoài batch: `e7052aa` (graphify), `0270467` + `a4ed908` + `da982be` (Q17: hoãn MoMo, thêm payOS — xem `docs/requirements.md` Q17). Trước stage C1 kiểm lại SHA256 14/14 và `git diff --cached --check`; stage từng path, không `-A`. Bảo toàn `AGENTS.md`, `docs/ai-tooling.md` (thay đổi docs cũ) và untracked legacy.
+- **Công cụ:** graphify cài mức user cho Claude + Codex, quy ước ở `AGENTS.md` 8.2; graph code-only ở `graphify-out/` (gitignore) — sau thay đổi code chạy `graphify update .`.
+- **Bước tiếp:** M2d2 — routes, guard, auth/idempotency và ACK (manifest dự kiến 18 path trong plan M2d). Chưa HTTP/browser/demo, chưa nghiệm thu toàn Task 9.4/M2.
+
+### Lịch sử snapshot Phiên 64
+
 **Phiên 64 (17/11/2026) — M2d1a đã commit; TASKS 9.4 giữ 🟡, còn M2d1b/M2d2/M2d3.** C1 `b91caa90420e843a4060e90047d4718bf1709b22`; commit docs này là C2, chỉ `TASKS.md` + `HANDOFF.md`. Người dùng duyệt C1/C2 trong lượt này; local, không push.
 
 - **Plan:** M2d chia 4 batch theo `docs/plans/2026-11-16-m2d-payment-jobs-routes-ui.md`. U1–U5 do người dùng chốt 16/11/2026; U4 chỉ đánh dấu `manual_review`, không tái dùng audit/query để suy diễn capture hoặc tạo review/refund mới. Opus soát S2/S3: read service/replay theo consumer ở M2d2; kiểm allocation trước confirm, lỗi markSold/issuer/SQL bất thường vẫn rollback toàn bộ.
