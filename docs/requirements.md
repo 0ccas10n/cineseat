@@ -40,7 +40,7 @@ Xây dựng web app đặt vé xem phim với đầy đủ luồng cơ bản:
 | CSS | Bootstrap 5 | Tốc độ làm UI nhanh, nhiều component sẵn. |
 | JS | jQuery + AJAX | Yêu cầu của người dùng; AJAX cho các thao tác không cần reload. |
 | Môi trường | Docker Compose | Toàn bộ PHP + Apache + MySQL chạy trong container, không cài trên Windows. |
-| Thanh toán | VNPay + MoMo **sandbox**; `fake` gateway chỉ cho dev/test/demo (bị chặn ở production) | Q2/D1, Q7 (mục 7). Không nhận tiền thật. *(Phiên 1 chốt "mock" — bị thay thế 04/11/2026.)* |
+| Thanh toán | VNPay **sandbox** (cổng chính) + **payOS** (VietQR, tiền thật số nhỏ chỉ để demo — Q17); **MoMo hoãn** (Q17); `fake` gateway chỉ cho dev/test/demo (bị chặn ở production) | Q2/D1, Q7, Q17 (mục 7). Ngoài ngoại lệ payOS của Q17, không nhận tiền thật. *(Phiên 1 chốt "mock" — bị thay thế 04/11/2026.)* |
 | Phân quyền | RBAC qua bảng `roles` + `user_roles`: `customer`, `staff`, `admin`; khách vãng lai (guest) đặt vé bằng session | Q4/D4 (mục 7); schema thật ở `docs/database-design.md`. *(Phiên 1 chốt "User + Admin" — bị thay thế 04/11/2026.)* |
 | Dependency PHP mới | `symfony/mailer`, `chillerlan/php-qrcode` (MIT); HTTP ra ngoài bằng `ext-curl`; mã hóa token bằng `ext-sodium` | Q8 (mục 7). Kiểm license/version tại batch dùng. |
 
@@ -83,7 +83,7 @@ Trang chủ
   → giữ ghế (hold 5 phút, tối đa 8 ghế — D2)
   → nhập thông tin liên hệ + chọn combo bắp nước
   → đơn pending_payment có đếm ngược (thanh toán tối đa 10 phút, trần 15 phút)
-  → thanh toán VNPay sandbox / MoMo sandbox (fake chỉ ở dev/test)
+  → thanh toán VNPay sandbox / payOS VietQR (fake chỉ ở dev/test; MoMo hoãn — Q17)
   → trang kết quả đọc trạng thái từ DB (return URL không xác nhận thanh toán)
   → email (outbox) có link/QR
   → xem vé trong "Vé của tôi" (user) hoặc link guest
@@ -193,12 +193,12 @@ Bảng kỹ thuật ngoài 28 bảng nghiệp vụ: `schema_migrations` (migrato
 
 Nguồn: `docs/plans/2026-11-04-full-project-completion-roadmap.md` mục 0 (commit `b1ba07d`). Người dùng **đã duyệt** Q1–Q6, Q8–Q13, Q16; **duyệt có điều kiện** Q7, Q14, Q15 — điều kiện đã nằm trong nội dung các dòng tương ứng dưới đây. Mục này thay thế phạm vi "MVP nhỏ" ở mục 1 và hai plan nháp `docs/plans/2026-11-04-mvp-completion-roadmap.md`, `docs/plans/2026-11-04-m1-booking-pending-payment.md` (chỉ còn giá trị tham khảo).
 
-### 7.1. Quyết định Q1–Q16
+### 7.1. Quyết định Q1–Q17
 
 | # | Quyết định | Nội dung đã duyệt | Nếu đổi |
 |---|---|---|---|
 | Q1 | Định nghĩa "hoàn thành toàn bộ" | = `integration-plan.md` r2 bước 0–13 + mục 4 (ca A/D/U/H/B/P/R/E/T/O) + milestone nghiệm thu M9. Bước 14 (coupon, SSE, OAuth, sweet box, auto scheduling, refund API tự động, hủy vé paid) **ngoài phạm vi**. Danh sách "ngoài MVP" của mục 1 (thanh toán thật, VIP giá, combo, email) bị **thay thế**. | Giữ MVP nhỏ ⇒ dùng lại roadmap cũ, bỏ M3–M7 |
-| Q2 | D1 — mục tiêu nghiệm thu | Chỉ sandbox VNPay/MoMo; không nhận tiền thật; production chỉ là hướng dẫn tài liệu | Tiền thật cần merchant contract, quy trình đối soát có người phụ trách |
+| Q2 | D1 — mục tiêu nghiệm thu | Chỉ sandbox VNPay/MoMo; không nhận tiền thật; production chỉ là hướng dẫn tài liệu. *(Sửa bởi Q17 ngày 17/11/2026: MoMo hoãn; thêm payOS với ngoại lệ tiền thật số nhỏ.)* | Tiền thật cần merchant contract, quy trình đối soát có người phụ trách |
 | Q3 | D3 — tiền muộn/hoàn tiền/hủy vé | Strict deadline; tiền sau hạn ⇒ `late_capture` review + refund bù trừ thủ công có admin duyệt; không hủy vé paid, không hủy suất có vé paid | Grace period/refund API tự động = thiết kế + test mới |
 | Q4 | D4 — guest checkout | **Cho guest đặt vé** bằng session + họ tên/email/điện thoại; sau thanh toán gửi link xem đơn có hạn (`booking_access_tokens`, purpose `view_booking`). User đăng nhập thấy đơn trong "Vé của tôi". (Khác plan M1 nháp: bắt buộc login.) | Bắt buộc login ⇒ bỏ token view, M1/M5 nhỏ hơn |
 | Q5 | Giao diện | Giữ Bootstrap 5 + CSS riêng hiện có, **không** sao chép Lumière (không phát sinh notice). Lumière chỉ để học bố cục | Thích nghi Lumière ⇒ thêm notice MIT vào `THIRD-PARTY-NOTICES.md` từng file |
@@ -213,6 +213,7 @@ Nguồn: `docs/plans/2026-11-04-full-project-completion-roadmap.md` mục 0 (com
 | Q14 | Dọn task tồn đọng (**có điều kiện**) | 2.2 ❌ (không cần base Controller); **3.4.4 và 3.4.5 ❌ "bị thay thế"** — giữ nguyên nội dung cũ, không đổi chữ rồi đánh ✅; thay bằng task Model + integration test theo consumer trong từng milestone (mapping ở roadmap mục 6, dòng "Models/test theo consumer" của M1, M2, M5, M7); 3.4.2 ❌ "bị thay thế" bởi M9a seed + `bin/demo-scenarios.php`; 3.1.5 → quyết định ở M8 (đề xuất: chấp nhận giới hạn + runbook, không code); Giai đoạn 6 "payments (mock)" ❌ thay bằng giai đoạn mới 8–13 | — |
 | Q15 | TMDB (**có điều kiện**) | Phi thương mại. API read token từ env `CINEMA_TMDB_READ_TOKEN`, không ghi secret. URL ảnh dựng từ `GET /configuration` (`images.secure_base_url` + size có trong `poster_sizes`/`backdrop_sizes`), cache cấu hình 24 h — **không hardcode** host/size; hotlink, không tải ảnh về. Attribution đúng nguyên văn: **"This product uses the TMDB API but is not endorsed or certified by TMDB."** kèm **logo TMDB đã được phê duyệt** (lấy từ trang logo/attribution chính thức của TMDB, ghi nguồn trong `THIRD-PARTY-NOTICES.md`) trên trang `/about` (Credits), có link từ footer và từ màn import admin; không chỉ ghi chữ "TMDB" chung chung | Tải ảnh về ⇒ cần upload policy + storage |
 | Q16 | "Deployment" trong đồ án | Bản demo chạy local Docker (+ tunnel cho IPN). README có mục "Triển khai production (chưa kiểm)" chỉ là checklist | Triển khai VPS ⇒ milestone riêng (TLS, backup off-site) |
+| Q17 | Cổng thanh toán (17/11/2026, sửa Q2) | **VNPay sandbox** là cổng chính (giữ Q2/Q9). Thêm **payOS** (khách quét VietQR, chuyển khoản ngân hàng) làm cổng thứ hai để demo quét QR. **MoMo hoãn**: Task 9.7–9.8 không tính vào nghiệm thu cho tới khi người dùng mở lại. payOS dùng **tiền thật số nhỏ** chuyển vào tài khoản của chính người làm đồ án — ngoại lệ có chủ đích với Q2; không nhận tiền của khách thật, không bật cho người ngoài. **Chưa xác minh, phải kiểm trên tài liệu payOS trước M4a:** có môi trường test riêng không, có API refund không, điều kiện đăng ký tài khoản cá nhân. Cần migration thêm `'payos'` vào `ck_payment_transactions_provider` và `ck_refunds_provider`; `orderCode` của payOS là số ⇒ phải thiết kế ánh xạ với `merchant_ref`. Refund vẫn chỉ `requested` + xử lý thủ công (Q3). HTTP qua `ext-curl` (Q8), không thêm SDK khi chưa duyệt. Thứ tự: sau VNPay (M3). | Giữ MoMo ⇒ mở lại 9.7–9.8; bỏ payOS ⇒ bỏ 9.10–9.11 và quay về Q2 nguyên bản |
 
 D2 (hold 5 phút, thanh toán tối đa 10 phút, trần 15 phút, tối đa 8 ghế, đổi tập không gia hạn, còn ≥ 120 giây mới mở cổng) đã chốt từ 03/11/2026; Q2/Q3/Q4 chốt D1/D3/D4 — ghi tương ứng ở `docs/architecture.md` mục 9.
 
@@ -220,7 +221,7 @@ D2 (hold 5 phút, thanh toán tối đa 10 phút, trần 15 phút, tối đa 8 g
 
 Theo roadmap mục 1, dự án hoàn thành khi **tất cả** điều sau đúng và có bằng chứng chạy thật ghi trong `HANDOFF.md`:
 
-1. **Khách (guest hoặc user):** xem phim/suất → chọn ghế (keyboard + mobile) → giữ ghế → thông tin + combo → đơn chờ thanh toán có đếm ngược → VNPay sandbox, MoMo sandbox (fake ở dev) → trang kết quả đọc từ DB → email (Mailpit) có link/QR → xem vé trong "Vé của tôi" hoặc link guest.
+1. **Khách (guest hoặc user):** xem phim/suất → chọn ghế (keyboard + mobile) → giữ ghế → thông tin + combo → đơn chờ thanh toán có đếm ngược → VNPay sandbox hoặc payOS VietQR (fake ở dev; MoMo hoãn — Q17) → trang kết quả đọc từ DB → email (Mailpit) có link/QR → xem vé trong "Vé của tôi" hoặc link guest.
 2. **Staff:** đăng nhập, nhập mã QR, check-in đúng một lần (E03), không có quyền admin/refund (R06).
 3. **Admin:** phim (tay + import TMDB preview), phòng/sơ đồ ghế, suất, giá theo loại ghế (VIP), combo, đơn, payment reviews, refund bù trừ có chứng từ, dashboard doanh thu trừ refund đã hoàn, audit log, hàng đợi mail chết + resend.
 4. **Đúng đắn:** mọi ca bắt buộc `integration-plan.md` mục 4 có test tự động (hoặc checklist thủ công có ghi kết quả với ca thuần UI/vận hành), chạy trên MySQL thật; full suite PHPUnit + jsdom pass.
@@ -245,7 +246,7 @@ Ngoài phạm vi: bước 14 r2, voucher (trừ khi Q6 đổi và duyệt M10), 
 | M1a–M1c (booking, combo, guest owner) | 8.1–8.3 (+ 8.4 Models theo consumer) |
 | M2a–M2d (payment core + fake + vé/outbox) | 9.1–9.4 (+ 9.9 Models theo consumer) |
 | M5a–M5c (email worker, Vé của tôi/guest link/QR, check-in) | 10.1–10.3 (+ 10.4) |
-| M3a–M3b (VNPay), M4a–M4b (MoMo) | 9.5–9.8 |
+| M3a–M3b (VNPay), M4a–M4b (payOS — Q17) | 9.5–9.6, 9.10–9.11 (MoMo 9.7–9.8 hoãn) |
 | M6a–M6b (TMDB) | 11.1–11.2 |
 | M7a–M7d (admin vận hành, refund, giá/combo, audit/outbox) | 12.1–12.4 (+ 12.5) |
 | M8a–M8b (hardening, vận hành) | 13.5–13.6 |
