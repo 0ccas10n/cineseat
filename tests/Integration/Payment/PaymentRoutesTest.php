@@ -39,6 +39,172 @@ final class PaymentRoutesTest extends TestCase
     private Database $database;
     private array $config;
 
+    #[DataProvider('sessionStorageFailureRoutes')]
+    public function testPaymentHookSessionStorageFailurePreservesResponseFormat(
+        string $method,
+        string $path,
+        bool $html
+    ): void {
+        $context = new AppContext($this->config, $this->database);
+        $session = $context->sessionManager->createSession(null, Request::forTest('GET', '/login'));
+        $this->trackSessionId($session['id']);
+        $before = $this->databaseState();
+        $fault = $this->faultConnection();
+        $fault->failExecute('/FROM user_sessions/', 1, 1205);
+        $context = new AppContext($this->config, new Database(null, $fault));
+        $request = Request::forTest($method, $path, cookies: ['cinema_session' => $session['secret']]);
+
+        $response = $context->attachSessionCookie($this->router($context)->dispatch($request));
+
+        $this->assertSame(503, $response->getStatus());
+        $this->assertSame('no-store', $response->getHeaders()['Cache-Control'] ?? null);
+        $this->assertArrayNotHasKey('Set-Cookie', $response->getHeaders());
+        $this->assertSame(1, $fault->executeCount('/FROM user_sessions/'));
+        if ($html) {
+            $this->assertSame('text/html; charset=utf-8', $response->getHeaders()['Content-Type'] ?? null);
+            $expected = (new View())->setLayout('')->render('health/unavailable', [
+                'page_title' => '503 — Service Unavailable',
+            ]);
+            $this->assertSame($expected, $response->getBody());
+        } else {
+            $this->assertSame('application/json; charset=utf-8', $response->getHeaders()['Content-Type'] ?? null);
+            $this->assertSame('{"ok":false}', $response->getBody());
+        }
+        if ($path === '/payments/fake/pay') {
+            $this->assertSame('no-referrer', $response->getHeaders()['Referrer-Policy'] ?? null);
+        } else {
+            $this->assertArrayNotHasKey('Referrer-Policy', $response->getHeaders());
+        }
+        $this->assertSame($before, $this->databaseState());
+    }
+
+    public static function sessionStorageFailureRoutes(): array
+    {
+        return [
+            'return HTML' => ['GET', '/payments/return', true],
+            'fake page HTML' => ['GET', '/payments/fake/pay', true],
+            'pay API JSON' => ['POST', '/api/bookings/pay', false],
+            'status API JSON' => ['GET', '/api/bookings/payment-status', false],
+        ];
+    }
+
+    #[DataProvider('demoResults')]
+    public function testGuestPaymentDemoThroughRouterAndSignedPage(string $result): void
+    {
+        $fx = $this->makeFixture();
+        $context = new AppContext($this->config, $this->database);
+        $session = $context->sessionManager->createSession(null, Request::forTest('GET', '/login'));
+        $this->trackSessionId($session['id']);
+        $session['csrf'] = $context->csrf->getOrCreateToken($session['id']);
+        $post = function (string $path, array $fields) use ($session): Response {
+            return $this->dispatch(Request::forTest('POST', $path, post: $fields,
+                server: ['HTTP_X_CSRF_TOKEN' => $session['csrf']], cookies: ['cinema_session' => $session['secret']]));
+        };
+        $held = $this->json($post('/api/holds', [
+            'showtime_id' => (string) $fx['showtimeId'],
+            'seat_ids' => [(string) $fx['seats'][0], (string) $fx['seats'][1]],
+        ]), 201);
+        $created = $this->json($post('/api/bookings', [
+            'hold_code' => $held['hold']['code'],
+            'contact' => ['name' => 'Khách demo HTTP', 'email' => 'demo-http@example.com'],
+        ]), 201);
+        $code = $created['booking']['code'];
+        $paid = $this->json($this->dispatch($this->post(['booking_code' => $code, 'provider' => 'fake'], $session, 'demo-' . $result)), 201);
+        parse_str(parse_url($paid['payment']['redirect_url'], PHP_URL_QUERY), $query);
+        $beforePage = $this->databaseState();
+        $page = $this->dispatch($this->get('/payments/fake/pay', $query, $session));
+        $this->assertSame(200, $page->getStatus());
+        $this->dispatch($this->get('/payments/return', ['code' => $code, 'provider' => 'fake', 'success' => 'true'], $session));
+        $this->assertSame($beforePage, $this->databaseState());
+        $this->assertSame('pending_payment', $this->bookingByCode($code)['status']);
+        // Đọc chữ ký từ chính HTML server trả, không dựng payload/chữ ký riêng cho demo.
+        preg_match_all('/<form\b[^>]*>(.*?)<\/form>/s', $page->getBody(), $forms);
+        $fields = [];
+        foreach ($forms[1] as $form) {
+            preg_match_all('/<input\b[^>]*name="([^"]+)"[^>]*value="([^"]*)"/', $form, $inputs, PREG_SET_ORDER);
+            $candidate = [];
+            foreach ($inputs as $input) {
+                $candidate[$input[1]] = html_entity_decode($input[2], ENT_QUOTES, 'UTF-8');
+            }
+            if (($candidate['result'] ?? '') === $result) {
+                $fields = $candidate;
+            }
+        }
+        $this->assertSame(['merchant_ref', 'amount_vnd', 'result', 'sig'], array_keys($fields));
+        $ipn = $this->ipn($fields);
+        $this->assertSame(['ok' => true], $this->json($this->dispatch($ipn), 200));
+        $status = $this->json($this->dispatch($this->get('/api/bookings/payment-status', ['code' => $code], $session)), 200);
+        $this->assertSame($result === 'success' ? 'confirmed' : 'pending_payment', $status['booking']['status']);
+        $this->assertSame($result === 'success' ? 'succeeded' : 'failed', $status['payment']['status']);
+        $booking = $this->bookingByCode($code);
+        $items = $this->itemsOf((int) $booking['id']);
+        $count = $result === 'success' ? count($items) : 0;
+        $this->assertCount(2, $items);
+        $this->assertSame($count, $this->countRows('tickets'));
+        $this->assertSame($result === 'success' ? 1 : 0, $this->countRows('outbox_messages'));
+        $this->assertSame($result === 'success' ? 1 : 0, $this->countRows('booking_access_tokens'));
+        $seats = $this->pdo->prepare("SELECT seat_id FROM showtime_seats WHERE booking_id=? AND status='sold' ORDER BY seat_id");
+        $seats->execute([$booking['id']]);
+        $expected = $result === 'success' ? array_map(static fn(array $item): int => (int) $item['seat_id'], $items) : [];
+        $this->assertSame($expected, array_map('intval', $seats->fetchAll(\PDO::FETCH_COLUMN)));
+        $counts = [$this->countRows('tickets'), $this->countRows('outbox_messages'), $this->countRows('booking_access_tokens')];
+        $this->assertSame(['ok' => true], $this->json($this->dispatch($ipn), 200));
+        $this->assertSame($counts, [$this->countRows('tickets'), $this->countRows('outbox_messages'), $this->countRows('booking_access_tokens')]);
+    }
+
+    public static function demoResults(): array
+    {
+        return [['success'], ['fail']];
+    }
+
+    public function testPaymentPagesHaveScriptAndHtmlErrorContracts(): void
+    {
+        [$session, $booking] = $this->fixture();
+        $attempt = $this->start($session, $booking);
+        parse_str(parse_url($attempt['redirectUrl'], PHP_URL_QUERY), $query);
+        foreach ([['/payments/return', ['code' => $booking['code'], 'provider' => 'fake'], 'payment-status'], ['/payments/fake/pay', $query, 'fake-payment']] as [$path, $params, $script]) {
+            $page = $this->dispatch($this->get($path, $params, $session));
+            $this->assertSame(200, $page->getStatus());
+            $this->assertStringContainsString('/assets/js/' . $script . '.js', $page->getBody());
+            $missing = $this->dispatch($this->get($path, $params));
+            $this->assertSame(401, $missing->getStatus());
+            $this->assertStringContainsString('<!DOCTYPE html>', $missing->getBody());
+            $this->assertStringContainsString('<main class="container py-4 flex-grow-1">', $missing->getBody());
+            $this->assertStringStartsWith('text/html', $missing->getHeaders()['Content-Type']);
+            $this->assertSame('no-store', $missing->getHeaders()['Cache-Control']);
+            $this->assertStringContainsString('hết phiên', $missing->getBody());
+            $this->assertArrayNotHasKey('Set-Cookie', $missing->getHeaders());
+        }
+    }
+
+    public function testPaymentPageErrorsHideOwnerAndLinkDetailsAndRenderUnavailable(): void
+    {
+        [$session, $booking] = $this->fixture();
+        [$other] = $this->fixture();
+        $attempt = $this->start($session, $booking);
+        parse_str(parse_url($attempt['redirectUrl'], PHP_URL_QUERY), $query);
+        $notOwner = $this->dispatch($this->get('/payments/fake/pay', $query, $other));
+        $query['sig'] = 'bad';
+        $invalidLink = $this->dispatch($this->get('/payments/fake/pay', $query, $session));
+        $missing = $this->dispatch($this->get('/payments/return', ['provider' => 'fake', 'code' => str_repeat('0', 48)], $session));
+        foreach ([$notOwner, $invalidLink, $missing] as $response) {
+            $this->assertHtmlError($response, 404);
+            $this->assertStringContainsString('<!DOCTYPE html>', $response->getBody());
+            $this->assertStringContainsString('<main class="container py-4 flex-grow-1">', $response->getBody());
+            $this->assertSame($missing->getBody(), $response->getBody());
+            $this->assertStringNotContainsString($booking['code'], $response->getBody());
+        }
+        $this->assertSame('no-referrer', $invalidLink->getHeaders()['Referrer-Policy']);
+        parse_str(parse_url($attempt['redirectUrl'], PHP_URL_QUERY), $query);
+        $request = $this->get('/payments/fake/pay', $query, $session);
+        $fault = $this->faultConnection();
+        $fault->failExecute('/FROM payment_transactions/', 1, 1205);
+        $response = $this->controller($request, $this->gateway(), new Database(null, $fault))->fakePay($request);
+        $this->assertHtmlError($response, 503);
+        $this->assertStringContainsString('Service Unavailable', $response->getBody());
+        $this->assertSame('no-referrer', $response->getHeaders()['Referrer-Policy']);
+    }
+
     protected function setUp(): void
     {
         $this->setUpHoldFixture();
@@ -88,14 +254,14 @@ final class PaymentRoutesTest extends TestCase
     {
         $beforeUnsupported = $this->databaseState();
         foreach (['vnpay', 'payos', 'momo'] as $provider) {
-            $this->json($this->dispatch($this->get('/payments/return', ['provider' => $provider, 'code' => str_repeat('a', 48)])), 404);
+            $this->assertHtmlError($this->dispatch($this->get('/payments/return', ['provider' => $provider, 'code' => str_repeat('a', 48)])), 404);
         }
         $this->assertSame($beforeUnsupported, $this->databaseState());
         [$session, $booking] = $this->fixture();
         $before = $this->databaseState();
         $response = $this->dispatch($this->get('/payments/return', ['provider' => 'fake', 'code' => $booking['code'], 'success' => 'true', 'amount' => '1'], $session));
         $this->assertSame(200, $response->getStatus());
-        $this->assertStringContainsString('pending_payment', $response->getBody());
+        $this->assertStringContainsString('data-booking-code="' . $booking['code'] . '"', $response->getBody());
         $this->assertSame('no-store', $response->getHeaders()['Cache-Control'] ?? null);
         $this->assertSame($before, $this->databaseState());
         $this->assertSame(404, $this->dispatch($this->get('/payments/return', ['provider' => 'vnpay', 'code' => $booking['code']], $session))->getStatus());
@@ -303,9 +469,9 @@ final class PaymentRoutesTest extends TestCase
         $query = ['code' => $row['merchant_ref'], 'amount' => (string) ($row['amount_vnd'] + 1)];
         $query['sig'] = hash_hmac('sha256', $query['code'] . '|' . $query['amount'], 'http-secret');
         $before = $this->databaseState();
-        $this->json($this->dispatch($this->get('/payments/fake/pay', $query, $session)), 404);
+        $this->assertHtmlError($this->dispatch($this->get('/payments/fake/pay', $query, $session)), 404);
         $query['sig'] = 'wrong';
-        $this->json($this->dispatch($this->get('/payments/fake/pay', $query, $session)), 400);
+        $this->assertHtmlError($this->dispatch($this->get('/payments/fake/pay', $query, $session)), 404);
         $this->assertSame($before, $this->databaseState());
     }
 
@@ -621,5 +787,12 @@ final class PaymentRoutesTest extends TestCase
         $this->assertSame($status, $response->getStatus(), $response->getBody());
         $this->assertStringStartsWith('application/json', $response->getHeaders()['Content-Type'] ?? '');
         return json_decode($response->getBody(), true, 512, JSON_THROW_ON_ERROR);
+    }
+
+    private function assertHtmlError(Response $response, int $status): void
+    {
+        $this->assertSame($status, $response->getStatus());
+        $this->assertStringStartsWith('text/html', $response->getHeaders()['Content-Type'] ?? '');
+        $this->assertSame('no-store', $response->getHeaders()['Cache-Control'] ?? null);
     }
 }

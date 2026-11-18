@@ -9,6 +9,7 @@ use App\Core\Request;
 use App\Core\Response;
 use App\Core\View;
 use App\Models\Showtime;
+use App\Services\Payment\PaymentGatewayRegistry;
 use DateTimeImmutable;
 use DateTimeZone;
 use PDOException;
@@ -33,7 +34,8 @@ final class CheckoutController
 
     public function __construct(
         private readonly View $view,
-        private readonly Showtime $showtimes
+        private readonly Showtime $showtimes,
+        private readonly PaymentGatewayRegistry $paymentRegistry
     ) {
     }
 
@@ -64,6 +66,7 @@ final class CheckoutController
             'page_title' => 'Xác nhận đặt vé — Cinema Booking',
             'page_description' => 'Xác nhận ghế, chọn combo và thanh toán.',
             'showtime' => $this->prepareShowtime($showtime),
+            'payment_providers_json' => json_encode($this->paymentRegistry->availableProviders(), JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
         ]);
 
         return Response::ok($html);

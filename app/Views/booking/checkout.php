@@ -36,7 +36,8 @@ declare(strict_types=1);
          data-showtime-id="<?= $this->escape($showtime['id']) ?>"
          data-bookings-api="/api/bookings"
          data-holds-api="/api/holds"
-         data-concessions-api="/api/concessions">
+         data-concessions-api="/api/concessions"
+         data-payment-providers="<?= $this->escape($payment_providers_json) ?>">
     <h2 class="h6" id="checkout-heading">Đặt vé</h2>
     <p class="mb-2" id="checkout-status">Đang tải…</p>
     <p class="mb-2 fw-semibold" id="checkout-countdown" hidden></p>
@@ -66,8 +67,15 @@ declare(strict_types=1);
 
     <div id="checkout-summary" class="mb-3 fw-semibold"></div>
 
+    <fieldset id="checkout-payment" class="mb-3" hidden>
+        <legend class="h6">Chọn cổng thanh toán</legend>
+        <div id="checkout-providers"></div>
+    </fieldset>
+    <p id="checkout-payment-message" role="status" aria-live="polite"></p>
+
     <div class="d-flex flex-wrap gap-2">
         <button type="button" class="btn btn-primary btn-sm" id="checkout-submit" hidden>Đặt vé</button>
+        <button type="button" class="btn btn-success btn-sm" id="checkout-pay" hidden>Thanh toán</button>
         <button type="button" class="btn btn-outline-danger btn-sm" id="checkout-cancel" hidden>Hủy đặt vé</button>
     </div>
 </section>

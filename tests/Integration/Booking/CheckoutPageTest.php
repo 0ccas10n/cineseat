@@ -35,6 +35,20 @@ final class CheckoutPageTest extends TestCase
     private int $cinemaId;
     private int $roomId;
     private int $movieId;
+    private array $paymentConfig = ['enabled_providers' => ['fake'], 'fake' => ['secret' => 'page-test']];
+
+    public function testCheckoutProvidesOnlyImplementedEnabledProviders(): void
+    {
+        $id = $this->createBookableShowtime();
+        foreach ([['fake', 'vnpay', 'payos', 'momo'], ['vnpay', 'payos', 'momo'], []] as $enabled) {
+            $this->paymentConfig['enabled_providers'] = $enabled;
+            $html = $this->dispatch('GET', '/checkout', ['showtime_id' => (string) $id])->getBody();
+            $this->assertSame(1, preg_match('/data-payment-providers="([^"]*)"/', $html, $match));
+            $providers = json_decode(html_entity_decode($match[1], ENT_QUOTES, 'UTF-8'), true, 512, JSON_THROW_ON_ERROR);
+            $this->assertSame(in_array('fake', $enabled, true) ? [['code' => 'fake', 'label' => 'Thanh toán giả lập (dev/test)']] : [], $providers);
+            $this->assertStringContainsString('id="checkout-pay" hidden', $html);
+        }
+    }
 
     protected function setUp(): void
     {
@@ -175,6 +189,7 @@ final class CheckoutPageTest extends TestCase
         $context = new AppContext(
             [
                 'app_env'  => 'development',
+                'payment' => $this->paymentConfig,
                 'timezone' => 'UTC',
                 'session'  => [
                     'cookie_name'               => 'cinema_session',
