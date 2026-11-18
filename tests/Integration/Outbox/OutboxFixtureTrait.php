@@ -20,6 +20,7 @@ trait OutboxFixtureTrait
     use BookingFixtureTrait;
 
     private TokenVault $tokenVault;
+    private string $tokenKeySpec;
     private string $outboxPrefix;
     /** @var list<int> */
     private array $outboxIds = [];
@@ -27,7 +28,8 @@ trait OutboxFixtureTrait
     private function setUpOutboxFixture(): void
     {
         $this->setUpHoldFixture();
-        $this->tokenVault = TokenVault::fromKeySpec('k1:' . base64_encode(random_bytes(32)));
+        $this->tokenKeySpec = 'k1:' . base64_encode(random_bytes(32));
+        $this->tokenVault = TokenVault::fromKeySpec($this->tokenKeySpec);
         $this->outboxPrefix = 'm5a1-test:' . bin2hex(random_bytes(16)) . ':';
         $this->lockAndSnapshot();
         $this->assertNoForeignDueOutbox();
