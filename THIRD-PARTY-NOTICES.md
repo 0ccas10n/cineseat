@@ -51,6 +51,33 @@ SOFTWARE.
 
 ---
 
+## Composer dependencies (runtime)
+
+Composer cài các thư viện dưới đây vào `vendor/`. Workspace không phân phối mã nguồn của các thư viện này.
+
+| Gói | Phiên bản | Giấy phép |
+|---|---|---|
+| [`doctrine/lexer`](https://github.com/doctrine/lexer) | `3.0.3` | MIT |
+| [`egulias/email-validator`](https://github.com/egulias/EmailValidator) | `4.0.4` | MIT |
+| [`psr/container`](https://github.com/php-fig/container) | `2.0.2` | MIT |
+| [`psr/event-dispatcher`](https://github.com/php-fig/event-dispatcher) | `1.0.0` | MIT |
+| [`psr/log`](https://github.com/php-fig/log) | `3.0.2` | MIT |
+| [`symfony/deprecation-contracts`](https://github.com/symfony/deprecation-contracts) | `v3.8.1` | MIT |
+| [`symfony/event-dispatcher`](https://github.com/symfony/event-dispatcher) | `v8.1.5` | MIT |
+| [`symfony/event-dispatcher-contracts`](https://github.com/symfony/event-dispatcher-contracts) | `v3.8.1` | MIT |
+| [`symfony/mailer`](https://github.com/symfony/mailer) | `v7.4.22` | MIT |
+| [`symfony/mime`](https://github.com/symfony/mime) | `v8.1.10` | MIT |
+| [`symfony/polyfill-intl-idn`](https://github.com/symfony/polyfill-intl-idn) | `v1.43.0` | MIT |
+| [`symfony/polyfill-intl-normalizer`](https://github.com/symfony/polyfill-intl-normalizer) | `v1.43.0` | MIT |
+| [`symfony/polyfill-mbstring`](https://github.com/symfony/polyfill-mbstring) | `v1.43.3` | MIT |
+| [`symfony/service-contracts`](https://github.com/symfony/service-contracts) | `v3.8.1` | MIT |
+
+## Docker image
+
+- [`axllent/mailpit:v1.33.0`](https://github.com/axllent/mailpit/releases/tag/v1.33.0), [MIT](https://github.com/axllent/mailpit/blob/v1.33.0/LICENSE).
+
+---
+
 ## Lịch sử cập nhật
 
 - **16/10/2026 (phiên 2):** tạo file này, ghi nhận nguồn

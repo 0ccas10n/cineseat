@@ -28,7 +28,6 @@ docker-data/
 # Sẽ có vendor/ khi dùng Composer — chạy trong container, không commit.
 vendor/
 node_modules/
-composer.lock
 package-lock.json
 
 # ===== Test =====
