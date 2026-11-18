@@ -19,6 +19,8 @@
                 <li class="nav-item"><a class="nav-link" href="/admin/rooms">Quản lý phòng</a></li>
                 <li class="nav-item"><a class="nav-link" href="/admin/showtimes">Quản lý suất chiếu</a></li>
                 <?php endif; ?>
+                <?php /* shortcut: link hiện cả khi chưa đăng nhập, đổi khi layout biết trạng thái đăng nhập. */ ?>
+                <li class="nav-item"><a class="nav-link" href="/account/bookings">Vé của tôi</a></li>
                 <li class="nav-item"><a class="nav-link" href="/login">Đăng nhập</a></li>
                 <li class="nav-item"><a class="nav-link" href="/register">Đăng ký</a></li>
             </ul>

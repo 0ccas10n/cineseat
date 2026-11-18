@@ -69,4 +69,25 @@ final class Ticket extends Model
             'seatId' => (int) $row['seat_id'],
         ], $rows);
     }
+
+    /**
+     * @return list<array{publicCode:string,seatId:int,state:string,checkedInAt:?string,ciphertext:string,keyId:string}>
+     */
+    public function findForDisplayByBooking(int $bookingId): array
+    {
+        $rows = $this->fetchAll(
+            'SELECT public_code, seat_id, state, checked_in_at, qr_token_ciphertext, qr_key_id
+             FROM tickets WHERE booking_id = ? ORDER BY seat_id ASC',
+            [$bookingId]
+        );
+
+        return array_map(static fn (array $row): array => [
+            'publicCode' => (string) $row['public_code'],
+            'seatId' => (int) $row['seat_id'],
+            'state' => (string) $row['state'],
+            'checkedInAt' => $row['checked_in_at'],
+            'ciphertext' => (string) $row['qr_token_ciphertext'],
+            'keyId' => (string) $row['qr_key_id'],
+        ], $rows);
+    }
 }

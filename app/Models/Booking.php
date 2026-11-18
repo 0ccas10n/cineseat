@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Core\Model;
+use InvalidArgumentException;
+use PDO;
 
 /** Các locking read chỉ dùng trong transaction đã khóa suất rồi hold. */
 final class Booking extends Model
@@ -68,6 +70,30 @@ final class Booking extends Model
             'SELECT ' . self::COLUMNS . ' FROM bookings WHERE public_code = ? LIMIT 1',
             [$code]
         );
+    }
+
+    /** @return list<array<string,mixed>> */
+    public function findPageByUser(int $userId, int $limit, int $offset): array
+    {
+        if ($limit < 1 || $offset < 0) {
+            throw new InvalidArgumentException('Giới hạn hoặc độ lệch trang không hợp lệ.');
+        }
+
+        $statement = $this->pdo()->prepare(
+            'SELECT b.public_code, b.status, b.total_vnd, b.created_at,
+                    s.movie_title_snapshot AS movie_title, s.starts_at
+             FROM bookings b
+             JOIN showtimes s ON s.id = b.showtime_id
+             WHERE b.user_id = :user_id
+             ORDER BY b.created_at DESC, b.id DESC
+             LIMIT :limit OFFSET :offset'
+        );
+        $statement->bindValue(':user_id', $userId, PDO::PARAM_INT);
+        $statement->bindValue(':limit', $limit, PDO::PARAM_INT);
+        $statement->bindValue(':offset', $offset, PDO::PARAM_INT);
+        $statement->execute();
+
+        return $statement->fetchAll();
     }
 
     /** @return array<string,mixed>|null */

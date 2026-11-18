@@ -56,6 +56,39 @@ final class RoleMiddleware
      */
     public function authorize(Request $request): ?string
     {
+        $failure = $this->authenticate($request);
+        if ($failure !== null) {
+            return $failure;
+        }
+
+        $session = $this->context->currentSessionRow();
+        try {
+            if (!$this->hasRoutePermission($request, (int) $session['user_id'])) {
+                return self::FORBIDDEN;
+            }
+
+            if (in_array($request->getMethod(), self::CSRF_REQUIRED_METHODS, true)) {
+                $csrf = $this->context->csrf;
+                // getInput() fallback query URL; chỉ nhận POST body hoặc header.
+                $token = $request->getPost($csrf->fieldName())
+                    ?? $request->getHeader($csrf->headerName());
+                if (!$csrf->validateToken(
+                    (int) $session['id'],
+                    is_string($token) ? $token : null
+                )) {
+                    return self::INVALID_CSRF;
+                }
+            }
+        } catch (PDOException | ServiceUnavailableException) {
+            return self::SERVICE_UNAVAILABLE;
+        }
+
+        return null;
+    }
+
+    /** @return self::UNAUTHENTICATED|self::SERVICE_UNAVAILABLE|null */
+    public function authenticate(Request $request): ?string
+    {
         try {
             // Session không còn hợp lệ sau refresh phải bị loại bỏ.
             $session = $this->context->loadSession($request);
@@ -73,25 +106,7 @@ final class RoleMiddleware
             if ($user === null || ($user['status'] ?? '') !== 'active') {
                 return self::UNAUTHENTICATED;
             }
-
-            if (!$this->hasRoutePermission($request, $userId)) {
-                return self::FORBIDDEN;
-            }
-
-            if (in_array($request->getMethod(), self::CSRF_REQUIRED_METHODS, true)) {
-                $csrf = $this->context->csrf;
-                // getInput() fallback query URL; chỉ nhận POST body hoặc header.
-                $token = $request->getPost($csrf->fieldName())
-                    ?? $request->getHeader($csrf->headerName());
-                if (!$csrf->validateToken(
-                    (int) $session['id'],
-                    is_string($token) ? $token : null
-                )) {
-                    return self::INVALID_CSRF;
-                }
-            }
         } catch (PDOException | ServiceUnavailableException) {
-            // Bao cả storage session, refresh, user, role và CSRF.
             return self::SERVICE_UNAVAILABLE;
         }
 
