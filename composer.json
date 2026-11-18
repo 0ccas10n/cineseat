@@ -5,6 +5,7 @@
     "license": "proprietary",
     "require": {
         "php": "^8.4",
+        "chillerlan/php-qrcode": "^6",
         "symfony/mailer": "^7.4"
     },
     "require-dev": {

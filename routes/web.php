@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Controllers\AccountBookingController;
 use App\Controllers\AdminMovieController;
 use App\Controllers\AdminMoviePageController;
 use App\Controllers\AdminRoomController;
@@ -23,6 +24,7 @@ use App\Core\Response;
 use App\Core\Router;
 use App\Core\View;
 use App\Middleware\RoleMiddleware;
+use App\Models\Booking;
 use App\Models\HealthModel;
 use App\Models\Concession;
 use App\Models\Movie;
@@ -43,6 +45,8 @@ use App\Services\ShowtimeCanceller;
 use App\Services\ShowtimeCreator;
 use App\Services\ShowtimePublisher;
 use App\Services\ShowtimeUpdater;
+use App\Services\Ticket\BookingTicketReadService;
+use App\Services\Ticket\TicketQrRenderer;
 
 /**
  * routes/web.php — khai báo route cho web.
@@ -140,6 +144,26 @@ $database = $context->database();
     );
     // Múi giờ hiển thị lấy thẳng từ config, không phụ thuộc entrypoint đã gọi date_default_timezone_set().
     $displayTimezone = (string) ((require dirname(__DIR__) . '/config/app.php')['timezone'] ?? 'UTC');
+    $isAccountPath = static fn (string $path): bool => $path === '/account' || str_starts_with($path, '/account/');
+    $accountBookingControllerFactory = static fn (): AccountBookingController => new AccountBookingController(
+        $context,
+        $view,
+        new Booking($database),
+        static fn (): BookingTicketReadService => new BookingTicketReadService(
+            $database,
+            TokenVault::fromKeySpec($context->appKeys()),
+            new TicketQrRenderer(),
+            $displayTimezone
+        )
+    );
+    $router->get(
+        '/account/bookings',
+        static fn (Request $request): Response => $accountBookingControllerFactory()->index($request, $displayTimezone)
+    );
+    $router->get(
+        '/account/bookings/show',
+        static fn (Request $request): Response => $accountBookingControllerFactory()->show($request)
+    );
     $adminShowtimePageControllerFactory = static fn(): AdminShowtimePageController => new AdminShowtimePageController(
         $view,
         $displayTimezone,
@@ -159,6 +183,8 @@ $database = $context->database();
         $context,
         $view,
         $identityPaths,
+        $isAccountPath,
+        $accountBookingControllerFactory,
         $adminShowtimePageControllerFactory,
         $holdControllerFactory,
         $bookingControllerFactory
@@ -251,6 +277,14 @@ $database = $context->database();
                 return $bookingControllerFactory()->error(403, 'invalid_csrf');
             }
             return null;
+        }
+
+        if ($isAccountPath($path)) {
+            return match ((new RoleMiddleware($context))->authenticate($request)) {
+                null => null,
+                RoleMiddleware::UNAUTHENTICATED => Response::redirect('/login')->withHeader('Cache-Control', 'no-store'),
+                default => $accountBookingControllerFactory()->unavailable(),
+            };
         }
 
         if (!in_array($request->getPath(), $identityPaths, true)) {
@@ -467,14 +501,28 @@ $database = $context->database();
     );
 
     $router->setNotFoundHandler(
-        static function (Request $request) use ($homeControllerFactory): string {
+        static function (Request $request) use (
+            $isAccountPath,
+            $accountBookingControllerFactory,
+            $homeControllerFactory
+        ): Response|string {
+            if ($isAccountPath($request->getPath())) {
+                return $accountBookingControllerFactory()->notFound();
+            }
             http_response_code(404);
             return $homeControllerFactory()->notFound($request);
         }
     );
 
     $router->setMethodNotAllowedHandler(
-        static function (Request $request, array $allowed) use ($homeControllerFactory): string {
+        static function (Request $request, array $allowed) use ($isAccountPath, $homeControllerFactory): Response|string {
+            if ($isAccountPath($request->getPath())) {
+                return Response::methodNotAllowed(
+                    $homeControllerFactory()->methodNotAllowed($request, $allowed),
+                    $allowed,
+                    ['Content-Type' => 'text/html; charset=utf-8', 'Cache-Control' => 'no-store']
+                );
+            }
             http_response_code(405);
             header('Allow: ' . implode(', ', $allowed));
             return $homeControllerFactory()->methodNotAllowed($request, $allowed);

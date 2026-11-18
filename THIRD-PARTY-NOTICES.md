@@ -57,6 +57,8 @@ Composer cài các thư viện dưới đây vào `vendor/`. Workspace không ph
 
 | Gói | Phiên bản | Giấy phép |
 |---|---|---|
+| [`chillerlan/php-qrcode`](https://github.com/chillerlan/php-qrcode) | `6.0.1` | MIT và Apache-2.0 |
+| [`chillerlan/php-settings-container`](https://github.com/chillerlan/php-settings-container) | `3.3.0` | MIT |
 | [`doctrine/lexer`](https://github.com/doctrine/lexer) | `3.0.3` | MIT |
 | [`egulias/email-validator`](https://github.com/egulias/EmailValidator) | `4.0.4` | MIT |
 | [`psr/container`](https://github.com/php-fig/container) | `2.0.2` | MIT |
@@ -71,6 +73,8 @@ Composer cài các thư viện dưới đây vào `vendor/`. Workspace không ph
 | [`symfony/polyfill-intl-normalizer`](https://github.com/symfony/polyfill-intl-normalizer) | `v1.43.0` | MIT |
 | [`symfony/polyfill-mbstring`](https://github.com/symfony/polyfill-mbstring) | `v1.43.3` | MIT |
 | [`symfony/service-contracts`](https://github.com/symfony/service-contracts) | `v3.8.1` | MIT |
+
+`chillerlan/php-qrcode` ghi nhận mã chuyển từ ZXing và Ashot Khanamiryan trong [NOTICE của bản 6.0.1](https://github.com/chillerlan/php-qrcode/blob/6.0.1/NOTICE), đi kèm `LICENSE-MIT` và `LICENSE-ASL-2.0` của gói.
 
 ## Docker image
 

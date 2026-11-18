@@ -10,8 +10,8 @@ namespace App\Services;
  * (rotate, giữ nguyên `id`) vẫn khớp vì so sánh dựa trên `session_id`, không phải
  * `user_id` hiện tại của session.
  *
- * shortcut: chưa có view token (`booking_access_tokens` tới M2b/M5b), nên chỉ MỘT method
- * dùng cho cả đọc và hủy; M2b/M5b tách `canRead`/`canMutate` khi có token thật để truyền.
+ * shortcut: policy dùng chung cho đọc và hủy theo user/session, luồng đọc bằng token
+ * guest ở M5b2 kiểm quyền riêng ngoài policy này.
  */
 final class BookingAccessPolicy
 {
