@@ -37,9 +37,10 @@ const HOLD_CODE = 'a'.repeat(48);
 const BOOKING_CODE = 'b'.repeat(48);
 const iso = (ms) => new Date(ms).toISOString().replace('Z', '000Z');
 
-function viewHtml() {
+function viewHtml(providers = [{code: 'fake', label: 'Thanh toán giả lập (dev/test)'}]) {
     let source = fs.readFileSync(here('../../app/Views/booking/checkout.php'), 'utf8');
     source = source.replace(/^<\?php[\s\S]*?\?>\s*/, '');
+    source = source.replace(/<\?= \$this->escape\(\$payment_providers_json\) \?>/g, JSON.stringify(providers).replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;'));
     const values = { title: 'Phim Test', info_line: '20:00 10/11/2030 · Rạp · Phòng R1', id: '1' };
     source = source.replace(/<\?= \$this->escape\(\$showtime\['(\w+)'\]\) \?>/g, (match, name) => {
         if (!(name in values)) {
@@ -105,17 +106,19 @@ async function main() {
      * `routes(call)` trả {status,payload}, một Promise (giữ request treo) hoặc ném (mất mạng).
      * `before(window)` chạy SAU khi gắn fetch giả nhưng TRƯỚC khi nạp script (để set sessionStorage).
      */
-    async function boot(routes, { before } = {}) {
+    async function boot(routes, { before, providers } = {}) {
         const errors = [];
         const virtualConsole = new VirtualConsole();
         virtualConsole.on('jsdomError', (error) => errors.push(String(error && error.message)));
-        const dom = new JSDOM(`<!DOCTYPE html><html><body>${html}</body></html>`, {
+        const dom = new JSDOM(`<!DOCTYPE html><html><body>${providers ? viewHtml(providers) : html}</body></html>`, {
             runScripts: 'outside-only',
             url: 'http://localhost/checkout?showtime_id=1',
             virtualConsole
         });
         const { window } = dom;
         const calls = [];
+        const navigations = [];
+        window.__navigate = (url) => navigations.push(url);
         window.fetch = (url, init = {}) => {
             const call = {
                 url: String(url),
@@ -135,7 +138,8 @@ async function main() {
         if (before) {
             before(window);
         }
-        window.eval(scriptSource);
+        // jsdom không thực hiện navigation; thay đúng lời gọi biên trong bộ nhớ.
+        window.eval(scriptSource.replaceAll('window.location.assign(', 'window.__navigate('));
         const settle = (ms = 40) => new Promise((resolve) => window.setTimeout(resolve, ms));
         await settle();
         const doc = window.document;
@@ -143,7 +147,7 @@ async function main() {
         const posts = () => calls.filter((c) => c.method === 'POST');
         const gets = (pathPrefix) => calls.filter((c) => c.method === 'GET' && c.url.startsWith(pathPrefix));
         const message = () => $('checkout-message').textContent.trim();
-        return { window, doc, $, calls, posts, gets, settle, message, errors };
+        return { window, doc, $, calls, posts, gets, settle, message, errors, navigations };
     }
 
     const defaultRoutes = (overrides = {}) => (call) => {
@@ -165,6 +169,9 @@ async function main() {
         }
         if (call.method === 'POST' && pathOnly === '/api/bookings/cancel') {
             return overrides.cancel ? overrides.cancel(call) : { status: 500, payload: null };
+        }
+        if (call.method === 'POST' && pathOnly === '/api/bookings/pay') {
+            return overrides.pay ? overrides.pay(call) : {status: 503, payload: {ok: false, error: 'service_unavailable'}};
         }
         return { status: 500, payload: null };
     };
@@ -537,6 +544,181 @@ async function main() {
         t.window.close();
     }
 
+    // M2d3: thanh toán là thao tác riêng, chỉ nhận provider từ view server.
+    async function bootPay(overrides = {}, options = {}) {
+        return boot(defaultRoutes({
+            holdCurrent: () => holdCurrent(null, Date.now()),
+            bookingCurrent: () => ({status: 200, payload: {ok: true, server_now: iso(Date.now()), booking: bookingJson()}}),
+            ...overrides
+        }), { ...options, before: (w) => {
+            w.sessionStorage.setItem('checkout:booking:1', BOOKING_CODE);
+            if (options.before) options.before(w);
+        }});
+    }
+    {
+        const t = await bootPay({}, {providers: [{code: 'test-adapter', label: '<img src=x> Server label'}]});
+        check('payUsesServerEnabledProvidersOnly', [...t.doc.querySelectorAll('[name="payment-provider"]')].map(r => r.value), ['test-adapter']);
+        check('provider label escaped as text', t.$('checkout-providers').querySelector('img'), null);
+        check('payment button after recovery', t.$('checkout-pay').hidden, false);
+        t.window.close();
+    }
+    {
+        let requests = 0;
+        const t = await bootPay({pay: () => {requests++; throw new TypeError('offline');}});
+        t.$('checkout-pay').click(); t.$('checkout-pay').click(); await t.settle();
+        check('pay double submit blocked', requests, 1);
+        const first = t.posts()[0];
+        check('paySendsCsrfAndStableIdempotencyKey body', first && first.body, {booking_code: BOOKING_CODE, provider: 'fake'});
+        check('pay CSRF header', first && first.headers['X-CSRF-Token'], 'tok');
+        const key = first && first.headers['Idempotency-Key'];
+        check('pay key present', typeof key === 'string' && key.length >= 8, true);
+        t.$('checkout-pay').click(); await t.settle();
+        check('payNetworkErrorDoesNotCreateNewKeyOrClaimSuccess', t.posts()[1]?.headers['Idempotency-Key'] === key && t.navigations.length === 0 && t.message().includes('kết nối'), true);
+        t.window.close();
+        const reload = await bootPay({pay: () => ({status: 503, payload: {ok: false}})}, {before: w => w.sessionStorage.setItem('checkout:pay:' + BOOKING_CODE + ':fake', key || 'missing-key')});
+        reload.$('checkout-pay').click(); await reload.settle();
+        check('reloadReusesKeyForSameBookingAndProvider', reload.posts()[0]?.headers['Idempotency-Key'], key);
+        reload.window.close();
+    }
+    {
+        const t = await bootPay({pay: () => ({status: 409, payload: {ok: false, error: 'attempt_in_progress'}})});
+        t.$('checkout-pay').click(); await t.settle();
+        check('pay409DoesNotOfferProviderSwitch', [...t.doc.querySelectorAll('[name="payment-provider"]')].every(r => r.disabled) && t.navigations.length === 0, true);
+        t.window.close();
+        const empty = await bootPay({}, {providers: []});
+        check('noProvidersShowsUnavailableWithoutFakeOption', empty.$('checkout-pay').hidden && empty.$('checkout-providers').children.length === 0 && empty.$('checkout-payment-message').textContent.includes('Chưa có cổng'), true);
+        empty.window.close();
+        const short = await bootPay({bookingCurrent: () => ({status: 200, payload: {ok: true, server_now: iso(Date.now()), booking: bookingJson({expires_at: iso(Date.now() + 119999)})}})});
+        short.$('checkout-pay').click(); await short.settle();
+        check('paymentControlsRespectBookingDeadline', short.$('checkout-pay').disabled && short.posts().length === 0, true);
+        short.window.close();
+    }
+    for (const [url, expected] of [['/payments/fake/pay?code=x', '/payments/fake/pay?code=x'], ['https://evil.example/', null], ['//evil.example/', null], ['/\\evil.example/', null]]) {
+        const t = await bootPay({pay: () => ({status: 201, payload: {ok: true, payment: {status: 'pending', redirect_url: url}}})});
+        t.$('checkout-pay').click(); await t.settle();
+        const fallback = '/payments/return?provider=fake&code=' + BOOKING_CODE;
+        check('payRedirectsOnlyToRelativeServerUrl ' + url, t.navigations, [expected || fallback]);
+        t.window.close();
+    }
+    {
+        const t = await bootPay({
+            holdCurrent: () => ({...holdCurrent(null, Date.now()), payload: {...holdCurrent(null, Date.now()).payload, csrf_header: 'X-Custom-Csrf'}}),
+            pay: () => {throw new TypeError('offline');}
+        });
+        Object.defineProperty(t.window, 'sessionStorage', {get() {throw new Error('storage blocked');}});
+        t.$('checkout-pay').click(); t.$('checkout-pay').click(); await t.settle();
+        const key = t.posts()[0]?.headers['Idempotency-Key'];
+        t.$('checkout-pay').click(); await t.settle();
+        check('blocked storage keeps in-memory key and double-submit lock', t.posts().length === 2 && typeof key === 'string' && t.posts()[1]?.headers['Idempotency-Key'] === key, true);
+        check('pay uses server csrf_header', t.posts()[0]?.headers['X-Custom-Csrf'], 'tok');
+        t.window.close();
+    }
+    for (const status of ['failed', 'expired']) {
+        const t = await bootPay({pay: () => ({status: 200, payload: {ok: true, payment: {status}}})});
+        t.$('checkout-pay').click(); await t.settle();
+        const first = t.posts()[0]?.headers['Idempotency-Key'];
+        check('terminal replay waits for another click ' + status, t.posts().length, 1);
+        check('failedReplayClearsKeyAndNextClickUsesNewKey ' + status,
+            t.navigations.length === 0 && t.window.sessionStorage.getItem('checkout:pay:' + BOOKING_CODE + ':fake') !== first && t.message().includes('Bấm Thanh toán'), true);
+        t.$('checkout-pay').click(); await t.settle();
+        check('terminal replay adds one POST on the next click ' + status, t.posts().length, 2);
+        check('next explicit click uses new key ' + status, typeof first === 'string' && typeof t.posts()[1]?.headers['Idempotency-Key'] === 'string' && t.posts()[1].headers['Idempotency-Key'] !== first, true);
+        t.window.close();
+    }
+    for (const [mode, blockSetItem, blockRemoveItem] of [
+        ['removeItem throws', false, true],
+        ['setItem and removeItem throw', true, true],
+        ['setItem throws', true, false]
+    ]) {
+        const keyName = 'checkout:pay:' + BOOKING_CODE + ':fake';
+        const first = 'previous-payment-key';
+        const t = await bootPay({pay: () => ({status: 200, payload: {ok: true, payment: {status: 'failed'}}})}, {
+            before: w => w.sessionStorage.setItem(keyName, first)
+        });
+        const storage = t.window.Storage.prototype;
+        const setItem = storage.setItem;
+        const removeItem = storage.removeItem;
+        storage.setItem = function (name, value) {
+            if (name === keyName && blockSetItem) { throw new Error('setItem blocked'); }
+            return setItem.call(this, name, value);
+        };
+        storage.removeItem = function (name) {
+            if (name === keyName && blockRemoveItem) { throw new Error('removeItem blocked'); }
+            return removeItem.call(this, name);
+        };
+
+        t.$('checkout-pay').click(); await t.settle();
+        check('storage failure replay waits for another click ' + mode, t.posts().length, 1);
+        check('storage failure starts with the persisted key ' + mode, t.posts()[0]?.headers['Idempotency-Key'], first);
+        if (blockSetItem && blockRemoveItem) {
+            check('storage can still read the stale key ' + mode, t.window.sessionStorage.getItem(keyName), first);
+        }
+        if (!blockRemoveItem) {
+            check('failedReplayWithOnlySetItemBrokenRemovesOldKey', t.window.sessionStorage.getItem(keyName), null);
+        }
+        t.$('checkout-pay').click(); await t.settle();
+        check('storage failure adds one POST on the next click ' + mode, t.posts().length, 2);
+        const next = t.posts()[1]?.headers['Idempotency-Key'];
+        const retryCheck = blockRemoveItem
+            ? 'failedReplayWithBrokenRemoveItemStillUsesNewKey'
+            : 'only setItem blocked: next POST uses a new key';
+        check(retryCheck + ' ' + mode, typeof next === 'string' && next !== first, true);
+        t.window.close();
+    }
+    {
+        const keyName = 'checkout:pay:' + BOOKING_CODE + ':fake';
+        const first = 'previous-payment-key';
+        let blockSetItem = false;
+        let retryAtFetch;
+        const t = await bootPay({
+            pay: (call) => {
+                const key = call.headers['Idempotency-Key'];
+                if (t.posts().length === 1) {
+                    blockSetItem = true;
+                    return {status: 200, payload: {ok: true, payment: {status: 'failed'}}};
+                }
+                retryAtFetch = {key, storedKey: t.window.sessionStorage.getItem(keyName)};
+                throw new TypeError('offline');
+            }
+        }, {
+            before: (w) => {
+                w.sessionStorage.setItem(keyName, first);
+                const setItem = w.Storage.prototype.setItem;
+                w.Storage.prototype.setItem = function (name, value) {
+                    if (name === keyName && blockSetItem) { throw new Error('setItem blocked'); }
+                    return setItem.call(this, name, value);
+                };
+            }
+        });
+        t.$('checkout-pay').click(); await t.settle();
+        check('storage recovery starts after terminal fallback removed K1', t.window.sessionStorage.getItem(keyName), null);
+        blockSetItem = false;
+        t.$('checkout-pay').click(); await t.settle();
+        check('storageRecoveryPersistsCurrentKeyBeforeRetryPost',
+            t.posts().length === 2 && typeof retryAtFetch?.key === 'string' && retryAtFetch.key !== first
+            && retryAtFetch.storedKey === retryAtFetch.key && t.message().includes('Mất kết nối'), true);
+
+        const storedEntries = Object.entries(t.window.sessionStorage);
+        t.window.close();
+        const reload = await bootPay({}, {
+            before: (w) => {
+                for (const [name, value] of storedEntries) {
+                    w.sessionStorage.setItem(name, value);
+                }
+            }
+        });
+        reload.$('checkout-pay').click(); await reload.settle();
+        check('storage recovery replays K2 after a lost response and reload',
+            reload.posts().length === 1 && typeof retryAtFetch?.key === 'string'
+            && reload.posts()[0].headers['Idempotency-Key'] === retryAtFetch.key, true);
+        reload.window.close();
+    }
+    for (const status of ['unknown', 'pending', 'creating', 'succeeded']) {
+        const t = await bootPay({pay: () => ({status: 200, payload: {ok: true, payment: {status}}})});
+        t.$('checkout-pay').click(); await t.settle();
+        check('unknownOrPendingReplayKeepsKey ' + status, t.window.sessionStorage.getItem('checkout:pay:' + BOOKING_CODE + ':fake') === t.posts()[0]?.headers['Idempotency-Key'] && t.navigations.length === 1, true);
+        t.window.close();
+    }
     console.log(`\n${checks - failures}/${checks} checks passed`);
     process.exit(failures === 0 ? 0 : 1);
 }

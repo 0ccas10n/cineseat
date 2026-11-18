@@ -135,7 +135,8 @@ $database = $context->database();
     );
     $checkoutControllerFactory = static fn(): CheckoutController => new CheckoutController(
         $view,
-        new Showtime($database)
+        new Showtime($database),
+        $paymentRegistry
     );
     // Múi giờ hiển thị lấy thẳng từ config, không phụ thuộc entrypoint đã gọi date_default_timezone_set().
     $displayTimezone = (string) ((require dirname(__DIR__) . '/config/app.php')['timezone'] ?? 'UTC');
@@ -219,6 +220,15 @@ $database = $context->database();
                 $context->loadSession($request);
             } catch (PDOException $e) {
                 error_log('[payments] session storage failure: ' . \App\Core\ExceptionSummary::of($e));
+                if ($path === '/payments/return' || $path === '/payments/fake/pay') {
+                    $headers = ['Content-Type' => 'text/html; charset=utf-8', 'Cache-Control' => 'no-store'];
+                    if ($path === '/payments/fake/pay') {
+                        $headers['Referrer-Policy'] = 'no-referrer';
+                    }
+                    return new Response(503, $headers, $view->setLayout('')->render('health/unavailable', [
+                        'page_title' => '503 — Service Unavailable',
+                    ]));
+                }
                 return new Response(503, ['Content-Type' => 'application/json; charset=utf-8', 'Cache-Control' => 'no-store'], '{"ok":false}');
             }
             return null;

@@ -128,7 +128,7 @@ final class PaymentController
 
     public function returned(Request $request): Response
     {
-        return $this->read(function () use ($request): Response {
+        return $this->pageResponse($this->read(function () use ($request): Response {
             $provider = $request->getQuery('provider');
             if (!is_string($provider) || !in_array($provider, array_column($this->reads->availableProviders(), 'code'), true)) {
                 return $this->error(404, 'booking_not_found');
@@ -140,13 +140,13 @@ final class PaymentController
             }
             $status = $this->reads->status($userId, $sessionId, $code);
             return new Response(200, ['Content-Type' => 'text/html; charset=utf-8', 'Cache-Control' => 'no-store'],
-                $this->view->render('payment/return', ['status' => $status, 'provider' => $provider]));
-        });
+                $this->view->render('payment/return', ['status' => $status, 'provider' => $provider, 'message' => 'Đang tải…']));
+        }));
     }
 
     public function fakePay(Request $request): Response
     {
-        return $this->read(function () use ($request): Response {
+        return $this->pageResponse($this->read(function () use ($request): Response {
             [$userId, $sessionId] = $this->owner();
             $link = $this->registry->verifyFakePaymentLink($request->getQueryParams());
             $payment = $this->reads->fakePayment($userId, $sessionId, $link['merchantRef']);
@@ -160,7 +160,33 @@ final class PaymentController
             return new Response(200, [
                 'Content-Type' => 'text/html; charset=utf-8', 'Cache-Control' => 'no-store', 'Referrer-Policy' => 'no-referrer',
             ], $this->view->render('payment/fake', ['payment' => $payment, 'fields' => $fields]));
-        })->withHeader('Referrer-Policy', 'no-referrer');
+        }))->withHeader('Referrer-Policy', 'no-referrer');
+    }
+
+    /** Chỉ hai trang HTML đổi cách hiển thị lỗi; API tiếp tục giữ JSON. */
+    private function pageResponse(Response $response): Response
+    {
+        if ($response->getStatus() < 400) {
+            return $response;
+        }
+        $status = $response->getStatus();
+        if ($status === 401) {
+            $html = $this->view->render('payment/return', [
+                'page_title' => '401 — Hết phiên làm việc',
+                'status' => ['booking' => ['code' => '']], 'provider' => '',
+                'message' => 'Bạn đã hết phiên làm việc. Vui lòng đăng nhập lại hoặc về trang chủ.',
+            ]);
+        } else {
+            // Input/link lỗi dùng cùng một trang 404, không phân biệt đơn có tồn tại.
+            $status = $status >= 500 ? 503 : 404;
+            if ($status === 503) {
+                $this->view->setLayout('');
+            }
+            $html = $this->view->render($status === 503 ? 'health/unavailable' : 'errors/404', [
+                'page_title' => $status === 503 ? '503 — Service Unavailable' : '404 — Không tìm thấy trang',
+            ]);
+        }
+        return new Response($status, ['Content-Type' => 'text/html; charset=utf-8', 'Cache-Control' => 'no-store'], $html);
     }
     public function fakeIpn(Request $request): Response
     {

@@ -35,6 +35,10 @@
     var nameInput = document.getElementById('contact-name');
     var emailInput = document.getElementById('contact-email');
     var phoneInput = document.getElementById('contact-phone');
+    var payButton = document.getElementById('checkout-pay');
+    var paymentBox = document.getElementById('checkout-payment');
+    var providersBox = document.getElementById('checkout-providers');
+    var paymentMessage = document.getElementById('checkout-payment-message');
 
     if (!panel || !messageBox || !statusLine || !countdownLine || !seatsBox
         || !concessionsBox || !summaryBox || !submitButton || !cancelButton) {
@@ -68,6 +72,112 @@
 
     /** Booking đang xem (Phase B). {code, status, expiresMs, offsetMs}. */
     var booking = null;
+    var payKeys = {};
+    var providers = [];
+    try {
+        var configured = JSON.parse(panel.getAttribute('data-payment-providers') || '[]');
+        if (Array.isArray(configured)) {
+            providers = configured.filter(function (p) { return p && typeof p.code === 'string' && p.code !== '' && typeof p.label === 'string'; });
+        }
+    } catch (e) {
+        // Dữ liệu không hợp lệ không được sinh lựa chọn dự phòng.
+    }
+    if (providersBox && paymentMessage) {
+        providers.forEach(function (provider, index) {
+            var label = document.createElement('label');
+            label.className = 'd-block mb-2';
+            var radio = document.createElement('input');
+            radio.type = 'radio';
+            radio.name = 'payment-provider';
+            radio.value = provider.code;
+            radio.checked = index === 0;
+            radio.className = 'form-check-input me-2';
+            label.appendChild(radio);
+            label.appendChild(document.createTextNode(provider.label));
+            providersBox.appendChild(label);
+        });
+        if (providers.length === 0) {
+            paymentMessage.textContent = 'Chưa có cổng thanh toán khả dụng. Vui lòng quay lại sau.';
+        }
+    }
+
+    function updatePaymentControls() {
+        if (!payButton || !paymentBox) { return; }
+        var pending = phase === 'created' && booking && booking.status === 'pending_payment';
+        paymentBox.hidden = !pending || providers.length === 0;
+        payButton.hidden = !pending || providers.length === 0;
+        var left = booking && booking.expiresMs !== null ? booking.expiresMs - (Date.now() + booking.offsetMs) : 0;
+        payButton.disabled = !pending || left < 120000 || writeBusy || writeLocked || csrfToken === null;
+        if (pending && left < 120000 && providers.length > 0) {
+            paymentMessage.textContent = 'Còn dưới 120 giây, không thể mở thanh toán mới.';
+        }
+    }
+
+    function submitPayment() {
+        updatePaymentControls();
+        if (!payButton || payButton.hidden || payButton.disabled) { return; }
+        var selected = providersBox.querySelector('input:checked');
+        if (!selected) { return; }
+        var provider = selected.value;
+        var keyName = 'checkout:pay:' + booking.code + ':' + provider;
+        var key = payKeys[keyName];
+        if (!key) {
+            try { key = window.sessionStorage.getItem(keyName); } catch (e) { /* Bộ nhớ trong request vẫn giữ key. */ }
+            key = key || window.crypto.randomUUID();
+            payKeys[keyName] = key;
+        }
+        try { window.sessionStorage.setItem(keyName, key); } catch (e) { /* Không cản thao tác khi storage bị chặn. */ }
+        writeBusy = true;
+        providersBox.querySelectorAll('input').forEach(function (input) { input.disabled = true; });
+        cancelButton.disabled = true;
+        updatePaymentControls();
+        var headers = { Accept: 'application/json', 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8', 'Idempotency-Key': key };
+        headers[csrfHeader] = csrfToken;
+        var body = new URLSearchParams({booking_code: booking.code, provider: provider});
+        fetch(bookingsApi + '/pay', {method: 'POST', headers: headers, body: body.toString(), credentials: 'same-origin'})
+            .then(readJson).then(function (result) {
+                var payload = result.payload;
+                if ((result.status === 200 || result.status === 201) && payload && payload.ok === true && payload.payment) {
+                    if (payload.payment.status === 'failed' || payload.payment.status === 'expired') {
+                        var nextKey = window.crypto.randomUUID();
+                        payKeys[keyName] = nextKey;
+                        try {
+                            window.sessionStorage.setItem(keyName, nextKey);
+                        } catch {
+                            try {
+                                window.sessionStorage.removeItem(keyName);
+                            } catch {
+                                // shortcut: chỉ khi storage liên tục không ghi được key mới từ lúc nhận failed/expired qua các lần bấm lại đến khi reload thì có thể mất key mới; nâng cấp khi có nguồn trạng thái attempt từ server trước khi bấm.
+                            }
+                        }
+                        showMessage('Lượt thanh toán trước không thành công. Bấm Thanh toán để thử lượt mới.', 'warning');
+                        return;
+                    }
+                    var url = payload.payment.redirect_url;
+                    var target = '/payments/return?provider=' + encodeURIComponent(provider) + '&code=' + encodeURIComponent(booking.code);
+                    // Chỉ path cùng origin; chặn cả protocol-relative, backslash và ký tự điều khiển.
+                    if (payload.payment.status === 'pending' && typeof url === 'string' && /^\/(?!\/)/.test(url) && !/[\\\u0000-\u0020\u007f]/.test(url)) {
+                        target = url;
+                    }
+                    writeLocked = true;
+                    window.location.assign(target);
+                    return;
+                }
+                if (result.status === 401 || result.status === 403) {
+                    lockWrites('Phiên làm việc đã hết hạn hoặc thay đổi. Vui lòng đăng nhập lại.');
+                } else if (result.status === 409) {
+                    showMessage('Thanh toán đang xử lý hoặc đơn không còn đủ điều kiện. Hãy tải lại trạng thái; không đổi cổng thanh toán.', 'warning');
+                } else {
+                    showMessage('Chưa gửi được thanh toán. Vui lòng thử lại với cùng thao tác.', 'danger');
+                }
+            }).catch(function () {
+                showMessage('Mất kết nối. Chưa rõ kết quả thanh toán; thử lại sẽ dùng cùng mã yêu cầu.', 'danger');
+            }).then(function () {
+                writeBusy = false;
+                if (!writeLocked) { cancelButton.disabled = false; }
+                updatePaymentControls();
+            });
+    }
 
     // ---------------------------------------------------------------
     // Tiện ích chung (khuôn `seat-map.js`)
@@ -358,6 +468,7 @@
 
     function enterNoHold(text) {
         phase = 'no-hold';
+        updatePaymentControls();
         stopCountdown();
         setStatus(text);
         countdownLine.hidden = true;
@@ -628,6 +739,7 @@
     /** Khoá vĩnh viễn: dừng LUÔN đếm ngược hold — không để nó tự đổi thông báo khoá này sau đó. */
     function lockWrites(text) {
         writeLocked = true;
+        updatePaymentControls();
         stopCountdown();
         submitButton.disabled = true;
         cancelButton.disabled = true;
@@ -692,6 +804,7 @@
     }
 
     function tickBookingCountdown() {
+        updatePaymentControls();
         if (booking === null || booking.expiresMs === null) {
             stopCountdown();
             return;
@@ -732,6 +845,8 @@
 
     /** Cập nhật hiển thị theo trạng thái THẬT từ server, không tự suy đoán. */
     function applyBookingStatus(bookingJson) {
+        booking.status = bookingJson.status;
+        updatePaymentControls();
         renderCreatedSummary(bookingJson);
         if (bookingJson.status === 'pending_payment') {
             try {
@@ -790,6 +905,8 @@
                 if (result.status === 200 && result.payload && result.payload.ok === true) {
                     stopCountdown();
                     clearStoredCode();
+                    booking.status = 'cancelled';
+                    updatePaymentControls();
                     setStatus('Đã hủy đặt vé.');
                     cancelButton.hidden = true;
                     showMessage('Đã hủy đặt vé.', 'info', seatPageLink());
@@ -840,6 +957,7 @@
 
     submitButton.addEventListener('click', submitBooking);
     cancelButton.addEventListener('click', cancelBooking);
+    if (payButton) { payButton.addEventListener('click', submitPayment); }
 
     concessionsBox.addEventListener('click', function (event) {
         var minus = event.target.closest ? event.target.closest('[data-combo-minus]') : null;
