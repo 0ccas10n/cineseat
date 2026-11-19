@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Integration\Security;
 
+use App\Tests\Integration\Hold\HoldFixtureTrait;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -22,6 +23,8 @@ use PHPUnit\Framework\TestCase;
  */
 final class LogLeakTest extends TestCase
 {
+    use HoldFixtureTrait;
+
     private const ACCESS_LOG = '/var/log/apache2/cinema-capture-access.log';
     private const ERROR_LOG = '/var/log/apache2/cinema-capture-error.log';
 
@@ -137,6 +140,53 @@ final class LogLeakTest extends TestCase
         $this->assertNoFullClientIp();
     }
 
+    public function testGuestViewTokenNotLoggedViaApache(): void
+    {
+        $this->setUpHoldFixture();
+
+        try {
+            $this->lockAndSnapshot();
+            $token = rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=');
+            $start = self::newMarker();
+            $end = self::newMarker();
+            $this->sendRequest('GET', '/__f1c-probe-' . $start);
+            $this->waitForMarkedLine($start, 404);
+
+            $page = $this->sendRequest('GET', '/bookings/view?token=' . $token);
+            $hasCookie = preg_match('/^Set-Cookie:\s*cinema_session=([^;\r\n]+)/mi', $page['headers'], $cookie);
+            if ($hasCookie === 1) {
+                $this->trackSessionBySecret(rawurldecode($cookie[1]));
+            }
+            $this->assertSame(200, $page['status']);
+            $this->assertSame(1, $hasCookie);
+            $this->assertSame(1, preg_match('/data-csrf-token="([^"]+)"/', $page['body'], $csrf));
+
+            $response = $this->sendRequest('POST', '/api/bookings/view', [
+                'Content-Type: application/x-www-form-urlencoded',
+                'Cookie: cinema_session=' . $cookie[1],
+                'X-CSRF-Token: ' . html_entity_decode($csrf[1], ENT_QUOTES, 'UTF-8'),
+                'Referer: http://localhost/bookings/view#token=' . $token,
+            ], http_build_query(['token' => $token]));
+            $this->assertSame(404, $response['status']);
+            $this->assertSame('{"ok":false,"error":"booking_not_found"}', $response['body']);
+
+            $this->sendRequest('GET', '/__f1c-probe-' . $end);
+            $this->waitForMarkedLine($end, 404);
+            $access = $this->newLogBytes(self::ACCESS_LOG);
+            $from = strpos($access, $start);
+            $to = strpos($access, $end);
+            $this->assertNotFalse($from);
+            $this->assertNotFalse($to);
+            $this->assertGreaterThan($from, $to);
+            $window = substr($access, $from, $to - $from);
+            $this->assertSame(1, substr_count($window, '"GET /bookings/view HTTP/1.1" 200 '));
+            $this->assertSame(1, substr_count($window, '"POST /api/bookings/view HTTP/1.1" 404 '));
+            $this->assertSentinelAbsentFromLogs($token);
+        } finally {
+            $this->tearDownHoldFixture('LogLeakTest guest view');
+        }
+    }
+
     public function testUserAgentSentinelNotLoggedAndLineFormatIsExact(): void
     {
         $s7 = self::sentinel();
@@ -219,7 +269,7 @@ final class LogLeakTest extends TestCase
 
     /**
      * @param list<string> $headers
-     * @return array{status: int, headers: string}
+     * @return array{status: int, headers: string, body: string}
      */
     private function sendRequest(string $method, string $pathAndQuery, array $headers = [], ?string $body = null): array
     {
@@ -238,10 +288,12 @@ final class LogLeakTest extends TestCase
         curl_setopt_array($ch, $options);
         $response = curl_exec($ch);
         $this->assertIsString($response, 'curl lỗi: ' . curl_error($ch));
+        $headerSize = (int) curl_getinfo($ch, CURLINFO_HEADER_SIZE);
 
         return [
             'status' => (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE),
-            'headers' => substr($response, 0, (int) curl_getinfo($ch, CURLINFO_HEADER_SIZE)),
+            'headers' => substr($response, 0, $headerSize),
+            'body' => substr($response, $headerSize),
         ];
     }
 

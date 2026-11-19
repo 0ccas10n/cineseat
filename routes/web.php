@@ -13,6 +13,7 @@ use App\Controllers\AuthController;
 use App\Controllers\BookingController;
 use App\Controllers\CheckoutController;
 use App\Controllers\ConcessionController;
+use App\Controllers\GuestBookingController;
 use App\Controllers\HealthController;
 use App\Controllers\HoldController;
 use App\Controllers\HomeController;
@@ -25,6 +26,7 @@ use App\Core\Router;
 use App\Core\View;
 use App\Middleware\RoleMiddleware;
 use App\Models\Booking;
+use App\Models\BookingAccessToken;
 use App\Models\HealthModel;
 use App\Models\Concession;
 use App\Models\Movie;
@@ -164,6 +166,26 @@ $database = $context->database();
         '/account/bookings/show',
         static fn (Request $request): Response => $accountBookingControllerFactory()->show($request)
     );
+    $guestBookingControllerFactory = static fn (): GuestBookingController => new GuestBookingController(
+        $context,
+        $view,
+        new Booking($database),
+        new BookingAccessToken($database),
+        static fn (): BookingTicketReadService => new BookingTicketReadService(
+            $database,
+            TokenVault::fromKeySpec($context->appKeys()),
+            new TicketQrRenderer(),
+            $displayTimezone
+        )
+    );
+    $router->get(
+        '/bookings/view',
+        static fn (Request $request): Response => $guestBookingControllerFactory()->page($request)
+    );
+    $router->post(
+        '/api/bookings/view',
+        static fn (Request $request): Response => $guestBookingControllerFactory()->view($request)
+    );
     $adminShowtimePageControllerFactory = static fn(): AdminShowtimePageController => new AdminShowtimePageController(
         $view,
         $displayTimezone,
@@ -185,6 +207,7 @@ $database = $context->database();
         $identityPaths,
         $isAccountPath,
         $accountBookingControllerFactory,
+        $guestBookingControllerFactory,
         $adminShowtimePageControllerFactory,
         $holdControllerFactory,
         $bookingControllerFactory
@@ -259,6 +282,18 @@ $database = $context->database();
             }
             return null;
         }
+        if ($path === '/bookings/view' && $request->getMethod() === 'GET') {
+            try {
+                if ($context->loadSession($request) !== null) {
+                    $context->refreshSession();
+                }
+            } catch (PDOException $failure) {
+                error_log('[bookings.view] unavailable: ' . $failure::class);
+                return $guestBookingControllerFactory()->unavailablePage();
+            }
+            return null;
+        }
+
         // API đặt vé dùng session/CSRF riêng để không rơi xuống chuỗi Identity hay tính rate limit hold.
         if ($path === '/api/bookings' || str_starts_with($path, '/api/bookings/')) {
             $session = $context->loadSession($request);
