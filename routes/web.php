@@ -61,9 +61,8 @@ use App\Services\Ticket\TicketQrRenderer;
  * - Không truyền dữ liệu user vào class/method để instantiate tùy ý.
  * - Controller được tạo với View + Database đã cấu hình sẵn.
  *
- * Phạm vi session (chốt wave5c):
- * - `/` và `/health` KHÔNG load session, KHÔNG refresh, KHÔNG set cookie →
- *   giữ nguyên hành vi hiện có, thêm 0 query `user_sessions`.
+ * Phạm vi session:
+ * - Trang public chỉ đọc session khi có cookie để hiển thị menu. /health không load session.
  * - Route Identity và API quản trị chạy session chain riêng, không chạy trùng.
  */
 return static function (Router $router, AppContext $context): void {
@@ -201,9 +200,19 @@ $database = $context->database();
      */
     $identityPaths = ['/login', '/register', '/logout'];
 
+    $assignNav = static function () use ($context, $view): void {
+        $row = $context->currentSessionRow();
+        $view->assign('nav_authenticated', $row !== null && $row['user_id'] !== null);
+    };
+    $isHtmlRead = static fn (Request $request): bool => in_array($request->getMethod(), ['GET', 'HEAD'], true)
+        && $request->getPath() !== '/health'
+        && !str_starts_with($request->getPath(), '/api/');
+
     $router->before(static function (Request $request) use (
         $context,
         $view,
+        $assignNav,
+        $isHtmlRead,
         $identityPaths,
         $isAccountPath,
         $accountBookingControllerFactory,
@@ -224,7 +233,13 @@ $database = $context->database();
             if ($code === null) {
                 // Chỉ trang admin đã qua guard mới hiện menu quản trị trong layout.
                 $view->assign('admin_nav', true);
+                if ($isHtmlRead($request)) {
+                    $assignNav();
+                }
                 return null;
+            }
+            if ($code === RoleMiddleware::FORBIDDEN && $isHtmlRead($request)) {
+                $assignNav();
             }
             return $adminShowtimePageControllerFactory()->guardFailure($code);
         }
@@ -235,6 +250,9 @@ $database = $context->database();
         }
         if ($path === '/staff' || str_starts_with($path, '/staff/')) {
             $code = (new RoleMiddleware($context))->authorize($request);
+            if (($code === null || $code === RoleMiddleware::FORBIDDEN) && $isHtmlRead($request)) {
+                $assignNav();
+            }
             return $code === null ? null : $adminShowtimePageControllerFactory()->guardFailure($code);
         }
 
@@ -280,6 +298,9 @@ $database = $context->database();
                 }
                 return new Response(503, ['Content-Type' => 'application/json; charset=utf-8', 'Cache-Control' => 'no-store'], '{"ok":false}');
             }
+            if ($isHtmlRead($request)) {
+                $assignNav();
+            }
             return null;
         }
         if ($path === '/bookings/view' && $request->getMethod() === 'GET') {
@@ -291,6 +312,7 @@ $database = $context->database();
                 error_log('[bookings.view] unavailable: ' . $failure::class);
                 return $guestBookingControllerFactory()->unavailablePage();
             }
+            $assignNav();
             return null;
         }
 
@@ -315,14 +337,22 @@ $database = $context->database();
         }
 
         if ($isAccountPath($path)) {
-            return match ((new RoleMiddleware($context))->authenticate($request)) {
+            $code = (new RoleMiddleware($context))->authenticate($request);
+            if ($code === null && $isHtmlRead($request)) {
+                $assignNav();
+            }
+            return match ($code) {
                 null => null,
                 RoleMiddleware::UNAUTHENTICATED => Response::redirect('/login')->withHeader('Cache-Control', 'no-store'),
                 default => $accountBookingControllerFactory()->unavailable(),
             };
         }
 
-        if (!in_array($request->getPath(), $identityPaths, true)) {
+        if (!in_array($path, $identityPaths, true)) {
+            if ($isHtmlRead($request)) {
+                $context->loadSession($request);
+                $assignNav();
+            }
             return null;
         }
 
@@ -338,6 +368,9 @@ $database = $context->database();
 
         if ($request->getMethod() !== 'POST') {
             // GET: controller tự tạo guest khi cần token CSRF.
+            if ($isHtmlRead($request)) {
+                $assignNav();
+            }
             return null;
         }
 
@@ -375,21 +408,19 @@ $database = $context->database();
 
     // GET /movies?slug=... — trang chi tiết phim + lịch chiếu (Task 4.2).
     // Exact-match: `/movies` KHÔNG phải prefix của route khác, nên slug đi qua
-    // query string. Route này public: KHÔNG load/refresh session, KHÔNG set cookie.
+    // query string. Route public chỉ đọc session cho menu.
     $router->get('/movies', static fn(Request $request): Response => $homeControllerFactory()->detail($request));
 
     // GET /showtimes/seats?showtime_id=N — sơ đồ ghế (Task 4.3 phần consumer).
-    // Exact-match + query string, KHÔNG sửa Router. Public: không nằm trong
-    // `$identityPaths` ⇒ không load/refresh session, không set cookie.
+    // Exact-match + query string; route public chỉ đọc session cho menu.
     $router->get('/showtimes/seats', static fn(Request $request): Response => $showtimeControllerFactory()->seatsPage($request));
 
     // GET /api/showtime-seats?showtime_id=N — trạng thái ghế JSON cho AJAX.
     // Cùng bộ kiểm như trang: id sai → JSON 400, suất không bán → 404.
     $router->get('/api/showtime-seats', static fn(Request $request): Response => $showtimeControllerFactory()->seatsApi($request));
 
-    // GET /checkout?showtime_id=N — khung trang thanh toán (Task 8.3). Public, không
-    // nằm trong `$identityPaths` ⇒ không load/refresh session, không set cookie; mọi
-    // dữ liệu động (hold, combo, đơn) do checkout.js tự tải qua API đã có.
+    // GET /checkout?showtime_id=N — khung trang thanh toán (Task 8.3).
+    // Route public chỉ đọc session cho menu; checkout.js tải dữ liệu động qua API.
     $router->get('/checkout', static fn(Request $request): Response => $checkoutControllerFactory()->index($request));
 
     // API giữ ghế (Task 4.3 bước 6); session/CSRF/rate limit ở before-hook `/api/holds`.
@@ -415,6 +446,7 @@ $database = $context->database();
     $router->post('/login', static fn(Request $request): Response => $authControllerFactory()->loginSubmit($request));
     $router->get('/register', static fn(Request $request): Response => $authControllerFactory()->registerForm($request));
     $router->post('/register', static fn(Request $request): Response => $authControllerFactory()->registerSubmit($request));
+    $router->get('/logout', static fn(Request $request): Response => $authControllerFactory()->logoutForm($request));
     $router->post('/logout', static fn(Request $request): Response => $authControllerFactory()->logoutSubmit($request));
 
     // Trang quản trị suất chiếu; guard `/admin` đã kiểm admin trước handler. Mọi thao tác ghi đi qua API JSON.
@@ -539,18 +571,30 @@ $database = $context->database();
         static function (Request $request) use (
             $isAccountPath,
             $accountBookingControllerFactory,
-            $homeControllerFactory
+            $homeControllerFactory,
+            $isHtmlRead,
+            $view
         ): Response|string {
             if ($isAccountPath($request->getPath())) {
                 return $accountBookingControllerFactory()->notFound();
             }
             http_response_code(404);
+            if ($isHtmlRead($request)) {
+                return $view->setLayout('main')->render('errors/404', [
+                    'page_title' => '404 — Không tìm thấy trang',
+                ]);
+            }
             return $homeControllerFactory()->notFound($request);
         }
     );
 
     $router->setMethodNotAllowedHandler(
-        static function (Request $request, array $allowed) use ($isAccountPath, $homeControllerFactory): Response|string {
+        static function (Request $request, array $allowed) use (
+            $isAccountPath,
+            $homeControllerFactory,
+            $isHtmlRead,
+            $view
+        ): Response|string {
             if ($isAccountPath($request->getPath())) {
                 return Response::methodNotAllowed(
                     $homeControllerFactory()->methodNotAllowed($request, $allowed),
@@ -560,6 +604,14 @@ $database = $context->database();
             }
             http_response_code(405);
             header('Allow: ' . implode(', ', $allowed));
+            if ($isHtmlRead($request)) {
+                return $view->setLayout('main')->render('errors/405', [
+                    'page_title' => '405 — Phương thức không được phép',
+                    'method' => $request->getMethod(),
+                    'path' => $request->getPath(),
+                    'allow' => $allowed,
+                ]);
+            }
             return $homeControllerFactory()->methodNotAllowed($request, $allowed);
         }
     );

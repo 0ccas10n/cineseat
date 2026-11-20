@@ -16,13 +16,12 @@ use App\Services\Auth\InvalidCredentialsException;
 use App\Services\Auth\ValidationException;
 
 /**
- * AuthController — 5 action cho /login, /register, /logout.
+ * AuthController — xử lý form và submit cho /login, /register, /logout.
  *
  * Quy tắc:
  * - KHÔNG validate lại input: `AuthService` đã validate. Controller chỉ đọc
  *   input và gọi service.
- * - KHÔNG có `AuthMiddleware`: 5 route này là form public, batch này không
- *   có route nào cần bảo vệ.
+ * - Trang xác nhận đăng xuất yêu cầu session đã đăng nhập.
  * - Redirect cố định (`/`, `/login`). KHÔNG lưu return target → không có
  *   cơ chế open redirect.
  * - KHÔNG render lại password. KHÔNG log password / token / secret.
@@ -133,6 +132,19 @@ final class AuthController
 
         // KHÔNG auto-login (đã chốt wave5b) → không đổi session, không set cookie.
         return Response::redirect('/login');
+    }
+
+    // -----------------------------------------------------------------
+    // GET /logout
+    // -----------------------------------------------------------------
+
+    public function logoutForm(Request $request): Response
+    {
+        if (!$this->isAuthenticated()) {
+            return Response::redirect('/');
+        }
+        return $this->renderForm($request, 'auth/logout', 'Đăng xuất', null, [])
+            ->withHeader('Cache-Control', 'no-store');
     }
 
     // -----------------------------------------------------------------

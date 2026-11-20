@@ -222,7 +222,7 @@ final class HomeControllerIntegrationTest extends TestCase
         );
     }
 
-    public function testGetMovieDetailDoesNotQuerySessionNorEmitCookie(): void
+    public function testGetMovieDetailOnlySelectsSessionAndDoesNotEmitCookie(): void
     {
         $slug = self::PREFIX . 'detail-nosession';
         $this->createMovie($slug, 'Phim Public Chi Tiết', 'published', 100, null);
@@ -231,18 +231,15 @@ final class HomeControllerIntegrationTest extends TestCase
         $sessionsBefore = $this->countSessions();
         $this->pdo->sessionQueryCount = 0;
 
-        // Gửi KÈM cookie: nếu `/movies` bị lỡ đưa vào `$identityPaths`, hook sẽ
-        // load session và query `user_sessions` ⇒ test này bắt được. Không có
-        // cookie thì `getSessionSecret()` trả null TRƯỚC khi query ⇒ assertion
-        // 0 query luôn đúng ⇒ không chứng minh được gì.
+        // Trang công khai chỉ đọc session từ cookie để hiển thị menu.
         $response = $this->dispatchDetail($slug, ['cinema_session' => self::PREFIX . 'khong-ton-tai']);
 
         $this->assertSame(200, $response->getStatus());
         $this->assertSame(
-            0,
-            $this->pdo->sessionQueryCount,
-            'GET /movies KHÔNG được query bảng user_sessions (public, không load session)'
+            1,
+            $this->pdo->sessionQueryCount
         );
+        $this->assertSame(0, $this->pdo->sessionNonSelectCount);
         $this->assertArrayNotHasKey(
             'Set-Cookie',
             $response->getHeaders(),
@@ -259,7 +256,7 @@ final class HomeControllerIntegrationTest extends TestCase
     // Luồng GET / không phát sinh session/cookie
     // ==============================================================
 
-    public function testGetHomeDoesNotQuerySessionNorEmitCookie(): void
+    public function testGetHomeOnlySelectsSessionAndDoesNotEmitCookie(): void
     {
         $slug = self::PREFIX . 'nosession';
         $this->createMovie($slug, 'Phim Public', 'published', 100, null);
@@ -268,18 +265,14 @@ final class HomeControllerIntegrationTest extends TestCase
         $sessionsBefore = $this->countSessions();
         $this->pdo->sessionQueryCount = 0;
 
-        // Gửi KÈM cookie — lý do giống test chi tiết: không có cookie thì
-        // assertion "0 query user_sessions" luôn đúng và không chứng minh gì.
+        // Trang chủ chỉ đọc session từ cookie để hiển thị menu.
         $response = $this->dispatchHome(['cinema_session' => self::PREFIX . 'khong-ton-tai']);
 
         $this->assertSame(200, $response->getStatus());
         $this->assertStringContainsString('Phim Public', $response->getBody());
 
-        $this->assertSame(
-            0,
-            $this->pdo->sessionQueryCount,
-            'GET / KHÔNG được query bảng user_sessions (public, không load session)'
-        );
+        $this->assertSame(1, $this->pdo->sessionQueryCount);
+        $this->assertSame(0, $this->pdo->sessionNonSelectCount);
         $this->assertArrayNotHasKey(
             'Set-Cookie',
             $response->getHeaders(),
@@ -294,10 +287,11 @@ final class HomeControllerIntegrationTest extends TestCase
 
     public function testGetHealthKeepsWorkingWithoutSessionNorCookie(): void
     {
-        $response = $this->dispatch('GET', '/health');
+        $response = $this->dispatch('GET', '/health', [], ['cinema_session' => self::PREFIX . 'khong-ton-tai']);
 
         $this->assertSame(200, $response->getStatus());
         $this->assertStringContainsString('OK', $response->getBody());
+        $this->assertSame(0, $this->pdo->sessionQueryCount);
         $this->assertArrayNotHasKey('Set-Cookie', $response->getHeaders());
     }
 
@@ -483,18 +477,21 @@ final class HomeControllerIntegrationTest extends TestCase
 }
 
 /**
- * PDO đếm số câu chạm bảng `user_sessions` — để chứng minh GET / KHÔNG
- * load session (chỉ đếm, KHÔNG chặn, KHÔNG DDL).
+ * PDO đếm câu lệnh chạm bảng `user_sessions` để kiểm tra hợp đồng chỉ đọc.
  */
 final class SessionCountingPdo extends PDO
 {
     public int $sessionQueryCount = 0;
+    public int $sessionNonSelectCount = 0;
 
     #[\ReturnTypeWillChange]
     public function prepare(string $query, array $options = []): \PDOStatement|false
     {
         if (str_contains($query, 'user_sessions')) {
             $this->sessionQueryCount++;
+            if (preg_match('/^\s*SELECT\b/i', $query) !== 1) {
+                $this->sessionNonSelectCount++;
+            }
         }
         return parent::prepare($query, $options);
     }

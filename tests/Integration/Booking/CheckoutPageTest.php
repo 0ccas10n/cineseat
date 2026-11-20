@@ -154,15 +154,13 @@ final class CheckoutPageTest extends TestCase
         $this->assertSame(404, $response->getStatus());
     }
 
-    public function testPageDoesNotLoadSessionOrSetCookie(): void
+    public function testPageOnlySelectsSessionAndDoesNotSetCookie(): void
     {
         $showtimeId = $this->createBookableShowtime();
         $sessionsBefore = $this->countSessions();
         $this->pdo->sessionQueryCount = 0;
 
-        // Gửi KÈM cookie: nếu route bị lỡ đưa vào `$identityPaths`, hook sẽ
-        // load session và query `user_sessions`. Không có cookie thì assertion
-        // "0 query" không chứng minh được gì.
+        // Trang checkout chỉ đọc session từ cookie để hiển thị menu.
         $response = $this->dispatch(
             'GET',
             '/checkout',
@@ -171,7 +169,8 @@ final class CheckoutPageTest extends TestCase
         );
 
         $this->assertSame(200, $response->getStatus());
-        $this->assertSame(0, $this->pdo->sessionQueryCount, 'GET /checkout KHÔNG được query bảng user_sessions');
+        $this->assertSame(1, $this->pdo->sessionQueryCount);
+        $this->assertSame(0, $this->pdo->sessionNonSelectCount);
         $this->assertArrayNotHasKey('Set-Cookie', $response->getHeaders());
         $this->assertSame($sessionsBefore, $this->countSessions(), 'KHÔNG được tạo row session mới');
     }
@@ -312,20 +311,21 @@ final class CheckoutPageTest extends TestCase
 }
 
 /**
- * PDO đếm số câu chạm bảng `user_sessions` — để chứng minh route public KHÔNG
- * load session (chỉ đếm, KHÔNG chặn, KHÔNG DDL). Bản sao có chủ đích của
- * `ShowtimeSeatsIntegrationTest::SessionCountingPdo` (namespace khác nhau,
- * không trùng tên lớp thật).
+ * PDO đếm câu lệnh chạm bảng `user_sessions` để kiểm tra hợp đồng chỉ đọc.
  */
 final class SessionCountingPdo extends PDO
 {
     public int $sessionQueryCount = 0;
+    public int $sessionNonSelectCount = 0;
 
     #[\ReturnTypeWillChange]
     public function prepare(string $query, array $options = []): \PDOStatement|false
     {
         if (str_contains($query, 'user_sessions')) {
             $this->sessionQueryCount++;
+            if (preg_match('/^\s*SELECT\b/i', $query) !== 1) {
+                $this->sessionNonSelectCount++;
+            }
         }
         return parent::prepare($query, $options);
     }

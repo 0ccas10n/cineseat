@@ -419,7 +419,7 @@ final class ShowtimeSeatsIntegrationTest extends TestCase
     // Public route: không session, không cookie
     // ==============================================================
 
-    public function testGetSeatsPageDoesNotQuerySessionNorEmitCookie(): void
+    public function testGetSeatsPageOnlySelectsSessionAndDoesNotEmitCookie(): void
     {
         $showtimeId = $this->createBookableShowtime();
         $this->createSeat($showtimeId, 'A1', 'A', 1, 'Standard', 75000, 'available');
@@ -427,9 +427,7 @@ final class ShowtimeSeatsIntegrationTest extends TestCase
         $sessionsBefore = $this->countSessions();
         $this->pdo->sessionQueryCount = 0;
 
-        // Gửi KÈM cookie: nếu route bị lỡ đưa vào `$identityPaths`, hook sẽ
-        // load session và query `user_sessions`. Không có cookie thì assertion
-        // "0 query" luôn đúng và không chứng minh được gì.
+        // Trang sơ đồ ghế chỉ đọc session từ cookie để hiển thị menu.
         $response = $this->dispatch(
             'GET',
             '/showtimes/seats',
@@ -438,11 +436,8 @@ final class ShowtimeSeatsIntegrationTest extends TestCase
         );
 
         $this->assertSame(200, $response->getStatus());
-        $this->assertSame(
-            0,
-            $this->pdo->sessionQueryCount,
-            'GET /showtimes/seats KHÔNG được query bảng user_sessions'
-        );
+        $this->assertSame(1, $this->pdo->sessionQueryCount);
+        $this->assertSame(0, $this->pdo->sessionNonSelectCount);
         $this->assertArrayNotHasKey('Set-Cookie', $response->getHeaders());
         $this->assertSame($sessionsBefore, $this->countSessions(), 'KHÔNG được tạo row session mới');
     }
@@ -794,18 +789,21 @@ final class ShowtimeSeatsIntegrationTest extends TestCase
 }
 
 /**
- * PDO đếm số câu chạm bảng `user_sessions` — để chứng minh route public KHÔNG
- * load session (chỉ đếm, KHÔNG chặn, KHÔNG DDL).
+ * PDO đếm câu lệnh chạm bảng `user_sessions` để kiểm tra hợp đồng trang HTML và API.
  */
 final class SessionCountingPdo extends PDO
 {
     public int $sessionQueryCount = 0;
+    public int $sessionNonSelectCount = 0;
 
     #[\ReturnTypeWillChange]
     public function prepare(string $query, array $options = []): \PDOStatement|false
     {
         if (str_contains($query, 'user_sessions')) {
             $this->sessionQueryCount++;
+            if (preg_match('/^\s*SELECT\b/i', $query) !== 1) {
+                $this->sessionNonSelectCount++;
+            }
         }
         return parent::prepare($query, $options);
     }
