@@ -20,10 +20,13 @@
                 <li class="nav-item"><a class="nav-link" href="/admin/rooms">Quản lý phòng</a></li>
                 <li class="nav-item"><a class="nav-link" href="/admin/showtimes">Quản lý suất chiếu</a></li>
                 <?php endif; ?>
-                <?php /* shortcut: link hiện cả khi chưa đăng nhập, đổi khi layout biết trạng thái đăng nhập. */ ?>
+                <?php if (!empty($nav_authenticated)): ?>
                 <li class="nav-item"><a class="nav-link" href="/account/bookings">Vé của tôi</a></li>
+                <li class="nav-item"><a class="nav-link" href="/logout">Đăng xuất</a></li>
+                <?php else: ?>
                 <li class="nav-item"><a class="nav-link" href="/login">Đăng nhập</a></li>
                 <li class="nav-item"><a class="nav-link" href="/register">Đăng ký</a></li>
+                <?php endif; ?>
             </ul>
         </div>
     </nav>

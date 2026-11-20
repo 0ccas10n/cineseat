@@ -250,13 +250,19 @@ final class AccountBookingRoutesTest extends TestCase
         $this->assertSame(0, $fault->executeCount('/\A\s*(?:INSERT|UPDATE|DELETE|REPLACE)\s+(?!user_sessions\b)/i'));
     }
 
-    public function testLayoutHasMyTicketsLink(): void
+    public function testLayoutHasMyTicketsLinkForAuthenticatedUser(): void
     {
         $response = $this->get('/');
 
         $this->assertSame(200, $response->getStatus());
-        $this->assertStringContainsString('href="/account/bookings"', $response->getBody());
+        // Menu chỉ hiện Vé của tôi khi session thuộc người dùng đã đăng nhập.
+        $this->assertStringNotContainsString('href="/account/bookings"', $response->getBody());
         $this->assertArrayNotHasKey('Set-Cookie', $response->getHeaders());
+
+        $authenticated = $this->get('/', [], $this->session($this->makeCustomer()['userId']));
+        $this->assertSame(200, $authenticated->getStatus());
+        $this->assertStringContainsString('href="/account/bookings"', $authenticated->getBody());
+        $this->assertArrayNotHasKey('Set-Cookie', $authenticated->getHeaders());
     }
 
     public function testBareAccountPathIsUncached404ForAuthenticatedUser(): void
