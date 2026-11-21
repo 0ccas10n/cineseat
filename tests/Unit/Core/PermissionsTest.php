@@ -34,6 +34,8 @@ final class PermissionsTest extends TestCase
         'GET /api/admin/rooms/seats', 'POST /api/admin/rooms/update', 'POST /api/admin/rooms/seats/update',
     ];
 
+    private const STAFF_ROUTES = ['GET /staff/checkin', 'POST /api/staff/checkins'];
+
     private function realConfig(): array
     {
         return require dirname(__DIR__, 3) . '/config/permissions.php';
@@ -44,15 +46,20 @@ final class PermissionsTest extends TestCase
         return new Permissions($this->realConfig());
     }
 
-    public function testRealConfigMapsExactlyTheTwentyTwoAdminRoutesToCatalogManage(): void
+    public function testRealConfigMapsAdminCatalogAndStaffCheckinRoutes(): void
     {
         $config = $this->realConfig();
-        $this->assertSame(self::ADMIN_ROUTES, array_keys($config['routes']));
+        $this->assertSame([...self::ADMIN_ROUTES, ...self::STAFF_ROUTES], array_keys($config['routes']));
 
         $permissions = $this->permissions();
         foreach (self::ADMIN_ROUTES as $key) {
             [$method, $path] = explode(' ', $key, 2);
             $this->assertSame('catalog.manage', $permissions->permissionForRoute($method, $path), $key);
+        }
+
+        foreach (self::STAFF_ROUTES as $key) {
+            [$method, $path] = explode(' ', $key, 2);
+            $this->assertSame('checkin.perform', $permissions->permissionForRoute($method, $path), $key);
         }
     }
 
