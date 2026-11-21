@@ -187,6 +187,56 @@ final class LogLeakTest extends TestCase
         }
     }
 
+    public function testStaffCheckinTokenNotLoggedViaApache(): void
+    {
+        $this->setUpHoldFixture();
+
+        try {
+            $this->lockAndSnapshot();
+            $token = rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=');
+            $start = self::newMarker();
+            $end = self::newMarker();
+            $this->sendRequest('GET', '/__f1c-probe-' . $start);
+            $this->waitForMarkedLine($start, 404);
+
+            $api = $this->sendRequest(
+                'POST',
+                '/api/staff/checkins',
+                ['Content-Type' => 'application/x-www-form-urlencoded'],
+                http_build_query(['token' => $token])
+            );
+            $this->trackCheckinSessionCookie($api['headers']);
+            $page = $this->sendRequest('GET', '/staff/checkin?token=' . $token);
+            $this->trackCheckinSessionCookie($page['headers']);
+            $this->assertSame(401, $api['status']);
+            $this->assertSame(302, $page['status']);
+            $this->assertNoCookie($api);
+            $this->assertNoCookie($page);
+
+            $this->sendRequest('GET', '/__f1c-probe-' . $end);
+            $this->waitForMarkedLine($end, 404);
+            $access = $this->newLogBytes(self::ACCESS_LOG);
+            $from = strpos($access, $start);
+            $to = strpos($access, $end);
+            $this->assertNotFalse($from);
+            $this->assertNotFalse($to);
+            $this->assertGreaterThan($from, $to);
+            $window = substr($access, $from, $to - $from);
+            $this->assertSame(1, substr_count($window, '"POST /api/staff/checkins HTTP/1.1" 401 '));
+            $this->assertSame(1, substr_count($window, '"GET /staff/checkin HTTP/1.1" 302 '));
+            $this->assertSentinelAbsentFromLogs($token);
+        } finally {
+            $this->tearDownHoldFixture('LogLeakTest staff check-in');
+        }
+    }
+
+    private function trackCheckinSessionCookie(string $headers): void
+    {
+        if (preg_match('/^Set-Cookie:\s*cinema_session=([^;\r\n]+)/mi', $headers, $cookie) === 1) {
+            $this->trackSessionBySecret(rawurldecode($cookie[1]));
+        }
+    }
+
     public function testUserAgentSentinelNotLoggedAndLineFormatIsExact(): void
     {
         $s7 = self::sentinel();

@@ -19,6 +19,7 @@ use App\Controllers\HoldController;
 use App\Controllers\HomeController;
 use App\Controllers\PaymentController;
 use App\Controllers\ShowtimeController;
+use App\Controllers\StaffCheckinController;
 use App\Core\AppContext;
 use App\Core\Request;
 use App\Core\Response;
@@ -48,6 +49,7 @@ use App\Services\ShowtimeCreator;
 use App\Services\ShowtimePublisher;
 use App\Services\ShowtimeUpdater;
 use App\Services\Ticket\BookingTicketReadService;
+use App\Services\Ticket\TicketCheckinService;
 use App\Services\Ticket\TicketQrRenderer;
 
 /**
@@ -185,6 +187,19 @@ $database = $context->database();
         '/api/bookings/view',
         static fn (Request $request): Response => $guestBookingControllerFactory()->view($request)
     );
+    $staffCheckinControllerFactory = static fn (): StaffCheckinController => new StaffCheckinController(
+        $context,
+        $view,
+        static fn (): TicketCheckinService => new TicketCheckinService($database, $displayTimezone)
+    );
+    $router->get(
+        '/staff/checkin',
+        static fn (Request $request): Response => $staffCheckinControllerFactory()->page($request)
+    );
+    $router->post(
+        '/api/staff/checkins',
+        static fn (Request $request): Response => $staffCheckinControllerFactory()->checkIn($request)
+    );
     $adminShowtimePageControllerFactory = static fn(): AdminShowtimePageController => new AdminShowtimePageController(
         $view,
         $displayTimezone,
@@ -246,12 +261,17 @@ $database = $context->database();
 
         // Vùng staff (F1b): cùng chuỗi kiểm tra permission; `/staffing`, `/api/staff-x` không khớp.
         if ($path === '/api/staff' || str_starts_with($path, '/api/staff/')) {
-            return (new RoleMiddleware($context))->handle($request);
+            $failure = (new RoleMiddleware($context))->handle($request);
+            return $path === '/api/staff/checkins' ? $failure?->withHeader('Cache-Control', 'no-store') : $failure;
         }
         if ($path === '/staff' || str_starts_with($path, '/staff/')) {
             $code = (new RoleMiddleware($context))->authorize($request);
             if (($code === null || $code === RoleMiddleware::FORBIDDEN) && $isHtmlRead($request)) {
                 $assignNav();
+            }
+            if ($code === null) {
+                // shortcut: ngoài vùng /staff thì staff vào bằng bookmark, thêm menu staff toàn cục khi có thêm trang staff.
+                $view->assign('staff_nav', true);
             }
             return $code === null ? null : $adminShowtimePageControllerFactory()->guardFailure($code);
         }

@@ -26,6 +26,7 @@ final class PermissionMatrixTest extends TestCase
     use AuthFixtureTrait;
 
     private const PROTECTED_PREFIXES = ['/api/admin', '/admin', '/api/staff', '/staff'];
+    private const STAFF_CHECKIN_ROUTES = ['GET /staff/checkin', 'POST /api/staff/checkins'];
 
     private Database $database;
     private array $appConfig;
@@ -73,8 +74,8 @@ final class PermissionMatrixTest extends TestCase
     {
         yield 'guest' => [null, 'guest'];
         yield 'customer' => [['customer'], 'denied'];
-        yield 'staff' => [['staff'], 'denied'];
-        yield 'staff+customer' => [['staff', 'customer'], 'denied'];
+        yield 'staff' => [['staff'], 'staff_checkin'];
+        yield 'staff+customer' => [['staff', 'customer'], 'staff_checkin'];
         yield 'admin' => [['admin'], 'allowed'];
         yield 'admin+staff' => [['admin', 'staff'], 'allowed'];
     }
@@ -84,7 +85,10 @@ final class PermissionMatrixTest extends TestCase
     {
         $fixture = $roles === null ? null : $this->fixture($roles);
         $routes = array_keys($this->appConfig['permissions']['routes']);
-        $this->assertCount(22, $routes);
+        $this->assertCount(24, $routes);
+        foreach (self::STAFF_CHECKIN_ROUTES as $checkinRoute) {
+            $this->assertContains($checkinRoute, $routes);
+        }
 
         foreach ($routes as $key) {
             [$method, $path] = explode(' ', $key, 2);
@@ -92,7 +96,9 @@ final class PermissionMatrixTest extends TestCase
                 $this->assertSame(RoleMiddleware::UNAUTHENTICATED, $this->decide($this->request($method, $path)), $key);
                 continue;
             }
-            if ($expectation === 'denied') {
+            if ($expectation === 'denied' || (
+                $expectation === 'staff_checkin' && !in_array($key, self::STAFF_CHECKIN_ROUTES, true)
+            )) {
                 // Có CSRF hợp lệ để chắc chắn bị chặn bởi permission, không phải CSRF.
                 $this->assertSame(
                     RoleMiddleware::FORBIDDEN,

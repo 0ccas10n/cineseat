@@ -20,6 +20,9 @@
                 <li class="nav-item"><a class="nav-link" href="/admin/rooms">Quản lý phòng</a></li>
                 <li class="nav-item"><a class="nav-link" href="/admin/showtimes">Quản lý suất chiếu</a></li>
                 <?php endif; ?>
+                <?php if (!empty($admin_nav) || !empty($staff_nav)): ?>
+                <li class="nav-item"><a class="nav-link" href="/staff/checkin">Check-in</a></li>
+                <?php endif; ?>
                 <?php if (!empty($nav_authenticated)): ?>
                 <li class="nav-item"><a class="nav-link" href="/account/bookings">Vé của tôi</a></li>
                 <li class="nav-item"><a class="nav-link" href="/logout">Đăng xuất</a></li>
