@@ -587,16 +587,33 @@ $database = $context->database();
         static fn(Request $request): Response => $adminRoomPageControllerFactory()->index($request)
     );
 
+    $isApiPath = static fn (string $path): bool => $path === '/api' || str_starts_with($path, '/api/');
+    $apiError = static function (int $status, string $error, array $headers = []): Response {
+        return new Response(
+            $status,
+            [
+                'Content-Type' => 'application/json; charset=utf-8',
+                'Cache-Control' => 'no-store',
+            ] + $headers,
+            json_encode(['ok' => false, 'error' => $error], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR)
+        );
+    };
+
     $router->setNotFoundHandler(
         static function (Request $request) use (
             $isAccountPath,
             $accountBookingControllerFactory,
+            $isApiPath,
+            $apiError,
             $homeControllerFactory,
             $isHtmlRead,
             $view
         ): Response|string {
             if ($isAccountPath($request->getPath())) {
                 return $accountBookingControllerFactory()->notFound();
+            }
+            if ($isApiPath($request->getPath())) {
+                return $apiError(404, 'not_found');
             }
             http_response_code(404);
             if ($isHtmlRead($request)) {
@@ -611,6 +628,8 @@ $database = $context->database();
     $router->setMethodNotAllowedHandler(
         static function (Request $request, array $allowed) use (
             $isAccountPath,
+            $isApiPath,
+            $apiError,
             $homeControllerFactory,
             $isHtmlRead,
             $view
@@ -621,6 +640,9 @@ $database = $context->database();
                     $allowed,
                     ['Content-Type' => 'text/html; charset=utf-8', 'Cache-Control' => 'no-store']
                 );
+            }
+            if ($isApiPath($request->getPath())) {
+                return $apiError(405, 'method_not_allowed', ['Allow' => implode(', ', $allowed)]);
             }
             http_response_code(405);
             header('Allow: ' . implode(', ', $allowed));
