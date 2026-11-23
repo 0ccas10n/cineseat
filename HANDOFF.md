@@ -6,6 +6,28 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 
 ## Công việc hiện tại (snapshot)
 
+**Phiên 76 (23/11/2026) — chỉ docs: chuyển sang Laravel đầy đủ, làm ngay; P0 (TASKS 14.0) ✅.** Agent: Claude Code (Opus). Chưa stage/commit.
+
+- **Diễn biến:** người dùng hỏi thời gian chuyển Laravel → agent lập plan strangler "chỉ vỏ HTTP" (`docs/plans/2026-11-23-laravel-migration-roadmap.md`) và làm L0 → người dùng hỏi lại "dùng laravel có hợp" (agent phân tích: hợp kiểu ứng dụng nhưng lợi ích thấp cho M3–M9, rủi ro với lý do gốc "đồ án, hiểu MVC") → người dùng chọn **"Laravel thật" + "chuyển ngay"** → plan mới, duyệt **toàn bộ E1–E10** → P0.
+- **Plan hiện hành:** `docs/plans/2026-11-23-laravel-full-migration-roadmap.md` (untracked). Plan strangler đã ghi "BỊ THAY THẾ", giữ để tham khảo. P1–P11 ≈ 46 ngày công: P1 cài Laravel + `LegacyBridge` (fallback về `routes/legacy.php`), config cũ sang `config/cinema/`; P2 baseline `schema:dump` + bảng framework; P3 Eloquent; P4 Auth/visitor/CSRF/Gate/RateLimiter; P5–P9 port module dọc (public, admin, hold/booking, payment+queue mail, account/check-in); P10 scheduler/queue; P11 gỡ code cũ + nghiệm thu.
+- **Quyết định Q19 E1–E10** (`docs/requirements.md` 7.1): session `database` + giữ `user_sessions` làm visitor; CSRF/Auth Laravel (bcrypt dùng được); Gate; RateLimiter; baseline `schema:dump`; queue `database` thay outbox (dispatch trong transaction); Laravel HTTP client (sửa Q8); giữ TokenVault/PaymentGateway/QR/pricing; test race process thật, không `RefreshDatabase`. Q10 sửa theo E7.
+- **File đổi:** `docs/requirements.md` (mục 2, 6, Q8, Q10, Q19, 7.4, critical path), `AGENTS.md` (mục 1, 2, 3.2, thêm 5.2a lệnh artisan), `docs/architecture.md` (ghi chú đầu file), `TASKS.md` (Giai đoạn 14 = 14.0–14.11, critical path, ghi chú tiến độ), `HANDOFF.md`, 2 plan. Không đổi code; không chạy Docker/DB/test.
+- **Đóng băng:** 9.5–9.8, 9.10–9.11, 11.x, 12.x, 13.5–13.9 tới khi 14.11 xong.
+- **Rủi ro cần nhớ:** (1) lý do gốc chọn PHP thuần là yêu cầu đồ án; agent đã nhắc người dùng xác nhận với giảng viên. (2) 57 lock clause trong 23 file + 23 file test race — P7 rủi ro cao nhất. (3) Chưa xác minh trên runtime: bản Laravel sẽ pin, extension PHP, quy ước múi giờ DB (UTC hay giờ VN) — P1 phải kiểm.
+- **Commit chờ duyệt:** `docs: switch to full laravel migration plan`. Lưu ý working tree còn thay đổi docs chưa commit của Phiên 75 lẫn trong cùng file.
+- **Bước tiếp:** viết plan batch P1 (skill `writing-plans`), người dùng duyệt manifest; trước khi đổi code phải đo baseline full suite (cần duyệt chạy Docker/PHPUnit).
+
+### Lịch sử snapshot Phiên 75
+
+**Phiên 75 (23/11/2026) — chỉ docs: Q18 mở lại MoMo, nghiệm thu đủ 3 cổng (VNPay sandbox + payOS + MoMo sandbox).** Người dùng yêu cầu "làm đủ có vnpay, momo, payos". Chưa stage/commit.
+
+- **Quyết định Q18** (`docs/requirements.md` 7.1): MoMo sandbox mở lại thành **M4c–M4d** (TASKS 9.7–9.8); M4 = payOS (M4a–M4b, 9.10–9.11) + MoMo, 4 batch; roadmap tổng 30 → 32 batch. Thứ tự M3 VNPay → M4a–b payOS → M4c–d MoMo, được đổi chỗ payOS ↔ MoMo khi chờ credential. MoMo không cần migration (`'momo'` đã có trong `ck_payment_transactions_provider`/`ck_refunds_provider` — kiểm `009` up). M7b bắt đầu sau M4b (không chờ MoMo).
+- **File đổi:** `docs/requirements.md`, `docs/integration-plan.md` (bước 10, P06, P09), `TASKS.md` (thứ tự, 9.7, 9.8, 9.10, 13.5, 13.7, 13.9), `docs/plans/2026-11-04-full-project-completion-roadmap.md` (Goal, R19, critical path, M4, M7 bắt đầu, M9c, bảng batch, Review Focus 4), `HANDOFF.md`. Không đổi code; không chạy Docker/test.
+- **Chưa làm:** `docs/architecture.md`/`docs/database-design.md` vẫn ghi MoMo, đồng bộ payOS ở batch M4a như TASKS 9.10 đã ghi. Chưa xác minh tài liệu payOS/MoMo hiện hành.
+- **Bước tiếp:** M3 (9.5–9.6 VNPay) như cũ.
+
+### Lịch sử snapshot Phiên 74
+
 **Phiên 74 (22–23/11/2026) — backlog F6 đã commit: 404/405 của `/api/*` trả JSON + `no-store`.** C1 `a6a05a8`; commit docs này là C2, chỉ `HANDOFF.md` (F6 không có mã task trong `TASKS.md`). Người dùng duyệt plan + Q-F6-1…3 theo đề xuất, G1, G2 trong phiên; local, không push. Branch `fix/api-error-json` tách từ `b3f2ec0` (đỉnh `feature/m5c-staff-checkin`). Điều phối/commit/G4: Claude Code (Opus); writer: Codex; review: phiên Codex mới.
 
 - **Quyết định duyệt:** Q-F6-1 sửa cả 404 lẫn 405; Q-F6-2 body `{"ok":false,"error":"not_found"|"method_not_allowed"}`; Q-F6-3 API = `/api` hoặc `/api/…` (`/apix`, `/api-docs` vẫn HTML). Plan `docs/plans/2026-11-22-f6-api-error-json.md`.

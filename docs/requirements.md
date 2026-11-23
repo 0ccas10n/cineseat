@@ -34,13 +34,13 @@ Xây dựng web app đặt vé xem phim với đầy đủ luồng cơ bản:
 
 | Hạng mục | Lựa chọn | Lý do |
 |---|---|---|
-| Backend | PHP thuần, MVC tự viết | Đồ án, cần hiểu rõ MVC, không dùng framework ẩn logic. |
+| Backend | **Laravel** (Q19, mục 7.1; plan `docs/plans/2026-11-23-laravel-full-migration-roadmap.md`). Đang chuyển: tới khi P1 bắt đầu, code vẫn là MVC tự viết | Lý do ban đầu chọn PHP thuần: đồ án, cần hiểu rõ MVC. Người dùng đổi sang Laravel đầy đủ ngày 23/11/2026. |
 | Database | MySQL | Phổ biến, dễ chạy trong Docker. |
 | Web server | Apache + mod_php | Đơn giản, dễ rewrite URL bằng .htaccess. |
 | CSS | Bootstrap 5 | Tốc độ làm UI nhanh, nhiều component sẵn. |
 | JS | jQuery + AJAX | Yêu cầu của người dùng; AJAX cho các thao tác không cần reload. |
 | Môi trường | Docker Compose | Toàn bộ PHP + Apache + MySQL chạy trong container, không cài trên Windows. |
-| Thanh toán | VNPay **sandbox** (cổng chính) + **payOS** (VietQR, tiền thật số nhỏ chỉ để demo — Q17); **MoMo hoãn** (Q17); `fake` gateway chỉ cho dev/test/demo (bị chặn ở production) | Q2/D1, Q7, Q17 (mục 7). Ngoài ngoại lệ payOS của Q17, không nhận tiền thật. *(Phiên 1 chốt "mock" — bị thay thế 04/11/2026.)* |
+| Thanh toán | VNPay **sandbox** (cổng chính) + **payOS** (VietQR, tiền thật số nhỏ chỉ để demo — Q17) + **MoMo sandbox** (mở lại — Q18); `fake` gateway chỉ cho dev/test/demo (bị chặn ở production) | Q2/D1, Q7, Q17, Q18 (mục 7). Ngoài ngoại lệ payOS của Q17, không nhận tiền thật. *(Phiên 1 chốt "mock" — bị thay thế 04/11/2026.)* |
 | Phân quyền | RBAC qua bảng `roles` + `user_roles`: `customer`, `staff`, `admin`; khách vãng lai (guest) đặt vé bằng session | Q4/D4 (mục 7); schema thật ở `docs/database-design.md`. *(Phiên 1 chốt "User + Admin" — bị thay thế 04/11/2026.)* |
 | Dependency PHP mới | `symfony/mailer`, `chillerlan/php-qrcode` (MIT); HTTP ra ngoài bằng `ext-curl`; mã hóa token bằng `ext-sodium` | Q8 (mục 7). Kiểm license/version tại batch dùng. |
 
@@ -83,7 +83,7 @@ Trang chủ
   → giữ ghế (hold 5 phút, tối đa 8 ghế — D2)
   → nhập thông tin liên hệ + chọn combo bắp nước
   → đơn pending_payment có đếm ngược (thanh toán tối đa 10 phút, trần 15 phút)
-  → thanh toán VNPay sandbox / payOS VietQR (fake chỉ ở dev/test; MoMo hoãn — Q17)
+  → thanh toán VNPay sandbox / payOS VietQR / MoMo sandbox (fake chỉ ở dev/test — Q17, Q18)
   → trang kết quả đọc trạng thái từ DB (return URL không xác nhận thanh toán)
   → email (outbox) có link/QR
   → xem vé trong "Vé của tôi" (user) hoặc link guest
@@ -182,7 +182,7 @@ Bảng kỹ thuật ngoài 28 bảng nghiệp vụ: `schema_migrations` (migrato
 ## 6. Ràng buộc kỹ thuật
 
 - **Không cài PHP, Composer, XAMPP, Laragon trên Windows host.** Mọi thứ chạy trong container.
-- **Không dùng framework PHP** (Laravel, Symfony, CodeIgniter…). MVC tự viết.
+- ~~**Không dùng framework PHP** (Laravel, Symfony, CodeIgniter…). MVC tự viết.~~ *(Bị thay bởi Q19 ngày 23/11/2026.)* Framework là **Laravel**, dùng tính năng chuẩn (Eloquent, Blade, Auth, queue, scheduler) theo P1–P11 của plan Laravel. Không thêm framework PHP nào khác.
 - **Bootstrap 5 qua CDN** trước; nếu cần custom nhiều, tạo file CSS riêng.
 - **Git bắt buộc.** Mỗi task xong phải commit rõ ràng.
 - **Tài liệu AGENTS.md, TASKS.md, HANDOFF.md phải được cập nhật** mỗi phiên.
@@ -193,27 +193,29 @@ Bảng kỹ thuật ngoài 28 bảng nghiệp vụ: `schema_migrations` (migrato
 
 Nguồn: `docs/plans/2026-11-04-full-project-completion-roadmap.md` mục 0 (commit `b1ba07d`). Người dùng **đã duyệt** Q1–Q6, Q8–Q13, Q16; **duyệt có điều kiện** Q7, Q14, Q15 — điều kiện đã nằm trong nội dung các dòng tương ứng dưới đây. Mục này thay thế phạm vi "MVP nhỏ" ở mục 1 và hai plan nháp `docs/plans/2026-11-04-mvp-completion-roadmap.md`, `docs/plans/2026-11-04-m1-booking-pending-payment.md` (chỉ còn giá trị tham khảo).
 
-### 7.1. Quyết định Q1–Q17
+### 7.1. Quyết định Q1–Q19
 
 | # | Quyết định | Nội dung đã duyệt | Nếu đổi |
 |---|---|---|---|
 | Q1 | Định nghĩa "hoàn thành toàn bộ" | = `integration-plan.md` r2 bước 0–13 + mục 4 (ca A/D/U/H/B/P/R/E/T/O) + milestone nghiệm thu M9. Bước 14 (coupon, SSE, OAuth, sweet box, auto scheduling, refund API tự động, hủy vé paid) **ngoài phạm vi**. Danh sách "ngoài MVP" của mục 1 (thanh toán thật, VIP giá, combo, email) bị **thay thế**. | Giữ MVP nhỏ ⇒ dùng lại roadmap cũ, bỏ M3–M7 |
-| Q2 | D1 — mục tiêu nghiệm thu | Chỉ sandbox VNPay/MoMo; không nhận tiền thật; production chỉ là hướng dẫn tài liệu. *(Sửa bởi Q17 ngày 17/11/2026: MoMo hoãn; thêm payOS với ngoại lệ tiền thật số nhỏ.)* | Tiền thật cần merchant contract, quy trình đối soát có người phụ trách |
+| Q2 | D1 — mục tiêu nghiệm thu | Chỉ sandbox VNPay/MoMo; không nhận tiền thật; production chỉ là hướng dẫn tài liệu. *(Sửa bởi Q17 ngày 17/11/2026: MoMo hoãn; thêm payOS với ngoại lệ tiền thật số nhỏ. Q18 ngày 23/11/2026: mở lại MoMo sandbox.)* | Tiền thật cần merchant contract, quy trình đối soát có người phụ trách |
 | Q3 | D3 — tiền muộn/hoàn tiền/hủy vé | Strict deadline; tiền sau hạn ⇒ `late_capture` review + refund bù trừ thủ công có admin duyệt; không hủy vé paid, không hủy suất có vé paid | Grace period/refund API tự động = thiết kế + test mới |
 | Q4 | D4 — guest checkout | **Cho guest đặt vé** bằng session + họ tên/email/điện thoại; sau thanh toán gửi link xem đơn có hạn (`booking_access_tokens`, purpose `view_booking`). User đăng nhập thấy đơn trong "Vé của tôi". (Khác plan M1 nháp: bắt buộc login.) | Bắt buộc login ⇒ bỏ token view, M1/M5 nhỏ hơn |
 | Q5 | Giao diện | Giữ Bootstrap 5 + CSS riêng hiện có, **không** sao chép Lumière (không phát sinh notice). Lumière chỉ để học bố cục | Thích nghi Lumière ⇒ thêm notice MIT vào `THIRD-PARTY-NOTICES.md` từng file |
 | Q6 | Voucher/khuyến mãi | **Ngoài phạm vi** (r2 bước 14; `discount_vnd = 0` theo `database-design.md` mục 4). Có M10 tùy chọn nếu đề cương đồ án bắt buộc | Bắt buộc ⇒ duyệt M10 (schema mới `vouchers`, phân bổ discount) trước M9 |
 | Q7 | Fake gateway cho dev/test/demo (**có điều kiện**) | Migration `2026_11_xx_009_payment_provider_fake` (008 dành cho idempotency lease ở F1a): (1) DROP + ADD `ck_payment_transactions_provider` thành `provider IN ('momo','vnpay','fake')`; (2) **thêm mới** `ck_refunds_provider CHECK (provider IN ('momo','vnpay','fake'))` — hiện `refunds.provider` chưa có CHECK — để late-capture/refund của fake nhất quán. Down: từ chối (SIGNAL) nếu `payment_transactions` **hoặc** `refunds` còn `provider='fake'`, rồi khôi phục CHECK cũ `('momo','vnpay')` và DROP `ck_refunds_provider`. Production: không đăng ký/chọn/gọi fake ở registry, route và allowlist `PaymentService` | Không có fake ⇒ demo phụ thuộc sandbox ngoài; test P-series chỉ chạy bằng golden vector |
-| Q8 | Dependency Composer mới | `symfony/mailer` (SMTP, MIT) và `chillerlan/php-qrcode` (MIT) — kiểm license/version tại batch dùng, ghi `THIRD-PARTY-NOTICES.md`. HTTP ra ngoài dùng `ext-curl` (không Guzzle). Mã hóa token dùng `ext-sodium` sẵn trong PHP 8.4 | Tự viết SMTP/QR bị `architecture.md` cấm ("không tự viết mật mã/mailer") |
+| Q8 | Dependency Composer mới | `symfony/mailer` (SMTP, MIT) và `chillerlan/php-qrcode` (MIT) — kiểm license/version tại batch dùng, ghi `THIRD-PARTY-NOTICES.md`. HTTP ra ngoài dùng `ext-curl` (không Guzzle). Mã hóa token dùng `ext-sodium` sẵn trong PHP 8.4 | Tự viết SMTP/QR bị `architecture.md` cấm ("không tự viết mật mã/mailer") | *(Sửa bởi Q19/E8 ngày 23/11/2026: thêm `laravel/framework`; HTTP ra ngoài dùng Laravel HTTP client (Guzzle) thay `ext-curl` trực tiếp; mail qua Laravel Mail (bên dưới vẫn là Symfony Mailer); ghi notice ở P11.)*
 | Q9 | Nhận IPN sandbox | Dev dùng tunnel HTTPS do người dùng tự dựng (cloudflared/ngrok) trỏ `127.0.0.1:8080`; credential sandbox qua `.env`, không gửi qua chat. Thiếu tunnel ⇒ nghiệm thu bằng query reconciliation + IPN fixture có chữ ký | Không có credential sandbox ⇒ M3/M4 dừng ở golden vector, ghi rõ "chưa RUN sandbox" |
-| Q10 | Tiến trình nền | Cùng image `app`, chạy `bin/*.php`. **F1d** chỉ thêm `scheduler` (vòng 30 s; job đầu tiên `expire-holds`; M1/M2d đăng ký thêm `expire-bookings`, `reconcile-payments`). **M5a** mới thêm `worker` (outbox) và `mailpit` (profile `dev`) khi có consumer thật — không tạo service rỗng trước | Cron thủ công ⇒ demo phải chạy tay `bin/*` |
+| Q10 | Tiến trình nền | Cùng image `app`, chạy `bin/*.php`. **F1d** chỉ thêm `scheduler` (vòng 30 s; job đầu tiên `expire-holds`; M1/M2d đăng ký thêm `expire-bookings`, `reconcile-payments`). **M5a** mới thêm `worker` (outbox) và `mailpit` (profile `dev`) khi có consumer thật — không tạo service rỗng trước | Cron thủ công ⇒ demo phải chạy tay `bin/*` | *(Sửa bởi Q19/E7 ngày 23/11/2026, áp dụng từ P10: `scheduler` chạy `php artisan schedule:work`, `worker` chạy `php artisan queue:work` với queue `database` thay outbox.)*
 | Q11 | Thứ tự milestone | Làm Fulfillment (vé/QR/email/check-in, M5) **ngay sau** payment core với fake (M2), **trước** VNPay/MoMo — demo end-to-end không chờ credential. Lệch nhẹ khỏi integration-plan (11 sau 9–10) nhưng đúng phụ thuộc "11 ← 8" | Theo đúng 9 → 10 → 11 |
 | Q12 | Check-in staff | Ô nhập/dán mã QR (máy quét USB đóng vai bàn phím); **không** thêm thư viện camera | Camera ⇒ thêm JS lib, cần HTTPS + quyền camera |
 | Q13 | Quản trị giá & đồ ăn | Admin tối thiểu: price rules (list/tạo/ngừng) và concessions (list/tạo/sửa giá/ngừng bán). Không quản lý kho | Chỉ seed ⇒ demo VIP/combo cố định |
 | Q14 | Dọn task tồn đọng (**có điều kiện**) | 2.2 ❌ (không cần base Controller); **3.4.4 và 3.4.5 ❌ "bị thay thế"** — giữ nguyên nội dung cũ, không đổi chữ rồi đánh ✅; thay bằng task Model + integration test theo consumer trong từng milestone (mapping ở roadmap mục 6, dòng "Models/test theo consumer" của M1, M2, M5, M7); 3.4.2 ❌ "bị thay thế" bởi M9a seed + `bin/demo-scenarios.php`; 3.1.5 → quyết định ở M8 (đề xuất: chấp nhận giới hạn + runbook, không code); Giai đoạn 6 "payments (mock)" ❌ thay bằng giai đoạn mới 8–13 | — |
 | Q15 | TMDB (**có điều kiện**) | Phi thương mại. API read token từ env `CINEMA_TMDB_READ_TOKEN`, không ghi secret. URL ảnh dựng từ `GET /configuration` (`images.secure_base_url` + size có trong `poster_sizes`/`backdrop_sizes`), cache cấu hình 24 h — **không hardcode** host/size; hotlink, không tải ảnh về. Attribution đúng nguyên văn: **"This product uses the TMDB API but is not endorsed or certified by TMDB."** kèm **logo TMDB đã được phê duyệt** (lấy từ trang logo/attribution chính thức của TMDB, ghi nguồn trong `THIRD-PARTY-NOTICES.md`) trên trang `/about` (Credits), có link từ footer và từ màn import admin; không chỉ ghi chữ "TMDB" chung chung | Tải ảnh về ⇒ cần upload policy + storage |
 | Q16 | "Deployment" trong đồ án | Bản demo chạy local Docker (+ tunnel cho IPN). README có mục "Triển khai production (chưa kiểm)" chỉ là checklist | Triển khai VPS ⇒ milestone riêng (TLS, backup off-site) |
-| Q17 | Cổng thanh toán (17/11/2026, sửa Q2) | **VNPay sandbox** là cổng chính (giữ Q2/Q9). Thêm **payOS** (khách quét VietQR, chuyển khoản ngân hàng) làm cổng thứ hai để demo quét QR. **MoMo hoãn**: Task 9.7–9.8 không tính vào nghiệm thu cho tới khi người dùng mở lại. payOS dùng **tiền thật số nhỏ** chuyển vào tài khoản của chính người làm đồ án — ngoại lệ có chủ đích với Q2; không nhận tiền của khách thật, không bật cho người ngoài. **Chưa xác minh, phải kiểm trên tài liệu payOS trước M4a:** có môi trường test riêng không, có API refund không, điều kiện đăng ký tài khoản cá nhân. Cần migration thêm `'payos'` vào `ck_payment_transactions_provider` và `ck_refunds_provider`; `orderCode` của payOS là số ⇒ phải thiết kế ánh xạ với `merchant_ref`. Refund vẫn chỉ `requested` + xử lý thủ công (Q3). HTTP qua `ext-curl` (Q8), không thêm SDK khi chưa duyệt. Thứ tự: sau VNPay (M3). | Giữ MoMo ⇒ mở lại 9.7–9.8; bỏ payOS ⇒ bỏ 9.10–9.11 và quay về Q2 nguyên bản |
+| Q17 | Cổng thanh toán (17/11/2026, sửa Q2) | **VNPay sandbox** là cổng chính (giữ Q2/Q9). Thêm **payOS** (khách quét VietQR, chuyển khoản ngân hàng) làm cổng thứ hai để demo quét QR. **MoMo hoãn** *(bị thay bởi Q18 ngày 23/11/2026 — MoMo mở lại)*: Task 9.7–9.8 không tính vào nghiệm thu cho tới khi người dùng mở lại. payOS dùng **tiền thật số nhỏ** chuyển vào tài khoản của chính người làm đồ án — ngoại lệ có chủ đích với Q2; không nhận tiền của khách thật, không bật cho người ngoài. **Chưa xác minh, phải kiểm trên tài liệu payOS trước M4a:** có môi trường test riêng không, có API refund không, điều kiện đăng ký tài khoản cá nhân. Cần migration thêm `'payos'` vào `ck_payment_transactions_provider` và `ck_refunds_provider`; `orderCode` của payOS là số ⇒ phải thiết kế ánh xạ với `merchant_ref`. Refund vẫn chỉ `requested` + xử lý thủ công (Q3). HTTP qua `ext-curl` (Q8), không thêm SDK khi chưa duyệt. Thứ tự: sau VNPay (M3). | Giữ MoMo ⇒ mở lại 9.7–9.8; bỏ payOS ⇒ bỏ 9.10–9.11 và quay về Q2 nguyên bản |
+| Q18 | Đủ ba cổng thật (23/11/2026, sửa Q17) | Nghiệm thu gồm **VNPay sandbox + payOS + MoMo sandbox**. Mở lại Task 9.7–9.8 thành **M4c–M4d** (MoMo One-Time/captureWallet sandbox, nội dung MoMo ở roadmap mục 6 M4). Thứ tự: M3 VNPay → M4a–M4b payOS → M4c–M4d MoMo; được đổi chỗ payOS ↔ MoMo khi một bên chờ credential/tài khoản (vẫn một writer). MoMo **chỉ sandbox**, không tiền thật (giữ Q2). Không cần migration provider: `'momo'` đã có trong `ck_payment_transactions_provider` và `ck_refunds_provider` (004/009). UI chọn cổng: M4b có VNPay/payOS, M4d thêm MoMo. Thiếu credential/tunnel ⇒ dừng ở golden vector, ghi rõ "chưa RUN MoMo sandbox" (Q9). | Hoãn lại MoMo ⇒ quay về Q17 |
+| Q19 | Chuyển sang Laravel đầy đủ (23/11/2026, thay mục 2 "Backend", mục 6 "Không dùng framework"; sửa Q8, Q10) | Plan `docs/plans/2026-11-23-laravel-full-migration-roadmap.md` (thay plan strangler "chỉ vỏ HTTP"). Người dùng chọn **Laravel thật** (Eloquent, Blade, Auth, CSRF, validation, queue, scheduler) và **chuyển ngay**: đóng băng M3–M9, chuyển P1–P11, rồi làm tiếp M3–M9 trên Laravel. Duyệt **E1–E10**: **E1** session `database` driver của Laravel, giữ `user_sessions` làm bảng visitor (Laravel session lưu `visitor_id`, FK `seat_holds`/`bookings` không đổi); **E2** CSRF của Laravel (`_token`, `X-CSRF-TOKEN`), IPN/webhook ngoài CSRF; **E3** Laravel Auth session guard, cột mật khẩu `password_hash` (bcrypt hiện có dùng được), giữ khóa tài khoản `users.status`; **E4** Gate/Policy + `can:` đọc `config/cinema/permissions.php`; **E5** `RateLimiter` + cache `database`, `auth_rate_limits` để nguyên, ngừng dùng; **E6** baseline `schema:dump` từ 001–009, thay đổi mới là migration Laravel; **E7** queue `database` thay `outbox_messages`, dispatch trong `DB::transaction` cùng connection, M7d dùng `failed_jobs` + `queue:retry`; **E8** Laravel HTTP client (Guzzle) cho VNPay/payOS/MoMo/TMDB; **E9** giữ `TokenVault`, `PaymentGateway` contract, `chillerlan/php-qrcode`, quy tắc pricing; **E10** port test theo module, giữ assertion, test race chạy process thật, không `RefreshDatabase`. Chỉ thêm bảng framework (`sessions`, `cache`, `cache_locks`, `jobs`, `job_batches`, `failed_jobs`, `migrations`), không đổi bảng hiện có | Quay về PHP thuần ⇒ revert docs nếu chưa làm P1; sau P4 thì quay lại rất tốn kém |
 
 D2 (hold 5 phút, thanh toán tối đa 10 phút, trần 15 phút, tối đa 8 ghế, đổi tập không gia hạn, còn ≥ 120 giây mới mở cổng) đã chốt từ 03/11/2026; Q2/Q3/Q4 chốt D1/D3/D4 — ghi tương ứng ở `docs/architecture.md` mục 9.
 
@@ -221,7 +223,7 @@ D2 (hold 5 phút, thanh toán tối đa 10 phút, trần 15 phút, tối đa 8 g
 
 Theo roadmap mục 1, dự án hoàn thành khi **tất cả** điều sau đúng và có bằng chứng chạy thật ghi trong `HANDOFF.md`:
 
-1. **Khách (guest hoặc user):** xem phim/suất → chọn ghế (keyboard + mobile) → giữ ghế → thông tin + combo → đơn chờ thanh toán có đếm ngược → VNPay sandbox hoặc payOS VietQR (fake ở dev; MoMo hoãn — Q17) → trang kết quả đọc từ DB → email (Mailpit) có link/QR → xem vé trong "Vé của tôi" hoặc link guest.
+1. **Khách (guest hoặc user):** xem phim/suất → chọn ghế (keyboard + mobile) → giữ ghế → thông tin + combo → đơn chờ thanh toán có đếm ngược → VNPay sandbox, payOS VietQR hoặc MoMo sandbox (fake ở dev — Q17, Q18) → trang kết quả đọc từ DB → email (Mailpit) có link/QR → xem vé trong "Vé của tôi" hoặc link guest.
 2. **Staff:** đăng nhập, nhập mã QR, check-in đúng một lần (E03), không có quyền admin/refund (R06).
 3. **Admin:** phim (tay + import TMDB preview), phòng/sơ đồ ghế, suất, giá theo loại ghế (VIP), combo, đơn, payment reviews, refund bù trừ có chứng từ, dashboard doanh thu trừ refund đã hoàn, audit log, hàng đợi mail chết + resend.
 4. **Đúng đắn:** mọi ca bắt buộc `integration-plan.md` mục 4 có test tự động (hoặc checklist thủ công có ghi kết quả với ca thuần UI/vận hành), chạy trên MySQL thật; full suite PHPUnit + jsdom pass.
@@ -246,10 +248,11 @@ Ngoài phạm vi: bước 14 r2, voucher (trừ khi Q6 đổi và duyệt M10), 
 | M1a–M1c (booking, combo, guest owner) | 8.1–8.3 (+ 8.4 Models theo consumer) |
 | M2a–M2d (payment core + fake + vé/outbox) | 9.1–9.4 (+ 9.9 Models theo consumer) |
 | M5a–M5c (email worker, Vé của tôi/guest link/QR, check-in) | 10.1–10.3 (+ 10.4) |
-| M3a–M3b (VNPay), M4a–M4b (payOS — Q17) | 9.5–9.6, 9.10–9.11 (MoMo 9.7–9.8 hoãn) |
+| M3a–M3b (VNPay), M4a–M4b (payOS — Q17), M4c–M4d (MoMo — Q18) | 9.5–9.6, 9.10–9.11, 9.7–9.8 |
 | M6a–M6b (TMDB) | 11.1–11.2 |
 | M7a–M7d (admin vận hành, refund, giá/combo, audit/outbox) | 12.1–12.4 (+ 12.5) |
 | M8a–M8b (hardening, vận hành) | 13.5–13.6 |
 | M9a–M9c (nghiệm thu) | 13.7–13.9 |
+| P0–P11 (chuyển sang Laravel đầy đủ — Q19) | 14.0–14.11 |
 
-Thứ tự thực thi (critical path, không theo số giai đoạn): **M0 → F1 → M1 → M2 → M5 → M3 → M4 → M7 → M8 → M9**; M6 chèn linh hoạt sau F1.
+Thứ tự thực thi (critical path, không theo số giai đoạn): **M0 → F1 → M1 → M2 → M5 → P0–P11 (Laravel, Q19) → M3 → M4 → M7 → M8 → M9**; M6 chèn linh hoạt sau P11. P0 (chỉ docs) xong 23/11/2026; M3–M9 đóng băng tới khi P11 xong.

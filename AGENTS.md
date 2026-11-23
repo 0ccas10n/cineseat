@@ -9,7 +9,7 @@ Tài liệu hướng dẫn chung cho AI agent (Cursor, Codex, Claude Code, Antig
 | Hạng mục | Công nghệ |
 |---|---|
 | Ngôn ngữ backend | PHP (chạy trong container) |
-| Kiến trúc | MVC tự viết, PHP thuần (không dùng framework) |
+| Kiến trúc | **Laravel** (Eloquent, Blade, Auth, queue, scheduler). **Đang chuyển** theo Q19 ở `docs/requirements.md` mục 7.1 và plan `docs/plans/2026-11-23-laravel-full-migration-roadmap.md`. Tới khi P1 bắt đầu, code vẫn là MVC tự viết (cây thư mục mục 2). Trong lúc chuyển, code mới viết theo plan |
 | Database | MySQL (chạy trong container) |
 | Web server | Apache (chạy trong container, PHP như module Apache) |
 | Frontend | HTML, CSS, JavaScript, jQuery, AJAX |
@@ -68,6 +68,8 @@ cinema_booking/
 
 **Nguyên tắc:** `public/` là điểm vào duy nhất của web. Toàn bộ code PHP nằm ngoài `public/` (trừ `index.php`).
 
+**Cấu trúc Laravel (từ P1, Q19):** `artisan`, `bootstrap/`, `app/Http/{Controllers,Middleware,Requests}`, `app/Providers/`, `app/Models/` (Eloquent), `app/Enums/`, `app/Services/` (giữ tên service + exception), `app/Legacy/` (code cũ tạm thời, xóa ở P11), `config/` (config Laravel) + `config/cinema/` (config miền chuyển từ `config/*.php` cũ), `routes/web.php` (Laravel) + `routes/legacy.php` (Router cũ tạm thời), `routes/console.php`, `resources/views/` (Blade), `database/schema/mysql-schema.sql` (baseline), `database/migrations/*.php`, `database/seeders/`. Mục 2 sẽ thay bằng cây Laravel ở P11.
+
 ---
 
 ## 3. Nguyên tắc code
@@ -85,6 +87,7 @@ cinema_booking/
 - **View:** chỉ hiển thị. Không truy cập DB trực tiếp.
 - **Controller:** điều phối. Không in HTML.
 - Router dùng closure hoặc map tới `[Controller::class, 'method']`.
+- **Theo Laravel (từ P1):** Model là Eloquent; validation nằm ở FormRequest; Controller gọi Service, không viết query phức tạp; View là Blade, in dữ liệu bằng `{{ }}` (không dùng `{!! !!}` cho dữ liệu người dùng); ghi nhiều bảng hoặc khóa ghế phải nằm trong `DB::transaction` với `lockForUpdate()`/`sharedLock()`; không dùng `RefreshDatabase` cho test race.
 
 ### 3.3. Frontend
 - Tận dụng CDN Bootstrap 5 trước. Nếu cần custom nhiều, tạo file CSS riêng trong `public/assets/css/`.
@@ -159,6 +162,17 @@ docker compose exec php php -v
 
 # Truy cập MySQL
 docker compose exec mysql mysql -uroot -p
+```
+
+### 5.2a. Laravel (từ P1)
+
+Service PHP trong compose tên là `app` (không phải `php` như ví dụ 5.2).
+
+```bash
+docker compose exec app php artisan --version
+docker compose exec app php artisan route:list
+docker compose exec app php artisan migrate --pretend   # xem trước, ghi DB thật cần duyệt
+docker compose -f compose.verify.yaml exec app vendor/bin/phpunit
 ```
 
 ### 5.3. Kiểm tra chức năng
