@@ -6,7 +6,7 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 
 ## Công việc hiện tại (snapshot)
 
-**Phiên 78 (23/11/2026) — P1 Task 0 (baseline) + Task 1 (chuyển đường dẫn).** Agent: Claude Code (Opus) điều phối, đo baseline và commit; Codex là writer của Task 1. Task 0: người dùng duyệt P0–P2, T1, U, I, J; D theo phương án (a), tức chạy trên stack dùng chung, **không** opt-in. Có 2 commit local: C1 `4724144` (code) và C2 (HANDOFF/TASKS). Không push.
+**Phiên 78 (23/11/2026) — P1 Task 0 (baseline), Task 1 (chuyển đường dẫn), Task 2 (cài Laravel).** Agent: Claude Code (Opus) điều phối, đo baseline, chẩn đoán và commit; Codex là writer của Task 1–2. Task 0: người dùng duyệt P0–P2, T1, U, I, J; D theo phương án (a), tức chạy trên stack dùng chung, **không** opt-in. Commit local: `4724144` (Task 1), `cdcf5b1` (docs), `6391770` (Task 2) và một commit docs Task 2. Không push.
 
 - **Step 1:** HEAD `2e273c5f829e10794dcedf66df71239d239a784c` (branch `feature/laravel-p1-install`). `git status --short` có 9 dòng, đều untracked legacy: 6 plan cũ trong `docs/plans/` (`2026-10-18-wave1-seed`, `2026-10-19-wave4-…`, `2026-10-19-wave5-…`, `2026-11-04-m1-…`, `2026-11-04-mvp-completion-roadmap`, `2026-11-23-m3a-vnpay-…`) và 3 script `scripts/{audit_auth_rate_limits_schema,create_phase2,repair_auth_rate_limits_schema}.php`.
 - **Precheck:** verify stack `cbcancelapiverify20261030a` có app, db (healthy) và mailpit (healthy), đều Up; env `1/test/cinema_booking_test`. Dev stack `cinema_booking` đang chạy và không bị chạm.
@@ -28,8 +28,36 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
   - Opus đối chiếu: index khớp working tree trước khi commit, `git diff --cached --check` sạch.
   - Cảnh báo CRLF ở 4 file (`public/index.php` dòng 26, `Wave2Test`, `MovieModelTest`, `PaymentRoutesTest`) đến từ working copy cũ, không phải do Codex. Blob đã commit là LF (`eol=lf`).
   - Chưa sửa (nit): comment đầu file `config/cinema/{database,payment,permissions}.php` vẫn ghi `config/<n>.php`. `RATE_LIMIT_BATCH_REPORT.md` là báo cáo lịch sử. Hai chỗ này nằm ngoài phạm vi test quét. Sửa comment ở Task 2 hoặc để nguyên.
+- **Task 2 ✅ — C1 `6391770`** `build(laravel): install framework with minimal bootstrap`, gồm 24 path (6 M, 18 A). Writer là Codex. Opus đối chiếu nội dung, thêm 1 dòng comment ở `bootstrap/app.php` theo lựa chọn (a) của người dùng, rồi commit.
+  - Composer: `laravel/framework ^13.43`, lock `v13.43.0`. Thêm 60 gói mới, không update hay remove gói nào (khớp dry-run). PHPUnit 10.5.67, `symfony/mailer` v7.4.22, `php-qrcode` 6.0.1 giữ nguyên. Các gói Symfony mới là 8.1; lock vốn đã có `mime`/`event-dispatcher` 8.1 chạy cùng `mailer` 7.4. Có thêm Guzzle 8.6 (E8). `vendor/` dùng chung với stack dev.
+  - **Q-P1-3** (người dùng duyệt, đã ghi vào bảng Quyết định của plan): không nạp `.env`, qua `loadEnvironmentFrom('.laravel-dotenv-disabled')`.
+  - Bảng kiểm tra trên verify stack:
+
+    | Hạng mục | Kết quả |
+    |---|---|
+    | BootTest (Codex) | RED `Class "App\Tests\TestCase" not found` (exit 255) → GREEN `OK (8 tests, 18 assertions)`. Opus chạy lại sau khi thêm comment: cùng kết quả |
+    | `php -m` | đủ extension |
+    | Quyền ghi `www-data` | ghi được 5 thư mục |
+    | `artisan --version` | `Laravel Framework 13.43.0` |
+    | `route:list` | 2 route `storage/{path}`, không có `/up` |
+    | unit | `OK (596 tests, 1475 assertions)` |
+    | feature | `OK (8 tests, 18 assertions)` |
+    | destructive | guard 3/3/3 |
+    | `/health` | 200 |
+    | SHA-256 | 23/23 (lần đối chiếu của Codex, trước dòng comment). Hash mới của `bootstrap/app.php` là `e12ce8fb…d579`, host = container |
+    | `php -l` | 13/13 |
+    | `graphify update .` | Codex: exit 1 (sandbox). Opus chạy lại trên host: exit 0 (5403 node) |
+
+  - **Integration và chẩn đoán +5:** lần chạy của Codex ra `OK (1694 tests, 33619 assertions)`, nhiều hơn baseline 5 assertion. Theo skill `diagnosing-bugs` (người dùng duyệt A1, B1–B3, C1–C3), Opus chạy lại:
+    - A1, tree có Laravel: `OK (1694 tests, 33614 assertions)`.
+    - B3, bản sao `cdcf5b1` có vendor riêng không Laravel, đặt trong `/tmp` của container: `OK (1694 tests, 33614 assertions)`.
+    - So từng testcase bằng `--log-junit`: 0/1694 lệch.
+    - ⇒ Số +5 là biến động của assertion điều kiện, không do Task 2. Ví dụ: `TicketCheckinServiceTest` có `assertTrue(rollBack())` nằm trong `if` và assert trong callback `afterExecute`; một số race test. Đã dọn `/tmp` trong container.
+    - **Nợ test:** tổng số assertion của integration không hoàn toàn ổn định. Khi lệch, phải so từng testcase (junit) chứ không kết luận từ tổng. Nên làm batch `fix/` riêng để assertion không phụ thuộc nhánh.
+  - Lý do chọn (a): `bootstrap/app.php` tách chuỗi `'/../routes/' . 'web.php'` để không bị regex `routes/web\.php` của `ConfigPathTest` bắt. Regex này vốn để chặn file route cũ, nhưng cũng bắt nhầm file route Laravel. Có comment giải thích ngay tại chỗ. Có thể làm regex hẹp lại trong P11, khi `routes/legacy.php` bị xóa.
+  - Không commit: `.claude/settings.local.json` (untracked mới, cấu hình cục bộ) và 9 file legacy.
 - **Review:** người dùng chọn review Codex **gộp cuối P1** (sau Task 3).
-- **Bước tiếp:** Task 2, cài `laravel/framework` và bootstrap tối thiểu. Writer theo vai do người dùng chọn. Mọi lệnh Docker/Composer/PHPUnit/Git cần duyệt trong lượt.
+- **Bước tiếp:** Task 3, gồm `LegacyBridge`, `routes/bridge.php`, `public/index.php` mới và `BridgeHttpTest` (15 test), smoke qua Apache. Đây là phần rủi ro nhất của P1. Mọi lệnh Docker/PHPUnit/Git cần duyệt trong lượt.
 
 **Phiên 77 (23/11/2026) — chỉ docs: bổ sung ý Ponytail gốc còn thiếu vào `AGENTS.md` mục 6.1; commit các thay đổi skill/AI tooling còn treo; sửa và commit plan P1 r2.** Agent: Claude Code (Opus). Đã commit local, không push.
 
