@@ -197,10 +197,10 @@ docker compose -f compose.verify.yaml exec app vendor/bin/phpunit
 ### 6.1. Phạm vi và thay đổi tối thiểu nhưng đầy đủ
 
 1. Trước khi sửa, đọc yêu cầu và code liên quan; tìm các caller, test, fixture, config và export mà thay đổi có thể chạm tới. Kiểm tra nguy cơ làm mất/lộ dữ liệu hoặc phá caller hiện có.
-2. Chọn giải pháp nhỏ nhất giải quyết **đầy đủ** yêu cầu: ưu tiên pattern/helper sẵn có, sau đó tới standard library hoặc tính năng nền tảng, rồi mới tới dependency đã cài. Không thêm dependency cho vài dòng code.
-3. Không thêm abstraction, wrapper, option, config, boilerplate hoặc khả năng “để sau” khi chưa có yêu cầu. Giữ nguyên layer, interface và convention của codebase; diff ngắn nhưng khó đọc không được coi là tối giản.
+2. Chọn giải pháp nhỏ nhất giải quyết **đầy đủ** yêu cầu: ưu tiên pattern/helper sẵn có, sau đó tới standard library hoặc tính năng nền tảng, rồi mới tới dependency đã cài. Không thêm dependency cho vài dòng code. Component/helper của dự án được ưu tiên hơn widget native. Giữa hai phương án cùng cỡ, chọn phương án đúng ở edge case.
+3. Không thêm abstraction, wrapper, chuyển đổi kiểu, option, config, boilerplate hoặc khả năng “để sau” khi chưa có yêu cầu; tính năng đã bỏ qua thì nêu tên trong một dòng. Yêu cầu mơ hồ thì làm bản nhỏ nhất đáp ứng phần cốt lõi. Giữ giá trị ở dạng nền tảng đã cung cấp; xóa tốt hơn thêm. Giữ nguyên layer, interface và convention của codebase; diff ngắn nhưng khó đọc không được coi là tối giản.
 4. Bug fix phải tìm các caller trước, dựng bằng chứng tái hiện và sửa root cause một lần ở code dùng chung. Không che triệu chứng bằng fallback ở caller nếu root cause đã xác định.
-5. Không cắt validation tại trust boundary, xử lý lỗi chống mất dữ liệu, bảo mật hoặc accessibility. Code được di chuyển/hợp nhất phải giữ validation và error handling hiện có.
+5. Không cắt validation tại trust boundary, xử lý lỗi chống mất dữ liệu, bảo mật, accessibility hoặc bất kỳ phần nào người dùng đã yêu cầu. Code được di chuyển/hợp nhất phải giữ validation và error handling hiện có.
 6. Comment chỉ giải thích lý do mà code không tự thể hiện. Shortcut có giới hạn đã biết phải ghi một dòng theo mẫu `shortcut: <giới hạn>, <khi nào cần nâng cấp>`.
 7. Logic mới không tầm thường (branch, loop, parser, tiền, bảo mật hoặc script/app mới) cần test nhỏ hoặc self-check phù hợp. Chỉ chạy lệnh nằm trong phạm vi người dùng cho phép và không được dùng kết quả cũ như bằng chứng mới.
 8. Khi báo cáo, nêu ngắn phần đã bỏ qua/chưa kiểm tra và rủi ro còn lại. Không tuyên bố đã dùng skill, hook, harness hoặc sub-agent nếu runtime không thực sự chạy cơ chế đó.
