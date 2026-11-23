@@ -234,7 +234,7 @@ docker compose -f compose.verify.yaml exec app vendor/bin/phpunit
 
 ## 8. AI Skills đã cài trong workspace
 
-Workspace có đúng **6 skill** trong `.agents/skills/`. Chỉ đọc `SKILL.md` phù hợp với tình huống hiện tại; **không nạp cả sáu trong mọi lượt**. Việc một công cụ có tự discovery/invoke skill hay không phụ thuộc runtime và phải được xác minh trong phiên mới; luôn có thể làm theo skill bằng cách đọc file tương ứng.
+Workspace có đúng **7 skill** trong `.agents/skills/` (6 skill nguồn ngoài + `run-tests` riêng của dự án). Claude Code nhận diện qua bản trỏ trong `.claude/skills/` (riêng `code-review` mang tên `repo-code-review`). Chỉ đọc `SKILL.md` phù hợp với tình huống hiện tại; **không nạp tất cả trong mọi lượt**. Việc một công cụ có tự discovery/invoke skill hay không phụ thuộc runtime và phải được xác minh trong phiên mới; luôn có thể làm theo skill bằng cách đọc file tương ứng.
 
 | Tình huống | Skill cần đọc |
 |---|---|
@@ -244,6 +244,7 @@ Workspace có đúng **6 skill** trong `.agents/skills/`. Chỉ đọc `SKILL.md
 | Nhận finding/review feedback và cần kiểm chứng trước khi sửa | `.agents/skills/receiving-code-review/SKILL.md` |
 | Trước khi tuyên bố hoàn tất/fixed/passing hoặc trước commit/PR | `.agents/skills/verification-before-completion/SKILL.md` |
 | Có spec cho task nhiều bước và cần lập implementation plan trước code | `.agents/skills/writing-plans/SKILL.md` |
+| Chạy test (PHPUnit trong stack verify, test JS jsdom) và báo kết quả | `.agents/skills/run-tests/SKILL.md` |
 
 **Quy tắc dùng skill trong dự án:**
 
@@ -253,6 +254,15 @@ Workspace có đúng **6 skill** trong `.agents/skills/`. Chỉ đọc `SKILL.md
 4. **Không tự ý cài thêm skill** — mục 6.6. Bộ hiện tại là tối thiểu. Cài thêm chỉ khi người dùng yêu cầu rõ.
 5. **Không copy `AGENTS.md` / `CLAUDE.md` / config riêng của repo nguồn** vào workspace. Repo nguồn ở `research/mattpocock-skills/`, đã gitignore.
 6. **Skill `diagnosing-bugs` có script `scripts/hitl-loop.template.sh`** — chỉ là template. Copy rồi sửa khi cần, không chạy nguyên bản.
+
+### 8.1. Codex runtime routing
+
+1. Codex dùng cơ chế discovery skill cấp project từ `.agents/skills/<name>/SKILL.md`; không sao chép sáu skill sang `.codex/skills/` và không tạo skill thứ bảy chỉ để làm router.
+2. Khi yêu cầu khớp một skill trong bảng trên, Codex phải thông báo tên skill trước khi áp dụng, sau đó chỉ đọc `SKILL.md` và tài nguyên cần thiết của skill đó. Việc skill xuất hiện trong danh sách khả dụng không được tính là đã sử dụng.
+3. Với TDD hoặc chẩn đoán bug, Codex phải chỉ rõ lệnh hoặc script nào đóng vai trò test harness và chỉ báo harness đã chạy khi có output thật. Mọi lệnh Docker, DB và PHPUnit vẫn cần phê duyệt riêng cho lượt hiện tại.
+4. Ponytail được áp dụng qua các nguyên tắc trong `AGENTS.md`, đặc biệt là đọc trước khi sửa, thay đổi nhỏ nhất nhưng đầy đủ, tái sử dụng pattern hiện có và kiểm chứng trước khi báo hoàn tất. Không tuyên bố plugin/hook Ponytail đã chạy nếu runtime không có bằng chứng gọi cơ chế đó.
+5. Cuối task, báo ngắn gọn cơ chế đã thực sự dùng (`skill`, `test harness`, `Ponytail`, `sub-agent`) và bằng chứng tương ứng; cơ chế không chạy phải ghi là chưa dùng khi người dùng hỏi.
+6. Sau khi thêm, xóa hoặc đổi metadata skill, bắt đầu phiên Codex mới hoặc reload workspace để runtime discovery lại danh sách skill.
 
 ### 8.2. Graphify (knowledge graph code, cài mức user — không thuộc bộ skill workspace)
 
