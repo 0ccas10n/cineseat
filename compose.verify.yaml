@@ -75,6 +75,7 @@ services:
       # F1c: dùng vhost conf hiện tại của repo thay bản COPY lúc build image (không build lại image dùng chung).
       - ./docker/apache/000-default.conf:/etc/apache2/sites-available/000-default.conf:ro
     environment:
+      APP_KEY: ${APP_KEY:-}
       CINEMA_APP_ENV: test
       CINEMA_DB_HOST: db
       CINEMA_DB_PORT: "3306"
