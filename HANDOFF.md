@@ -6,6 +6,31 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 
 ## Công việc hiện tại (snapshot)
 
+**Phiên 78 (23/11/2026) — P1 Task 0 (baseline) + Task 1 (chuyển đường dẫn).** Agent: Claude Code (Opus) điều phối, đo baseline và commit; Codex là writer của Task 1. Task 0: người dùng duyệt P0–P2, T1, U, I, J; D theo phương án (a), tức chạy trên stack dùng chung, **không** opt-in. Có 2 commit local: C1 `4724144` (code) và C2 (HANDOFF/TASKS). Không push.
+
+- **Step 1:** HEAD `2e273c5f829e10794dcedf66df71239d239a784c` (branch `feature/laravel-p1-install`). `git status --short` có 9 dòng, đều untracked legacy: 6 plan cũ trong `docs/plans/` (`2026-10-18-wave1-seed`, `2026-10-19-wave4-…`, `2026-10-19-wave5-…`, `2026-11-04-m1-…`, `2026-11-04-mvp-completion-roadmap`, `2026-11-23-m3a-vnpay-…`) và 3 script `scripts/{audit_auth_rate_limits_schema,create_phase2,repair_auth_rate_limits_schema}.php`.
+- **Precheck:** verify stack `cbcancelapiverify20261030a` có app, db (healthy) và mailpit (healthy), đều Up; env `1/test/cinema_booking_test`. Dev stack `cinema_booking` đang chạy và không bị chạm.
+- **Step 2 (T1, qua PDO `App\Core\Database`):** `DATABASE()` `cinema_booking_test`, `@@server_uuid` `ac980b57-d44b-11f1-bed6-eea7761b6d84` (khớp hồ sơ). `@@global.time_zone` và `@@session.time_zone` đều `SYSTEM`. `NOW(6)` = `UTC_TIMESTAMP(6)` = `2026-11-23 08:19:12.760552`, tức OS của container DB chạy UTC ⇒ khớp Global Constraints. Laravel `timezone '+00:00'` không đổi giá trị so với hiện tại.
+- **Step 3–4: baseline P1.** Mọi lệnh PHPUnit dùng cờ `--display-skipped --display-warnings --display-deprecations --display-incomplete` và truyền env `CINEMA_VERIFY_SERVER_UUID`.
+  - unit: `OK (593 tests, 1462 assertions)`, exit 0, 0 skipped/failure.
+  - integration: `OK (1694 tests, 33614 assertions)`, exit 0, 0 skipped/failure, 9:36.
+  - destructive (`-c phpunit.destructive.xml`, không opt-in): `Tests: 3, Assertions: 3, Failures: 3.`, exit 1. Cả 3 failure đều là guard `CINEMA_DESTRUCTIVE_DB_OK phải = 1` ở setUp, đúng kỳ vọng của (a). Ở P1, "= baseline" cho suite này nghĩa là guard đỏ 3/3/3. Chưa có baseline destructive xanh vì muốn có phải dựng disposable stack, cần duyệt riêng.
+  - jsdom (host, Node, `NODE_PATH=storage/logs/jsdom/node_modules`), đều exit 0: AdminMovies 180/180, AdminRooms 93/93, AdminShowtimeDatetimeRoundTrip 16/16, BookingView 23/23, Checkout 115/115, FakePayment 24/24, PaymentStatus 34/34, SeatMapCheckoutLink 5/5, StaffCheckin 6/6.
+  - Log nằm ở scratchpad phiên (`p1-t0-{unit,integration,destructive}.log`), không thuộc repo.
+- **Task 1 ✅ — C1 `4724144`** `refactor(config): move domain config to config/cinema and legacy routes file`, gồm 67 path (7 R, 59 M, 1 A). Writer là một phiên Codex, chạy theo prompt do Opus soạn. Người dùng duyệt từng bước.
+  - Diff: `git mv` 6 config, nội dung giữ nguyên (R100). `routes/web.php` thành `routes/legacy.php` và chỉ đổi 2 literal (dòng 56 comment, dòng 149 `/config/cinema/app.php`). Ở 59 caller, chỉ thay literal đường dẫn. Thêm `tests/Unit/Core/ConfigPathTest.php` (SHA-256 `c616c4a7…1e93`).
+  - Bằng chứng do Codex chạy trên `cbcancelapiverify20261030a`:
+    - RED `Tests: 3, Assertions: 3, Failures: 3.`, GREEN `OK (3 tests, 13 assertions)`.
+    - Unit `OK (596 tests, 1475 assertions)`, tức baseline cộng 3 test.
+    - Integration `OK (1694 tests, 33614 assertions)`, bằng baseline.
+    - Destructive (`env -u CINEMA_DESTRUCTIVE_DB_OK`) 3/3/3 guard, bằng baseline.
+    - `/health` 200. SHA-256 host khớp container 67/67. `php -l` đạt 65/65.
+  - Opus đối chiếu: index khớp working tree trước khi commit, `git diff --cached --check` sạch.
+  - Cảnh báo CRLF ở 4 file (`public/index.php` dòng 26, `Wave2Test`, `MovieModelTest`, `PaymentRoutesTest`) đến từ working copy cũ, không phải do Codex. Blob đã commit là LF (`eol=lf`).
+  - Chưa sửa (nit): comment đầu file `config/cinema/{database,payment,permissions}.php` vẫn ghi `config/<n>.php`. `RATE_LIMIT_BATCH_REPORT.md` là báo cáo lịch sử. Hai chỗ này nằm ngoài phạm vi test quét. Sửa comment ở Task 2 hoặc để nguyên.
+- **Review:** người dùng chọn review Codex **gộp cuối P1** (sau Task 3).
+- **Bước tiếp:** Task 2, cài `laravel/framework` và bootstrap tối thiểu. Writer theo vai do người dùng chọn. Mọi lệnh Docker/Composer/PHPUnit/Git cần duyệt trong lượt.
+
 **Phiên 77 (23/11/2026) — chỉ docs: bổ sung ý Ponytail gốc còn thiếu vào `AGENTS.md` mục 6.1; commit các thay đổi skill/AI tooling còn treo; sửa và commit plan P1 r2.** Agent: Claude Code (Opus). Đã commit local, không push.
 
 - **Plan P1 r2** (`docs/plans/2026-11-23-laravel-p1-install-bridge.md`, branch `feature/laravel-p1-install` tách từ `3d5e667`): bản nháp đầu (untracked, không rõ writer, tạo 14:20) được review theo skill `writing-plans` và sửa 5 lỗi chặn — status HTML 404/405 khi handler trả string, `ConfigPathTest` xung đột với `config/app.php` Laravel, định dạng `Set-Cookie`, `HandleExceptions` đổi warning thành exception, múi giờ (DB lưu UTC, chốt ở P1) — cùng test bắt buộc của roadmap và tên `LegacyBridge::handle`. Người dùng duyệt **Q-P1-1** (chấp nhận warning → 500) và **Q-P1-2** (chấp nhận Symfony đổi định dạng cookie, giữ ngữ nghĩa). Manifest chưa duyệt thực thi.
