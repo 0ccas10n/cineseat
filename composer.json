@@ -6,6 +6,7 @@
     "require": {
         "php": "^8.4",
         "chillerlan/php-qrcode": "^6",
+        "laravel/framework": "^13.43",
         "symfony/mailer": "^7.4"
     },
     "require-dev": {
@@ -26,6 +27,7 @@
         "optimize-autoloader": true
     },
     "scripts": {
+        "post-autoload-dump": "Illuminate\\Foundation\\ComposerScripts::postAutoloadDump",
         "test": "phpunit --colors=always"
     },
     "minimum-stability": "stable"

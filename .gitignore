@@ -52,6 +52,10 @@ storage/logs/*
 # Cache
 storage/cache/*
 !storage/cache/.gitkeep
+/bootstrap/cache/*.php
+/storage/framework/**
+!/storage/framework/**/
+!/storage/framework/**/.gitignore
 
 # Bản sao lưu cấu trúc/dữ liệu bảng (script repair schema tạo ra)
 storage/backup/*

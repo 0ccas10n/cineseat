@@ -33,6 +33,7 @@ services:
       # Apache DocumentRoot bên trong container là /var/www/html/public.
       - ./:/var/www/html
     environment:
+      APP_KEY: ${APP_KEY:-}
       CINEMA_APP_ENV: ${CINEMA_APP_ENV:-development}
       CINEMA_DB_HOST: db
       CINEMA_DB_PORT: 3306
