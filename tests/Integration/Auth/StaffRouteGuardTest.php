@@ -149,10 +149,16 @@ final class StaffRouteGuardTest extends TestCase
 
         $result = $this->dispatch($this->request('DELETE', self::API_PROBE, $staff, csrf: true), ['GET', 'POST']);
 
-        $this->assertIsString($result);
         $this->assertFalse($this->probeRan);
-        $this->assertSame(405, http_response_code());
-        $this->assertStringContainsString('<code>GET, POST</code>', $result);
+        $this->assertInstanceOf(Response::class, $result);
+        $this->assertSame(405, $result->getStatus());
+        $this->assertSame('application/json; charset=utf-8', $result->getHeaders()['Content-Type'] ?? null);
+        $this->assertSame('no-store', $result->getHeaders()['Cache-Control'] ?? null);
+        $this->assertSame('GET, POST', $result->getHeaders()['Allow'] ?? null);
+        $this->assertSame(
+            ['ok' => false, 'error' => 'method_not_allowed'],
+            json_decode($result->getBody(), true, 512, JSON_THROW_ON_ERROR)
+        );
     }
 
     public function testCustomerWrongMethodOnStaffProbeIsForbidden(): void

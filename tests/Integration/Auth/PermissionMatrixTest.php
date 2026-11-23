@@ -180,9 +180,15 @@ final class PermissionMatrixTest extends TestCase
         http_response_code(200);
         $result = $router->dispatch($this->request($method, $path, $fixture, csrf: $csrf));
 
-        $this->assertIsString($result, 'Guard phải nhường Router, không trả Response chặn.');
-        $this->assertSame(405, http_response_code());
-        $this->assertStringContainsString('<code>' . implode(', ', $allowed) . '</code>', $result);
+        if (str_starts_with($path, '/api/admin/')) {
+            $this->assertJsonBlocked($result, 405, 'method_not_allowed');
+            $this->assertSame(implode(', ', $allowed), $result->getHeaders()['Allow'] ?? null);
+            $this->assertSame('no-store', $result->getHeaders()['Cache-Control'] ?? null);
+        } else {
+            $this->assertIsString($result, 'Guard phải nhường Router, không trả Response chặn.');
+            $this->assertSame(405, http_response_code());
+            $this->assertStringContainsString('<code>' . implode(', ', $allowed) . '</code>', $result);
+        }
         $this->assertSame($before, $this->rowCounts());
     }
 
