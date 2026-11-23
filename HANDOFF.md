@@ -15,8 +15,8 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 - **G4 smoke dev (Opus, `curl`):** `GET`/`POST /api/nope`, `GET /api` ⇒ 404 JSON; `DELETE`/`PUT /api/concessions` ⇒ 405 JSON `Allow: GET`; `HEAD` hai path trên ⇒ 404/405 header JSON, không body; `/khong-co`, `/apix`, `/api-docs` ⇒ 404 HTML có layout; `POST /` ⇒ 405 HTML; `/health`, `GET /api/concessions` ⇒ 200; log `app` không lỗi PHP.
 - **Ghi chú:** `public/.htaccess:26` `Header set Cache-Control "no-store, no-cache, must-revalidate"` ghi đè mọi `Cache-Control` do PHP đặt (có sẵn trước F6, comment "để dev thấy thay đổi ngay") ⇒ trên Apache header thực tế luôn chứa `no-store`; `no-store` trong code là lớp dự phòng khi bỏ dòng đó. Chưa quyết có giữ dòng này cho production không.
 - **Nợ còn mở:** như Phiên 73 trừ F6 (đã đóng): HTTP `HEAD` cho trang HTML (vd `HEAD /staff/checkin` ⇒ 405), P3 router lặp render 404/405, P3 PDO test double, image dev trước F1c, `hashchange` `booking-view.js`, bảng "Vé của tôi" 375px, test giòn `ShowtimeControllerTest.php:313`, flake guard `Killed`.
-- **Git:** stage từng path, không `-A`. Bảo toàn `AGENTS.md`, `docs/ai-tooling.md`, `.agents/skills/run-tests/`, `.claude/` và untracked legacy. Branch xếp chồng: `fix/api-error-json` ⊃ `feature/m5c-staff-checkin` ⊃ … — chưa merge `main`, chưa push.
-- **Bước tiếp:** M3 (9.5–9.6 VNPay, cần credential sandbox trong `.env` — Q9) theo critical path; hoặc quyết định merge các branch tích lũy vào `main`.
+- **Git:** stage từng path, không `-A`. Bảo toàn `AGENTS.md`, `docs/ai-tooling.md`, `.agents/skills/run-tests/`, `.claude/` và untracked legacy. **Merge (23/11/2026, người dùng duyệt):** fast-forward `main` `fd8f93a` ⇒ `e9be6e9` (39 commit: M1, M2, M5a–M5c, batch UX đăng nhập, F6), không merge commit; 13 branch `feature/*` + `fix/api-error-json` đều đã nằm trong `main`, **giữ lại** (không xóa) theo yêu cầu. Repo không có remote ⇒ không push. Branch mới tách từ `main`.
+- **Bước tiếp:** M3 (9.5–9.6 VNPay, cần credential sandbox trong `.env` — Q9) theo critical path.
 
 ### Lịch sử snapshot Phiên 73
 
