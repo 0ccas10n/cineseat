@@ -6,14 +6,16 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 
 ## Công việc hiện tại (snapshot)
 
-**Phiên 77 (23/11/2026) — chỉ docs: bổ sung ý Ponytail gốc còn thiếu vào `AGENTS.md` mục 6.1; commit các thay đổi skill/AI tooling còn treo.** Agent: Claude Code (Opus). Đã commit local, không push.
+**Phiên 77 (23/11/2026) — chỉ docs: bổ sung ý Ponytail gốc còn thiếu vào `AGENTS.md` mục 6.1; commit các thay đổi skill/AI tooling còn treo; sửa và commit plan P1 r2.** Agent: Claude Code (Opus). Đã commit local, không push.
+
+- **Plan P1 r2** (`docs/plans/2026-11-23-laravel-p1-install-bridge.md`, branch `feature/laravel-p1-install` tách từ `3d5e667`): bản nháp đầu (untracked, không rõ writer, tạo 14:20) được review theo skill `writing-plans` và sửa 5 lỗi chặn — status HTML 404/405 khi handler trả string, `ConfigPathTest` xung đột với `config/app.php` Laravel, định dạng `Set-Cookie`, `HandleExceptions` đổi warning thành exception, múi giờ (DB lưu UTC, chốt ở P1) — cùng test bắt buộc của roadmap và tên `LegacyBridge::handle`. Người dùng duyệt **Q-P1-1** (chấp nhận warning → 500) và **Q-P1-2** (chấp nhận Symfony đổi định dạng cookie, giữ ngữ nghĩa). Manifest chưa duyệt thực thi.
+- **Bước tiếp:** Task 0 của plan P1 (baseline + query múi giờ, cần duyệt Docker/DB/PHPUnit).
 
 - **Diễn biến:** người dùng hỏi Claude Code có dùng Ponytail không → không có plugin/hook Ponytail runtime; `.cursor/rules/ponytail.mdc` hiện chỉ trỏ về `AGENTS.md` (nội dung gốc 36 dòng ở `223a20a`, đã gộp vào 6.1 tại `ed14a5d`) nên trỏ file đó vào `CLAUDE.md` là thừa. Người dùng chọn cách 1: bổ sung vào 6.1 các ý gốc còn thiếu, không tạo bản sao.
 - **Đã thêm (giữ số mục 1–8):** mục 2 — component/helper dự án ưu tiên hơn widget native; hai phương án cùng cỡ thì chọn bản đúng ở edge case. Mục 3 — thêm "chuyển đổi kiểu"; tính năng bỏ qua phải nêu tên một dòng; yêu cầu mơ hồ làm bản nhỏ nhất cho phần cốt lõi; giữ giá trị ở dạng nền tảng cung cấp; xóa tốt hơn thêm. Mục 5 — không cắt phần người dùng đã yêu cầu. Cố ý bỏ: giọng "lazy senior dev", "calibration real hardware".
 - **Commit (người dùng duyệt từng lượt, sau `6f4db26` của Phiên 76):** `bbe35d8` AGENTS 6.1 + HANDOFF; `f0b905c` sửa dòng trạng thái HANDOFF; `1bf84f9` AGENTS mục 8 (7 skill, dòng `run-tests`, 8.1 Codex routing — thay đổi có từ trước phiên này); `ae74e00` `.agents/skills/run-tests/SKILL.md` + 7 bản trỏ `.claude/skills/*/SKILL.md` + `docs/ai-tooling.md` 6.4; commit cuối: `docs/ai-tooling.md` 6.4 ghi đã xác minh 7 skill trong catalog + HANDOFF này. `.claude/settings.local.json` không commit (gitignore toàn cục). Không đổi `CLAUDE.md`, `.cursor/rules/ponytail.mdc`; không chạy Docker/DB/test.
 - **Cơ chế đã dùng:** skill `verification-before-completion` (đọc `SKILL.md` thật). Không test harness, sub-agent, Graphify.
 - **Lưu ý:** `docs/plans/2026-11-23-laravel-p1-install-bridge.md` (untracked, tạo 14:20) không do phiên này tạo — có thể có writer song song; không đụng tới.
-- **Bước tiếp:** như Phiên 76 (plan batch P1).
 
 ### Lịch sử snapshot Phiên 76
 
