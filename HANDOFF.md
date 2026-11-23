@@ -10,7 +10,7 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 
 - **Diễn biến:** người dùng hỏi Claude Code có dùng Ponytail không → không có plugin/hook Ponytail runtime; `.cursor/rules/ponytail.mdc` hiện chỉ trỏ về `AGENTS.md` (nội dung gốc 36 dòng ở `223a20a`, đã gộp vào 6.1 tại `ed14a5d`) nên trỏ file đó vào `CLAUDE.md` là thừa. Người dùng chọn cách 1: bổ sung vào 6.1 các ý gốc còn thiếu, không tạo bản sao.
 - **Đã thêm (giữ số mục 1–8):** mục 2 — component/helper dự án ưu tiên hơn widget native; hai phương án cùng cỡ thì chọn bản đúng ở edge case. Mục 3 — thêm "chuyển đổi kiểu"; tính năng bỏ qua phải nêu tên một dòng; yêu cầu mơ hồ làm bản nhỏ nhất cho phần cốt lõi; giữ giá trị ở dạng nền tảng cung cấp; xóa tốt hơn thêm. Mục 5 — không cắt phần người dùng đã yêu cầu. Cố ý bỏ: giọng "lazy senior dev", "calibration real hardware".
-- **File đổi:** `AGENTS.md` (6.1), `HANDOFF.md`, chưa stage. Phiên 76 đã commit ở `6f4db26`. Diff chưa stage của `AGENTS.md` còn lẫn thay đổi có từ trước phiên này (mục 8: 7 skill, dòng `run-tests`, mục 8.1 Codex routing) — tách riêng khi commit. Không đổi `CLAUDE.md`, `.cursor/rules/ponytail.mdc`; không chạy Docker/DB/test.
+- **File đổi:** `AGENTS.md` (6.1), `HANDOFF.md`. Phiên 76 đã commit ở `6f4db26`. Diff chưa stage của `AGENTS.md` còn lẫn thay đổi có từ trước phiên này (mục 8: 7 skill, dòng `run-tests`, mục 8.1 Codex routing) — tách riêng khi commit. Không đổi `CLAUDE.md`, `.cursor/rules/ponytail.mdc`; không chạy Docker/DB/test.
 - **Bước tiếp:** như Phiên 76 (plan batch P1).
 
 ### Lịch sử snapshot Phiên 76
