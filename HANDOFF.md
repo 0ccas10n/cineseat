@@ -30,7 +30,7 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 
 ### Lịch sử snapshot Phiên 75
 
-**Phiên 75 (23/11/2026) — chỉ docs: Q18 mở lại MoMo, nghiệm thu đủ 3 cổng (VNPay sandbox + payOS + MoMo sandbox).** Người dùng yêu cầu "làm đủ có vnpay, momo, payos". Chưa stage/commit.
+**Phiên 75 (23/11/2026) — chỉ docs: Q18 mở lại MoMo, nghiệm thu đủ 3 cổng (VNPay sandbox + payOS + MoMo sandbox).** Người dùng yêu cầu "làm đủ có vnpay, momo, payos". Đã commit local trong `6f4db26` (chung commit Phiên 76), không push.
 
 - **Quyết định Q18** (`docs/requirements.md` 7.1): MoMo sandbox mở lại thành **M4c–M4d** (TASKS 9.7–9.8); M4 = payOS (M4a–M4b, 9.10–9.11) + MoMo, 4 batch; roadmap tổng 30 → 32 batch. Thứ tự M3 VNPay → M4a–b payOS → M4c–d MoMo, được đổi chỗ payOS ↔ MoMo khi chờ credential. MoMo không cần migration (`'momo'` đã có trong `ck_payment_transactions_provider`/`ck_refunds_provider` — kiểm `009` up). M7b bắt đầu sau M4b (không chờ MoMo).
 - **File đổi:** `docs/requirements.md`, `docs/integration-plan.md` (bước 10, P06, P09), `TASKS.md` (thứ tự, 9.7, 9.8, 9.10, 13.5, 13.7, 13.9), `docs/plans/2026-11-04-full-project-completion-roadmap.md` (Goal, R19, critical path, M4, M7 bắt đầu, M9c, bảng batch, Review Focus 4), `HANDOFF.md`. Không đổi code; không chạy Docker/test.
