@@ -338,7 +338,9 @@ Phiên Codex ngày 24/10/2026 đã liệt kê đúng sáu skill project từ `.a
 
 ### 6.4. Claude Code
 
-`CLAUDE.md` ở root dùng một dòng `@AGENTS.md` để import nguồn quy tắc chung, không import ngược từ `AGENTS.md` nên không có vòng. Chưa xác minh trong một phiên Claude Code mới rằng import và sáu skill trong `.agents/skills/` đều được nhận diện; cần mở phiên mới, hỏi agent nêu nguồn instruction đã nạp và yêu cầu đọc thử một skill cụ thể.
+`CLAUDE.md` ở root dùng một dòng `@AGENTS.md` để import nguồn quy tắc chung, không import ngược từ `AGENTS.md` nên không có vòng.
+
+Claude Code **không** quét `.agents/skills/`; nó chỉ tự phát hiện skill trong `.claude/skills/<tên>/SKILL.md`. Từ 04/11/2026 (phiên 50) có sáu bản trỏ trong `.claude/skills/`: mỗi file giữ `description` gốc và chỉ yêu cầu đọc `.agents/skills/<tên>/SKILL.md` — `.agents/skills/` vẫn là nguồn duy nhất. Riêng `code-review` được đặt tên `repo-code-review` để không trùng skill built-in `/code-review` của Claude Code. Khi sửa `description` một skill gốc, sửa luôn bản trỏ tương ứng. Cùng phiên, người dùng duyệt thêm skill thứ bảy `run-tests` (viết riêng cho dự án, không nguồn ngoài, không hook tự chạy): `.agents/skills/run-tests/SKILL.md` + bản trỏ `.claude/skills/run-tests/SKILL.md` — ghi lệnh test JS (jsdom) và PHPUnit trên stack verify, precheck chỉ đọc, quy tắc xin duyệt Docker/PHPUnit theo `AGENTS.md` 6.2.3 và cách báo kết quả. Chưa xác minh trong phiên Claude Code mới rằng sáu skill xuất hiện trong catalog (`/skills` hoặc danh sách skill của phiên).
 
 Ngoài skill trong repo, Claude Code còn nạp skill mức user `graphify` từ `~/.claude/skills/graphify/` (xem mục 3.6). Ngay sau khi cài ngày 16/11/2026, chính phiên Claude Code đang chạy đã liệt kê `graphify` trong danh sách skill khả dụng. Đây chỉ là bằng chứng discovery của phiên đó; chưa chạy thử `/graphify .` trên repo.
 
