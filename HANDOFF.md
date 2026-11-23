@@ -6,7 +6,7 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 
 ## Công việc hiện tại (snapshot)
 
-**Phiên 78 (23/11/2026) — P1 Task 0 (baseline), Task 1 (chuyển đường dẫn), Task 2 (cài Laravel).** Agent: Claude Code (Opus) điều phối, đo baseline, chẩn đoán và commit; Codex là writer của Task 1–2. Task 0: người dùng duyệt P0–P2, T1, U, I, J; D theo phương án (a), tức chạy trên stack dùng chung, **không** opt-in. Commit local: `4724144` (Task 1), `cdcf5b1` (docs), `6391770` (Task 2) và một commit docs Task 2. Không push.
+**Phiên 78 (23–24/11/2026) — P1 Task 0 (baseline), Task 1 (chuyển đường dẫn), Task 2 (cài Laravel), Task 3 (bridge).** Agent: Claude Code (Opus) điều phối, đo baseline, chẩn đoán và commit; Codex là writer của Task 1–3. Task 0: người dùng duyệt P0–P2, T1, U, I, J; D theo phương án (a), tức chạy trên stack dùng chung, **không** opt-in. Commit local: `4724144` (Task 1), `cdcf5b1` (docs), `6391770` (Task 2) và một commit docs Task 2. Không push.
 
 - **Step 1:** HEAD `2e273c5f829e10794dcedf66df71239d239a784c` (branch `feature/laravel-p1-install`). `git status --short` có 9 dòng, đều untracked legacy: 6 plan cũ trong `docs/plans/` (`2026-10-18-wave1-seed`, `2026-10-19-wave4-…`, `2026-10-19-wave5-…`, `2026-11-04-m1-…`, `2026-11-04-mvp-completion-roadmap`, `2026-11-23-m3a-vnpay-…`) và 3 script `scripts/{audit_auth_rate_limits_schema,create_phase2,repair_auth_rate_limits_schema}.php`.
 - **Precheck:** verify stack `cbcancelapiverify20261030a` có app, db (healthy) và mailpit (healthy), đều Up; env `1/test/cinema_booking_test`. Dev stack `cinema_booking` đang chạy và không bị chạm.
@@ -56,8 +56,59 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
     - **Nợ test:** tổng số assertion của integration không hoàn toàn ổn định. Khi lệch, phải so từng testcase (junit) chứ không kết luận từ tổng. Nên làm batch `fix/` riêng để assertion không phụ thuộc nhánh.
   - Lý do chọn (a): `bootstrap/app.php` tách chuỗi `'/../routes/' . 'web.php'` để không bị regex `routes/web\.php` của `ConfigPathTest` bắt. Regex này vốn để chặn file route cũ, nhưng cũng bắt nhầm file route Laravel. Có comment giải thích ngay tại chỗ. Có thể làm regex hẹp lại trong P11, khi `routes/legacy.php` bị xóa.
   - Không commit: `.claude/settings.local.json` (untracked mới, cấu hình cục bộ) và 9 file legacy.
-- **Review:** người dùng chọn review Codex **gộp cuối P1** (sau Task 3).
-- **Bước tiếp:** Task 3, gồm `LegacyBridge`, `routes/bridge.php`, `public/index.php` mới và `BridgeHttpTest` (15 test), smoke qua Apache. Đây là phần rủi ro nhất của P1. Mọi lệnh Docker/PHPUnit/Git cần duyệt trong lượt.
+- **Task 3 ✅ — C1 `8f3b372`** `feat(laravel): route all requests through legacy bridge`, 4 path: M `public/index.php`; A `app/Http/LegacyBridge.php`, `routes/bridge.php`, `tests/Feature/Laravel/BridgeHttpTest.php`. Writer là Codex, Opus đối chiếu code và commit. SHA-256 trên host:
+
+  | File | SHA-256 |
+  |---|---|
+  | `LegacyBridge.php` | `941b9ecb…6952` |
+  | `index.php` | `ad7b2cb3…d1c` |
+  | `bridge.php` | `beed1207…1c` |
+  | `BridgeHttpTest.php` | `de30c9e3…def` |
+
+  - **Thiết kế:**
+    - `index.php`: `ini_set`, rồi guard `TokenVault` (503) chạy **trước** khi Laravel boot, sau đó `handleRequest`.
+    - `LegacyBridge::handle` giữ nguyên các nhánh 503 (đăng ký route lỗi, `PDOException`) và `attachSessionCookie`. Handler trả string thì status lấy từ `http_response_code()`.
+    - `toLegacyRequest`: dùng `getRealMethod()`; chỉ nhận post params khi form/multipart; truyền `__contentType`/`__rawBody`.
+    - Route: `any()->fallback()` cho `/` và `{any}`. Plan đã ghi lý do.
+  - **TDD và regression (Codex, verify stack):**
+
+    | Bộ test | Kết quả |
+    |---|---|
+    | BridgeHttpTest RED | `Tests: 15, Assertions: 33, Errors: 2, Failures: 11.` |
+    | BridgeHttpTest GREEN | Lần đầu với `Route::fallback`: 2 failure (non-GET bị 405). Với `any` không cờ fallback, BridgeHttpTest xanh nhưng feature đỏ ở `BootTest::test_debug_off_in_production_no_trace` (404 thay vì 500). Opus xác minh nguyên nhân trong `AbstractRouteCollection::matchAgainstRoutes`. Bản cuối `OK (15 tests, 55 assertions)` |
+    | feature | `OK (23 tests, 73 assertions)` |
+    | FrontControllerBootTest | `OK (10 tests, 83 assertions)` |
+    | LogLeakTest | `OK (13 tests, 256 assertions)` |
+    | destructive | guard 3/3/3 |
+    | unit | `OK (596 tests, 1475 assertions)` |
+    | integration | `OK (1694 tests, 33614 assertions)`, có junit |
+
+    Unit và integration chạy trước khi sửa fallback. Dùng lại được vì lần sửa chỉ đổi `routes/bridge.php`, và trong integration chỉ `LogLeakTest` gọi Apache; test này đã chạy lại sau khi sửa.
+  - **Smoke qua Apache** (curl trong container `app`):
+
+    | Request | Kết quả |
+    |---|---|
+    | `GET /` | 200 |
+    | `POST /` | 405 HTML **có `Allow: GET`** |
+    | `GET /khong-co` | 404 HTML |
+    | `POST /api/holds`, không cookie | 401 `no_session` |
+    | `POST /api/holds`, có session từ `GET /login`, không CSRF | 403 `invalid_csrf` |
+    | `GET /health` | 200, không `Set-Cookie` |
+
+    Ba script `smoke_b3/b4/b5` viết cho stack cũ (port 8099, MySQL root) nên chạy theo cách thay thế:
+    - B3: `GET /login` 200, có cookie và CSRF. POST kèm cookie và CSRF hợp lệ trả **422 InvalidCredentials**, đúng hành vi cũ vì fixture `smoke@w5c.test` đã bị xóa. Request đi qua bridge tới tận bước kiểm credential.
+    - B4: 422 ×5, sau đó 429 kèm `Retry-After`.
+    - B5: `user_sessions` 24 → 24, `/health` và `/` không có `Set-Cookie`.
+
+    Log Apache mới (`tail -c` từ mốc trước smoke): access 24 dòng và error 24 dòng, 0 dòng có query string, 0 `ErrorException`.
+  - **Hai lần 422 trong smoke đều là lỗi lệnh của Opus, không phải hành vi mới:** `GET /api/holds/current` thiếu `showtime_id`, và B3 dùng credential không còn tồn tại.
+  - **Khác biệt hành vi quan sát được:** không có khác biệt nào ngoài danh sách "chấp nhận được" trong Global Constraints (Cache-Control, Set-Cookie, `ValidatePostSize`, trang debug, Q-P1-1).
+  - **Chưa kiểm:**
+    - Login thành công (302, rotate session) qua Apache, vì cần fixture user. Đã có test ở mức Router (`AuthControllerIntegrationTest`).
+    - Hai test `test_storage_failure_returns_503` và `test_fake_payment_routes_absent_in_production` xanh ngay ở RED, vì chúng chạy `public/index.php` cũ trong process con. Chúng chỉ phủ bridge sau Task 3 và không có pha đỏ để chứng minh bắt được lỗi bridge.
+    - `graphify`: Codex exit 1 (sandbox). Opus chạy lại trên host: exit 0.
+- **P1 xong phần code** (Task 0–3). **Review:** Codex review gộp toàn bộ P1 (`2e273c5..HEAD`), read-only, chưa chạy.
+- **Bước tiếp:** soạn prompt reviewer Codex cho P1, xử lý finding qua `receiving-code-review`, rồi đánh dấu 14.1 ✅ và lập plan P2.
 
 **Phiên 77 (23/11/2026) — chỉ docs: bổ sung ý Ponytail gốc còn thiếu vào `AGENTS.md` mục 6.1; commit các thay đổi skill/AI tooling còn treo; sửa và commit plan P1 r2.** Agent: Claude Code (Opus). Đã commit local, không push.
 

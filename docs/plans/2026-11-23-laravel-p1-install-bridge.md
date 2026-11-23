@@ -136,7 +136,7 @@
     - `App\Core\Response` → status, headers, body của nó (bỏ qua `$legacyStatus`);
     - `string` → `$legacyStatus` với body đó (handler HTML 404/405 đặt status bằng `http_response_code()` rồi trả string);
     - giá trị khác → body rỗng, status `$legacyStatus`.
-  - `routes/bridge.php`: `Route::any('/', [LegacyBridge::class, 'handle']); Route::fallback([LegacyBridge::class, 'handle']);`. Nếu test cho thấy `fallback` không bắt POST/PUT/DELETE thì thay bằng `Route::any('{any}', …)->where('any', '.*')`.
+  - `routes/bridge.php`: `Route::any('/', [LegacyBridge::class, 'handle']); Route::fallback([LegacyBridge::class, 'handle']);`. Nếu test cho thấy `fallback` không bắt POST/PUT/DELETE thì thay bằng `Route::any('{any}', …)->where('any', '.*')`. **Thực thi (24/11/2026):** `Router::fallback()` chỉ nhận GET, còn `Route::any('{any}')` không có cờ fallback nên che mất route đăng ký sau nó (`BootTest` route `/__p1-boom` trả 404). Bản cuối dùng `Route::any('/')->fallback()` + `Route::any('{any}')->where('any', '.*')->fallback()`.
 
 `handle` làm lại đúng luồng của `public/index.php` cũ: gọi `http_response_code(200)` trước khi dispatch (xóa status sót từ request trước trong cùng process test), nạp config, `new AppContext($appConfig)`, `new Router()`, `require routes/legacy.php`. Lỗi đăng ký route trả trang 503 tĩnh y hệt, kèm log `[boot] payment configuration invalid: <class>`. Khi dispatch, `PDOException` trả 503, kèm log `[auth] storage failure: …`. Response được qua `attachSessionCookie` rồi mới `toResponse`. Header gửi bằng `header()` trong code cũ (`Allow` của HTML 405) vẫn được PHP gửi dưới Apache vì Symfony chỉ thay các header trùng tên của nó; trong test CLI thì không thấy được, nên `Allow` của HTML 405 chỉ kiểm qua Apache.
 
@@ -172,7 +172,7 @@
   - `curl -si http://localhost:<port>/` trả 200;
   - `curl -si -X POST http://localhost:<port>/` trả 405 HTML **có** header `Allow`;
   - `curl -si http://localhost:<port>/khong-co` trả 404 HTML;
-  - `curl -si -X POST http://localhost:<port>/api/holds` trả 403 như trước;
+  - `curl -si -X POST http://localhost:<port>/api/holds` không cookie trả **401 `no_session`**; có session (cookie từ `GET /login`) nhưng không gửi CSRF trả **403 `invalid_csrf`**. Bản r2 ghi "403" là sai; sửa khi thực thi, theo `routes/legacy.php` guard `/api/holds` và `HoldApiTest`;
   - Apache error log: không có query string (F1c D9), không có `ErrorException` (Q-P1-1).
 - [ ] **Step 6:** `graphify update .` (AGENTS 8.2). Cập nhật `TASKS.md` 14.1 và `HANDOFF.md`: baseline, kết quả múi giờ, phiên bản Laravel đã pin, các khác biệt chấp nhận được (Global Constraints), các phần chưa kiểm.
 - [ ] **Step 7:** Commit `feat(laravel): route all requests through legacy bridge`.
