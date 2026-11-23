@@ -4,7 +4,7 @@
 >
 > **Trạng thái tài liệu:** r2 sau Codex review CHANGES_REQUIRED (04/11/2026). Q1–Q6, Q8–Q13, Q16 đã duyệt; Q7, Q14, Q15 duyệt có điều kiện — điều kiện đã ghi vào nội dung các dòng tương ứng. Chưa bắt đầu M0; chờ Codex review delta.
 
-**Goal:** Đưa `cinema_booking` từ trạng thái hiện tại (catalog + admin phim/phòng/suất + giữ ghế) tới sản phẩm hoàn chỉnh theo `docs/integration-plan.md` r2 bước 0–13: đặt vé, thanh toán VNPay + MoMo sandbox, vé/QR/check-in, email qua outbox, TMDB importer, hoàn tiền bù trừ/đối soát/audit, UI khách/admin/staff đầy đủ, hardening, test, README và demo đồ án.
+**Goal:** Đưa `cinema_booking` từ trạng thái hiện tại (catalog + admin phim/phòng/suất + giữ ghế) tới sản phẩm hoàn chỉnh theo `docs/integration-plan.md` r2 bước 0–13: đặt vé, thanh toán VNPay + MoMo sandbox + payOS (`requirements.md` Q17, Q18), vé/QR/check-in, email qua outbox, TMDB importer, hoàn tiền bù trừ/đối soát/audit, UI khách/admin/staff đầy đủ, hardening, test, README và demo đồ án.
 
 **Architecture:** Giữ modular monolith PHP MVC thuần hiện có (`app/Controllers` → `app/Services` sở hữu transaction → `app/Models` PDO), MySQL 8.4 là nguồn sự thật duy nhất; thứ tự khóa `showtimes → seat_holds → bookings → payment_transactions → showtime_seats (seat_id ASC)`; mọi tích hợp ngoài (payment, mail, TMDB) đi qua interface trong `app/Contracts/` với adapter riêng và fake chỉ cho test/dev; tác vụ nền là PHP CLI dùng chung image `app`.
 
@@ -140,7 +140,7 @@ Ký hiệu: **V** = đã hoàn thành và verified (có test chạy ghi trong HA
 | R16 | PaymentService + attempt + dedupe + review (bước 8, P01–P21) | S | migration 004 | toàn bộ | M2 |
 | R17 | Fake gateway chỉ dev/test (bước 8, P09) | N/D | `ck_payment_transactions_provider IN ('momo','vnpay')`; `refunds.provider` không CHECK | migration 009 + adapter + guard 3 lớp | M2a (Q7) |
 | R18 | VNPay sandbox (bước 9, P06) | N | — | adapter create/IPN/return/querydr | M3 |
-| R19 | MoMo sandbox (bước 10, P06) | N | — | adapter create/IPN/query | M4 |
+| R19 | MoMo sandbox (bước 10, P06) | N | — | adapter create/IPN/query | M4c–M4d (Q18) |
 | R20 | Reconciliation query worker (P02, P03, P15, P20) | S | cột `next_reconcile_at`, `reconcile_locked_*` | worker + lease | M2, M3, M4 |
 | R21 | Vé + QR nội bộ (bước 11, E03) | S | schema `tickets` | issue trong confirm tx; render QR | M2, M5 |
 | R22 | Email qua outbox + Mailpit (bước 11, E01, E02) | S | schema `outbox_messages` | enqueue, worker lease/fencing, mailer | M2, M5 |
@@ -174,7 +174,7 @@ M0 Quyết định + đồng bộ docs
  └─> F1 Nền tảng dùng chung: F1a idempotency → F1b RBAC staff + audit → F1c TokenVault + log hygiene → F1d scheduler + suite safety
       └─> M1 Booking + combo + guest owner ─> M2 Payment core + fake + vé/outbox trong tx
                                                 └─> M5 Fulfillment (email worker, QR, Vé của tôi, check-in)   ← Mốc demo 2
-                                                     └─> M3 VNPay sandbox ─> M4 MoMo sandbox
+                                                     └─> M3 VNPay sandbox ─> M4 payOS (M4a–b) + MoMo sandbox (M4c–d)
                                                                               └─> M7 Admin vận hành + refund UI
                                                                                    └─> M8 Hardening ─> M9 Nghiệm thu
       └─> M6 TMDB importer (ngoài critical path; chèn vào khoảng trống chờ review/credential, sau F1)
@@ -325,13 +325,15 @@ Mỗi milestone liệt kê: mục tiêu · TASKS mapping · API/schema/UI · mig
 - **Batch:** M3a create + IPN + return + golden vectors; M3b QueryDR + reconcile + smoke sandbox.
 - **Bắt đầu:** M2 (+ M5 theo Q11); credential sandbox trong `.env`. **Hoàn tất:** smoke sandbox có ghi chép hoặc ghi rõ "chưa RUN sandbox" nếu thiếu Q9.
 
-### M4 — MoMo sandbox (2 batch) — bước 10
+### M4 — payOS + MoMo sandbox (4 batch) — bước 10 (Q17, Q18)
 
+- **payOS (M4a–M4b, Q17):** chi tiết ở `TASKS.md` 9.10–9.11 và `requirements.md` Q17 — migration thêm `'payos'`, link VietQR, webhook HMAC-SHA256, ánh xạ `orderCode` ↔ `merchant_ref`, query/reconcile, UI chọn cổng VNPay/payOS, smoke tiền thật số nhỏ; test P05, P06, P09, P22, P23. Plan batch viết riêng (skill `writing-plans`).
+- **MoMo (M4c–M4d, Q18 — mở lại 23/11/2026):** các dòng dưới đây; không cần migration (`'momo'` đã có trong cả hai CHECK).
 - **Interfaces:** `MomoGateway` — MoMo One-Time/captureWallet theo docs portal v3, endpoint `/v2/gateway/api/create`: create (`requestType`, HMAC-SHA256 theo thứ tự field contract, timeout ≥ 30 s ⇒ `startAttempt` trả 202 `processing` nếu vượt ngưỡng web), IPN `POST /api/payments/momo/ipn` (ack HTTP 204), query `/v2/gateway/api/query`. Verify `partnerCode`, `orderId`, `amount`, chữ ký response create.
 - **Test:** P06 field order golden vectors, P19 (response sai chữ ký/host URL không trong allowlist), P05, P09, P16 (không đổi cổng khi VNPay attempt còn unknown); harness F1c: chữ ký MoMo (IPN body, create response, return query) không có trong access/app log; smoke sandbox.
 - **Rủi ro:** create 30 s giữ worker Apache ⇒ dùng 202 + polling; expiry phía MoMo không cam kết theo hạn local (đọc doc, ghi kết luận).
-- **Batch:** M4a create + IPN + golden; M4b query/reconcile + UI chọn cổng + smoke.
-- **Bắt đầu:** M3. **Hoàn tất:** như M3.
+- **Batch:** M4a payOS create + webhook + golden; M4b payOS query/reconcile + UI chọn cổng + smoke; M4c MoMo create + IPN + golden; M4d MoMo query/reconcile + thêm MoMo vào UI chọn cổng + smoke.
+- **Bắt đầu:** M3. M4c–M4d được làm trước M4a–M4b nếu payOS chờ tài khoản (vẫn một writer). **Hoàn tất:** như M3 — mỗi cổng có smoke ghi chép hoặc ghi rõ "chưa RUN".
 
 ### M6 — TMDB importer (2 batch, ngoài critical path) — bước 12
 
@@ -355,7 +357,7 @@ Mỗi milestone liệt kê: mục tiêu · TASKS mapping · API/schema/UI · mig
 - **Test:** R01–R08 đủ (R02 hai admin đồng thời, R03 unknown giữ reserve, R07 tính tiền còn giữ, R08 nhập refund ngoài app); dashboard ranh nửa đêm VN; A02 cho mọi route mới; stale concessions/price rules; jsdom từng trang.
 - **Rủi ro:** tổng ràng buộc nhiều hàng chỉ bảo vệ dưới khóa payment (không CHECK); không cho sửa amount sau approve.
 - **Batch:** M7a bookings list/detail + dashboard; M7b reviews + refund ledger UI; M7c price rules + concessions admin; M7d audit viewer + outbox dead/resend.
-- **Bắt đầu:** M4 (refund cần provider thật để ghi `provider`), có thể bắt đầu M7a/M7c sau M2. **Hoàn tất:** browser checklist admin; full suite.
+- **Bắt đầu:** M7b sau M4b (refund cần provider thật để ghi `provider`; không phải chờ M4c–M4d vì `'momo'` đã có trong CHECK), có thể bắt đầu M7a/M7c sau M2. **Hoàn tất:** browser checklist admin; full suite.
 
 ### M8 — Hardening và vận hành (2 batch)
 
@@ -371,7 +373,7 @@ Mỗi milestone liệt kê: mục tiêu · TASKS mapping · API/schema/UI · mig
   - **`bin/demo-scenarios.php`** (mới): từ chối khi `CINEMA_APP_ENV=production` hoặc DB nằm trong danh sách cấm của migrator (tái dùng `bin/lib/migrate_safety.php`); tạo kịch bản **qua domain services + FakeGateway** (đúng các hàm M1–M5, cùng transaction/invariant như request thật): (1) `confirmed_booking` — `HoldService::create` → `BookingService::createFromHold` → `PaymentService::startAttempt('fake')` → IPN fake có chữ ký → `applyVerified` ⇒ booking confirmed + tickets + outbox (+ access token vì đơn demo này là guest); (2) `late_capture` — đơn pending bị `BookingService::cancelPending` rồi IPN fake success ⇒ `late_capture` review + `refunds.requested` (nhánh E5, test `testCaptureAfterCancelIsLateCapture` ở M2c); (3) `dead_outbox` — chạy outbox worker in-process với `FailingMailer` và chính sách backoff `[0]` chỉ cho phép trong dev/test cho tới khi message `dead`. **Idempotent:** mỗi kịch bản có marker cố định (email customer demo + mã suất demo + loại kịch bản); chạy lại ⇒ phát hiện đã có và in `exists`, không tạo thêm. Test: `testDemoScenariosRefuseProduction`, `testDemoScenariosIdempotentOnRerun` (2 lần ⇒ cùng số booking/payment/ticket/refund/outbox), `testDemoScenarioInvariantsHold` (tickets = items, review/refund đúng trạng thái).
   - README: yêu cầu, `.env` keys (không giá trị thật), `docker compose up -d --build`, migrate/seed, tài khoản demo, Mailpit URL, tunnel + cấu hình sandbox, chạy test (trỏ skill `run-tests`), worker/scheduler, backup/restore, giới hạn đã biết, mục "Triển khai production (chưa kiểm)". `THIRD-PARTY-NOTICES.md` đủ deps + TMDB.
 - **M9b Browser + accessibility:** checklist `docs/acceptance/browser-checklist.md` chạy thật trên 1366px và 375px, bàn phím only, zoom 200%, screen reader label (NVDA hoặc kiểm accessibility tree DevTools): trang chủ, chi tiết, sơ đồ ghế (U01/U02), checkout, chờ thanh toán, Vé của tôi, guest view, check-in, mọi trang admin. Lighthouse accessibility ≥ 90 mỗi trang khách (ghi số). Sửa lỗi tìm thấy trong batch này.
-- **M9c E2E + security checklist + cleanup:** kịch bản `docs/acceptance/e2e-demo.md` (khách guest → fake/VNPay/MoMo → email → QR → staff check-in → admin xem đơn/dashboard; nhánh late capture → refund có chứng từ); checklist bảo mật từ `architecture.md` mục 7 baseline + V-S1…P-S4 (mỗi dòng: biện pháp + test chứng minh); full suite 2 lần tất định; jsdom toàn bộ; dọn `TASKS.md` (không ⬜/🟡 không lý do), test residue DB (12 dòng id 3981–3992 nêu ở 5.2), untracked legacy scripts (hỏi người dùng giữ/xóa từng file); `HANDOFF.md` bản cuối.
+- **M9c E2E + security checklist + cleanup:** kịch bản `docs/acceptance/e2e-demo.md` (khách guest → fake/VNPay/payOS/MoMo → email → QR → staff check-in → admin xem đơn/dashboard; nhánh late capture → refund có chứng từ); checklist bảo mật từ `architecture.md` mục 7 baseline + V-S1…P-S4 (mỗi dòng: biện pháp + test chứng minh); full suite 2 lần tất định; jsdom toàn bộ; dọn `TASKS.md` (không ⬜/🟡 không lý do), test residue DB (12 dòng id 3981–3992 nêu ở 5.2), untracked legacy scripts (hỏi người dùng giữ/xóa từng file); `HANDOFF.md` bản cuối.
 - **Hoàn tất:** người dùng nghiệm thu E2E trực tiếp.
 
 ### M10 — Voucher/khuyến mãi (tùy chọn, chỉ khi Q6 đổi)
@@ -390,14 +392,14 @@ Mỗi milestone liệt kê: mục tiêu · TASKS mapping · API/schema/UI · mig
 | M2 | M2a, M2b, M2c, M2d | 009 (M2a) | P01–P05, P07–P14, P16–P18, P21, R01; confirm cùng commit (ticket + access token + outbox); migration 009 up/down; production guard |
 | M5 | M5a, M5b, M5c | — | E01–E04, A04 vé, guest link fragment + POST, log leak |
 | M3 | M3a, M3b | — | P06, P05, P20 VNPay |
-| M4 | M4a, M4b | — | P06, P19, P16 MoMo |
+| M4 | M4a, M4b (payOS), M4c, M4d (MoMo) | thêm `'payos'` (M4a, số kế tiếp) | P06, P22, P23 payOS; P06, P19, P16 MoMo |
 | M6 | M6a, M6b | — | T01, T02, A05, D04, `/configuration`, attribution |
 | M7 | M7a, M7b, M7c, M7d | (010 nếu cần index) | R01–R08, dashboard, A02 |
 | M8 | M8a, M8b | — | O01–O04, H07, race 5.4 |
 | M9 | M9a, M9b, M9c | — | demo-scenarios idempotent/production guard, U01, U02, E2E, full suite |
 | M10 | (tùy chọn) 2 batch | 011/012 (hoặc số kế tiếp) | voucher race |
 
-**Tổng: 11 milestone bắt buộc (M0, F1, M1–M9), 30 batch** (F1 tách 2 → 4 batch); M10 tùy chọn +2. Migration dự kiến: 008 idempotency lease token (F1a), 009 provider fake + `ck_refunds_provider` (M2a), 010 index admin nếu cần (M7).
+**Tổng: 11 milestone bắt buộc (M0, F1, M1–M9), 32 batch** (F1 tách 2 → 4 batch; Q18: M4 thêm 2 batch MoMo); M10 tùy chọn +2. Migration dự kiến: 008 idempotency lease token (F1a), 009 provider fake + `ck_refunds_provider` (M2a), 010 index admin nếu cần (M7), provider `'payos'` (M4a, Q17 — số kế tiếp).
 
 ---
 
@@ -408,7 +410,7 @@ Năm tình huống người dùng thật dễ gặp mà spec chỉ ngụ ý; m�
 1. **Khách đóng tab sau khi trả tiền trên cổng** — vé vẫn phát qua IPN/query, email vẫn tới, không phụ thuộc trang return. Test: `testConfirmWithoutReturnVisit` (M2b, fake), `testQueryRecoversWhenIpnBlocked` (M3b).
 2. **Guest đặt vé rồi đăng nhập/đăng ký giữa chừng** — đơn và hold vẫn thuộc khách, không mất, không lộ cho session khác. Test: `testGuestBookingVisibleAfterLoginSameSession`, `testOtherGuestSessionCannotReadBooking` (M1b).
 3. **Combo bị admin ngừng bán khi khách đang ở checkout** — tạo đơn 422 rõ ràng, không tạo đơn thiếu combo âm thầm; đơn đã tạo giữ snapshot giá cũ. Test: `testConcessionDeactivatedDuringCheckoutRejected`, `testConcessionPriceChangeKeepsSnapshot` (M1b, M7c).
-4. **Đổi cổng thanh toán (VNPay → MoMo) sau khi cổng đầu treo** — bị chặn khi attempt cũ `pending/unknown`, cho phép sau khi provider xác nhận failed; không thu hai lần. Test: `testCannotSwitchProviderWhileUnknown` (M4b), `testSwitchAllowedAfterVerifiedFailure` (M4b).
+4. **Đổi cổng thanh toán (vd VNPay → payOS/MoMo) sau khi cổng đầu treo** — bị chặn khi attempt cũ `pending/unknown`, cho phép sau khi provider xác nhận failed; không thu hai lần. Test: `testCannotSwitchProviderWhileUnknown` (M4b, mở rộng cho MoMo ở M4d), `testSwitchAllowedAfterVerifiedFailure` (M4b, M4d).
 5. **Email tới trễ/không tới (Mailpit/SMTP lỗi)** — khách vẫn xem vé trong "Vé của tôi"/trang kết quả; admin thấy dead queue và gửi lại. Test: `testTicketsVisibleWhileOutboxDead` (M5b), `testResendCreatesNewMessage` (M7d).
 
 ---
