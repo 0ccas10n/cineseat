@@ -104,9 +104,9 @@ function assertSeedGuard(array $config, string $appEnv): array
 
 // =============== CLI dispatch ===============
 
-$configFile = __DIR__ . '/../config/database.php';
+$configFile = __DIR__ . '/../config/cinema/database.php';
 if (!is_file($configFile)) {
-    fwrite(STDERR, "[seed] Missing config file: config/database.php\n");
+    fwrite(STDERR, "[seed] Missing config file: config/cinema/database.php\n");
     exit(2);
 }
 $config = require $configFile;

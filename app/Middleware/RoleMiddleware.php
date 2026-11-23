@@ -13,7 +13,7 @@ use PDOException;
 
 /**
  * Bảo vệ khu quản trị và staff: load session → refresh → user → permission theo route → CSRF.
- * Permission tra từ App\Core\Permissions (config/permissions.php) theo mã role của user:
+ * Permission tra từ App\Core\Permissions (config/cinema/permissions.php) theo mã role của user:
  * path chưa map ⇒ forbidden; path đã map nhưng sai method ⇒ chỉ cần quyền với path, rồi để
  * Router trả 405 + Allow (người không có quyền với path không thăm dò được method).
  * Không tạo guest session hoặc lookup lại session qua AuthService.

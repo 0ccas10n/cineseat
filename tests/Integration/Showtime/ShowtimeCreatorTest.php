@@ -53,7 +53,7 @@ final class ShowtimeCreatorTest extends TestCase
 
     protected function setUp(): void
     {
-        $config = require __DIR__ . '/../../../config/database.php';
+        $config = require __DIR__ . '/../../../config/cinema/database.php';
         $config['name'] = self::TEST_DB;
 
         $this->pdo = new PDO(
@@ -320,7 +320,7 @@ public function testCreateDraftSnapshotsMovieAndWritesMicrosecondUtcMoments(): v
      */
     public function testCleanupNegativeIsRejectedBeforeAnySql(): void
     {
-        $config = require __DIR__ . '/../../../config/database.php';
+        $config = require __DIR__ . '/../../../config/cinema/database.php';
         $config['name'] = self::TEST_DB;
 
         $realPdo = new PDO(
@@ -696,7 +696,7 @@ $startsAt = new DateTimeImmutable('2099-06-15 23:30:00.000001', new DateTimeZone
      */
     private function databaseConfig(): array
     {
-        $config = require __DIR__ . '/../../../config/database.php';
+        $config = require __DIR__ . '/../../../config/cinema/database.php';
         $config['name'] = self::TEST_DB;
 
         return $config;
@@ -736,7 +736,7 @@ $startsAt = new DateTimeImmutable('2099-06-15 23:30:00.000001', new DateTimeZone
      */
     private function runCreateWorkers(array $args, int $workers): array
     {
-        $config = require __DIR__ . '/../../../config/database.php';
+        $config = require __DIR__ . '/../../../config/cinema/database.php';
         $dsn = sprintf(
             'mysql:host=%s;port=%d;dbname=%s;charset=utf8mb4',
             (string) $config['host'],
@@ -1092,7 +1092,7 @@ $startsAt = new DateTimeImmutable('2099-06-15 23:30:00.000001', new DateTimeZone
     /** Consumer model thật (không phải SQL viết tay trong test). */
     private function consumerShowtimeModel(): ShowtimeModel
     {
-        $config = require __DIR__ . '/../../../config/database.php';
+        $config = require __DIR__ . '/../../../config/cinema/database.php';
         $config['name'] = self::TEST_DB;
 
         return new ShowtimeModel(new Database($config, $this->pdo));

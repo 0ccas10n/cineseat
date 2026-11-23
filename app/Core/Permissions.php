@@ -9,7 +9,7 @@ use InvalidArgumentException;
 /**
  * Permissions — bảng tra RBAC thuần (không DB, không đọc request).
  *
- * Dựng một lần trong AppContext từ config/permissions.php. Cấu hình sai ném
+ * Dựng một lần trong AppContext từ config/cinema/permissions.php. Cấu hình sai ném
  * InvalidArgumentException ngay khi boot để lỗi cấu hình không trở thành "cho qua".
  */
 final class Permissions

@@ -163,7 +163,7 @@ final class AuthControllerIntegrationTest extends TestCase
     private function router(AppContext $context): Router
     {
         $router = new Router();
-        $register = require dirname(__DIR__, 3) . '/routes/web.php';
+        $register = require dirname(__DIR__, 3) . '/routes/legacy.php';
         $register($router, $context);
         return $router;
     }

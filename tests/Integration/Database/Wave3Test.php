@@ -72,7 +72,7 @@ final class Wave3Test extends TestCase
 
     protected function setUp(): void
     {
-        $config = require __DIR__ . '/../../../config/database.php';
+        $config = require __DIR__ . '/../../../config/cinema/database.php';
         $config['name'] = 'cinema_booking_test';
         $this->pdo = (new Database($config))->pdo();
 

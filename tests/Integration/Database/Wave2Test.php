@@ -53,7 +53,7 @@ final class Wave2Test extends TestCase
     protected function setUp(): void
     {
         // Mở PDO trỏ cinema_booking_test (đã có sẵn từ phiên 8).
-        $config = require __DIR__ . '/../../../config/database.php';
+        $config = require __DIR__ . '/../../../config/cinema/database.php';
         $config['name'] = 'cinema_booking_test'; // cứng nhắc — không đọc env
         $database = new Database($config);
         $this->pdo = $database->pdo();

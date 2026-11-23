@@ -129,7 +129,7 @@ final class SchedulerCliTest extends TestCase
         $hold = $this->holdFor($customer['sessionId'], $fx['showtimeId'], [$fx['seats'][0]]);
         $database = new Database(null, $this->pdo);
         $booking = (new BookingService($database))->createFromHold($customer['sessionId'], $customer['userId'], $hold);
-        $registry = PaymentGatewayRegistry::fromConfig(require dirname(__DIR__, 3) . '/config/payment.php', 'test');
+        $registry = PaymentGatewayRegistry::fromConfig(require dirname(__DIR__, 3) . '/config/cinema/payment.php', 'test');
         $vault = TokenVault::fromKeySpec('k1:' . base64_encode(str_repeat('a', 32)));
         $payment = (new PaymentService($database, $registry, $vault))->startAttempt(
             $booking['code'], 'fake', $customer['userId'], $customer['sessionId']

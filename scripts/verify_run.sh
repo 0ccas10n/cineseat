@@ -115,7 +115,7 @@ declare(strict_types=1);
 require 'vendor/autoload.php';
 
 try {
-    $config = require 'config/database.php';
+    $config = require 'config/cinema/database.php';
     $database = new \App\Core\Database($config);
     $identity = $database->pdo()->query(
         'SELECT DATABASE() AS database_name,

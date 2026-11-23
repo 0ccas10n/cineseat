@@ -66,7 +66,7 @@ final class AppContext
     private ?string $cookieSecret = null;
 
     /**
-     * @param array<string,mixed> $appConfig nội dung config/app.php
+     * @param array<string,mixed> $appConfig nội dung config/cinema/app.php
      * @param Database|null        $database  test inject PDO qua đây
      */
     public function __construct(private readonly array $appConfig, ?Database $database = null)

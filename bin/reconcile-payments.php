@@ -23,8 +23,8 @@ foreach (array_slice($argv, 1) as $arg) {
     $options[$match[1]] = (int) $match[2];
 }
 try {
-    $config = require __DIR__ . '/../config/app.php';
-    $database = new Database(require __DIR__ . '/../config/database.php');
+    $config = require __DIR__ . '/../config/cinema/app.php';
+    $database = new Database(require __DIR__ . '/../config/cinema/database.php');
     $registry = PaymentGatewayRegistry::fromConfig($config['payment'], $config['app_env']);
     $vault = TokenVault::fromKeySpec($config['app_keys']);
     $service = new PaymentService($database, $registry, $vault);

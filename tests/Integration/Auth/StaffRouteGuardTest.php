@@ -45,7 +45,7 @@ final class StaffRouteGuardTest extends TestCase
         $this->assertVerifyDatabaseIdentity();
 
         $this->database = new Database(null, $this->authPdo());
-        $this->appConfig = require dirname(__DIR__, 3) . '/config/app.php';
+        $this->appConfig = require dirname(__DIR__, 3) . '/config/cinema/app.php';
         // Probe staff chỉ tồn tại trong test; map vào permission của staff.
         $this->appConfig['permissions']['routes'] += [
             'GET ' . self::API_PROBE => 'checkin.perform',
@@ -273,7 +273,7 @@ final class StaffRouteGuardTest extends TestCase
         $this->probeRan = false;
         $context = new AppContext($appConfig ?? $this->appConfig, $database ?? $this->database);
         $router = new Router();
-        $registerRoutes = require dirname(__DIR__, 3) . '/routes/web.php';
+        $registerRoutes = require dirname(__DIR__, 3) . '/routes/legacy.php';
         $registerRoutes($router, $context);
 
         $probe = function (): Response {

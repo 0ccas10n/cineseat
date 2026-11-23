@@ -53,7 +53,7 @@ use App\Services\Ticket\TicketCheckinService;
 use App\Services\Ticket\TicketQrRenderer;
 
 /**
- * routes/web.php — khai báo route cho web.
+ * routes/legacy.php — khai báo route cho web.
  *
  * Trả về closure nhận Router + AppContext, đăng ký route + handler 404/405
  * + `before` hook (CSRF → rate limit).
@@ -146,7 +146,7 @@ $database = $context->database();
         $paymentRegistry
     );
     // Múi giờ hiển thị lấy thẳng từ config, không phụ thuộc entrypoint đã gọi date_default_timezone_set().
-    $displayTimezone = (string) ((require dirname(__DIR__) . '/config/app.php')['timezone'] ?? 'UTC');
+    $displayTimezone = (string) ((require dirname(__DIR__) . '/config/cinema/app.php')['timezone'] ?? 'UTC');
     $isAccountPath = static fn (string $path): bool => $path === '/account' || str_starts_with($path, '/account/');
     $accountBookingControllerFactory = static fn (): AccountBookingController => new AccountBookingController(
         $context,

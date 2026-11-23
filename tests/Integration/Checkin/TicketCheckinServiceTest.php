@@ -197,7 +197,7 @@ final class TicketCheckinServiceTest extends TestCase
             $workerCode = <<<'PHP'
                 require 'vendor/autoload.php';
                 [$token, $userId, $requestId] = json_decode(stream_get_contents(STDIN), true, flags: JSON_THROW_ON_ERROR);
-                $db = \App\Core\Database::fromConfig(require 'config/database.php');
+                $db = \App\Core\Database::fromConfig(require 'config/cinema/database.php');
                 $pdo = $db->pdo();
                 $identity = $pdo->query('SELECT DATABASE(), CURRENT_USER(), VERSION(), @@server_uuid')->fetch(\PDO::FETCH_NUM);
                 if ($identity !== ['cinema_booking_test', 'cinema_app@%', '8.4.11', getenv('CINEMA_VERIFY_SERVER_UUID')]) {
@@ -475,7 +475,7 @@ final class TicketCheckinServiceTest extends TestCase
 
     private function faultPdo(): FaultInjectingPdo
     {
-        $config = require dirname(__DIR__, 3) . '/config/database.php';
+        $config = require dirname(__DIR__, 3) . '/config/cinema/database.php';
         $pdo = new FaultInjectingPdo(
             sprintf(
                 'mysql:host=%s;port=%d;dbname=%s;charset=%s',

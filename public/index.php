@@ -12,7 +12,7 @@ ini_set('zend.exception_ignore_args', '1');
  * - Nạp autoload của Composer.
  * - Đọc config ứng dụng (timezone, debug, ...) + DB.
  * - Capture Request từ $_SERVER/$_GET/$_POST.
- * - Đăng ký route + handler 404/405 từ routes/web.php.
+ * - Đăng ký route + handler 404/405 từ routes/legacy.php.
  * - Dispatch; nếu kết quả là Response → ghi status/headers/body.
  *   Nếu là string → echo. Nếu là mảng (hợp đồng cũ cho test) → bỏ qua
  *   (chỉ status code đã được Router/handler ghi qua http_response_code).
@@ -32,7 +32,7 @@ use App\Services\Crypto\TokenVault;
 use App\Services\Crypto\TokenVaultException;
 
 /** @var array<string, mixed> $appConfig */
-$appConfig = require dirname(__DIR__) . '/config/app.php';
+$appConfig = require dirname(__DIR__) . '/config/cinema/app.php';
 
 date_default_timezone_set((string) ($appConfig['timezone'] ?? 'UTC'));
 
@@ -69,7 +69,7 @@ $context = new AppContext($appConfig);
 
 $router = new Router();
 /** @var callable $registerRoutes */
-$registerRoutes = require dirname(__DIR__) . '/routes/web.php';
+$registerRoutes = require dirname(__DIR__) . '/routes/legacy.php';
 try {
     $registerRoutes($router, $context);
 } catch (Throwable $e) {

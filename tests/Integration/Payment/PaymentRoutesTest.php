@@ -210,7 +210,7 @@ final class PaymentRoutesTest extends TestCase
         $this->setUpHoldFixture();
         $this->lockAndSnapshot();
         $this->database = new Database(null, $this->pdo);
-        $this->config = require dirname(__DIR__, 3) . '/config/app.php';
+        $this->config = require dirname(__DIR__, 3) . '/config/cinema/app.php';
         $this->config['app_env'] = 'test';
         $this->config['app_keys'] = 'k1:' . base64_encode(random_bytes(32));
         $this->config['payment'] = ['enabled_providers' => ['fake'], 'fake' => ['secret' => 'http-secret']];
@@ -767,7 +767,7 @@ final class PaymentRoutesTest extends TestCase
     private function router(AppContext $context): Router
     {
         $router = new Router();
-        (require dirname(__DIR__, 3) . '/routes/web.php')($router, $context);
+        (require dirname(__DIR__, 3) . '/routes/legacy.php')($router, $context);
         return $router;
     }
 

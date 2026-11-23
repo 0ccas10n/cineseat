@@ -17,7 +17,7 @@ use PDO;
 use PHPUnit\Framework\TestCase;
 
 /**
- * `POST /api/holds` có header `Idempotency-Key` qua `routes/web.php` thật (F1a S5, ca H04 +
+ * `POST /api/holds` có header `Idempotency-Key` qua `routes/legacy.php` thật (F1a S5, ca H04 +
  * Review Focus của plan F1a): replay theo trạng thái hiện tại, conflict/in-progress, nhả key sau
  * lỗi 4xx xác định, và commit không xác định qua fault seam (FaultInjectingPdo).
  *
@@ -41,7 +41,7 @@ final class HoldIdempotencyApiTest extends TestCase
     protected function setUp(): void
     {
         $this->setUpHoldFixture();
-        $this->appConfig = require dirname(__DIR__, 3) . '/config/app.php';
+        $this->appConfig = require dirname(__DIR__, 3) . '/config/cinema/app.php';
         $this->service = new HoldService(new Database(null, $this->pdo));
         $this->lockAndSnapshot();
     }
@@ -429,7 +429,7 @@ final class HoldIdempotencyApiTest extends TestCase
     {
         $context = new AppContext($this->appConfig, new Database(null, $pdo));
         $router = new Router();
-        (require dirname(__DIR__, 3) . '/routes/web.php')($router, $context);
+        (require dirname(__DIR__, 3) . '/routes/legacy.php')($router, $context);
         $result = $router->dispatch($request);
         $this->assertInstanceOf(Response::class, $result);
         return $context->attachSessionCookie($result);

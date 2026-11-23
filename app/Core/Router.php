@@ -31,7 +31,7 @@ use Closure;
  *
  * Default handler trả về mảng (không echo) để:
  *  - Test đơn vị dễ xác nhận hành vi (assertSame trên mảng).
- *  - routes/web.php có thể override bằng handler riêng để render HTML
+ *  - routes/legacy.php có thể override bằng handler riêng để render HTML
  *    thân thiện với người dùng cuối.
  */
 final class Router

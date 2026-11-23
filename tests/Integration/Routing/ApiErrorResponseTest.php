@@ -115,14 +115,14 @@ final class ApiErrorResponseTest extends TestCase
         $this->assertSame('cinema_booking_test', getenv('CINEMA_DB_NAME'));
         $this->assertVerifyDatabaseIdentity();
 
-        $config = require dirname(__DIR__, 3) . '/config/app.php';
+        $config = require dirname(__DIR__, 3) . '/config/cinema/app.php';
         return new AppContext($config, new Database(null, $this->authPdo()));
     }
 
     private function router(AppContext $context): Router
     {
         $router = new Router();
-        $register = require dirname(__DIR__, 3) . '/routes/web.php';
+        $register = require dirname(__DIR__, 3) . '/routes/legacy.php';
         $register($router, $context);
         return $router;
     }

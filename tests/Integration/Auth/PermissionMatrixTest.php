@@ -15,7 +15,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 /**
- * Ma trận permission (F1b) trên route quản trị THẬT và config/permissions.php thật.
+ * Ma trận permission (F1b) trên route quản trị THẬT và config/cinema/permissions.php thật.
  *
  * - Ma trận gọi thẳng RoleMiddleware::authorize() nên không chạy handler (không side effect).
  * - Ca 405 đi qua Router thật: guard trả null cho path hợp lệ sai method, Router trả 405 + Allow.
@@ -48,7 +48,7 @@ final class PermissionMatrixTest extends TestCase
         $this->assertVerifyDatabaseIdentity();
 
         $this->database = new Database(null, $this->authPdo());
-        $this->appConfig = require dirname(__DIR__, 3) . '/config/app.php';
+        $this->appConfig = require dirname(__DIR__, 3) . '/config/cinema/app.php';
         $this->baseline = $this->rowCounts();
         $this->identityVerified = true;
     }
@@ -344,7 +344,7 @@ final class PermissionMatrixTest extends TestCase
     private function router(AppContext $context): Router
     {
         $router = new Router();
-        $registerRoutes = require dirname(__DIR__, 3) . '/routes/web.php';
+        $registerRoutes = require dirname(__DIR__, 3) . '/routes/legacy.php';
         $registerRoutes($router, $context);
         return $router;
     }

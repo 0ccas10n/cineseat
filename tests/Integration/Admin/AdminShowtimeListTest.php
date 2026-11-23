@@ -46,7 +46,7 @@ final class AdminShowtimeListTest extends TestCase
         $this->assertVerifyDatabaseIdentity();
 
         $this->database = new Database(null, $this->authPdo());
-        $this->appConfig = require dirname(__DIR__, 3) . '/config/app.php';
+        $this->appConfig = require dirname(__DIR__, 3) . '/config/cinema/app.php';
         $this->baseline = $this->rowCounts();
         $this->identityVerified = true;
     }
@@ -328,7 +328,7 @@ final class AdminShowtimeListTest extends TestCase
     {
         $context = new AppContext($this->appConfig, $database ?? $this->database);
         $router = new Router();
-        $registerRoutes = require dirname(__DIR__, 3) . '/routes/web.php';
+        $registerRoutes = require dirname(__DIR__, 3) . '/routes/legacy.php';
         $registerRoutes($router, $context);
         $response = $router->dispatch($request);
         $this->assertInstanceOf(Response::class, $response);

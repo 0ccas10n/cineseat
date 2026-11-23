@@ -13,7 +13,7 @@ use RuntimeException;
  *
  * Quy tắc (theo yêu cầu giai đoạn 2, mục 2):
  * - Cung cấp kết nối PDO duy nhất cho cả request (singleton).
- * - Đọc cấu hình từ config/database.php (do bootstrap của public/index.php nạp).
+ * - Đọc cấu hình từ config/cinema/database.php (do bootstrap của public/index.php nạp).
  *   Cấu hình trả về mảng: host, port, name, user, password, charset.
  *   Nếu thiếu password, throw RuntimeException — TUYỆT ĐỐI không fallback
  *   giá trị mặc định (chống lộ mật khẩu khi config lỗi).

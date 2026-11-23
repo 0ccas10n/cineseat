@@ -49,7 +49,7 @@ final class AdminRouteGuardTest extends TestCase
         $this->assertVerifyDatabaseIdentity();
 
         $this->database = new Database(null, $this->authPdo());
-        $this->appConfig = require dirname(__DIR__, 3) . '/config/app.php';
+        $this->appConfig = require dirname(__DIR__, 3) . '/config/cinema/app.php';
         // F1b: path chưa map trong vùng admin bị 403, nên probe chỉ có trong test phải được map.
         foreach (['GET', 'POST', 'PUT', 'DELETE', 'PATCH'] as $method) {
             $this->appConfig['permissions']['routes'][$method . ' ' . self::PROBE_PATH] = 'catalog.manage';
@@ -436,7 +436,7 @@ final class AdminRouteGuardTest extends TestCase
         $this->probeRan = false;
         $context = new AppContext($this->appConfig, $database ?? $this->database);
         $router = new Router();
-        $registerRoutes = require dirname(__DIR__, 3) . '/routes/web.php';
+        $registerRoutes = require dirname(__DIR__, 3) . '/routes/legacy.php';
         $registerRoutes($router, $context);
 
         // Probe không gọi Creator/Publisher và không có endpoint production.

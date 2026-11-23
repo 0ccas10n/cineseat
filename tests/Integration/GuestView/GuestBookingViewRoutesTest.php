@@ -399,7 +399,7 @@ final class GuestBookingViewRoutesTest extends TestCase
     ): Response {
         $context = $this->context($pdo, $keySpec);
         $router = new Router();
-        (require dirname(__DIR__, 3) . '/routes/web.php')($router, $context);
+        (require dirname(__DIR__, 3) . '/routes/legacy.php')($router, $context);
         $request = Request::forTest(
             $method,
             $path,
@@ -418,7 +418,7 @@ final class GuestBookingViewRoutesTest extends TestCase
 
     private function context(?PDO $pdo = null, ?string $keySpec = null): AppContext
     {
-        $config = require dirname(__DIR__, 3) . '/config/app.php';
+        $config = require dirname(__DIR__, 3) . '/config/cinema/app.php';
         $config['app_env'] = 'test';
         $config['app_keys'] = $keySpec ?? $this->tokenKeySpec;
         return new AppContext($config, new Database(null, $pdo ?? $this->pdo));
@@ -454,7 +454,7 @@ final class GuestBookingViewRoutesTest extends TestCase
 
     private function faultConnection(): FaultInjectingPdo
     {
-        $config = require dirname(__DIR__, 3) . '/config/database.php';
+        $config = require dirname(__DIR__, 3) . '/config/cinema/database.php';
         $pdo = new FaultInjectingPdo(
             'mysql:host=' . $config['host'] . ';port=' . $config['port'] . ';dbname=' . $config['name'] . ';charset=utf8mb4',
             $config['user'],

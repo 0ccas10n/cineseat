@@ -51,7 +51,7 @@ final class ShowtimePublisherTest extends TestCase
 
     protected function setUp(): void
     {
-        $config = require __DIR__ . '/../../../config/database.php';
+        $config = require __DIR__ . '/../../../config/cinema/database.php';
         $config['name'] = self::TEST_DB;
 
         $this->pdo = new PDO(
@@ -1007,7 +1007,7 @@ final class ShowtimePublisherTest extends TestCase
         ]);
         $this->rule($fixture['cinemaId'], $fixture['seatTypeStandard'], '2D', 75000);
 
-        $config = require __DIR__ . '/../../../config/database.php';
+        $config = require __DIR__ . '/../../../config/cinema/database.php';
         $config['name'] = self::TEST_DB;
 
         $ackPdo = new CommitSucceedsThenLosesAckPdo(
@@ -1093,7 +1093,7 @@ final class ShowtimePublisherTest extends TestCase
      */
     private function runWorkers(int ...$showtimeIds): array
     {
-        $config = require __DIR__ . '/../../../config/database.php';
+        $config = require __DIR__ . '/../../../config/cinema/database.php';
         $dsn = sprintf(
             'mysql:host=%s;port=%d;dbname=%s;charset=utf8mb4',
             (string) $config['host'],
