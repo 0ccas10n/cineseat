@@ -12,12 +12,12 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 - **Đã thêm (giữ số mục 1–8):** mục 2 — component/helper dự án ưu tiên hơn widget native; hai phương án cùng cỡ thì chọn bản đúng ở edge case. Mục 3 — thêm "chuyển đổi kiểu"; tính năng bỏ qua phải nêu tên một dòng; yêu cầu mơ hồ làm bản nhỏ nhất cho phần cốt lõi; giữ giá trị ở dạng nền tảng cung cấp; xóa tốt hơn thêm. Mục 5 — không cắt phần người dùng đã yêu cầu. Cố ý bỏ: giọng "lazy senior dev", "calibration real hardware".
 - **Commit (người dùng duyệt từng lượt, sau `6f4db26` của Phiên 76):** `bbe35d8` AGENTS 6.1 + HANDOFF; `f0b905c` sửa dòng trạng thái HANDOFF; `1bf84f9` AGENTS mục 8 (7 skill, dòng `run-tests`, 8.1 Codex routing — thay đổi có từ trước phiên này); `ae74e00` `.agents/skills/run-tests/SKILL.md` + 7 bản trỏ `.claude/skills/*/SKILL.md` + `docs/ai-tooling.md` 6.4; commit cuối: `docs/ai-tooling.md` 6.4 ghi đã xác minh 7 skill trong catalog + HANDOFF này. `.claude/settings.local.json` không commit (gitignore toàn cục). Không đổi `CLAUDE.md`, `.cursor/rules/ponytail.mdc`; không chạy Docker/DB/test.
 - **Cơ chế đã dùng:** skill `verification-before-completion` (đọc `SKILL.md` thật). Không test harness, sub-agent, Graphify.
-- **Lưu ý:** `docs/plans/2026-11-23-laravel-p1-install-bridge.md` (untracked, tạo 14:20) không do phiên này tạo — có thể có writer song song; không đụng tới. Snapshot Phiên 76 bên dưới còn ghi "Commit chờ duyệt" dù đã commit `6f4db26`.
+- **Lưu ý:** `docs/plans/2026-11-23-laravel-p1-install-bridge.md` (untracked, tạo 14:20) không do phiên này tạo — có thể có writer song song; không đụng tới.
 - **Bước tiếp:** như Phiên 76 (plan batch P1).
 
 ### Lịch sử snapshot Phiên 76
 
-**Phiên 76 (23/11/2026) — chỉ docs: chuyển sang Laravel đầy đủ, làm ngay; P0 (TASKS 14.0) ✅.** Agent: Claude Code (Opus). Chưa stage/commit.
+**Phiên 76 (23/11/2026) — chỉ docs: chuyển sang Laravel đầy đủ, làm ngay; P0 (TASKS 14.0) ✅.** Agent: Claude Code (Opus). Đã commit local `6f4db26`, không push.
 
 - **Diễn biến:** người dùng hỏi thời gian chuyển Laravel → agent lập plan strangler "chỉ vỏ HTTP" (`docs/plans/2026-11-23-laravel-migration-roadmap.md`) và làm L0 → người dùng hỏi lại "dùng laravel có hợp" (agent phân tích: hợp kiểu ứng dụng nhưng lợi ích thấp cho M3–M9, rủi ro với lý do gốc "đồ án, hiểu MVC") → người dùng chọn **"Laravel thật" + "chuyển ngay"** → plan mới, duyệt **toàn bộ E1–E10** → P0.
 - **Plan hiện hành:** `docs/plans/2026-11-23-laravel-full-migration-roadmap.md` (untracked). Plan strangler đã ghi "BỊ THAY THẾ", giữ để tham khảo. P1–P11 ≈ 46 ngày công: P1 cài Laravel + `LegacyBridge` (fallback về `routes/legacy.php`), config cũ sang `config/cinema/`; P2 baseline `schema:dump` + bảng framework; P3 Eloquent; P4 Auth/visitor/CSRF/Gate/RateLimiter; P5–P9 port module dọc (public, admin, hold/booking, payment+queue mail, account/check-in); P10 scheduler/queue; P11 gỡ code cũ + nghiệm thu.
@@ -25,7 +25,7 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 - **File đổi:** `docs/requirements.md` (mục 2, 6, Q8, Q10, Q19, 7.4, critical path), `AGENTS.md` (mục 1, 2, 3.2, thêm 5.2a lệnh artisan), `docs/architecture.md` (ghi chú đầu file), `TASKS.md` (Giai đoạn 14 = 14.0–14.11, critical path, ghi chú tiến độ), `HANDOFF.md`, 2 plan. Không đổi code; không chạy Docker/DB/test.
 - **Đóng băng:** 9.5–9.8, 9.10–9.11, 11.x, 12.x, 13.5–13.9 tới khi 14.11 xong.
 - **Rủi ro cần nhớ:** (1) lý do gốc chọn PHP thuần là yêu cầu đồ án; agent đã nhắc người dùng xác nhận với giảng viên. (2) 57 lock clause trong 23 file + 23 file test race — P7 rủi ro cao nhất. (3) Chưa xác minh trên runtime: bản Laravel sẽ pin, extension PHP, quy ước múi giờ DB (UTC hay giờ VN) — P1 phải kiểm.
-- **Commit chờ duyệt:** `docs: switch to full laravel migration plan`. Lưu ý working tree còn thay đổi docs chưa commit của Phiên 75 lẫn trong cùng file.
+- **Commit:** `6f4db26` `docs: switch to full laravel migration plan` — gồm luôn thay đổi docs Q18 của Phiên 75 (lẫn trong cùng file).
 - **Bước tiếp:** viết plan batch P1 (skill `writing-plans`), người dùng duyệt manifest; trước khi đổi code phải đo baseline full suite (cần duyệt chạy Docker/PHPUnit).
 
 ### Lịch sử snapshot Phiên 75
