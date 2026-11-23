@@ -6,6 +6,20 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 
 ## Công việc hiện tại (snapshot)
 
+**Phiên 74 (22–23/11/2026) — backlog F6 đã commit: 404/405 của `/api/*` trả JSON + `no-store`.** C1 `a6a05a8`; commit docs này là C2, chỉ `HANDOFF.md` (F6 không có mã task trong `TASKS.md`). Người dùng duyệt plan + Q-F6-1…3 theo đề xuất, G1, G2 trong phiên; local, không push. Branch `fix/api-error-json` tách từ `b3f2ec0` (đỉnh `feature/m5c-staff-checkin`). Điều phối/commit/G4: Claude Code (Opus); writer: Codex; review: phiên Codex mới.
+
+- **Quyết định duyệt:** Q-F6-1 sửa cả 404 lẫn 405; Q-F6-2 body `{"ok":false,"error":"not_found"|"method_not_allowed"}`; Q-F6-3 API = `/api` hoặc `/api/…` (`/apix`, `/api-docs` vẫn HTML). Plan `docs/plans/2026-11-22-f6-api-error-json.md`.
+- **Phạm vi C1 (5 path, gồm plan):** `routes/web.php` (closure `$isApiPath`, `$apiError`; nhánh API trong `setNotFoundHandler`/`setMethodNotAllowedHandler` sau `/account`, trước HTML; trả `Response`, không header/status toàn cục), test mới `Routing/ApiErrorResponseTest.php`, cập nhật ca 405 API ở `PermissionMatrixTest` (giữ ca `POST /admin/movies` HTML) và `StaffRouteGuardTest`.
+- **Review:** v1 **PASS**, 0 finding (Standards + Spec).
+- **Verify do writer báo cáo:** V4 hai lượt liên tiếp `OK (2287 tests, 35076 assertions)`; regression `OK (1723 tests, 26477 assertions)`; đột biến bỏ `no-store` / bỏ `Allow` / prefix `/api` rộng đều đỏ; V5 khớp P1; host = container 4/4.
+- **G4 smoke dev (Opus, `curl`):** `GET`/`POST /api/nope`, `GET /api` ⇒ 404 JSON; `DELETE`/`PUT /api/concessions` ⇒ 405 JSON `Allow: GET`; `HEAD` hai path trên ⇒ 404/405 header JSON, không body; `/khong-co`, `/apix`, `/api-docs` ⇒ 404 HTML có layout; `POST /` ⇒ 405 HTML; `/health`, `GET /api/concessions` ⇒ 200; log `app` không lỗi PHP.
+- **Ghi chú:** `public/.htaccess:26` `Header set Cache-Control "no-store, no-cache, must-revalidate"` ghi đè mọi `Cache-Control` do PHP đặt (có sẵn trước F6, comment "để dev thấy thay đổi ngay") ⇒ trên Apache header thực tế luôn chứa `no-store`; `no-store` trong code là lớp dự phòng khi bỏ dòng đó. Chưa quyết có giữ dòng này cho production không.
+- **Nợ còn mở:** như Phiên 73 trừ F6 (đã đóng): HTTP `HEAD` cho trang HTML (vd `HEAD /staff/checkin` ⇒ 405), P3 router lặp render 404/405, P3 PDO test double, image dev trước F1c, `hashchange` `booking-view.js`, bảng "Vé của tôi" 375px, test giòn `ShowtimeControllerTest.php:313`, flake guard `Killed`.
+- **Git:** stage từng path, không `-A`. Bảo toàn `AGENTS.md`, `docs/ai-tooling.md`, `.agents/skills/run-tests/`, `.claude/` và untracked legacy. Branch xếp chồng: `fix/api-error-json` ⊃ `feature/m5c-staff-checkin` ⊃ … — chưa merge `main`, chưa push.
+- **Bước tiếp:** M3 (9.5–9.6 VNPay, cần credential sandbox trong `.env` — Q9) theo critical path; hoặc quyết định merge các branch tích lũy vào `main`.
+
+### Lịch sử snapshot Phiên 73
+
 **Phiên 73 (20–21/11/2026) — M5c staff check-in đã commit; TASKS 10.3 ✅, 10.4 ✅ ⇒ M5 xong, đạt mốc demo 2.** C1 `1f24767`; commit docs này là C2, chỉ `TASKS.md` + `HANDOFF.md`. Người dùng duyệt plan + Q-M5c-1…6, mở rộng manifest, G2 trong phiên; local, không push. Branch `feature/m5c-staff-checkin` tách từ `24293fc`. Điều phối/commit/G4: Claude Code (Opus); writer: Codex; review: phiên Codex mới mỗi vòng.
 
 - **Phạm vi C1 (15 path, gồm plan):** `Ticket` (`lockForCheckinByHash`, `markCheckedIn`), `TicketCheckinService`, `StaffCheckinController`, `staff/checkin.php`, `staff-checkin.js`, `config/permissions.php` (+2 route `checkin.perform`), `routes/web.php` (route + `staff_nav`), `layouts/main.php` (link Check-in), test `Checkin/` (2 file), `StaffCheckinPageTest.mjs`, `LogLeakTest.php`; **mở rộng manifest đã duyệt:** `Auth/PermissionMatrixTest.php`, `Unit/Core/PermissionsTest.php` (ghim 24 route, 2 route staff viết cứng).
