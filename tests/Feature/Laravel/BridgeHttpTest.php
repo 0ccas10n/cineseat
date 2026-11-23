@@ -1,0 +1,211 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Tests\Feature\Laravel;
+
+use App\Core\AppContext;
+use App\Core\Request as LegacyRequest;
+use App\Core\Response as LegacyResponse;
+use App\Core\Router;
+use App\Http\LegacyBridge;
+use App\Tests\Integration\Auth\AuthFixtureTrait;
+use App\Tests\TestCase;
+use Illuminate\Http\Request;
+use Symfony\Component\HttpFoundation\Cookie;
+use Symfony\Component\HttpFoundation\Request as SymfonyRequest;
+use Symfony\Component\Process\Process;
+
+final class BridgeHttpTest extends TestCase
+{
+    use AuthFixtureTrait;
+
+    public function test_home_via_laravel_equals_legacy_html(): void
+    {
+        $response = $this->get('/')->assertOk();
+
+        $router = new Router();
+        $context = new AppContext(require base_path('config/cinema/app.php'));
+        $register = require base_path('routes/legacy.php');
+        $register($router, $context);
+        $legacy = $router->dispatch(LegacyRequest::forTest('GET', '/'));
+        $this->assertInstanceOf(LegacyResponse::class, $legacy);
+        $this->assertSame(200, $legacy->getStatus());
+
+        // So HTML đầu ra, bỏ qua riêng giá trị token sinh theo phiên.
+        $csrf = '/((?:name="_csrf_token"\s+value|name="csrf-token"\s+content)=")[^"]*(")/i';
+        $this->assertSame(
+            preg_replace($csrf, '$1[csrf]$2', $legacy->getBody()),
+            preg_replace($csrf, '$1[csrf]$2', $response->getContent())
+        );
+    }
+
+    public function test_health_returns_200_without_session_cookie(): void
+    {
+        $this->get('/health')->assertOk()->assertHeaderMissing('Set-Cookie');
+    }
+
+    public function test_api_unknown_path_json_404_no_store(): void
+    {
+        $response = $this->getJson('/api/khong-ton-tai')
+            ->assertNotFound()
+            ->assertJsonPath('error', 'not_found');
+
+        $this->assertStringContainsString('no-store', (string) $response->headers->get('Cache-Control'));
+    }
+
+    public function test_api_wrong_method_json_405_with_allow(): void
+    {
+        $this->getJson('/api/holds')
+            ->assertStatus(405)
+            ->assertJsonPath('error', 'method_not_allowed')
+            ->assertHeader('Allow', 'POST');
+    }
+
+    public function test_html_unknown_path_keeps_404(): void
+    {
+        $this->get('/khong-co', ['Accept' => 'text/html'])
+            ->assertNotFound()
+            ->assertSee('<!DOCTYPE html>', false)
+            ->assertSee('<h1 class="display-1 text-danger">404</h1>', false);
+    }
+
+    public function test_html_wrong_method_keeps_405(): void
+    {
+        $this->post('/', [], ['Accept' => 'text/html'])
+            ->assertStatus(405)
+            ->assertSee('<h1 class="display-1 text-warning">405</h1>', false);
+    }
+
+    public function test_api_response_has_no_cors_headers_with_origin(): void
+    {
+        $this->getJson('/api/khong-ton-tai', ['Origin' => 'https://evil.example'])
+            ->assertNotFound()
+            ->assertJsonPath('error', 'not_found')
+            ->assertHeaderMissing('Access-Control-Allow-Origin');
+    }
+
+    public function test_root_path_reaches_legacy_home(): void
+    {
+        $this->get('/')->assertOk()->assertSee('Chào mừng đến Cinema Booking');
+    }
+
+    public function test_method_override_field_is_ignored(): void
+    {
+        $this->post('/api/holds', ['_method' => 'DELETE'], [
+            'Content-Type' => 'application/x-www-form-urlencoded',
+        ])->assertUnauthorized()->assertJsonPath('error', 'no_session');
+    }
+
+    public function test_json_body_not_in_post_params_but_raw_body_available(): void
+    {
+        $json = '{"a":"  ","b":""}';
+        $request = Request::createFromBase(SymfonyRequest::create(
+            '/api/holds',
+            'POST',
+            server: ['CONTENT_TYPE' => 'application/json; charset=utf-8'],
+            content: $json
+        ));
+        $legacy = LegacyBridge::toLegacyRequest($request);
+
+        $this->assertSame([], $legacy->getPostParams());
+        $this->assertSame($json, $legacy->getRawBody());
+    }
+
+    public function test_whitespace_and_empty_post_values_unchanged(): void
+    {
+        $request = Request::create('/login', 'POST', ['a' => '  ', 'b' => ''], server: [
+            'CONTENT_TYPE' => 'application/x-www-form-urlencoded',
+        ]);
+        $legacy = LegacyBridge::toLegacyRequest($request);
+
+        $this->assertSame('  ', $legacy->getPost('a'));
+        $this->assertSame('', $legacy->getPost('b'));
+    }
+
+    public function test_guest_get_form_sets_cinema_session_cookie_once(): void
+    {
+        $this->assertSame('1', getenv('CINEMA_VERIFY_STACK'));
+        $this->assertSame('test', getenv('CINEMA_APP_ENV'));
+        $this->assertSame('cinema_booking_test', getenv('CINEMA_DB_NAME'));
+        $this->assertVerifyDatabaseIdentity();
+
+        $response = $this->get('/login');
+        $cookies = array_values(array_filter(
+            $response->headers->getCookies(),
+            static fn (Cookie $cookie): bool => $cookie->getName() === 'cinema_session'
+        ));
+
+        try {
+            $response->assertOk();
+            $this->assertCount(1, $cookies);
+            $cookie = $cookies[0];
+            $this->assertSame('/', $cookie->getPath());
+            $this->assertTrue($cookie->isHttpOnly());
+            $this->assertSame('lax', strtolower((string) $cookie->getSameSite()));
+            $this->assertFalse($cookie->isSecure());
+        } finally {
+            // Chỉ dọn phiên có cookie do chính request này phát hành.
+            $sidHashes = array_map(
+                static fn (Cookie $cookie): string => strtoupper(hash('sha256', (string) $cookie->getValue())),
+                $cookies
+            );
+            $this->cleanupSessionsBySidHash($sidHashes);
+        }
+    }
+
+    public function test_post_without_session_403(): void
+    {
+        $this->post('/login')->assertForbidden()->assertHeaderMissing('Set-Cookie');
+    }
+
+    public function test_storage_failure_returns_503(): void
+    {
+        $response = $this->runFront('/login', ['CINEMA_DB_HOST' => '127.0.0.1', 'CINEMA_DB_PORT' => '1']);
+
+        $this->assertSame(503, $response['status']);
+        $this->assertSame(
+            '<!DOCTYPE html><html lang="vi"><head><meta charset="utf-8">'
+                . '<title>503 — Service Unavailable</title></head><body>'
+                . '<h1>503</h1><p>Dịch vụ tạm thời không sẵn sàng. Vui lòng thử lại sau.</p>'
+                . '</body></html>',
+            $response['body']
+        );
+    }
+
+    public function test_fake_payment_routes_absent_in_production(): void
+    {
+        $response = $this->runFront('/payments/fake/pay', [
+            'CINEMA_APP_ENV' => 'production',
+            'CINEMA_APP_KEYS' => 'k1:' . base64_encode(random_bytes(32)),
+            'CINEMA_PAYMENT_PROVIDERS' => false,
+        ]);
+
+        $this->assertSame(404, $response['status']);
+        $this->assertStringContainsString('<h1 class="display-1 text-danger">404</h1>', $response['body']);
+    }
+
+    /**
+     * @param array<string, string|false> $environment
+     * @return array{status: int, body: string}
+     */
+    private function runFront(string $path, array $environment): array
+    {
+        $log = tempnam(sys_get_temp_dir(), 'p1-bridge-');
+        $this->assertNotFalse($log);
+        $process = new Process(
+            [PHP_BINARY, 'tests/Support/front_controller_runner.php', 'front', $path, $log, 'p1-bridge'],
+            base_path(),
+            $environment,
+            timeout: 15
+        );
+
+        try {
+            $process->run();
+            $this->assertSame(0, $process->getExitCode(), 'Front controller child kết thúc lỗi.');
+            return json_decode($process->getOutput(), true, flags: JSON_THROW_ON_ERROR);
+        } finally {
+            unlink($log);
+        }
+    }
+}
