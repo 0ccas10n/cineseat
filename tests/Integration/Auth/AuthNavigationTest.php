@@ -26,7 +26,7 @@ final class AuthNavigationTest extends TestCase
     {
         $this->assertSame('1', getenv('CINEMA_VERIFY_STACK'));
         $this->assertSame('test', getenv('CINEMA_APP_ENV'));
-        $config = require dirname(__DIR__, 3) . '/config/database.php';
+        $config = require dirname(__DIR__, 3) . '/config/cinema/database.php';
         $this->assertSame('cinema_booking_test', $config['name']);
         $uuid = getenv('CINEMA_VERIFY_SERVER_UUID');
         $this->assertMatchesRegularExpression('/\A[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\z/', (string) $uuid);
@@ -174,7 +174,7 @@ final class AuthNavigationTest extends TestCase
     {
         $session = $this->session('customer');
         $path = '/staff/guard-test-probe';
-        $config = require dirname(__DIR__, 3) . '/config/app.php';
+        $config = require dirname(__DIR__, 3) . '/config/cinema/app.php';
         $config['permissions']['routes']['GET ' . $path] = 'checkin.perform';
         $context = new AppContext($config, new Database(null, $this->pdo));
 
@@ -291,7 +291,7 @@ final class AuthNavigationTest extends TestCase
 
     private function context(): AppContext
     {
-        return new AppContext(require dirname(__DIR__, 3) . '/config/app.php', new Database(null, $this->pdo));
+        return new AppContext(require dirname(__DIR__, 3) . '/config/cinema/app.php', new Database(null, $this->pdo));
     }
 
     private function dispatch(
@@ -304,7 +304,7 @@ final class AuthNavigationTest extends TestCase
     ): Response {
         $context ??= $this->context();
         $router = new Router();
-        (require dirname(__DIR__, 3) . '/routes/web.php')($router, $context);
+        (require dirname(__DIR__, 3) . '/routes/legacy.php')($router, $context);
         $request = Request::forTest(
             $method,
             $path,

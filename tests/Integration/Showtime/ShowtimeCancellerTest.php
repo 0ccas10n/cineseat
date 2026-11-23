@@ -1039,7 +1039,7 @@ final class ShowtimeCancellerTest extends TestCase
     /** @return array<string,mixed> */
     private function databaseConfig(): array
     {
-        $config = require __DIR__ . '/../../../config/database.php';
+        $config = require __DIR__ . '/../../../config/cinema/database.php';
         $config['name'] = self::TEST_DB;
         return $config;
     }

@@ -19,7 +19,7 @@ use PHPUnit\Framework\TestCase;
  *
  * @group integration
  *
- * Seam: `Router::dispatch()` với đúng closure của production (`routes/web.php`)
+ * Seam: `Router::dispatch()` với đúng closure của production (`routes/legacy.php`)
  * → ShowtimeController → Showtime/ShowtimeSeat → View → Response. Quan sát qua
  * HTTP-ish contract (status + body + header), KHÔNG assert SQL nội bộ.
  *
@@ -516,7 +516,7 @@ final class ShowtimeSeatsIntegrationTest extends TestCase
         );
 
         $router = new Router();
-        $register = require dirname(__DIR__, 3) . '/routes/web.php';
+        $register = require dirname(__DIR__, 3) . '/routes/legacy.php';
         $register($router, $context);
 
         $result = $router->dispatch(Request::forTest($method, $path, $query, [], [], $cookies));

@@ -297,7 +297,7 @@ final class OutboxWorkerTest extends TestCase
     private function makeWorker(PDO $pdo, FakeMailer $mailer): OutboxWorker
     {
         $database = new Database(null, $pdo);
-        $config = require dirname(__DIR__, 3) . '/config/app.php';
+        $config = require dirname(__DIR__, 3) . '/config/cinema/app.php';
 
         return new OutboxWorker(
             $database,

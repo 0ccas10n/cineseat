@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 /**
- * bin/scheduler.php — chạy các job định kỳ trong config/scheduler.php (F1d, plan D5–D7).
+ * bin/scheduler.php — chạy các job định kỳ trong config/cinema/scheduler.php (F1d, plan D5–D7).
  *
  * Lệnh:
  *   php bin/scheduler.php [--once] [--config=<path>] [--heartbeat=<path>]
@@ -286,7 +286,7 @@ function schedulerHealth(string $path, int $maxAge): int
 $once = false;
 $health = false;
 $maxAge = 90;
-$configPath = $repoRoot . '/config/scheduler.php';
+$configPath = $repoRoot . '/config/cinema/scheduler.php';
 $heartbeat = getenv('CINEMA_SCHEDULER_HEARTBEAT') ?: '/tmp/cinema-scheduler.heartbeat';
 
 foreach (array_slice($argv, 1) as $arg) {

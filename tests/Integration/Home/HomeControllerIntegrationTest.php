@@ -21,7 +21,7 @@ use PHPUnit\Framework\TestCase;
  * @group integration
  *
  * Seam: `Router::dispatch()` với đúng closure của production
- * (`routes/web.php`) → HomeController → Movie → View → Response.
+ * (`routes/legacy.php`) → HomeController → Movie → View → Response.
  * Quan sát qua HTML trả về + header, KHÔNG assert SQL nội bộ.
  *
  * Quy tắc:
@@ -311,13 +311,13 @@ final class HomeControllerIntegrationTest extends TestCase
         return $this->dispatch('GET', '/', [], $cookies);
     }
 
-    /** Dispatch `GET /movies?slug=...` qua Router + `routes/web.php` thật. */
+    /** Dispatch `GET /movies?slug=...` qua Router + `routes/legacy.php` thật. */
     private function dispatchDetail(string $slug, array $cookies = []): Response
     {
         return $this->dispatch('GET', '/movies', ['slug' => $slug], $cookies);
     }
 
-    /** Dispatch qua Router thật + `routes/web.php` thật. */
+    /** Dispatch qua Router thật + `routes/legacy.php` thật. */
     private function dispatch(string $method, string $path, array $query = [], array $cookies = []): Response
     {
         $context = new AppContext(
@@ -344,7 +344,7 @@ final class HomeControllerIntegrationTest extends TestCase
         );
 
         $router = new Router();
-        $register = require dirname(__DIR__, 3) . '/routes/web.php';
+        $register = require dirname(__DIR__, 3) . '/routes/legacy.php';
         $register($router, $context);
 
         $result = $router->dispatch(Request::forTest($method, $path, $query, [], [], $cookies));

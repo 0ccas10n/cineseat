@@ -12,7 +12,7 @@ use PHPUnit\Framework\TestCase;
 /**
  * @group unit
  *
- * Bảng tra permission (F1b): kiểm bằng chính config/permissions.php thật để
+ * Bảng tra permission (F1b): kiểm bằng chính config/cinema/permissions.php thật để
  * cấu hình sai bị bắt trước khi tới AppContext, và kiểm validation fail-closed.
  */
 final class PermissionsTest extends TestCase
@@ -38,7 +38,7 @@ final class PermissionsTest extends TestCase
 
     private function realConfig(): array
     {
-        return require dirname(__DIR__, 3) . '/config/permissions.php';
+        return require dirname(__DIR__, 3) . '/config/cinema/permissions.php';
     }
 
     private function permissions(): Permissions
@@ -65,7 +65,7 @@ final class PermissionsTest extends TestCase
 
     public function testAppConfigLoadsSamePermissionConfig(): void
     {
-        $app = require dirname(__DIR__, 3) . '/config/app.php';
+        $app = require dirname(__DIR__, 3) . '/config/cinema/app.php';
         $this->assertSame($this->realConfig(), $app['permissions']);
     }
 

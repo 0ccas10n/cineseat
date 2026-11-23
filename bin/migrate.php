@@ -27,7 +27,7 @@ declare(strict_types=1);
  *     container `app`. Preflight chỉ xác nhận client chạy được (--version exit 0,
  *     có output) — KHÔNG dùng chuỗi --version làm bằng chứng đây là MySQL client.
  *
- * Biến môi trường (đọc qua App\Core\Database + config/database.php):
+ * Biến môi trường (đọc qua App\Core\Database + config/cinema/database.php):
  *   CINEMA_DB_HOST, CINEMA_DB_PORT, CINEMA_DB_NAME, CINEMA_DB_USER, CINEMA_DB_PASSWORD
  *   CINEMA_APP_ENV (production → từ chối chạy up/down)
  *
@@ -99,9 +99,9 @@ require __DIR__ . '/lib/sql_client.php';
 
 // Tự load config giống public/index.php (composer.json autoload chỉ nạp
 // `app/` + `tests/`). Tự bao hàm nếu thiếu.
-$configFile = __DIR__ . '/../config/database.php';
+$configFile = __DIR__ . '/../config/cinema/database.php';
 if (!is_file($configFile)) {
-    fwrite(STDERR, "Missing config file: config/database.php\n");
+    fwrite(STDERR, "Missing config file: config/cinema/database.php\n");
     exit(2);
 }
 $config = require $configFile;

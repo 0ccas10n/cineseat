@@ -50,7 +50,7 @@ final class MovieModelTest extends TestCase
 
     protected function setUp(): void
     {
-        $config = require __DIR__ . '/../../../config/database.php';
+        $config = require __DIR__ . '/../../../config/cinema/database.php';
         $config['name'] = 'cinema_booking_test';
         $database = new Database($config);
         $this->pdo = $database->pdo();

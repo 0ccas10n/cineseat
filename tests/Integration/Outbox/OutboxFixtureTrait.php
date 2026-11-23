@@ -52,7 +52,7 @@ trait OutboxFixtureTrait
 
     private function secondPdo(): PDO
     {
-        $pdo = Database::fromConfig(require dirname(__DIR__, 3) . '/config/database.php')->pdo();
+        $pdo = Database::fromConfig(require dirname(__DIR__, 3) . '/config/cinema/database.php')->pdo();
         $identity = $pdo->query('SELECT DATABASE(), CURRENT_USER(), VERSION(), @@server_uuid')->fetch(PDO::FETCH_NUM);
         $this->assertSame(
             ['cinema_booking_test', 'cinema_app@%', '8.4.11', getenv('CINEMA_VERIFY_SERVER_UUID')],

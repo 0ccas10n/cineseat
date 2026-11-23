@@ -46,7 +46,7 @@ final class PriceRuleServiceTest extends TestCase
     protected function setUp(): void
     {
         // Host/credential đọc từ env; chỉ TÊN DB cố định theo convention repo.
-        $config = require __DIR__ . '/../../../config/database.php';
+        $config = require __DIR__ . '/../../../config/cinema/database.php';
         $config['name'] = self::TEST_DB;
 
         // PDO đếm query đi qua CHÍNH connection của test ⇒ service dùng đúng

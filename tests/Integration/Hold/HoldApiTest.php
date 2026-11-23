@@ -13,7 +13,7 @@ use App\Services\HoldService;
 use PHPUnit\Framework\TestCase;
 
 /**
- * API giữ ghế qua `routes/web.php` thật (Task 6): session server, CSRF, rate limit,
+ * API giữ ghế qua `routes/legacy.php` thật (Task 6): session server, CSRF, rate limit,
  * bảng mã lỗi, và ca A01/A03 của integration plan.
  *
  * @group integration
@@ -32,7 +32,7 @@ final class HoldApiTest extends TestCase
     protected function setUp(): void
     {
         $this->setUpHoldFixture();
-        $this->appConfig = require dirname(__DIR__, 3) . '/config/app.php';
+        $this->appConfig = require dirname(__DIR__, 3) . '/config/cinema/app.php';
         $this->service = new HoldService(new Database(null, $this->pdo));
         $this->lockAndSnapshot();
     }
@@ -291,7 +291,7 @@ final class HoldApiTest extends TestCase
     {
         $context = new AppContext($this->appConfig, new Database(null, $this->pdo));
         $router = new Router();
-        (require dirname(__DIR__, 3) . '/routes/web.php')($router, $context);
+        (require dirname(__DIR__, 3) . '/routes/legacy.php')($router, $context);
         $result = $router->dispatch($request);
         $this->assertInstanceOf(Response::class, $result);
         return $context->attachSessionCookie($result);

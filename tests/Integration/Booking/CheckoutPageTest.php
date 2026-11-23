@@ -19,7 +19,7 @@ use PHPUnit\Framework\TestCase;
  *
  * @group integration
  *
- * Seam: `Router::dispatch()` với đúng closure production (`routes/web.php`) →
+ * Seam: `Router::dispatch()` với đúng closure production (`routes/legacy.php`) →
  * `CheckoutController` → `Showtime::findBookableById` → View → Response.
  * Trang KHÔNG đọc ghế/hold/booking (JS tự tải qua API đã có) nên fixture chỉ
  * cần cinema/room/movie/showtime — khuôn rút gọn từ `ShowtimeSeatsIntegrationTest`.
@@ -210,7 +210,7 @@ final class CheckoutPageTest extends TestCase
         );
 
         $router = new Router();
-        $register = require dirname(__DIR__, 3) . '/routes/web.php';
+        $register = require dirname(__DIR__, 3) . '/routes/legacy.php';
         $register($router, $context);
 
         $result = $router->dispatch(Request::forTest($method, $path, $query, [], [], $cookies));

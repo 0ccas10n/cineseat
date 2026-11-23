@@ -30,7 +30,7 @@ final class BookingApiTest extends TestCase
     protected function setUp(): void
     {
         $this->setUpHoldFixture();
-        $this->appConfig = require dirname(__DIR__, 3) . '/config/app.php';
+        $this->appConfig = require dirname(__DIR__, 3) . '/config/cinema/app.php';
         $this->lockAndSnapshot();
     }
 
@@ -535,7 +535,7 @@ final class BookingApiTest extends TestCase
     {
         $context = new AppContext($this->appConfig, new Database(null, $this->pdo));
         $router = new Router();
-        (require dirname(__DIR__, 3) . '/routes/web.php')($router, $context);
+        (require dirname(__DIR__, 3) . '/routes/legacy.php')($router, $context);
         $result = $router->dispatch($request);
         $this->assertInstanceOf(Response::class, $result);
         return $context->attachSessionCookie($result);

@@ -96,8 +96,8 @@ if ($limit > 50 || isset($options['max-age'])) {
 require __DIR__ . '/../vendor/autoload.php';
 
 try {
-    $config = require __DIR__ . '/../config/app.php';
-    $mailConfig = require __DIR__ . '/../config/mail.php';
+    $config = require __DIR__ . '/../config/cinema/app.php';
+    $mailConfig = require __DIR__ . '/../config/cinema/mail.php';
     $mailer = SymfonyMailer::fromConfig($mailConfig, $config['app_env'], $mailConfig['from_name']);
     $vault = TokenVault::fromKeySpec($config['app_keys']);
 } catch (Throwable) {
@@ -106,7 +106,7 @@ try {
 }
 
 try {
-    $database = new Database(require __DIR__ . '/../config/database.php');
+    $database = new Database(require __DIR__ . '/../config/cinema/database.php');
     $email = new BookingConfirmedEmail($database, $config['app_url'], $config['app_name'], $config['timezone']);
     $worker = new OutboxWorker($database, $vault, $mailer, $email);
     while (true) {

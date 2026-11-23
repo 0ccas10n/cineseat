@@ -50,7 +50,7 @@ final class PaymentGatewayRegistryTest extends TestCase
             foreach ([['production', false, []], ['test', false, ['fake']], ['test', '', []], ['production', '', []]] as [$env, $providers, $expected]) {
                 putenv('CINEMA_APP_ENV=' . $env);
                 putenv($providers === false ? 'CINEMA_PAYMENT_PROVIDERS' : 'CINEMA_PAYMENT_PROVIDERS=' . $providers);
-                $this->assertSame($expected, (require dirname(__DIR__, 3) . '/config/payment.php')['enabled_providers']);
+                $this->assertSame($expected, (require dirname(__DIR__, 3) . '/config/cinema/payment.php')['enabled_providers']);
             }
         } finally {
             putenv($oldEnv === false ? 'CINEMA_APP_ENV' : 'CINEMA_APP_ENV=' . $oldEnv);
@@ -187,7 +187,7 @@ final class PaymentGatewayRegistryTest extends TestCase
 
     public function testAppConfigExposesPaymentSection(): void
     {
-        $payment = (require dirname(__DIR__, 3) . '/config/app.php')['payment'];
+        $payment = (require dirname(__DIR__, 3) . '/config/cinema/app.php')['payment'];
 
         $this->assertIsArray($payment['enabled_providers']);
         $this->assertSame('FAKE', $payment['fake']['merchant_account_code']);

@@ -208,13 +208,13 @@ final class StaffCheckinRoutesTest extends TestCase
 
     private function context(Database $database): AppContext
     {
-        return new AppContext(require dirname(__DIR__, 3) . '/config/app.php', $database);
+        return new AppContext(require dirname(__DIR__, 3) . '/config/cinema/app.php', $database);
     }
 
     private function dispatch(Request $request, ?Database $database = null): Response
     {
         $router = new Router();
-        $register = require dirname(__DIR__, 3) . '/routes/web.php';
+        $register = require dirname(__DIR__, 3) . '/routes/legacy.php';
         $register($router, $this->context($database ?? new Database(null, $this->pdo)));
         $response = $router->dispatch($request);
         $this->assertInstanceOf(Response::class, $response);
@@ -234,7 +234,7 @@ final class StaffCheckinRoutesTest extends TestCase
 
     private function faultPdo(): FaultInjectingPdo
     {
-        $config = require dirname(__DIR__, 3) . '/config/database.php';
+        $config = require dirname(__DIR__, 3) . '/config/cinema/database.php';
         $pdo = new FaultInjectingPdo(
             sprintf(
                 'mysql:host=%s;port=%d;dbname=%s;charset=%s',

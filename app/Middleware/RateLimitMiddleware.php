@@ -13,7 +13,7 @@ use App\Services\Auth\TooManyRequestsException;
 /**
  * RateLimitMiddleware — kiểm tra rate limit trước controller.
  *
- * KHÔNG wire vào routes/web.php trong batch này.
+ * KHÔNG wire vào routes/legacy.php trong batch này.
  * Integration test gọi trực tiếp.
  */
 final class RateLimitMiddleware

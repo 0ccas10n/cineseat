@@ -29,7 +29,7 @@ final class HoldActiveSessionMigrationTest extends TestCase
 
     protected function setUp(): void
     {
-        $config = require __DIR__ . '/../../../config/database.php';
+        $config = require __DIR__ . '/../../../config/cinema/database.php';
         $config['name'] = 'cinema_booking_test';
         $this->pdo = (new Database($config))->pdo();
         $this->assertSame('cinema_booking_test', (string) $this->pdo->query('SELECT DATABASE()')->fetchColumn());
