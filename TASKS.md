@@ -287,7 +287,7 @@ Giai đoạn này **không được làm và không được tính là hoàn th�
 |---|---|---|---|
 | 14.0 | P0 — chốt E1–E10, sửa `requirements.md` (Q19, Q8, Q10), `AGENTS.md`, `architecture.md`, `TASKS.md`, `HANDOFF.md` | ✅ | Phiên 76 (23/11/2026): chỉ docs. Không sửa code, không chạy Docker/test. Chưa commit. |
 | 14.1 | P1 — cài Laravel + `LegacyBridge` (`Route::fallback` → `routes/legacy.php`); chuyển config cũ sang `config/cinema/` |✅ | Đo baseline full suite **trước** khi đổi; xác minh extension và quy ước múi giờ. Plan batch `docs/plans/2026-11-23-laravel-p1-install-bridge.md` (r2). Task 0 (baseline + múi giờ UTC) ✅; Task 1 (`config/cinema/`, `routes/legacy.php`) ✅ `4724144`; Task 2 (Laravel 13.43.0 + bootstrap, Q-P1-3 không nạp `.env`) ✅ `6391770`; Task 3 (`LegacyBridge`, mọi request đi qua Laravel) ✅ `8f3b372`. Code P1 xong; review Codex: CHANGES_REQUESTED (F1 blocker route storage) → batch sửa ✅ `a815924`; chờ reviewer kiểm lại. |
-| 14.2 | P2 — baseline `schema:dump` + bảng framework + seeder Laravel | 🔄 | Plan batch `docs/plans/2026-11-24-laravel-p2-schema-baseline.md` r1, Q-P2-1…5 đã duyệt, subagent-driven. Task 0 ✅. Task 1 ✅ `709189e`. Task 2 ✅ `8d00583` (3 migration framework, option SSL, `mysql-schema.sql`, dump qua file tạm, preflight config cache/dotenv; review + 3 re-review, sửa cuối không re-review lần 4 theo lựa chọn b). Task 3 ✅ `37f5b32` (seeder Laravel và `SeedGuard`; review `CHANGES_REQUESTED`, batch sửa F1/F2a, re-review `APPROVED`; unit 614, destructive 15). Tiếp theo Task 4, ghi DB dev/verify cần duyệt riêng. |
+| 14.2 | P2 — baseline `schema:dump` + bảng framework + seeder Laravel | ✅ (chờ review toàn branch) | Plan batch `docs/plans/2026-11-24-laravel-p2-schema-baseline.md` r1, Q-P2-1…5 đã duyệt, subagent-driven. Task 0 ✅. Task 1 ✅ `709189e`. Task 2 ✅ `8d00583` (3 migration framework, option SSL, `mysql-schema.sql`, dump qua file tạm, preflight config cache/dotenv; review + 3 re-review, sửa cuối không re-review lần 4 theo lựa chọn b). Task 3 ✅ `37f5b32` (seeder Laravel và `SeedGuard`; review `CHANGES_REQUESTED`, batch sửa F1/F2a, re-review `APPROVED`; unit 614, destructive 15). Task 4 ✅: đã gỡ disposable; verify dùng chung và dev đều mark baseline rồi migrate (37 bảng, `migrations` 4 dòng, số dòng bảng cũ không đổi); dev có backup `storage/backup/cinema_booking-20261125.sql`; regression unit 614, feature 35, integration 1694/33615, destructive 15/15 bị guard chặn, jsdom 9/9. Chờ Codex review `04c27e7..HEAD`. |
 | 14.3 | P3 — 29 Eloquent model + enum trạng thái; model PDO cũ chuyển sang `app/Legacy/Models` | ⬜ | Test bắt buộc: `DATETIME(6)` giữ microsecond; enum = CHECK constraint. |
 | 14.4 | P4 — Identity: Laravel Auth, visitor session (E1), CSRF (E2), Gate (E4), RateLimiter (E5), layout Blade | ⬜ | Test bắt buộc: đăng nhập giữ quyền với hold/booking của guest. |
 | 14.5 | P5 — public catalog (home, phim, suất, sơ đồ ghế, concession) | ⬜ | |
@@ -302,6 +302,18 @@ Giai đoạn này **không được làm và không được tính là hoàn th�
 
 ## Ghi chú tiến độ
 
+- **25/11/2026 — 14.2 Task 4:** Opus chạy, người dùng duyệt từng nhóm.
+  - **Disposable:** `down -v`.
+  - **Verify dùng chung** (`ac980b57-…`): mark và migrate, lên 37 bảng; số dòng 30 bảng cũ không đổi.
+  - **Regression trên verify dùng chung:**
+    - Unit `OK (614 tests, 1516 assertions)`, feature `OK (35 tests, 119 assertions)`, integration `OK (1694 tests, 33615 assertions)`.
+    - Integration lệch baseline +1, junit chỉ ra đúng `Wave4Test` (assertion thêm ở Task 2).
+    - Destructive không opt-in 15/15 đỏ ở guard. jsdom 9/9.
+  - **Dev** (`fc1f6002-…`):
+    - Backup `storage/backup/cinema_booking-20261125.sql`, SHA-256 `4b4f445a…775a`.
+    - Mark và migrate với `worker`/`scheduler` tạm dừng. Số dòng 30 bảng cũ không đổi.
+    - `/` và `/health` 200.
+  - **graphify** cập nhật được.
 - **25/11/2026 — 14.2 Task 3:** Codex viết seeder Laravel, Opus chạy RED/GREEN trên `cbp2disposable20261124`. GREEN lần đầu: unit 612/1514, destructive 13/1679. Review độc lập `CHANGES_REQUESTED`. F1 major: dò ghế theo `code` thay vì tọa độ như legacy. F2a minor: kiểm env sau khi mở kết nối. Batch sửa RED → GREEN: unit `OK (614 tests, 1516 assertions)`, destructive `OK (15 tests, 2304 assertions)`, sau suite còn 0 bảng. Re-review `APPROVED`. Commit `37f5b32`.
 - **Phiên 78, tiếp — 14.1 review + sửa:** Codex review `2e273c5..7744a11` ra 7 finding Spec (F1 blocker: Laravel mở `GET/PUT /storage/{path}`, chữ ký giả được khi `APP_KEY` rỗng) và 2 finding Standards. Đã sửa F1, F2, F4, F6, F7 ở `a815924`. RED → GREEN phủ F1, F2, F6. F4 được kiểm bằng smoke Apache (đúng 1 dòng `Allow`). Hai kiểm tra F7 xanh ngay trên baseline (test làm chặt). Regression bằng baseline. F3, F5 ghi vào plan; S1, S2 là nợ. **Re-review Codex `7744a11..b2c95cf`: APPROVED** (2 nit docs, đã sửa) ⇒ 14.1 ✅.
 - **Phiên 78, tiếp — 14.1 Task 3:** Codex viết `LegacyBridge`, `routes/bridge.php` (`any()->fallback()`) và `public/index.php` (guard `TokenVault` chạy trước khi Laravel boot). BridgeHttpTest RED → GREEN 15/55; feature 23/73; unit, integration, destructive bằng baseline. Smoke Apache: 404/405 HTML giữ status, có `Allow`; `/api/holds` 401/403; `/health` không cookie; log không có query string hay `ErrorException`. Commit `8f3b372`. Chưa kiểm: login 302 qua Apache.
