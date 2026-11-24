@@ -141,7 +141,7 @@
 - Consumes `LegacyBaseline::MARKER`, `cinema:baseline-mark` (Task 1).
 - Produces: `FRAMEWORK_TABLES = ['cache','cache_locks','failed_jobs','job_batches','jobs','migrations','sessions']` (hằng trong `DestructiveDatabaseTrait` và `Wave4Test`). `AppendLegacyMigrationRows::handle(SchemaDumped $e): void`: nếu có `schema_migrations` thì nối mỗi dòng thành một `INSERT INTO \`schema_migrations\` (\`version\`,\`applied_at\`,\`checksum\`) VALUES (…);`, giá trị qua `PDO::quote`, sắp theo version.
 
-- [ ] **Step 1: Viết test fail.**
+- [x] **Step 1: Viết test fail.**
   - `BaselineTest::test_fresh_migrate_equals_legacy_schema`:
     1. Chạy `bin/migrate.php up` rồi lấy `legacySnapshot()` (tên bảng ⇒ `showCreate`) và các dòng `schema_migrations` (version, checksum).
     2. Reset DB, chạy `php artisan migrate --no-interaction` → exit 0.
@@ -156,18 +156,23 @@
   - `SchemaClientTlsTest`:
     - `test_mysql_connection_disables_client_cert_verification`: `config('database.connections.mysql.options')[Pdo\Mysql::ATTR_SSL_VERIFY_SERVER_CERT]` đúng `false`.
     - `test_pdo_connection_still_works`: `DB::select('SELECT 1')` chạy được; `SHOW SESSION STATUS LIKE 'Ssl_cipher'` vẫn rỗng.
-- [ ] **Step 2 (duyệt PHPUnit):** test đỏ (chưa có dump, bảng framework hoặc option SSL). Dán output.
-- [ ] **Step 3 (duyệt Docker exec):** trên disposable, chạy `php artisan make:session-table`, `make:cache-table`, `make:queue-table`, `make:queue-batches-table`, `make:queue-failed-table`. Đổi tên file thành `000001` (sessions), `000002` (cache + cache_locks), `000003` (jobs + job_batches + failed_jobs; gộp 3 stub, giữ nguyên cột). Chỉnh `sessions.user_id` theo Global Constraints. Thêm listener `SchemaDumped`.
-- [ ] **Step 4 (duyệt Docker/DB):** trước tiên chạy thử `artisan schema:dump --path=/tmp/p2-probe.sql` để xác nhận client kết nối được (không lỗi 2026), rồi xóa file thử. Sau đó trên disposable với DB rỗng, chạy `bin/migrate.php up` → `artisan cinema:baseline-mark` → `artisan migrate` → `artisan schema:dump` (không `--prune`). File được ghi vào repo qua bind mount.
-- [ ] **Step 5:** kiểm dump:
+- [x] **Step 2 (duyệt PHPUnit):** test đỏ (chưa có dump, bảng framework hoặc option SSL). Dán output.
+- [x] **Step 3 (duyệt Docker exec):** trên disposable, chạy `php artisan make:session-table`, `make:cache-table`, `make:queue-table`, `make:queue-batches-table`, `make:queue-failed-table`. Đổi tên file thành `000001` (sessions), `000002` (cache + cache_locks), `000003` (jobs + job_batches + failed_jobs; gộp 3 stub, giữ nguyên cột). Chỉnh `sessions.user_id` theo Global Constraints. Thêm listener `SchemaDumped`.
+- [x] **Step 4 (duyệt Docker/DB):** trước tiên chạy thử `artisan schema:dump --path=/tmp/p2-probe.sql` để xác nhận client kết nối được (không lỗi 2026), rồi xóa file thử. Sau đó trên disposable với DB rỗng, chạy `bin/migrate.php up` → `artisan cinema:baseline-mark` → `artisan migrate` → `artisan schema:dump` (không `--prune`). File được ghi vào repo qua bind mount.
+- [x] **Step 5:** kiểm dump:
   - `grep -cE 'DEFINER|TRIGGER|AUTO_INCREMENT=|f1d_sentinel|p2_'` = 0.
   - `grep -c '^CREATE TABLE'` = 37 (29 + `schema_migrations` + 7 bảng framework).
   - Có 9 INSERT `schema_migrations` và 4 INSERT `migrations`.
   - File là LF.
   - Ghi SHA-256 vào HANDOFF.
-- [ ] **Step 6:** sửa `verify_run.sh`, thêm sau `bin/migrate.php up`: `php artisan cinema:baseline-mark --no-interaction` rồi `php artisan migrate --no-interaction`. Comment giải thích vì sao phải đánh dấu trước.
-- [ ] **Step 7 (duyệt PHPUnit):** destructive xanh, unit/feature bằng Task 1. `Wave4Test` **chưa** chạy trên DB dùng chung (Task 4). Dán output.
+- [x] **Step 6:** sửa `verify_run.sh`, thêm sau `bin/migrate.php up`: `php artisan cinema:baseline-mark --no-interaction` rồi `php artisan migrate --no-interaction`. Comment giải thích vì sao phải đánh dấu trước.
+- [x] **Step 7 (duyệt PHPUnit):** destructive xanh, unit/feature bằng Task 1. `Wave4Test` **chưa** chạy trên DB dùng chung (Task 4). Dán output.
 - [ ] **Step 8 (duyệt Git):** commit `feat(db): laravel schema baseline and framework tables`.
+- **Bản đã làm (24/11/2026):**
+  - 3 migration chép từ stub vendor (không chạy `make:*-table`). `sessions.user_id` giữ nguyên như stub. Bỏ `test_marker_migration_refuses_without_schema_dump` (trùng Task 1). Thêm bước `db:wipe` có opt-in sau khi sinh dump.
+  - Review P1 (major): Laravel ghi file đích **trước** khi phát `SchemaDumped`, nên `GuardedDumpCommand` override `path()` để ghi qua `<đích>.tmp-<hex>` cùng thư mục, listener thành công thì mới `rename`, lỗi thì xóa file tạm. Test `SchemaDumpAtomicTest`. Giới hạn (`shortcut:`): rename lỗi vẫn in "dumped successfully" trước lỗi, exit khác 0.
+  - Review S1/S2/S3 (minor): `verify_run.sh` hỏi thẳng Laravel, trước mọi lệnh DB, xem có config cache (`file_exists(getCachedConfigPath())`) hay file dotenv (`environmentFilePath()`, `.*`, `.APP_ENV`) không; có thì từ chối.
+  - Kết quả cuối: destructive `OK (10 tests, 324 assertions)`, feature 33/107, unit 607/1501. Hash `mysql-schema.sql` `c3a5166c…42d1`. Không re-review lần 4 (người dùng chọn), kiểm lại ở Task 4 Step 6.
 
 ### Task 3: Seeder Laravel
 
@@ -201,6 +206,7 @@
 **Files:** Modify `HANDOFF.md`, `TASKS.md` (14.2), plan này (trạng thái).
 
 - [ ] **Step 1 (duyệt Docker):** teardown disposable: `docker compose -f compose.verify.yaml -p cbp2disposable20261124 down -v`. Trước đó kiểm tên project.
+- **Trước Step 2 và Step 4:** nếu một lượt `artisan migrate` trước đó bị gián đoạn giữa các `CREATE TABLE` của migration framework, có thể đã có bảng framework mà `migrations` chưa có dòng tương ứng. Trước khi chạy lại `migrate`, so tập bảng framework đang có với các dòng `migrations` batch 2. Lệch thì dừng, báo người dùng; không tự `DROP`. (Ghi chú của review Task 2.)
 - [ ] **Step 2 (duyệt DB, verify dùng chung):**
   1. Kiểm `@@server_uuid` = `ac980b57-…`.
   2. `cinema:baseline-mark` → `migrate`, ghi output.
@@ -213,6 +219,10 @@
   4. Smoke `GET /` và `/health` trên dev = 200.
 - [ ] **Step 5:** `graphify update .`; cập nhật HANDOFF (snapshot, uuid, hash dump, output) và TASKS 14.2 ✅ (chờ review).
 - [ ] **Step 6 (duyệt Git):** commit `docs: record P2 schema baseline`. Sau đó Codex review `04c27e7..HEAD` (read-only).
+
+## Rủi ro đã ghi nhận
+
+- `database/schema/mysql-schema.sql` sinh bằng `mysqldump` của MariaDB 11.8 và có dòng `/*M!999999\- enable the sandbox mode */` (dòng 1 và 865). Client nạp hiện cũng là MariaDB nên chạy được. Nếu đổi image sang client Oracle MySQL thì phải kiểm lại việc nạp dump, hoặc sinh lại dump bằng client mới.
 
 ## Không làm trong P2
 

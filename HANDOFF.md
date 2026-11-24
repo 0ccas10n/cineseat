@@ -6,6 +6,70 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 
 ## Công việc hiện tại (snapshot)
 
+**24/11/2026 — P2 Task 2 chốt: 3 vòng re-review, rồi Opus sửa trực tiếp S1/S2/S3; người dùng chọn không re-review lần 4 (phương án b).** Agent: Opus sửa trực tiếp `verify_run.sh` và comment trong `GuardedDumpCommand.php` (người dùng duyệt từng lượt), Codex writer đã ngừng ghi working tree.
+
+- **Re-review lần 1** (cùng phiên reviewer Task 2): P1 `resolved`. S1 `partially`, vì Laravel còn đọc `APP_CONFIG_CACHE`. Finding mới P2 minor: thông báo "dumped successfully" in trước bước `rename()`.
+  - Opus thêm dòng chặn `APP_CONFIG_CACHE`.
+  - P2 được chấp nhận, ghi bằng `shortcut:`.
+- **Re-review lần 2:** S2 minor, vì bootstrap path `.laravel/` và các file dotenv thay thế còn lọt; kèm nit định dạng `shortcut:`.
+  - Opus **bỏ** hai dòng kiểm thủ công, thay bằng một khối `php <<'PHP'` hỏi thẳng Laravel (`getCachedConfigPath()`, `environmentFilePath()` + `.*`). Khối chạy trước mọi lệnh DB, chỉ dựng app.
+  - Comment `shortcut:` gộp về 1 dòng.
+- **Re-review lần 3:** P1 `resolved`, P2 `accepted`, Standards 0 finding. Còn hai trường hợp minor:
+  - **S2:** `APP_ENV` chứa `/`.
+  - **S3:** `APP_CONFIG_CACHE` trỏ vào thư mục, trong khi `is_file` lệch với `file_exists` của `LoadConfiguration`.
+  - Opus sửa:
+    - đổi sang `file_exists($app->getCachedConfigPath())`;
+    - kiểm thêm chính xác `environmentFilePath() . '.' . Env::get('APP_ENV')`;
+    - mọi ứng viên đều dùng `file_exists`.
+- **Kiểm tra sau sửa cuối (Opus, người dùng duyệt):**
+  - `sh -n` trên cả hai container verify, exit 0.
+  - Khối PHP: exit 0, output rỗng trên cả `cbp2disposable20261124` và `cbcancelapiverify20261030a`.
+  - Chiều ngược lại, không ghi file: `APP_CONFIG_CACHE=/etc/hostname` thì in `/etc/hostname`; `APP_CONFIG_CACHE=/etc` (thư mục) thì in `/etc`.
+  - **Chưa kiểm được** chiều ngược lại cho S2 khi chưa tạo thư mục `.laravel-dotenv-disabled.*` trong repo. Lượt thử với `APP_ENV=../../../../etc/hostname` không có ý nghĩa vì đường dẫn đi qua thư mục không tồn tại, nên Laravel cũng không tìm thấy.
+  - `php -l GuardedDumpCommand.php` đạt. `git diff --check` exit 0.
+- **Quyết định (b):** người dùng duyệt không gửi lại reviewer lần 4. Hai finding cuối đều minor, phần sửa đúng như reviewer đề xuất. Sẽ kiểm lại trong review toàn nhánh cuối P2 (Task 4 Step 6).
+- **Hash cuối:** `verify_run.sh` `91fb6887…9d58`, `GuardedDumpCommand.php` `0e3524ff…da55`, `mysql-schema.sql` `c3a5166c…42d1` (không sinh lại).
+- **Commit (người dùng duyệt C1, C2):**
+  - C1 `8d00583` `feat(db): laravel schema baseline and framework tables`, 14 path (9 A, 5 M).
+  - C2 là commit docs này: HANDOFF, TASKS, plan (Task 2 as-built, ghi chú Task 4, mục "Rủi ro đã ghi nhận").
+  - **Ngoại lệ whitespace (người dùng chọn a):** `git diff --cached --check` báo trailing whitespace ở `mysql-schema.sql` dòng 1 và 865. Đó là dòng sandbox do `mysqldump` MariaDB sinh, có một dấu cách ở cuối. File được commit đúng như đã sinh, không sửa tay, hash `c3a5166c…` giữ nguyên. Lần dump sau sẽ gặp lại cảnh báo này.
+  - `graphify update .` exit 0. Không push.
+- **Bước tiếp:** Task 3 (seeder Laravel). Opus soạn prompt writer. Stack disposable `cbp2disposable20261124` vẫn chạy.
+
+### Snapshot batch sửa sau review P2 Task 2
+
+**24/11/2026 — P2 Task 2, batch sửa sau review `CHANGES_REQUESTED` (`SOURCE_INSPECTION`).** Codex writer trên `feature/laravel-p2-schema`, HEAD `2c49808`. Khớp 14/14 SHA-256 trước khi viết test và 16/16 trước khi sửa P1. Đã triển khai P1 và S1. Opus đã báo kết quả GREEN G1–G4, chờ re-review độc lập.
+
+| Finding | Phân loại | Trạng thái |
+|---|---|---|
+| P1 | Major, sửa | `GuardedDumpCommand` cho Laravel và listener ghi file tạm cùng thư mục. Đổi tên sang đích sau khi Laravel trả thành công. Khối `finally` dọn file tạm và giữ nguyên exception gốc. |
+| S1 | Minor, sửa | `verify_run.sh` từ chối `bootstrap/cache/config.php` trước mọi lệnh DB. `sh -n` trên host exit 0. |
+| Điểm 7 | Hoãn sang Task 4 | Opus ghi vào Task 4 Step 2/4 việc đối chiếu bảng framework với `migrations` khi chạy lại sau gián đoạn. |
+| Dòng sandbox MariaDB | Ghi nhận rủi ro | Opus ghi vào plan rủi ro khi đổi sang client Oracle MySQL. |
+
+- **RED (`REPORTED_ONLY`, Opus, R1 đã duyệt):** chạy `vendor/bin/phpunit --testsuite feature --filter SchemaDumpAtomicTest` trên verify dùng chung `cbcancelapiverify20261030a`, env `1/test/cinema_booking_test`, vì DB disposable có 0 bảng. Exit 1, `Tests: 2, Assertions: 11, Failures: 1.` Ca listener lỗi đỏ đúng assertion giữ `-- OLD`, bị thay bằng dump MariaDB. Ca thành công xanh. Opus báo `/tmp` không còn `p2-dump-*`.
+- **GREEN G1–G4 (`REPORTED_ONLY`, Opus, đã duyệt):** chạy với `MSYS_NO_PATHCONV=1`. Snapshot đối chiếu 5/5 tiền tố SHA-256 trước cập nhật bàn giao gồm `GuardedDumpCommand.php` (`c8c8bffd`), `SchemaDumpAtomicTest.php` (`2cf13842`), `verify_run.sh` (`bcc421db`), `HANDOFF.md` (`3b416cc0`) và `mysql-schema.sql` (`c3a5166c`).
+  - **G1 (disposable):** `php -l` cho `GuardedDumpCommand.php` và `SchemaDumpAtomicTest.php`, 2/2 `No syntax errors detected`.
+  - **G2 (disposable):** `sh -n scripts/verify_run.sh`, exit 0.
+  - **G3 (verify dùng chung `cbcancelapiverify20261030a`):** feature `--filter 'SchemaDumpAtomicTest|SchemaClientTlsTest|MigrationWiringTest'` cho `OK (6 tests, 25 assertions)`. `/tmp` không còn `p2-dump-*`. Các file `debug_idem.php`, `m2b-*.log` và `paymentapplyrace-*` đã có từ trước.
+  - **G4 (disposable `cbp2disposable20261124`):** identity trước suite là `cinema_booking_test|392bba67-…|0`. Suite destructive cho `OK (10 tests, 324 assertions)`, exit 0 sau 4 phút 32 giây. Sau suite, identity vẫn khớp, DB có 0 bảng và `/tmp` rỗng.
+- **Bàn giao re-review:** phiên Codex khác chưa ghi Task 2, review read-only nhánh `feature/laravel-p2-schema` từ `2c49808`, gồm các file Task 2 còn untracked. Kiểm Standards và Spec cho P1/S1 theo plan Task 2 và đối chiếu snapshot GREEN. Codex ghi bàn giao không chạy lại G1–G4. Graphify update trước đó exit 1 trên host. Batch chưa stage/commit và Task 2 chưa đóng.
+
+### Snapshot trước review P2 Task 2
+
+**24/11/2026 — P2 Task 2 đã triển khai và GREEN theo báo cáo của Opus.** Nhánh `feature/laravel-p2-schema`, HEAD `2c49808`. Đã thêm ba migration framework, listener `SchemaDumped` nối lịch sử legacy, cấu hình TLS và bước mark/migrate trong `verify_run.sh`. Codex đã kiểm dump trên host và đối chiếu 14/14 SHA-256 của snapshot Opus chạy trước khi cập nhật bàn giao. Chờ review độc lập.
+
+- **Test RED:** kiểm schema và lịch sử trên DB tạo từ dump, bảo toàn DDL và sentinel khi migrate DB legacy đã mark, và kiểm cấu hình client MySQL cùng kết nối PDO. `Wave4Test` chấp nhận schema legacy hoặc đủ 7 bảng framework. Runtime của `Wave4Test` để Task 4.
+- **Lệch plan theo prompt writer:** dùng stub Laravel MIT đã cài cho ba migration, gộp ba stub queue vào `000003`; giữ `sessions.user_id` nullable, có index và không có FK vì kiểu đã khớp `users.id`; bỏ test thiếu dump bị trùng với `test_migrate_proceeds_when_only_empty_repository_exists`; sau khi sinh dump, D6 dọn DB disposable về 0 bảng trước khi chạy destructive GREEN.
+- **RED (`REPORTED_ONLY`, Opus):** chạy trên `cbp2disposable20261124`, UUID `392bba67-e7c1-11f1-9245-7252fdef6545`. Feature exit 1, `Tests: 4, Assertions: 13, Failures: 1.` Thiếu option TLS (`null` so với `false`). Destructive exit 1, `Tests: 10, Assertions: 229, Failures: 2.` DB legacy sau mark thiếu 7 bảng framework, fresh migrate chạm marker vì chưa có dump. Sau suite DB còn 0 bảng theo báo cáo.
+- **D1–D6 (`REPORTED_ONLY`, Opus):** D1 xác nhận DB và UUID đúng, 0 bảng. D2 dump probe exit 0, 672 byte, không có lỗi 2026, đã xóa probe. Lượt probe đầu bị Git Bash đổi đường dẫn `/tmp` vào repo. Opus đã dọn file phát sinh và chạy lại với `MSYS_NO_PATHCONV=1`. Laravel tự thử lại khi MariaDB client báo `unknown variable 'set-gtid-purged=OFF'`. D3 `[up] done. applied 9 migration(s).`; D4 `Legacy baseline marked.` và ba migration `DONE`; D5 `Database schema dumped successfully.`; D6 xác nhận đúng identity và 37 bảng trước wipe, `Dropped all tables successfully.` rồi đếm lại 0 bảng. D3–D6 exit 0.
+- **Kiểm dump trên host (`RUNTIME_ARTIFACT_READ`):** `database/schema/mysql-schema.sql` 51.203 byte, 881 dòng LF, 37 CREATE và 37 DROP, 0 mẫu cấm. Có 9 INSERT legacy và 4 INSERT Laravel (marker batch 1, ba migration framework batch 2). Cả 9 checksum legacy khớp các file `.up.sql`. Dòng đầu là chỉ thị sandbox của MariaDB. SHA-256 `c3a5166ce2ba08b62efb03038db4db6bec586e6dc51962ec1947a81b0d3a42d1`.
+- **GREEN G1–G5 (`REPORTED_ONLY`, Opus):** chạy trên `cbp2disposable20261124`, UUID `392bba67-e7c1-11f1-9245-7252fdef6545`. G1 `php -l`: `No syntax errors detected` cho 10/10 file. G2 `sh -n scripts/verify_run.sh` exit 0. G3 unit lọc `Database`: `OK (61 tests, 131 assertions)`. G4 feature lọc `SchemaClientTlsTest|MigrationWiringTest`: `OK (4 tests, 13 assertions)`; PDO vẫn có `Ssl_cipher` rỗng. G5 destructive: `OK (10 tests, 324 assertions)`, exit 0 (4:54). Sau suite DB còn 0 bảng, `/tmp` rỗng theo báo cáo. Fresh migrate nạp dump qua MariaDB client, schema khớp legacy và `bin/migrate.php status` báo 9 applied.
+- **Regression S1–S2 trên verify dùng chung (`REPORTED_ONLY`, Opus, đã duyệt riêng):** `cbcancelapiverify20261030a`, env `1/test/cinema_booking_test`, UUID kỳ vọng `ac980b57-d44b-11f1-bed6-eea7761b6d84`. S1 unit `OK (607 tests, 1501 assertions)`, exit 0, bằng Task 1. S2 feature `OK (33 tests, 107 assertions)`, exit 0, thêm 2 test TLS và 3 assertion so với Task 1.
+- **Bàn giao reviewer:** dùng phiên Codex khác chưa ghi Task 2, review read-only từ `2c49808` gồm các file Task 2 mới còn untracked. Xem Standards và Spec theo plan Task 2 và các điều chỉnh đã ghi trên. `Wave4Test` và regression integration trên verify dùng chung để Task 4. Graphify update bị lỗi môi trường Python. Chưa stage/commit.
+
+### Snapshot chốt P2 Task 1
+
 **24/11/2026 — P2 Task 1, batch sửa 2 đạt GREEN theo báo cáo của Opus.** Codex là writer. Re-review `CHANGES_REQUESTED` (`SOURCE_INSPECTION`): P1, P2, P4, P5, S1 đã xử lý, P3 còn N2, S2 ghi nợ. Hash `BaselineTest.php` và `GuardedMigrateCommand.php` trước sửa khớp snapshot R1.
 
 - **RED R1 (`REPORTED_ONLY`):** Opus chạy trên `cbp2disposable20261124`, exit 1, `Tests: 9, Assertions: 138, Failures: 3.` (3:27). `migrate` trực tiếp và `migrate:fresh` gọi lồng để lại bảng `migrations`. `migrate --pretend` tạo bảng rồi chạm lỗi marker, thiếu thông báo `Refusing to migrate`. Sáu ca còn lại xanh. Sau suite DB còn 0 bảng và `/tmp` không còn file `p2-*` theo báo cáo.
