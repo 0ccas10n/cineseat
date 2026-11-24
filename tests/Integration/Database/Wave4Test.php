@@ -55,6 +55,7 @@ final class Wave4Test extends TestCase
         'idempotency_keys', 'audit_logs',
     ];
     private const EXPECTED_TOTAL_TABLES = 30; // 28 nghiệp vụ + 1 metadata + 1 auth_rate_limits (batch rate limit nền)
+    private const FRAMEWORK_TABLES = ['cache', 'cache_locks', 'failed_jobs', 'job_batches', 'jobs', 'migrations', 'sessions'];
 
     private PDO $pdo;
 
@@ -168,9 +169,14 @@ final class Wave4Test extends TestCase
 
         $this->assertCount(
             self::EXPECTED_TOTAL_TABLES,
-            $actual,
+            array_diff($actual, self::FRAMEWORK_TABLES),
             'Sau đợt 1+2+3+4 phải có đúng 30 bảng vật lý (28 nghiệp vụ + 1 metadata + 1 auth_rate_limits). '
             . 'Actual: ' . implode(', ', $actual)
+        );
+        $frameworkTables = array_values(array_intersect(self::FRAMEWORK_TABLES, $actual));
+        $this->assertTrue(
+            $frameworkTables === [] || $frameworkTables === self::FRAMEWORK_TABLES,
+            'Phải có đủ 7 bảng framework hoặc chưa có bảng framework nào. Actual: ' . implode(', ', $actual)
         );
         foreach (self::WAVE4_TABLES as $t) {
             $this->assertContains($t, $actual, "Bảng đợt 4 '{$t}' phải có");

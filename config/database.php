@@ -16,6 +16,11 @@ return [
             'charset' => 'utf8mb4',
             'collation' => 'utf8mb4_0900_ai_ci',
             'timezone' => '+00:00',
+            'options' => [
+                // Client MariaDB 11.8 dùng --ssl=off để dump/nạp schema khi MySQL dùng chứng chỉ tự ký.
+                // shortcut: tắt TLS cho client dump/nạp trong mạng nội bộ, bật lại TLS kèm CA khi DB ra ngoài mạng này.
+                Pdo\Mysql::ATTR_SSL_VERIFY_SERVER_CERT => false,
+            ],
         ],
     ],
 ];

@@ -14,11 +14,19 @@ final class BaselineTest extends TestCase
 {
     use DestructiveDatabaseTrait;
 
+    private const EXPECTED_MIGRATIONS = [
+        ['migration' => LegacyBaseline::MARKER, 'batch' => 1],
+        ['migration' => '2026_11_24_000001_create_sessions_table', 'batch' => 2],
+        ['migration' => '2026_11_24_000002_create_cache_table', 'batch' => 2],
+        ['migration' => '2026_11_24_000003_create_jobs_table', 'batch' => 2],
+    ];
+
     public function test_existing_db_marks_baseline_without_rerun(): void
     {
         $this->migrateLegacy();
         $this->insertSentinel();
         $before = $this->tables();
+        $legacySchema = $this->legacySnapshot();
 
         $migrate = $this->artisan('migrate');
         $this->assertNotSame(0, $migrate['exit'], $this->describe($migrate));
@@ -36,6 +44,45 @@ final class BaselineTest extends TestCase
         $rows = $this->pdo()->query('SELECT migration, batch FROM migrations')->fetchAll(PDO::FETCH_ASSOC);
         $this->assertSame([['migration' => LegacyBaseline::MARKER, 'batch' => 1]], $rows);
         $this->assertSentinelPresent();
+
+        $migrateAfterMark = $this->artisan('migrate');
+        $this->assertSame(0, $migrateAfterMark['exit'], $this->describe($migrateAfterMark));
+        $this->assertEqualsCanonicalizing([...$before, ...self::FRAMEWORK_TABLES], $this->tables());
+        $this->assertSame($legacySchema, $this->legacySnapshot());
+        $this->assertSentinelPresent();
+        $this->assertExpectedMigrationHistory();
+    }
+
+    public function test_fresh_migrate_equals_legacy_schema(): void
+    {
+        $this->migrateLegacy();
+        $legacyTables = $this->tables();
+        $legacySchema = $this->legacySnapshot();
+        $legacyHistory = $this->legacyMigrationHistory();
+
+        $this->resetDatabase();
+        $migrate = $this->artisan('migrate');
+        $this->assertSame(0, $migrate['exit'], $this->describe($migrate));
+
+        $actual = $this->tables();
+        $this->assertSame($legacyTables, array_values(array_diff($actual, self::FRAMEWORK_TABLES)));
+        $this->assertSame($legacySchema, $this->legacySnapshot());
+        $this->assertSame(self::FRAMEWORK_TABLES, array_values(array_intersect(self::FRAMEWORK_TABLES, $actual)));
+        foreach (self::FRAMEWORK_TABLES as $table) {
+            $ddl = $this->showCreate($table);
+            $this->assertStringContainsString('ENGINE=InnoDB', $ddl, $table);
+            $this->assertStringContainsString('COLLATE=utf8mb4_0900_ai_ci', $ddl, $table);
+        }
+
+        $this->assertExpectedMigrationHistory();
+        $this->assertSame($legacyHistory, $this->legacyMigrationHistory());
+
+        $status = $this->cli([PHP_BINARY, 'bin/migrate.php', 'status'], ['CINEMA_APP_ENV' => 'test']);
+        $this->assertSame(0, $status['exit'], $this->describe($status));
+        $output = $status['stdout'] . $status['stderr'];
+        $this->assertStringContainsString('Total: 9 file(s); 9 applied.', $output);
+        $this->assertStringNotContainsString('pending', $output);
+        $this->assertStringNotContainsString('MISMATCH', $output);
     }
 
     public function test_pretend_migrate_refused_on_unmarked_legacy_db(): void
@@ -126,6 +173,19 @@ final class BaselineTest extends TestCase
         $this->assertStringNotContainsString('Refusing to migrate', $output);
         $this->assertStringContainsString('mysql-schema.sql', $output);
         $this->assertSame(['migrations'], $this->tables());
+    }
+
+    private function assertExpectedMigrationHistory(): void
+    {
+        $rows = $this->pdo()->query('SELECT migration, batch FROM migrations ORDER BY id')->fetchAll(PDO::FETCH_ASSOC);
+        $this->assertSame(self::EXPECTED_MIGRATIONS, $rows);
+    }
+
+    /** @return list<array{version: string, checksum: string}> */
+    private function legacyMigrationHistory(): array
+    {
+        return $this->pdo()->query('SELECT version, checksum FROM schema_migrations ORDER BY version')
+            ->fetchAll(PDO::FETCH_ASSOC);
     }
 
     /** @param list<string> $arguments */
