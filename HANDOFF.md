@@ -107,8 +107,48 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
     - Login thành công (302, rotate session) qua Apache, vì cần fixture user. Đã có test ở mức Router (`AuthControllerIntegrationTest`).
     - Hai test `test_storage_failure_returns_503` và `test_fake_payment_routes_absent_in_production` xanh ngay ở RED, vì chúng chạy `public/index.php` cũ trong process con. Chúng chỉ phủ bridge sau Task 3 và không có pha đỏ để chứng minh bắt được lỗi bridge.
     - `graphify`: Codex exit 1 (sandbox). Opus chạy lại trên host: exit 0.
-- **P1 xong phần code** (Task 0–3). **Review:** Codex review gộp toàn bộ P1 (`2e273c5..HEAD`), read-only, chưa chạy.
-- **Bước tiếp:** soạn prompt reviewer Codex cho P1, xử lý finding qua `receiving-code-review`, rồi đánh dấu 14.1 ✅ và lập plan P2.
+- **Review Codex P1** (một phiên Codex riêng, read-only, `2e273c5..7744a11`) cho kết luận **CHANGES_REQUESTED** với 7 finding Spec và 2 finding Standards. Opus kiểm chứng từng finding trên vendor theo `receiving-code-review`, người dùng duyệt cách phân loại:
+
+  | # | Mức | Xử lý |
+  |---|---|---|
+  | F1 | blocker | **Sửa.** Disk `local` mặc định `serve=true` làm Laravel đăng ký `GET/PUT /storage/{path}`. Chữ ký HMAC dùng `app.key`, nên khi key rỗng thì ai cũng giả được chữ ký và ghi được file vào `storage/app/private`. |
+  | F2 | minor (hạ từ major) | **Sửa** `_method[]` (trả 400) và `X-HTTP-Method-Override`. Verb lạ trả 405: ghi vào danh sách chấp nhận. |
+  | F3 | minor (hạ từ major) | **Docs:** cấm `config:cache`/`optimize` tới P10 (bind mount dùng chung). |
+  | F4 | minor | **Sửa** header `Allow` bị gửi 2 lần ở 405 JSON. |
+  | F5 | minor | **Docs:** chấp nhận `ValidatePathEncoding` 400 và maintenance mode. |
+  | F6 | minor | **Sửa** body form của PUT/PATCH/DELETE lọt vào post params. |
+  | F7 | minor | **Sửa** test: dotenv kiểm `environmentFile()`, whitespace đi qua HTTP kernel. |
+  | S1 | nit | **Nợ (P11):** regex `ConfigPathTest` vừa bắt nhầm route Laravel vừa lọt `require 'config/x.php'`. Sửa khi xóa `routes/legacy.php`. |
+  | S2 | nit | **Nợ:** cleanup fixture của `test_guest_get_form_sets_cinema_session_cookie_once` phụ thuộc vào cookie trong response, nên nếu bridge bỏ `Set-Cookie` thì row `user_sessions` sẽ còn lại trong verify DB. |
+
+- **Batch sửa ✅ — C1 `a815924`** `fix(laravel): close storage routes, method override and bridge mapping gaps`, 5 path. Writer là Codex, Opus đối chiếu diff/hash rồi commit.
+  - Thay đổi: `config/filesystems.php` (mới, `local.serve=false`); `bootstrap/app.php` (`setAllowedHttpMethodOverride([])`, có `shortcut:`); `LegacyBridge` (post params chỉ khi POST + form; `header_remove` các tên header mà legacy `Response` mang theo); `BootTest` +1; `BridgeHttpTest` +5.
+  - **RED trên `7744a11`:** 5 test mới đỏ đúng lý do:
+    - F1: còn route `storage.local`; `GET /storage/p1-probe` trả 403.
+    - F2: `_method[]` trả 400; header override chọn route DELETE cạnh tranh chỉ có trong test, marker xuất hiện.
+    - F6: request PUT form có `['a'=>'1']` trong post params.
+  - **F7 xanh ngay trên baseline, không có pha đỏ, không chạy mutation:** đây là test làm chặt cho code vốn đã đúng.
+  - **GREEN và regression:**
+
+    | Bộ test | Kết quả |
+    |---|---|
+    | BootTest | 9/23 |
+    | BridgeHttpTest | 20/71 (một lần GREEN đầu bị đỏ do assertion của test mới: PUT 404 legacy render không có layout, đã đổi sang marker `<h1>`) |
+    | feature | 29/94 |
+    | FrontControllerBootTest | 10/83 |
+    | LogLeakTest | 13/256 |
+    | unit | 596/1475 |
+    | integration | 1694/33614 |
+    | destructive | guard 3/3/3 |
+
+    `route:list` chỉ còn 2 route fallback.
+  - **Smoke Apache:**
+    - 405 JSON (`GET /api/holds`) và 405 HTML (`POST /`) có **đúng 1** dòng `Allow`.
+    - `GET` và `PUT /storage/p1-probe?upload=1` trả 404 legacy; `storage/app/private` không tồn tại.
+    - Bộ smoke cũ đạt.
+    - Log mới không có query string hay `ErrorException`.
+  - SHA-256 host khớp container 5/5 (`LegacyBridge` `8edd72af…108e`, `bootstrap/app.php` `bb4d8c2d…2f76`, `filesystems.php` `1a38e0d1…4ef2`); `php -l` 5/5; graphify exit 0.
+- **Bước tiếp:** phiên Codex reviewer kiểm lại `7744a11..HEAD`. Không còn finding thì 14.1 ✅, rồi lập plan P2.
 
 **Phiên 77 (23/11/2026) — chỉ docs: bổ sung ý Ponytail gốc còn thiếu vào `AGENTS.md` mục 6.1; commit các thay đổi skill/AI tooling còn treo; sửa và commit plan P1 r2.** Agent: Claude Code (Opus). Đã commit local, không push.
 
