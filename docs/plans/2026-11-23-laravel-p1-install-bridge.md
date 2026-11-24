@@ -37,7 +37,7 @@
   - Định dạng `Set-Cookie` (Q-P1-2) và warning thành 500 (Q-P1-1).
   - `ValidatePostSize` còn trong global stack: body vượt `post_max_size` trả 413 (trước đây PHP bỏ body, request đi tiếp).
   - Trang lỗi debug của Laravel (chỉ khi `APP_DEBUG` true, tức ngoài production) hiện header/cookie của request.
-  - (Bổ sung sau review P1, 24/11/2026) `ValidatePathEncoding` trả 400 cho path giải mã ra UTF-8 lỗi, trong khi trước đây legacy trả 404. `PreventRequestsDuringMaintenance` chặn mọi request, kể cả `/health`, khi chạy `artisan down`. Method nằm ngoài 8 verb mà `Route::any()` đăng ký (ví dụ `PROPFIND`) nhận 405 từ Laravel thay vì đi tới Router cũ.
+  - (Bổ sung sau review P1, 24/11/2026) `ValidatePathEncoding` trả 400 cho path giải mã ra UTF-8 lỗi, trong khi trước đây legacy trả 404. Với `artisan down` mặc định, `PreventRequestsDuringMaintenance` chặn mọi request, kể cả `/health`. Chế độ có `--secret` thì cho qua request mang cookie bypass hợp lệ. Method nằm ngoài 8 verb mà `Route::any()` đăng ký (ví dụ `PROPFIND`) nhận 405 từ Laravel thay vì đi tới Router cũ.
 - **Cấm `php artisan config:cache`** (và `optimize`) cho tới P10. `bootstrap/cache` nằm trong bind mount dùng chung giữa dev và verify, nên cache sinh ở stack này sẽ ghim `app.debug`/env cho stack kia (review P1 F3).
 - Method override bị tắt (`Request::setAllowedHttpMethodOverride([])` trong `bootstrap/app.php`). Nếu P4 dùng `@method` của Blade thì phải mở lại có chọn lọc.
 
