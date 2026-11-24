@@ -12,6 +12,7 @@ trait DestructiveDatabaseTrait
     use ProcessRunnerTrait;
 
     private const CLI_TIMEOUT_SEC = 120;
+    private const FRAMEWORK_TABLES = ['cache', 'cache_locks', 'failed_jobs', 'job_batches', 'jobs', 'migrations', 'sessions'];
 
     private ?PDO $pdo = null;
     /** true chỉ sau khi setUp qua guard và thấy DB rỗng; tearDown dựa vào cờ này trước mọi query/DDL. */
@@ -162,7 +163,7 @@ trait DestructiveDatabaseTrait
     {
         $snapshot = [];
         foreach ($this->objects('BASE TABLE') as $table) {
-            if ($table !== 'migrations') {
+            if (!in_array($table, self::FRAMEWORK_TABLES, true)) {
                 $snapshot[$table] = $this->showCreate($table);
             }
         }

@@ -45,6 +45,39 @@ fail() {
 }
 
 # --- 1. Từ chối cấu hình ngoài môi trường verify, TRƯỚC mọi lệnh DB --------
+# Config cache hoặc file dotenv khiến Artisan dùng kết nối khác với PDO đã kiểm tra. Hỏi chính Laravel
+# (APP_CONFIG_CACHE, thư mục .laravel/, biến thể dotenv theo env) thay vì liệt kê từng đường dẫn.
+# Chỉ dựng app, không bootstrap và không kết nối DB.
+if ! laravel_overrides=$(php <<'PHP'
+<?php
+declare(strict_types=1);
+require 'vendor/autoload.php';
+$app = require 'bootstrap/app.php';
+$found = [];
+// Cùng điều kiện file_exists() mà LoadConfiguration dùng trước khi require cache.
+if (file_exists($app->getCachedConfigPath())) {
+    $found[] = $app->getCachedConfigPath();
+}
+$envFile = $app->environmentFilePath();
+$candidates = array_merge([$envFile], glob($envFile . '.*') ?: []);
+// LoadEnvironmentVariables nối nguyên APP_ENV (có thể chứa '/') vào tên dotenv.
+$appEnv = \Illuminate\Support\Env::get('APP_ENV');
+if (is_string($appEnv) && $appEnv !== '') {
+    $candidates[] = $envFile . '.' . $appEnv;
+}
+foreach (array_unique($candidates) as $file) {
+    if (file_exists($file)) {
+        $found[] = $file;
+    }
+}
+echo implode(' ', $found);
+PHP
+); then
+    fail "Cannot inspect Laravel config cache and dotenv paths."
+fi
+[ -z "$laravel_overrides" ] \
+    || fail "Laravel config cache or dotenv file is forbidden (P1 F3, Q-P1-3): $laravel_overrides. Run 'php artisan config:clear' and remove the file, then retry."
+
 [ "${CINEMA_VERIFY_STACK:-}" = "1" ] \
     || fail "CINEMA_VERIFY_STACK is not 1. Run this inside the app container of
     compose.verify.yaml, NOT the dev stack (compose.yaml also uses host 'db')."
@@ -174,6 +207,10 @@ php bin/migrate.php status
 # --- 5. Migrate up ----------------------------------------------------
 echo "[verify] === migrate up ==="
 php bin/migrate.php up
+
+# Đánh dấu DB do bin/migrate.php tạo trước, nếu không guard sẽ từ chối artisan migrate.
+php artisan cinema:baseline-mark --no-interaction
+php artisan migrate --no-interaction
 
 # --- 6. Seed ----------------------------------------------------------
 echo "[verify] === seed ==="

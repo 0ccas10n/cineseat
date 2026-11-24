@@ -6,10 +6,13 @@ namespace App\Providers;
 
 use App\Console\Commands\GuardedDumpCommand;
 use App\Console\Commands\GuardedMigrateCommand;
+use App\Database\AppendLegacyMigrationRows;
 use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\Database\Console\DumpCommand;
 use Illuminate\Database\Console\Migrations\MigrateCommand;
+use Illuminate\Database\Events\SchemaDumped;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\ServiceProvider;
 
 // Nơi đăng ký dịch vụ riêng của ứng dụng khi chuyển sang Laravel.
@@ -30,6 +33,8 @@ class AppServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
+        Event::listen(SchemaDumped::class, [AppendLegacyMigrationRows::class, 'handle']);
+
         DB::prohibitDestructiveCommands(
             !(getenv('CINEMA_VERIFY_STACK') === '1' && getenv('CINEMA_DESTRUCTIVE_DB_OK') === '1'),
         );
