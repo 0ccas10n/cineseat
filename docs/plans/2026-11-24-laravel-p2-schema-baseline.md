@@ -167,7 +167,7 @@
   - Ghi SHA-256 vào HANDOFF.
 - [x] **Step 6:** sửa `verify_run.sh`, thêm sau `bin/migrate.php up`: `php artisan cinema:baseline-mark --no-interaction` rồi `php artisan migrate --no-interaction`. Comment giải thích vì sao phải đánh dấu trước.
 - [x] **Step 7 (duyệt PHPUnit):** destructive xanh, unit/feature bằng Task 1. `Wave4Test` **chưa** chạy trên DB dùng chung (Task 4). Dán output.
-- [ ] **Step 8 (duyệt Git):** commit `feat(db): laravel schema baseline and framework tables`.
+- [x] **Step 8 (duyệt Git):** commit `feat(db): laravel schema baseline and framework tables` (`8d00583`).
 - **Bản đã làm (24/11/2026):**
   - 3 migration chép từ stub vendor (không chạy `make:*-table`). `sessions.user_id` giữ nguyên như stub. Bỏ `test_marker_migration_refuses_without_schema_dump` (trùng Task 1). Thêm bước `db:wipe` có opt-in sau khi sinh dump.
   - Review P1 (major): Laravel ghi file đích **trước** khi phát `SchemaDumped`, nên `GuardedDumpCommand` override `path()` để ghi qua `<đích>.tmp-<hex>` cùng thư mục, listener thành công thì mới `rename`, lỗi thì xóa file tạm. Test `SchemaDumpAtomicTest`. Giới hạn (`shortcut:`): rename lỗi vẫn in "dumped successfully" trước lỗi, exit khác 0.
@@ -180,10 +180,11 @@
 
 **Interfaces:**
 - `SeedGuard::assert(Illuminate\Database\ConnectionInterface $db, string $appEnv): void` ném `RuntimeException` với cùng điều kiện và cùng thông điệp tiếng Anh như `assertSeedGuard()` trong `bin/seed.php` (env ∈ `dev|test`, DB không nằm trong danh sách cấm, `DATABASE()` = `cinema_booking_test`, đủ 8 bảng). Cả `RoleSeeder::run()` và `DevCatalogSeeder::run()` gọi guard này **trước** mọi ghi DB, để `--class=` không vượt qua được guard.
-- `DatabaseSeeder::run()`: `DB::transaction(fn () => $this->call([RoleSeeder::class, DevCatalogSeeder::class]))`.
-- Giá trị fixture **chép đúng** từ `database/seeds/dev/seed_runner.php`: `seedRoles` (132–151), `seedCinema` (153–171), `seedSeatTypes`, `seedRoom` (R1 8×10, R2 6×8), `seedSeatsR1` (80 ghế), `seedSeatsR2` (46 ghế, 1 ghế `is_active=0`), `seedMoviesAndGenres` (295–330), `seedMovieGenres`. Natural key: `roles.code`, `cinemas.code`, `seat_types.code`, `rooms(cinema_id, code)`, `seats(room_id, code)`, `movies.slug`, `genres.name`, `movie_genres(movie_id, genre_id)`.
+- `SeedGuard::assertEnv(string $appEnv): void` là bước kiểm env của `assert()`, không cần connection.
+- `DatabaseSeeder::run()`: gọi `SeedGuard::assertEnv(...)` **trước**, rồi `DB::transaction(fn () => $this->call([RoleSeeder::class, DevCatalogSeeder::class]))`. Thứ tự này đảm bảo env sai bị từ chối trước khi mở kết nối DB.
+- Giá trị fixture **chép đúng** từ `database/seeds/dev/seed_runner.php`: `seedRoles` (132–151), `seedCinema` (153–171), `seedSeatTypes`, `seedRoom` (R1 8×10, R2 6×8), `seedSeatsR1` (80 ghế), `seedSeatsR2` (46 ghế, 1 ghế `is_active=0`), `seedMoviesAndGenres` (295–330), `seedMovieGenres`. Natural key: `roles.code`, `cinemas.code`, `seat_types.code`, `rooms(cinema_id, code)`, `seats(room_id, row_index, col_index)` (như legacy, `code` là giá trị chèn), `movies.slug`, `genres.name`, `movie_genres(movie_id, genre_id)`.
 
-- [ ] **Step 1: Viết test fail.**
+- [x] **Step 1: Viết test fail.**
   - Unit `SeedGuardTest`:
     - `test_refuses_env_production` (thông điệp chứa `must be one of dev|test`)
     - `test_refuses_wrong_actual_database` (fake connection, `DATABASE()` trả `cinema_booking`)
@@ -195,11 +196,22 @@
       1. `bin/migrate.php up` → `bin/seed.php seed` → lấy snapshot L.
       2. `cinema:baseline-mark` → `migrate` → `db:seed`: snapshot vẫn bằng L, timestamp không đổi.
       3. Reset → `artisan migrate` → `db:seed`: snapshot bằng L.
-    - `test_seed_guard_refuses_production_env`: `CINEMA_APP_ENV=production php artisan db:seed --force` và `… --class='Database\Seeders\RoleSeeder' --force`: cả hai exit ≠ 0, `roles` rỗng.
-- [ ] **Step 2 (duyệt PHPUnit):** đỏ. Dán output.
-- [ ] **Step 3:** implement. Sửa `composer.json`, chạy `composer dump-autoload` (duyệt).
-- [ ] **Step 4 (duyệt PHPUnit):** xanh. Destructive toàn bộ xanh, unit = Task 1 + 4. Dán output.
-- [ ] **Step 5 (duyệt Git):** commit `feat(db): laravel seeders for dev catalog`.
+    - `test_seed_guard_refuses_production_env`: với `CINEMA_APP_ENV=production`, chạy ba đường `db:seed --force`, `--class='Database\Seeders\RoleSeeder'` và `--class='Database\Seeders\DevCatalogSeeder'`. Cả ba exit ≠ 0, output có `must be one of dev|test`, và cả 8 bảng rỗng sau mỗi lần.
+- [x] **Step 2 (duyệt PHPUnit):** đỏ. Dán output.
+- [x] **Step 3:** implement. Sửa `composer.json`, chạy `composer dump-autoload` (duyệt).
+- [x] **Step 4 (duyệt PHPUnit):** xanh. Destructive toàn bộ xanh, unit = Task 1 + 4. Dán output.
+- [x] **Step 5 (duyệt Git):** commit `feat(db): laravel seeders for dev catalog` (`37f5b32`).
+- **Bản đã làm (25/11/2026):**
+  - Unit `SeedGuardTest` có 7 ca: 5 ca cho `assert()`, trong đó thêm ca từ chối tên DB cấu hình bị cấm; 2 ca cho `assertEnv()`. Test dùng mock PHPUnit vì `vendor/` không có Mockery.
+  - Mỗi seeder con có transaction riêng, nên gọi bằng `--class` cũng rollback trọn vẹn.
+  - Review lần 1 `CHANGES_REQUESTED`:
+    - F1 major: dò ghế theo `code` thì rollback khi phòng có ghế do admin sinh (`A1`). Đã đổi sang dò theo tọa độ như legacy.
+    - F2a minor: `DatabaseSeeder` mở kết nối trước khi kiểm env. Đã thêm `assertEnv()` gọi trước transaction.
+    - F2b: chuẩn hóa thông điệp lỗi kết nối. Bác, ghi vào "Rủi ro đã ghi nhận".
+    - Kèm 2 nit và một test làm chặt (`--class=DevCatalogSeeder`, 8 bảng).
+  - Destructive `SeederTest` thêm `test_seed_keeps_existing_seat_at_fixture_coordinates` và `test_seed_refuses_env_before_connecting`. Ca thứ hai gọi `runProcess` trực tiếp với `127.0.0.1:1`, không qua `cli()`.
+  - Re-review `APPROVED`.
+  - Kết quả cuối trên disposable: unit `OK (614 tests, 1516 assertions)`, destructive `OK (15 tests, 2304 assertions)`, sau suite còn 0 bảng.
 
 ### Task 4: Áp dụng lên DB đang dùng, regression, đóng P2
 
@@ -211,7 +223,7 @@
   1. Kiểm `@@server_uuid` = `ac980b57-…`.
   2. `cinema:baseline-mark` → `migrate`, ghi output.
   3. Kiểm `migrations` có 4 dòng, có đủ 7 bảng framework, và số dòng của 29 bảng không đổi so với trước (đếm trước/sau).
-- [ ] **Step 3 (duyệt PHPUnit):** full suite trên verify dùng chung: unit, integration, feature, destructive (không opt-in; kỳ vọng 11 test: Fresh 3 + Baseline 5 + Seeder 3, cả 11 đỏ ở guard), jsdom. Kỳ vọng integration `1694` test, assertion so bằng junit nếu tổng lệch (nợ của P1). Dán output.
+- [ ] **Step 3 (duyệt PHPUnit):** full suite trên verify dùng chung: unit, integration, feature, destructive (không opt-in; kỳ vọng 15 test: Fresh 3 + Baseline 7 + Seeder 5, cả 15 đỏ ở guard), jsdom. Kỳ vọng integration `1694` test, assertion so bằng junit nếu tổng lệch (nợ của P1). Dán output.
 - [ ] **Step 4 (duyệt DB, dev):**
   1. `mysqldump` dữ liệu `cinema_booking` ra `storage/backups/cinema_booking-20261124.sql`, ghi kích thước và SHA-256.
   2. `cinema:baseline-mark` → `migrate`.
@@ -223,6 +235,7 @@
 ## Rủi ro đã ghi nhận
 
 - `database/schema/mysql-schema.sql` sinh bằng `mysqldump` của MariaDB 11.8 và có dòng `/*M!999999\- enable the sandbox mode */` (dòng 1 và 865). Client nạp hiện cũng là MariaDB nên chạy được. Nếu đổi image sang client Oracle MySQL thì phải kiểm lại việc nạp dump, hoặc sinh lại dump bằng client mới.
+- `db:seed` dùng thông điệp lỗi kết nối của Laravel, khác `bin/seed.php`. Chuẩn hóa khi bỏ seed legacy ở P11.
 
 ## Không làm trong P2
 

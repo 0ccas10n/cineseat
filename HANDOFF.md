@@ -6,6 +6,69 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 
 ## Công việc hiện tại (snapshot)
 
+**25/11/2026 — P2 Task 3 chốt: re-review `APPROVED`, commit `37f5b32` (`feat(db): laravel seeders for dev catalog`).**
+- Re-review: cùng phiên reviewer vòng 1. F1, F2a, T1, N1, N2, H1 `resolved`; F2b `accepted`. Hai finding mới chỉ trong plan, Opus đã sửa trong commit docs:
+  - dòng Interface của `DatabaseSeeder` chưa ghi `assertEnv()`;
+  - Task 4 Step 3 còn kỳ vọng 11 test destructive, nay đã sửa thành 15 test (Fresh 3 + Baseline 7 + Seeder 5).
+- Stack disposable `cbp2disposable20261124` vẫn chạy, chờ teardown ở Task 4 Step 1.
+- **Tiếp theo: Task 4.** Mỗi bước cần duyệt riêng:
+  - teardown disposable;
+  - mark và migrate verify dùng chung;
+  - regression đầy đủ;
+  - backup dev, rồi mark và migrate dev;
+  - graphify, docs, review toàn branch.
+
+### Snapshot batch sửa Task 3
+
+**25/11/2026 — P2 Task 3, batch sửa sau review `CHANGES_REQUESTED`.** Codex là writer trên `feature/laravel-p2-schema`, HEAD `9b14628`. Đã đối chiếu 9/9 SHA-256 trước khi viết test và 10/10 trước khi sửa seeder, gồm plan. Đã triển khai batch sửa và ghi kết quả GREEN của Opus với nhãn `REPORTED_ONLY`.
+
+| Finding | Quyết định và trạng thái |
+|---|---|
+| F1 major | Đã đổi khóa dò ghế sang `(room_id, row_index, col_index)` như legacy. `code` là giá trị chèn. Trùng mã ở tọa độ khác vẫn phát sinh lỗi và rollback qua transaction. |
+| F2a minor | Đã tách `SeedGuard::assertEnv()` và gọi trước transaction của `DatabaseSeeder`. Hai seeder con vẫn dùng toàn bộ guard khi gọi trực tiếp. |
+| F2b minor | Bác chuẩn hóa lỗi kết nối trong batch này. Đã ghi vào plan phần việc P11 khi bỏ seed legacy. |
+| T1 | Đã bổ sung nhánh gọi trực tiếp `DevCatalogSeeder` và kiểm cả 8 bảng sau từng lần bị từ chối. Ca này xanh ngay ở RED. |
+| N1, N2 | Đã tách mảng vai trò thành nhiều dòng và ghi tên hàm nguồn cạnh các nhóm fixture. |
+| H1 | Đã sửa mô tả số ca của snapshot trước review. |
+
+- **RED (`REPORTED_ONLY`, Opus).** Preflight trên `cbp2disposable20261124`: `cinema_booking_test|392bba67-e7c1-11f1-9245-7252fdef6545|0`. R1 `SeedGuardTest` exit 2, `Tests: 7, Assertions: 14, Errors: 1, Failures: 1`. Hai ca mới lỗi vì thiếu `SeedGuard::assertEnv()`, 5 ca cũ xanh. R2 theo `phpunit.destructive.xml` exit 1, `Tests: 15, Assertions: 2010, Failures: 2`. Lần seed thứ hai ở ca giữ ghế gặp `1062 Duplicate entry '1-1-1' for key 'seats.uq_seats_room_row_col'`. Ca guard env báo `SQLSTATE[HY000] [2002] Connection refused`. Ca production mở rộng và 12 ca khác xanh. Postflight còn 0 bảng.
+- **GREEN (`REPORTED_ONLY`, Opus).** G1 trên cùng disposable: `cinema_booking_test|392bba67-e7c1-11f1-9245-7252fdef6545|0`, `php -l` sạch 6/6 file. G2 unit exit 0, `OK (614 tests, 1516 assertions)`. G3 destructive exit 0, `OK (15 tests, 2304 assertions)`. G4 còn 0 bảng. Codex đối chiếu 10/10 SHA-256 với snapshot trước GREEN rồi cập nhật trạng thái tài liệu.
+- **Rủi ro còn lại.** `genres.name` thiếu `UNIQUE`, nên seed đồng thời có thể tạo thể loại trùng. Graphify chưa được cập nhật, launcher exit 1 và Python đã lưu không chạy được trong môi trường này.
+- **Cache Composer ở lượt trước.** Hook `postAutoloadDump` có thể xóa cache services/packages trong `bootstrap/cache`. Laravel tự sinh lại các file này và preflight đã xác nhận không có config cache.
+
+| File cho review lại Task 3 | SHA-256 trên host |
+|---|---|
+| `composer.json` | `1325e956c5b9451564f1e2dacc64b72b33a8dd7302b35b871157fa92bbec3a80` |
+| `database/seeders/DatabaseSeeder.php` | `2e65d9ecb3434575f398e1632bea62adc7c24c2a7e0b62be9ad33abd3155f96b` |
+| `database/seeders/DevCatalogSeeder.php` | `67b9b1456861b3d7c984b24542d253ab947eee3c7079f2b9b9acb60cc63f3302` |
+| `database/seeders/RoleSeeder.php` | `e8f22b822ae519e9cb05feafcc707d91b0465fb65cc75d87d7bca2d9cd0ebea1` |
+| `database/seeders/SeedGuard.php` | `d0dd00680ede8b95f0354352813e86ff1f7e48fa3dbdb80c1aaa73277b7191dc` |
+| `tests/Unit/Database/SeedGuardTest.php` | `638f6c12c6ba6341441cbe41b5dcb06b2e3d636d3f8902beaf0ada38a5d9bfc7` |
+| `tests/Integration/Destructive/SeederTest.php` | `7445eb0938eca1b17482a9a09455a63984edfcbd7a121c48930d62d449e583e4` |
+| `docs/plans/2026-11-24-laravel-p2-schema-baseline.md` | `463ee22281cd931f9d7514506b1949b792e71c100f65935e08ae8f0adf78f4b2` |
+
+### Snapshot Task 3 trước review
+
+**25/11/2026 — P2 Task 3 đã triển khai, GREEN theo báo cáo Opus.** Codex là writer trên `feature/laravel-p2-schema`, HEAD `9b14628`. Step 1–4 đã có mã và kết quả báo cáo. Step 5 chưa stage/commit. P2 vẫn đang thực hiện, Task 4 còn chờ.
+
+- **Triển khai.** `DatabaseSeeder` gọi `RoleSeeder` và `DevCatalogSeeder` trong một transaction. Mỗi seeder con dùng `SeedGuard` trước khi ghi, kể cả khi gọi qua `--class`. Guard đọc `CINEMA_APP_ENV` từ process và xác minh đúng DB cùng 8 bảng trên kết nối ghi. Catalog chỉ thêm bản ghi thiếu với timestamp `UTC_TIMESTAMP(6)`, giữ dữ liệu và timestamp của dòng sẵn có. `composer.json` thêm PSR-4 `Database\Seeders\`.
+- **RED (`REPORTED_ONLY`, Opus).** R1 `1/test/cinema_booking_test`. `SeedGuardTest` exit 2, `Tests: 5, Assertions: 4, Errors: 1, Failures: 4`, cả 5 ca gặp lỗi thiếu `Database\Seeders\SeedGuard`. Destructive exit 1, `Tests: 13, Assertions: 646, Failures: 3`, 10 ca cũ xanh, 3 ca mới thiếu `DatabaseSeeder`; `matches_legacy` đã qua bước legacy. Sau suite còn 0 bảng.
+- **GREEN (`REPORTED_ONLY`, Opus).** G1 trên `cbp2disposable20261124`: `1/test/cinema_booking_test/db`, `cinema_booking_test|392bba67-e7c1-11f1-9245-7252fdef6545|0`. G2 `composer dump-autoload` exit 0, 6045 class. G3 `php -l` sạch 4/4 seeder, `composer validate --no-check-publish` valid. G4 unit exit 0, `OK (612 tests, 1514 assertions)`; destructive exit 0, `OK (13 tests, 1679 assertions)`. G5 còn 0 bảng. Codex đối chiếu hash trên host, không chạy lại runtime.
+- **Lệch plan.** Dùng mock PHPUnit vì `vendor/` không có Mockery. So với giao diện trong plan, mỗi seeder con có thêm transaction để lần gọi trực tiếp cũng rollback trọn vẹn. Lỗi kết nối PDO do Laravel báo qua exception của kết nối. `SeedGuardTest` có đủ 5 ca theo prompt writer, gồm ca từ chối tên DB cấu hình bị cấm.
+- **Rủi ro còn lại.** Idempotency được kiểm qua lượt chạy tuần tự; `genres.name` thiếu `UNIQUE` nên các lượt đồng thời có thể tạo thể loại trùng. Plan dùng `(room_id, code)` cho ghế, legacy dò theo tọa độ. Ghế có cùng tọa độ nhưng khác mã có thể va `uq_seats_room_row_col` và làm rollback lượt seed. Graphify chưa cập nhật vì Python 3.12 bị từ chối truy cập. Shared verify/dev và hồi quy Task 4 chưa chạy trong lượt này.
+
+| File trong snapshot Task 3 | SHA-256 trên host |
+|---|---|
+| `composer.json` | `1325e956c5b9451564f1e2dacc64b72b33a8dd7302b35b871157fa92bbec3a80` |
+| `database/seeders/DatabaseSeeder.php` | `66200139549c907a835b2d6961c5642b46c4940af7c61b4f6a676527e1e0d139` |
+| `database/seeders/DevCatalogSeeder.php` | `687ced477a108addfe1fb13e8e1ccc40f5688c7488999933caa5779397598106` |
+| `database/seeders/RoleSeeder.php` | `a1ba23b60102cda05f31a89d128bfa34fc073e66b9985871aca971d565dc134f` |
+| `database/seeders/SeedGuard.php` | `bcdb7f19dfc46419bfe65c1f11ed50d425c8f1bed488b7eb5540bc5ce7c8d459` |
+| `tests/Unit/Database/SeedGuardTest.php` | `79a1cd8dff7e9a383e8033b74a2aee2f9db97eb7aae9e7d2230e12b84cd7ae34` |
+| `tests/Integration/Destructive/SeederTest.php` | `461f3e37b968c32cb520d6fad272599e045fe194274a6ff81ea510771268ae84` |
+
+### Snapshot chốt P2 Task 2
+
 **24/11/2026 — P2 Task 2 chốt: 3 vòng re-review, rồi Opus sửa trực tiếp S1/S2/S3; người dùng chọn không re-review lần 4 (phương án b).** Agent: Opus sửa trực tiếp `verify_run.sh` và comment trong `GuardedDumpCommand.php` (người dùng duyệt từng lượt), Codex writer đã ngừng ghi working tree.
 
 - **Re-review lần 1** (cùng phiên reviewer Task 2): P1 `resolved`. S1 `partially`, vì Laravel còn đọc `APP_CONFIG_CACHE`. Finding mới P2 minor: thông báo "dumped successfully" in trước bước `rename()`.
