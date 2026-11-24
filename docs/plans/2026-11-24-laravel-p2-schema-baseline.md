@@ -23,7 +23,7 @@
 | Q-P2-2 | Chặn lệnh artisan làm mất dữ liệu | (a) `migrate` (kể cả `--pretend`) bị từ chối khi DB có ≥1 table/view nhưng bảng `migrations` thiếu hoặc rỗng. (b) `DB::prohibitDestructiveCommands()` cho `migrate:fresh/refresh/reset/rollback` và `db:wipe`, **trừ khi** `CINEMA_VERIFY_STACK=1` và `CINEMA_DESTRUCTIVE_DB_OK=1`. (c) `schema:dump --prune` luôn bị từ chối, vì lệnh này xóa cả thư mục `database/migrations/`, kể cả 18 file `.sql` cũ | Không có `migrate:rollback` cho bảng framework trên dev. Muốn gỡ thì viết migration mới |
 | Q-P2-3 | DB tạo bằng Laravel có `schema_migrations` rỗng, nên `bin/migrate.php`, `Wave1Test` và `FreshDatabaseTest` sẽ coi DB này là chưa migrate | Listener `SchemaDumped` nối thêm 9 dòng `schema_migrations` (version, applied_at, checksum) vào cuối dump | Hai công cụ thấy cùng một trạng thái tới P11 |
 | Q-P2-4 | Phạm vi seeder | `RoleSeeder` và `DevCatalogSeeder` port **đúng phạm vi** `bin/seed.php seed` (`run()` của `seed_runner.php`: roles, cinema, seat types, 2 phòng, ghế, phim, thể loại, movie_genres), dùng query builder. `runWave2`/`runWave3` vẫn là fixture của test trong `seed_runner.php` cho tới khi module tương ứng được port. `bin/seed.php` và `verify_run.sh` giữ bước seed cũ tới P11 | Tạm có 2 bản seed. Test tương đương (Task 3) chặn hai bản lệch nhau |
-| Q-P2-5 | Ghi lên DB đang dùng | Task 4: (1) verify dùng chung `cinema_booking_test` (uuid `ac980b57-…`); (2) dev `cinema_booking`, **sau khi** `mysqldump` dữ liệu dev ra `storage/backups/` (đã gitignore). Thứ tự mỗi DB: `cinema:baseline-mark` rồi `migrate` | Mỗi DB duyệt riêng một lần |
+| Q-P2-5 | Ghi lên DB đang dùng | Task 4: (1) verify dùng chung `cinema_booking_test` (uuid `ac980b57-…`); (2) dev `cinema_booking`, **sau khi** `mysqldump` dữ liệu dev ra `storage/backup/` (`.gitignore` dòng 61; `storage/backups/` **không** bị ignore). Thứ tự mỗi DB: `cinema:baseline-mark` rồi `migrate` | Mỗi DB duyệt riêng một lần |
 
 ## Global Constraints
 
@@ -217,20 +217,33 @@
 
 **Files:** Modify `HANDOFF.md`, `TASKS.md` (14.2), plan này (trạng thái).
 
-- [ ] **Step 1 (duyệt Docker):** teardown disposable: `docker compose -f compose.verify.yaml -p cbp2disposable20261124 down -v`. Trước đó kiểm tên project.
+- [x] **Step 1 (duyệt Docker):** teardown disposable: `docker compose -f compose.verify.yaml -p cbp2disposable20261124 down -v`. Trước đó kiểm tên project.
 - **Trước Step 2 và Step 4:** nếu một lượt `artisan migrate` trước đó bị gián đoạn giữa các `CREATE TABLE` của migration framework, có thể đã có bảng framework mà `migrations` chưa có dòng tương ứng. Trước khi chạy lại `migrate`, so tập bảng framework đang có với các dòng `migrations` batch 2. Lệch thì dừng, báo người dùng; không tự `DROP`. (Ghi chú của review Task 2.)
-- [ ] **Step 2 (duyệt DB, verify dùng chung):**
+- [x] **Step 2 (duyệt DB, verify dùng chung):**
   1. Kiểm `@@server_uuid` = `ac980b57-…`.
   2. `cinema:baseline-mark` → `migrate`, ghi output.
   3. Kiểm `migrations` có 4 dòng, có đủ 7 bảng framework, và số dòng của 29 bảng không đổi so với trước (đếm trước/sau).
-- [ ] **Step 3 (duyệt PHPUnit):** full suite trên verify dùng chung: unit, integration, feature, destructive (không opt-in; kỳ vọng 15 test: Fresh 3 + Baseline 7 + Seeder 5, cả 15 đỏ ở guard), jsdom. Kỳ vọng integration `1694` test, assertion so bằng junit nếu tổng lệch (nợ của P1). Dán output.
-- [ ] **Step 4 (duyệt DB, dev):**
-  1. `mysqldump` dữ liệu `cinema_booking` ra `storage/backups/cinema_booking-20261124.sql`, ghi kích thước và SHA-256.
-  2. `cinema:baseline-mark` → `migrate`.
-  3. Số dòng 29 bảng trước = sau.
+- [x] **Step 3 (duyệt PHPUnit):** full suite trên verify dùng chung: unit, integration, feature (35 test, gồm `SchemaDumpAtomicTest`), destructive (không opt-in; kỳ vọng 15 test: Fresh 3 + Baseline 7 + Seeder 5, cả 15 đỏ ở guard), jsdom. Kỳ vọng integration `1694` test, `33615` assertion. Baseline P1 là 33614; `Wave4Test::testWave4TablesAreSubsetAndTotalIs29` thêm 1 assertion ở Task 2. Assertion so bằng junit nếu tổng lệch (nợ của P1). Dán output.
+- [x] **Step 4 (duyệt DB, dev):**
+  1. `mysqldump` dữ liệu `cinema_booking` ra `storage/backup/cinema_booking-<ngày>.sql`, ghi kích thước và SHA-256. Chạy `mysqldump` của MySQL 8.4 trong container `db` để tránh lỗi TLS của client MariaDB.
+  2. `cinema:baseline-mark` → `migrate`. `bin/migrate.php status` trên dev cần `--allow-dev-db`; lệnh này chỉ đọc.
+  3. Số dòng 29 bảng trước = sau. Tạm dừng `worker`/`scheduler` trong lúc ghi để số đếm không lẫn với việc tiến trình nền ghi DB.
   4. Smoke `GET /` và `/health` trên dev = 200.
-- [ ] **Step 5:** `graphify update .`; cập nhật HANDOFF (snapshot, uuid, hash dump, output) và TASKS 14.2 ✅ (chờ review).
+- [x] **Step 5:** `graphify update .`; cập nhật HANDOFF (snapshot, uuid, hash dump, output) và TASKS 14.2 ✅ (chờ review).
 - [ ] **Step 6 (duyệt Git):** commit `docs: record P2 schema baseline`. Sau đó Codex review `04c27e7..HEAD` (read-only).
+- **Bản đã làm (25/11/2026):**
+  - **Step 1.** Gỡ disposable `cbp2disposable20261124` bằng `down -v` (2 container, volume, network). Stack verify dùng chung và stack dev không bị chạm.
+  - **Step 2.** Verify dùng chung, UUID `ac980b57-d44b-11f1-bed6-eea7761b6d84`: có 30 bảng, chưa có bảng framework. Mark và migrate xong lên 37 bảng, `migrations` 4 dòng. Số dòng 30 bảng cũ không đổi.
+  - **Step 3.**
+    - Unit `OK (614 tests, 1516 assertions)`, feature `OK (35 tests, 119 assertions)`, integration `OK (1694 tests, 33615 assertions)`.
+    - So junit với P1: chỉ lệch `Wave4Test` 26 → 27.
+    - Destructive không opt-in: 15/15 đỏ ở guard `CINEMA_DESTRUCTIVE_DB_OK`. Sau đó DB không đổi.
+    - jsdom 9/9 file đạt.
+  - **Step 4.** Dev, UUID `fc1f6002-c95b-11f1-bd6c-62b023ee63cc`:
+    - Backup `storage/backup/cinema_booking-20261125.sql`, 138980 byte, SHA-256 `4b4f445a39ef3fc3b510838268b44e3c61491d35926aec32581e9fad2b50775a`.
+    - Mark và migrate xong lên 37 bảng, `migrations` 4 dòng. Số dòng 30 bảng cũ không đổi, status `9 applied`.
+    - `/` và `/health` đều 200. `worker`/`scheduler` dừng trong lúc ghi rồi chạy lại, healthy.
+  - **Step 5.** `graphify update .` chạy được: 5566 node, 17975 cạnh.
 
 ## Rủi ro đã ghi nhận
 

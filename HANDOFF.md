@@ -6,6 +6,31 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 
 ## Công việc hiện tại (snapshot)
 
+**25/11/2026 — P2 Task 4 xong; P2 chờ Codex review toàn branch `04c27e7..HEAD`.** Opus chạy mọi lệnh, người dùng duyệt từng nhóm, Codex không ghi working tree.
+
+- **Disposable.** `cbp2disposable20261124` đã gỡ bằng `down -v` (2 container, volume `_mysql_data`, network). Muốn chạy lại suite destructive thì phải dựng một disposable mới (Q-P2-1).
+- **Verify dùng chung** `cbcancelapiverify20261030a`, DB `cinema_booking_test`, UUID `ac980b57-d44b-11f1-bed6-eea7761b6d84`:
+  - Chạy `cinema:baseline-mark` rồi `migrate`. Số bảng từ 30 lên 37. `migrations` có 4 dòng: marker batch 1, sessions/cache/jobs batch 2.
+  - Số dòng 30 bảng cũ trước và sau bằng nhau.
+  - Từ giờ `verify_run.sh` sẽ báo `Legacy baseline already marked.`
+- **Regression trên verify dùng chung:**
+  - unit `OK (614 tests, 1516 assertions)`;
+  - feature `OK (35 tests, 119 assertions)`;
+  - integration `OK (1694 tests, 33615 assertions)`, 0 skipped, 11:30;
+  - destructive không opt-in: 15/15 đỏ ở guard `CINEMA_DESTRUCTIVE_DB_OK`, DB không đổi;
+  - jsdom 9/9 file đạt.
+  - **Baseline mới: integration 33615 assertion.** So junit với `p1-junit-new.xml`: 1694/1694 ca khớp, trừ `Wave4Test::testWave4TablesAreSubsetAndTotalIs29` 26 → 27, là `assertTrue` bảng framework thêm ở Task 2.
+- **Dev** `cinema_booking`, UUID `fc1f6002-c95b-11f1-bd6c-62b023ee63cc`:
+  - **Backup.** `mysqldump` của MySQL 8.4 chạy trong container `db` ra `storage/backup/cinema_booking-20261125.sql` (gitignore dòng 61; plan cũ ghi nhầm `storage/backups/`). File 138980 byte, SHA-256 `4b4f445a39ef3fc3b510838268b44e3c61491d35926aec32581e9fad2b50775a`, 30 `CREATE TABLE`, có dòng `-- Dump completed`.
+  - **Trong lúc ghi.** Tạm dừng `worker`/`scheduler`. `bin/migrate.php status --allow-dev-db` (chỉ đọc) báo `9 applied` cả trước lẫn sau.
+  - **Mark và migrate.** Số bảng từ 30 lên 37, `migrations` 4 dòng, số dòng 30 bảng cũ không đổi.
+  - **Smoke.** `/` 200, `/health` 200. `worker`/`scheduler` đã chạy lại, healthy.
+  - **Khôi phục khi cần** (phải được duyệt): nạp file backup vào DB rỗng bằng `mysql` trong container `db`.
+- **graphify.** `graphify update .` chạy được ở phiên Opus: 5566 node, 17975 cạnh.
+- **Tiếp theo.** Codex review toàn branch `04c27e7..HEAD`, read-only. Lượt này kiểm lại cả phần sửa S2/S3 của Task 2 đã bỏ re-review lần 4. Sau đó đóng P2, rồi mới tới P3.
+
+### Snapshot chốt P2 Task 3
+
 **25/11/2026 — P2 Task 3 chốt: re-review `APPROVED`, commit `37f5b32` (`feat(db): laravel seeders for dev catalog`).**
 - Re-review: cùng phiên reviewer vòng 1. F1, F2a, T1, N1, N2, H1 `resolved`; F2b `accepted`. Hai finding mới chỉ trong plan, Opus đã sửa trong commit docs:
   - dòng Interface của `DatabaseSeeder` chưa ghi `assertEnv()`;
