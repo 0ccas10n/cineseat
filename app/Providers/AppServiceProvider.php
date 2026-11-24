@@ -4,9 +4,34 @@ declare(strict_types=1);
 
 namespace App\Providers;
 
+use App\Console\Commands\GuardedDumpCommand;
+use App\Console\Commands\GuardedMigrateCommand;
+use Illuminate\Contracts\Events\Dispatcher;
+use Illuminate\Database\Console\DumpCommand;
+use Illuminate\Database\Console\Migrations\MigrateCommand;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\ServiceProvider;
 
 // Nơi đăng ký dịch vụ riêng của ứng dụng khi chuyển sang Laravel.
 class AppServiceProvider extends ServiceProvider
 {
+    public function register(): void
+    {
+        $this->app->extend(
+            MigrateCommand::class,
+            static fn ($command, $app) => new GuardedMigrateCommand($app['migrator'], $app[Dispatcher::class]),
+        );
+        $this->app->extend(DumpCommand::class, static fn () => new GuardedDumpCommand());
+
+        // Discovery và provider của Laravel cùng dùng một instance cho mỗi tên lệnh.
+        $this->app->alias(MigrateCommand::class, GuardedMigrateCommand::class);
+        $this->app->alias(DumpCommand::class, GuardedDumpCommand::class);
+    }
+
+    public function boot(): void
+    {
+        DB::prohibitDestructiveCommands(
+            !(getenv('CINEMA_VERIFY_STACK') === '1' && getenv('CINEMA_DESTRUCTIVE_DB_OK') === '1'),
+        );
+    }
 }
