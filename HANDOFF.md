@@ -6,6 +6,86 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 
 ## Công việc hiện tại (snapshot)
 
+**24/11/2026 — P2 Task 1, batch sửa 2 đạt GREEN theo báo cáo của Opus.** Codex là writer. Re-review `CHANGES_REQUESTED` (`SOURCE_INSPECTION`): P1, P2, P4, P5, S1 đã xử lý, P3 còn N2, S2 ghi nợ. Hash `BaselineTest.php` và `GuardedMigrateCommand.php` trước sửa khớp snapshot R1.
+
+- **RED R1 (`REPORTED_ONLY`):** Opus chạy trên `cbp2disposable20261124`, exit 1, `Tests: 9, Assertions: 138, Failures: 3.` (3:27). `migrate` trực tiếp và `migrate:fresh` gọi lồng để lại bảng `migrations`. `migrate --pretend` tạo bảng rồi chạm lỗi marker, thiếu thông báo `Refusing to migrate`. Sáu ca còn lại xanh. Sau suite DB còn 0 bảng và `/tmp` không còn file `p2-*` theo báo cáo.
+- **N1 (major):** đã dời guard vào `prepareDatabase()` trước `migrate:install`, dùng chung cho `migrate` và `migrate --pretend`. Giữ phép loại trừ một base table repository rỗng có đúng tên kèm prefix.
+- **N2 (minor):** đã ghi `shortcut:` cạnh `createRepository()` về ngoại lệ repository rỗng mà người dùng chấp nhận. Opus cập nhật plan sau commit.
+- **GREEN G1–G4 (`REPORTED_ONLY`):** Opus chạy trên `cbp2disposable20261124`. G1 `php -l` 3/3 `No syntax errors detected`, exit 0. G2 unit `--filter Database`: `OK (61 tests, 131 assertions)`. G3 feature `--filter MigrationWiringTest`: `OK (2 tests, 10 assertions)`. G4 destructive: `OK (9 tests, 157 assertions)`, exit 0 (4:17). Sau suite, DB còn 0 bảng và `/tmp` không còn file `p2-*`. Codex đối chiếu 4/4 hash trước khi cập nhật bàn giao.
+- **Regression S1–S2 (Opus chạy, người dùng duyệt):** trên `cbcancelapiverify20261030a` (`1/test/cinema_booking_test`). Unit `OK (607 tests, 1501 assertions)`, exit 0. Feature `OK (31 tests, 104 assertions)`, exit 0. So với P1 (596/1475, 29/94), unit thêm 11 test, feature thêm 2.
+- **Re-review lần 2 (cùng phiên reviewer): `APPROVED` (`SOURCE_INSPECTION`)**, hash khớp 16/16.
+  - N1 `resolved`. N2 `accepted`.
+  - P1, P2, P3, P4, P5, S1 `resolved`. S2 `deferred`.
+  - Reviewer ghi chú thêm (không phải finding): `repositoryExists()` của Laravel có thể **tạo database đích chưa tồn tại** trước guard, khi có `--force` hoặc người dùng xác nhận; với DB legacy đã tồn tại thì không ảnh hưởng.
+  - N3 (Standards, minor): hai dòng `shortcut:` thiếu vế "khi nào nâng cấp". Opus đã sửa, **chỉ đổi comment** (`MarkLegacyBaseline.php:46–49`).
+- **Commit (người dùng duyệt L1, C1, C2):**
+  - L1: sau khi sửa N3, `php -l MarkLegacyBaseline.php` đạt.
+  - C1 `709189e` `feat(db): guard artisan migrate and mark legacy baseline`, 14 path (12 A, 2 M).
+  - C2 là commit docs này: HANDOFF, TASKS và plan P2 (file mới, đã ghi Task 1 as-built, ngoại lệ N2, option SSL cho Task 2).
+  - `graphify update .` chạy trên host, exit 0. Không push.
+- **Bước tiếp:** Task 2 (bảng framework, option SSL, `schema:dump`). Opus soạn prompt writer. Stack disposable `cbp2disposable20261124` vẫn chạy.
+
+### Snapshot batch sửa 1
+
+**24/11/2026 — P2 Task 1, batch sửa sau review `CHANGES_REQUESTED`.** Snapshot trước sửa khớp 14/14 SHA-256 với báo cáo writer và bản test RED. Đã dời guard vào hai command, cố định 9 version, dùng transaction để ghi marker và ghim DB cho process con của test destructive. Đang chờ người dùng duyệt từng lệnh GREEN để Opus chạy trên `cbp2disposable20261124`.
+
+| Finding | Phân loại đã duyệt | Phạm vi |
+|---|---|---|
+| P1 | Blocker, sửa | Chặn nạp schema và prune ngay trong command để bao phủ cả lời gọi lồng. |
+| P2 | Major, gộp với P1 | Khi kiểm tra trước lúc nạp schema, trừ đúng base table của Laravel migration repository. |
+| P3 | Minor, sửa | Xác thực lại metadata dưới khóa row trong transaction trước khi ghi marker. |
+| P4 | Minor, sửa | Cố định danh sách 9 version legacy, từ chối bộ file thiếu hoặc dư. |
+| P5 | Minor, bổ sung test | Kiểm tra container resolve đúng command và hành vi khi gọi trực tiếp hoặc gọi lồng. |
+| S1 | Minor, sửa | Ép tên DB disposable cho process con và xác thực biến môi trường của process cha. |
+| S2 | Minor, ghi nợ | Trình báo lỗi CLI mặc định của Laravel có thể hiển thị host, tên DB và SQL nội bộ. Xem lại ở P11 hoặc khi có pipeline production. |
+
+- **RED (REPORTED_ONLY, Opus chạy trên disposable):** R0 `1/test/cinema_booking_test`. R1 unit lọc `Database` exit 1, `Tests: 61, Assertions: 130, Failures: 1.` Thiếu exception khi thư mục chỉ có 8 migration. R2 feature exit 2, `Tests: 2, Assertions: 5, Errors: 2.` Container chưa có guarded command và lượt gọi prune trực tiếp đã vào `mysqldump`, lỗi TLS 2026 trước khi xóa file tạm. R3 destructive exit 2, `Tests: 8, Assertions: 124, Errors: 1, Failures: 2.` Ba ca RED gồm repository chưa được tạo khi listener cũ từ chối, `migrate:fresh` gọi lồng tới bước nạp schema và chỉ dừng vì TLS, và guard cũ đếm cả repository rỗng. DB về 0 bảng, không còn file `p2-*` trong `/tmp` theo báo cáo.
+- **Task 2:** MariaDB client 11.8 từ chối chứng chỉ tự ký của MySQL 8.4 với lỗi 2026 khi dump hoặc load. Opus sẽ xử lý cấu hình TLS của client theo plan Task 2 sau khi được duyệt. `config/database.php` giữ nguyên trong Task 1.
+- **Xác minh batch:** `git diff --check` exit 0. GREEN và re-review độc lập đang chờ. Graphify update chưa chạy được với Python trên host.
+
+### Bàn giao trước review P2 Task 1
+
+**24/11/2026 — P2 Task 1 đã triển khai, GREEN và regression unit/feature đạt theo báo cáo của Opus.** Codex writer trên `feature/laravel-p2-schema`, chờ review độc lập.
+
+- Guard `migrate` kiểm tra kết nối Artisan chọn, chặn DB đã có table/view nhưng chưa có lịch sử Laravel. Chặn `schema:dump --prune` và dùng cơ chế Laravel để cấm 5 lệnh destructive nếu thiếu opt-in. `cinema:baseline-mark` đối chiếu version/checksum, tuần tự hóa các lượt đánh dấu đồng thời và ghi marker batch 1. Marker migration từ chối `up`/`down`.
+- Giữ nguyên 4 file test RED mới. Bổ sung `showCreate()` và `legacySnapshot()` vào trait đã tách, đổi `FreshDatabaseTest::MIGRATION_COUNT` thành 9.
+- **RED (Opus báo cáo):** R0 `1/test/cinema_booking_test`; R1 exit 2, 606 test / 1475 assertion / 10 lỗi thiếu class mới; R2 exit 1, 30 / 79 / 4 failure (1 listener, 3 lỗi môi trường); R3 exit 1, 6 / 54 / 4 failure. Opus báo DB còn 0 bảng sau R3. R0–R3 không chạy lại.
+- **GREEN (REPORTED_ONLY):** Opus chạy G1–G4 đã duyệt trên `cbp2disposable20261124`, UUID `392bba67-e7c1-11f1-9245-7252fdef6545`. G1 `php -l`: `No syntax errors detected` cho 12/12 file, exit 0. G2 unit lọc `Database`: `OK (60 tests, 119 assertions)`, gồm test cũ khớp filter và log PDOException 2002 do test mô phỏng. G3 feature lọc `MigrationWiringTest`: `OK (1 test, 1 assertion)` (25 s). G4 destructive: `OK (6 tests, 113 assertions)`, exit 0 (2:56); DB còn 0 bảng. G4 xác minh chu trình legacy `up → down → up` gồm migration 009 và việc Artisan tự đăng ký `cinema:baseline-mark`.
+- **Regression (REPORTED_ONLY):** Opus chạy S1–S2 đã duyệt trên `cbcancelapiverify20261030a`, `printenv` trả `1/test/cinema_booking_test`, UUID `ac980b57-d44b-11f1-bed6-eea7761b6d84`. S1 unit exit 0, `OK (606 tests, 1489 assertions)` (P1: 596/1475). S2 feature exit 0, `OK (30 tests, 95 assertions)` (P1: 29/94). Integration để Task 4. Codex không chạy lại G1–G4 hoặc S1–S2.
+- **Bàn giao reviewer:** (a) Guard đếm cả bảng `migrations`; nếu lần chạy marker lỗi để lại đúng bảng này với 0 dòng, lần `migrate` tiếp theo bị từ chối và gợi ý `cinema:baseline-mark`. Dự kiến xử lý ở Task 2. (b) `MigrationWiringTest` chỉ kiểm có listener cho `CommandStarting`; hành vi thực tế của guard `migrate` có G4 đi qua, còn `schema:dump --prune` chỉ kiểm quyết định ở unit.
+- **Trạng thái:** chưa review độc lập, chưa stage/commit. Graphify CLI không chạy được trên host của phiên writer nên graph chưa cập nhật.
+
+### Lịch sử snapshot Phiên 79
+
+**Phiên 79 (24/11/2026) — chỉ docs: plan batch P2 (14.2) r1, chưa duyệt.** Agent: Claude Code (Opus). Không chạy Docker/DB/PHPUnit; chưa commit.
+
+- **Main:** người dùng fast-forward `main` từ `bde190b` lên `04c27e7` (đỉnh `feature/laravel-p1-install`; reflog `merge feature/laravel-p1-install: Fast-forward`). Branch hiện tại `feature/laravel-p2-schema` tách từ `04c27e7`. Không push.
+- **Stack:** người dùng báo verify và dev đã start lại; `printenv` ra `1/test/cinema_booking_test`. Phiên này không kiểm lại.
+- **Plan:** `docs/plans/2026-11-24-laravel-p2-schema-baseline.md` (skill `writing-plans`), gồm 5 task:
+  - T0: precheck, disposable stack `cbp2disposable20261124`, baseline destructive.
+  - T1: guard `migrate`, marker, `cinema:baseline-mark`.
+  - T2: bảng framework và `schema:dump`.
+  - T3: seeder Laravel.
+  - T4: áp lên verify dùng chung và dev, regression, docs.
+- **Người dùng đã duyệt (24/11/2026)** Q-P2-1 (test destructive trên disposable stack), Q-P2-2 (guard), Q-P2-3 (dump mang 9 dòng `schema_migrations`), Q-P2-4 (seeder chỉ port phạm vi `bin/seed.php seed`), Q-P2-5 (backup dev trước khi ghi).
+- **Cách thực thi:** subagent-driven. Mỗi task T1–T3: một phiên Codex writer, rồi một phiên Codex khác review. T0 và T4 do Opus chạy.
+- **Phát hiện khi đọc code** (đối chiếu vendor Laravel 13.43.0 và repo, chưa chạy):
+  - Dump của `mysqldump` có `DROP TABLE IF EXISTS`. `MigrateCommand` nạp dump mỗi khi `hasRunAnyMigrations()` là false, nên `artisan migrate` trên DB cũ chưa đánh dấu sẽ **xóa toàn bộ dữ liệu**. Plan chặn bằng guard `CommandStarting`.
+  - `schema:dump --prune` xóa cả thư mục `database/migrations/`, gồm 18 file `.sql` cũ.
+  - Client trong image là MariaDB 11.8. Laravel tự bỏ `--set-gtid-purged`/`--column-statistics` khi lỗi; chưa kiểm trên runtime.
+  - `Wave4Test` assert đúng 30 bảng, nên sẽ đỏ khi thêm 7 bảng framework. Plan sửa test để trừ các bảng framework ra trước khi đếm.
+  - `FreshDatabaseTest::MIGRATION_COUNT = 8`, trong khi đã có 9 migration (009 thêm sau F1d). Có thể đỏ khi lần đầu chạy destructive opt-in; Task 0 xác nhận.
+- **Task 0 ✅** (Opus chạy; người dùng duyệt A1–A5):
+  - A1: image `cinema_booking_app:dev` `sha256:75fc6dcd…37c7` (tạo 21/10/2026).
+  - A2: `up -d --wait db app` project `cbp2disposable20261124`; db healthy, app Up. Không `--build`, không chạm `cbcancelapiverify20261030a` hay stack dev.
+  - A3: `@@server_uuid` **`392bba67-e7c1-11f1-9245-7252fdef6545`**, `cinema_booking_test`, `8.4.11`, 0 bảng. Lệnh đầu tiên của A3 lỗi `Class "App\Core\Database" not found`, do Opus gọi class trước khi `require` autoload. Lệnh đó chưa tới DB.
+  - A4 (opt-in, uuid ở trên): `Tests: 3, Assertions: 29, Failures: 1.`, exit 1. Lỗi duy nhất là `FreshDatabaseTest::testMigrateUpDownUpCycleOnFreshDatabase`: `Failed asserting that 9 is identical to 8.` (dòng 79, `MIGRATION_COUNT`), đúng như dự đoán. Hai test còn lại xanh. Test dừng ngay sau lượt `up` đầu, nên chu trình `down` → `up` có 009 **chưa được kiểm**. Sau tearDown DB còn 0 bảng.
+  - A5: `mysqldump from 11.8.6-MariaDB, client 10.19`.
+  - Stack disposable giữ tới Task 4. `down -v` cần duyệt riêng.
+- **Bước tiếp:** Task 1, Codex writer. Prompt ở scratchpad phiên. Task 1 sửa `MIGRATION_COUNT` thành 9 rồi chạy lại destructive; nếu `down` → `up` đỏ thì chẩn đoán riêng.
+
+### Lịch sử snapshot Phiên 78
+
 **Phiên 78 (23–24/11/2026) — P1 ✅: Task 0 (baseline), Task 1 (chuyển đường dẫn), Task 2 (cài Laravel), Task 3 (bridge), review + batch sửa, re-review APPROVED.** Agent: Claude Code (Opus) điều phối, đo baseline, chẩn đoán và commit; Codex là writer của Task 1–3. Task 0: người dùng duyệt P0–P2, T1, U, I, J; D theo phương án (a), tức chạy trên stack dùng chung, **không** opt-in. Commit local: `4724144` (Task 1), `cdcf5b1` (docs), `6391770` (Task 2) và một commit docs Task 2. Không push.
 
 - **Step 1:** HEAD `2e273c5f829e10794dcedf66df71239d239a784c` (branch `feature/laravel-p1-install`). `git status --short` có 9 dòng, đều untracked legacy: 6 plan cũ trong `docs/plans/` (`2026-10-18-wave1-seed`, `2026-10-19-wave4-…`, `2026-10-19-wave5-…`, `2026-11-04-m1-…`, `2026-11-04-mvp-completion-roadmap`, `2026-11-23-m3a-vnpay-…`) và 3 script `scripts/{audit_auth_rate_limits_schema,create_phase2,repair_auth_rate_limits_schema}.php`.
