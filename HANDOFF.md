@@ -6,7 +6,7 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 
 ## Công việc hiện tại (snapshot)
 
-**Phiên 78 (23–24/11/2026) — P1 Task 0 (baseline), Task 1 (chuyển đường dẫn), Task 2 (cài Laravel), Task 3 (bridge).** Agent: Claude Code (Opus) điều phối, đo baseline, chẩn đoán và commit; Codex là writer của Task 1–3. Task 0: người dùng duyệt P0–P2, T1, U, I, J; D theo phương án (a), tức chạy trên stack dùng chung, **không** opt-in. Commit local: `4724144` (Task 1), `cdcf5b1` (docs), `6391770` (Task 2) và một commit docs Task 2. Không push.
+**Phiên 78 (23–24/11/2026) — P1 ✅: Task 0 (baseline), Task 1 (chuyển đường dẫn), Task 2 (cài Laravel), Task 3 (bridge), review + batch sửa, re-review APPROVED.** Agent: Claude Code (Opus) điều phối, đo baseline, chẩn đoán và commit; Codex là writer của Task 1–3. Task 0: người dùng duyệt P0–P2, T1, U, I, J; D theo phương án (a), tức chạy trên stack dùng chung, **không** opt-in. Commit local: `4724144` (Task 1), `cdcf5b1` (docs), `6391770` (Task 2) và một commit docs Task 2. Không push.
 
 - **Step 1:** HEAD `2e273c5f829e10794dcedf66df71239d239a784c` (branch `feature/laravel-p1-install`). `git status --short` có 9 dòng, đều untracked legacy: 6 plan cũ trong `docs/plans/` (`2026-10-18-wave1-seed`, `2026-10-19-wave4-…`, `2026-10-19-wave5-…`, `2026-11-04-m1-…`, `2026-11-04-mvp-completion-roadmap`, `2026-11-23-m3a-vnpay-…`) và 3 script `scripts/{audit_auth_rate_limits_schema,create_phase2,repair_auth_rate_limits_schema}.php`.
 - **Precheck:** verify stack `cbcancelapiverify20261030a` có app, db (healthy) và mailpit (healthy), đều Up; env `1/test/cinema_booking_test`. Dev stack `cinema_booking` đang chạy và không bị chạm.
@@ -148,7 +148,17 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
     - Bộ smoke cũ đạt.
     - Log mới không có query string hay `ErrorException`.
   - SHA-256 host khớp container 5/5 (`LegacyBridge` `8edd72af…108e`, `bootstrap/app.php` `bb4d8c2d…2f76`, `filesystems.php` `1a38e0d1…4ef2`); `php -l` 5/5; graphify exit 0.
-- **Bước tiếp:** phiên Codex reviewer kiểm lại `7744a11..HEAD`. Không còn finding thì 14.1 ✅, rồi lập plan P2.
+  - Ghi rõ phạm vi RED: RED → GREEN phủ F1, F2, F6. F4 kiểm bằng smoke Apache. Hai kiểm tra F7 xanh ngay trên baseline.
+- **Re-review Codex `7744a11..b2c95cf`: APPROVED** (`SOURCE_INSPECTION`, cùng phiên reviewer, read-only, không chạy runtime).
+  - Trạng thái finding: F1, F2, F4, F6, F7 `resolved`; F3, F5 `accepted-docs`; S1, S2 `deferred`.
+  - 2 nit docs đã sửa ở commit docs này: (1) TASKS/HANDOFF ghi rõ RED chỉ phủ F1/F2/F6; (2) plan ghi maintenance mode "với `artisan down` mặc định", còn `--secret` thì cho qua cookie bypass.
+  - **Nợ mới do reviewer ghi nhận.** Cả hai đã có từ khi bridge vào ở `8f3b372`, chưa sửa:
+    - N1: POST multipart có boundary chứa `+json` có thể bị Laravel `isJson()` nhận nhầm. Khi đó bag PHP bị thay bằng JSON bag rỗng, và post params vào bridge thành `[]`.
+    - N2: PUT/PATCH/DELETE dạng form urlencoded qua HTTP thật: Symfony có thể đọc hết body (qua `request_parse_body()`) trước bridge, nên `__rawBody` có thể rỗng. `test_put_form_body_not_in_post_params` cấp sẵn raw body, nên chỉ chứng minh phần mapping.
+
+    Route legacy hiện tại không dùng hai dạng request này (API ghi dùng JSON, form dùng POST). Xem lại khi port module ở P5–P9.
+- **P1 (14.1) ✅.** Commit trên branch: `4724144`, `6391770`, `8f3b372`, `a815924`, cùng các commit docs. Local, chưa push, chưa merge vào `main`.
+- **Bước tiếp:** lập plan batch P2 (schema baseline + bảng framework + seeder Laravel) theo skill `writing-plans`. Cần quyết định trước: merge `feature/laravel-p1-install` vào `main` hay tách nhánh P2 từ nhánh P1.
 
 **Phiên 77 (23/11/2026) — chỉ docs: bổ sung ý Ponytail gốc còn thiếu vào `AGENTS.md` mục 6.1; commit các thay đổi skill/AI tooling còn treo; sửa và commit plan P1 r2.** Agent: Claude Code (Opus). Đã commit local, không push.
 
