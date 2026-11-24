@@ -12,6 +12,7 @@ use App\Http\LegacyBridge;
 use App\Tests\Integration\Auth\AuthFixtureTrait;
 use App\Tests\TestCase;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Route;
 use Symfony\Component\HttpFoundation\Cookie;
 use Symfony\Component\HttpFoundation\Request as SymfonyRequest;
 use Symfony\Component\Process\Process;
@@ -70,6 +71,19 @@ final class BridgeHttpTest extends TestCase
             ->assertSee('<h1 class="display-1 text-danger">404</h1>', false);
     }
 
+    public function test_storage_path_reaches_legacy(): void
+    {
+        $file = storage_path('app/private/p1-probe');
+        $this->assertFileDoesNotExist($file);
+
+        $get = $this->get('/storage/p1-probe');
+        $put = $this->call('PUT', '/storage/p1-probe?upload=1', content: 'p1');
+
+        $this->assertFileDoesNotExist($file);
+        $get->assertNotFound()->assertSee('<h1 class="display-1 text-danger">404</h1>', false);
+        $put->assertNotFound()->assertSee('<h1 class="display-1 text-danger">404</h1>', false);
+    }
+
     public function test_html_wrong_method_keeps_405(): void
     {
         $this->post('/', [], ['Accept' => 'text/html'])
@@ -97,6 +111,24 @@ final class BridgeHttpTest extends TestCase
         ])->assertUnauthorized()->assertJsonPath('error', 'no_session');
     }
 
+    public function test_array_method_field_does_not_break_routing(): void
+    {
+        Route::delete('/api/holds', static fn () => 'p1-delete-route-marker');
+
+        $this->post('/api/holds', ['_method' => ['DELETE']], [
+            'Content-Type' => 'application/x-www-form-urlencoded',
+        ])->assertUnauthorized()->assertDontSee('p1-delete-route-marker')->assertJsonPath('error', 'no_session');
+    }
+
+    public function test_method_override_header_is_ignored(): void
+    {
+        Route::delete('/api/holds', static fn () => 'p1-delete-route-marker');
+
+        $this->post('/api/holds', [], [
+            'X-HTTP-Method-Override' => 'DELETE',
+        ])->assertDontSee('p1-delete-route-marker')->assertUnauthorized()->assertJsonPath('error', 'no_session');
+    }
+
     public function test_json_body_not_in_post_params_but_raw_body_available(): void
     {
         $json = '{"a":"  ","b":""}';
@@ -121,6 +153,31 @@ final class BridgeHttpTest extends TestCase
 
         $this->assertSame('  ', $legacy->getPost('a'));
         $this->assertSame('', $legacy->getPost('b'));
+    }
+
+    public function test_put_form_body_not_in_post_params(): void
+    {
+        // Điền bag như createFromGlobals sau khi Symfony parse form PUT.
+        $request = Request::createFromBase(SymfonyRequest::create(
+            '/api/holds',
+            'PUT',
+            ['a' => '1'],
+            server: ['CONTENT_TYPE' => 'application/x-www-form-urlencoded'],
+            content: 'a=1'
+        ));
+        $legacy = LegacyBridge::toLegacyRequest($request);
+
+        $this->assertSame('a=1', $legacy->getRawBody());
+        $this->assertSame([], $legacy->getPostParams());
+    }
+
+    public function test_global_middleware_keeps_whitespace_and_empty_strings(): void
+    {
+        Route::post('/__p1-echo', static fn (Request $request) => response()->json($request->request->all()));
+
+        $this->post('/__p1-echo', ['a' => '  ', 'b' => ''], [
+            'Content-Type' => 'application/x-www-form-urlencoded',
+        ])->assertOk()->assertExactJson(['a' => '  ', 'b' => '']);
     }
 
     public function test_guest_get_form_sets_cinema_session_cookie_once(): void

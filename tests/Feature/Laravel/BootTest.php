@@ -84,8 +84,17 @@ final class BootTest extends TestCase
         $this->assertNotContains('up', $uris);
     }
 
+    public function test_storage_serve_routes_not_registered(): void
+    {
+        foreach (Route::getRoutes()->getRoutes() as $route) {
+            $this->assertStringStartsNotWith('storage.', (string) $route->getName());
+            $this->assertStringStartsNotWith('storage/', $route->uri());
+        }
+    }
+
     public function test_dotenv_file_is_not_loaded(): void
     {
+        $this->assertSame('.laravel-dotenv-disabled', app()->environmentFile());
         $this->assertFileDoesNotExist(app()->environmentFilePath());
     }
 }

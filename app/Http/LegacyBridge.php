@@ -59,6 +59,7 @@ final class LegacyBridge
 
     public static function toLegacyRequest(Request $request): LegacyRequest
     {
+        $method = $request->getRealMethod();
         $contentType = (string) $request->server('CONTENT_TYPE', '');
         $mime = strtolower($contentType);
         $isForm = str_starts_with($mime, 'application/x-www-form-urlencoded')
@@ -71,10 +72,10 @@ final class LegacyBridge
 
         // Bỏ qua giá trị override của Laravel và giữ ngữ nghĩa của $_POST cũ.
         return new LegacyRequest(
-            $request->getRealMethod(),
+            $method,
             explode('?', (string) $request->server('REQUEST_URI', '/'), 2)[0],
             $request->query->all(),
-            $isForm ? $request->request->all() : [],
+            $method === 'POST' && $isForm ? $request->request->all() : [],
             $request->server->all(),
             $request->cookies->all(),
             $attributes
@@ -84,7 +85,13 @@ final class LegacyBridge
     public static function toResponse(mixed $result, int $legacyStatus): Response
     {
         if ($result instanceof LegacyResponse) {
-            return new Response($result->getBody(), $result->getStatus(), $result->getHeaders());
+            $headers = $result->getHeaders();
+            // Bỏ header SAPI trùng tên để giữ cách ghi đè của front controller cũ.
+            foreach (array_keys($headers) as $name) {
+                header_remove($name);
+            }
+
+            return new Response($result->getBody(), $result->getStatus(), $headers);
         }
 
         return new Response(is_string($result) ? $result : '', $legacyStatus);
