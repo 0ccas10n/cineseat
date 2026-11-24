@@ -33,5 +33,8 @@ $app = Application::configure(basePath: dirname(__DIR__))
     ->withExceptions()
     ->create();
 
+// shortcut: tắt _method/X-HTTP-Method-Override cho bridge, xem lại ở P4 nếu Blade dùng @method.
+\Symfony\Component\HttpFoundation\Request::setAllowedHttpMethodOverride([]);
+
 // Dùng tên file không tồn tại để Laravel chỉ nhận biến môi trường do Compose truyền vào.
 return $app->loadEnvironmentFrom('.laravel-dotenv-disabled');
