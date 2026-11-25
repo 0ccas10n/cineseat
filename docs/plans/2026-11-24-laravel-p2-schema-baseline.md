@@ -38,7 +38,7 @@
 
 ## Review Focus
 
-1. **Nạp dump lên DB có dữ liệu.** `artisan migrate` trên DB cũ chưa đánh dấu phải dừng trước mọi DDL và trước khi nạp dump (chỉ chạy truy vấn chỉ đọc `SHOW FULL TABLES`), gợi ý `cinema:baseline-mark`, kể cả với `--graceful`. Dữ liệu còn nguyên. Test: `BaselineTest::test_existing_db_marks_baseline_without_rerun` (pha refuse).
+1. **Nạp dump lên DB có dữ liệu.** `artisan migrate` trên DB cũ chưa đánh dấu phải dừng trước mọi DDL và trước khi nạp dump, rồi gợi ý `cinema:baseline-mark`, kể cả khi có `--graceful`. Trước khi từ chối, guard chỉ chạy truy vấn đọc: metadata của repository `migrations`, lịch sử migration và `SHOW FULL TABLES`. Dữ liệu còn nguyên. Test: `test_graceful_migrate_still_fails_on_refusal`. Test: `BaselineTest::test_existing_db_marks_baseline_without_rerun` (pha refuse).
 2. **Dump sinh từ DB bẩn hoặc lệch client.** Bảng thừa, trigger fixture, `AUTO_INCREMENT`, dòng sandbox của MariaDB, `DEFINER`. Test: `test_fresh_migrate_equals_legacy_schema` so đúng tập bảng và từng `SHOW CREATE TABLE`; Task 2 Step 5 grep dump.
 3. **Hai công cụ migrate lệch nhau.** Trên DB do Laravel tạo, `bin/migrate.php status` phải báo 9 applied, không `pending`, không `MISMATCH`. Test: `test_fresh_migrate_equals_legacy_schema`.
 4. **`schema:dump --prune` xóa `database/migrations/`.** Không chạy thật trong test, vì guard hỏng thì lệnh sẽ xóa file trong repo qua bind mount. Test: `MigrationGuardTest::test_dump_with_prune_refused` (unit), `MigrationWiringTest::test_migrate_and_dump_commands_are_guarded` và `test_dump_prune_refused_on_direct_run`.
@@ -284,6 +284,29 @@ Review `04c27e7..f085463` kết luận `CHANGES_REQUESTED`: Spec có 2 blocker, 
   - Bài học: kiểm orphan phải so cả bộ cột của constraint. Lần kiểm theo từng cột báo nhầm 308 dòng, và transaction đã rollback.
 - **Baseline mới:** unit 621, feature 36, destructive 17. Integration giữ 1694/33615.
 
+### Batch sửa 2 sau re-review toàn branch
+
+Re-review `f085463..adf2167` kết luận `CHANGES_REQUESTED`. Phiên reviewer mới, đối chiếu biên bản vòng 1.
+
+| Mục | Re-review | Xử lý |
+|---|---|---|
+| B1 | `resolved` | — |
+| M3, M5 | `accepted` | Giữ ở mục rủi ro |
+| M4, m6, S-minor, S-nit | `resolved` | — |
+| **B2** blocker | `partially` | Laravel nạp dotenv **trước** khi tính đường dẫn cache, nên một file dotenv có thể đặt `APP_CONFIG_CACHE` trỏ sang stack khác. `LaravelOverrideProbe::paths()` nay nhận thêm `envFile` và `appEnv`, báo cả file dotenv, các biến thể `.*` và `.<APP_ENV>`. Thêm `forApplication()`; guard destructive và `verify_run.sh` dùng chung, bỏ bản trùng trong script |
+| m7 | `partially` | Sửa Review Focus 1: guard đọc metadata và lịch sử migration, không chỉ `SHOW FULL TABLES`; dẫn tên ca `--graceful` |
+| minor mới | — | `make:provider` ghi vào `.laravel/providers.php` khi có thư mục đó. Chỉ ghi `shortcut:` trong `bootstrap/app.php` và ghi rủi ro |
+| nit mới | — | Thêm `shortcut:` trên `GuardedMigrateCommand::handle()` |
+
+- Commit `8984fa1`, Codex là writer.
+- RED trên disposable `cbp2disposable20261125`: unit probe `Tests: 7, Errors: 1, Failures: 3`. Ba ca cũ xanh vì PHP bỏ qua đối số dư.
+- Disposable bị dừng (`Exited (255)`, `OOMKilled=false`, có lẽ Docker hoặc máy khởi động lại). Người dùng duyệt `start` lại. Volume còn nên UUID không đổi, vẫn 0 bảng.
+- GREEN:
+  - Disposable: unit `OK (625 tests, 1549 assertions)`, destructive `OK (17 tests, 2388 assertions)`, trước và sau suite đều 0 bảng.
+  - Verify dùng chung: preflight `forApplication()` output rỗng; unit 625/1549; feature `OK (36 tests, 120 assertions)`; số dòng không đổi.
+  - Không chạy integration, vì batch chỉ đổi probe, guard destructive, `verify_run.sh` và comment.
+- **Baseline mới:** unit 625, feature 36, destructive 17, integration 1694/33615.
+
 ## Rủi ro đã ghi nhận
 
 - `database/schema/mysql-schema.sql` sinh bằng `mysqldump` của MariaDB 11.8 và có dòng `/*M!999999\- enable the sandbox mode */` (dòng 1 và 865). Client nạp hiện cũng là MariaDB nên chạy được. Nếu đổi image sang client Oracle MySQL thì phải kiểm lại việc nạp dump, hoặc sinh lại dump bằng client mới.
@@ -294,7 +317,10 @@ Review `04c27e7..f085463` kết luận `CHANGES_REQUESTED`: Spec có 2 blocker, 
   - Chỉ xảy ra khi khởi tạo DB mới hoặc khi có thao tác tay song song. Hai DB đang dùng đều đã mark.
   - Nâng cấp bằng `GET_LOCK` theo DB đích khi CI hoặc deploy tự động chạy `migrate`.
 - **M5:** `migrate --schema-path=<file>` nạp mọi file người chạy chỉ định, kể cả file có `USE` sang schema khác. Việc này tương đương tự chạy `mysql < file`. Đường mặc định chỉ dùng `database/schema/mysql-schema.sql`, mà dump này không có `USE`.
-- **B2 chưa kiểm runtime:** chưa có lượt chạy PHPUnit thật với `APP_CONFIG_CACHE` hoặc `.laravel/` để xác nhận guard từ chối trước PDO. Vị trí gọi được kiểm qua source, và logic phát hiện có unit test trên thư mục tạm.
+- **B2 chưa kiểm runtime:** chưa có lượt chạy PHPUnit thật với `APP_CONFIG_CACHE`, `.laravel/` hoặc file dotenv để xác nhận guard từ chối trước PDO. Vị trí gọi được kiểm qua source. Logic phát hiện có unit test trên thư mục tạm, và một ca xác nhận workspace sạch trả `[]`.
+  - Probe không xét `artisan --env=<x>`, vì harness không truyền cờ này.
+  - Probe kiểm theo trạng thái lúc gọi. Nếu có tiến trình khác tạo file override trong lúc verify chạy thì probe không bắt được.
+- **`make:provider` khi có `.laravel/`:** generator ghi vào `.laravel/providers.php`, còn app chỉ đọc `bootstrap/providers.php`, nên provider mới sẽ không được nạp. Repo không dùng `.laravel/`, và đường verify cùng test destructive từ chối chạy khi thư mục này tồn tại. Nếu có ngày cần dùng `.laravel/`, đăng ký tay vào `bootstrap/providers.php`.
 - **Integration bị ngắt để lại fixture:** test dọn dữ liệu ở `tearDown`, nên khi process bị dừng giữa chừng thì phần dọn không chạy. Lượt kế tiếp sẽ đỏ ở guard "ngoài fixture". Phải dọn theo id rồi mới chạy lại.
 
 ## Không làm trong P2

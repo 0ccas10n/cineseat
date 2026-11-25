@@ -6,7 +6,30 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 
 ## Công việc hiện tại (snapshot)
 
-**25/11/2026 — P2, batch sửa sau review toàn branch xong, commit `6d6570d`. Chờ re-review cùng phiên reviewer toàn branch (`f085463..HEAD`).** Codex viết code, Opus chạy RED/GREEN và sửa docs, người dùng duyệt từng nhóm.
+**25/11/2026 — P2, batch sửa 2 xong, commit `8984fa1`. Chờ re-review lần 2 (`adf2167..HEAD`).**
+
+- **Re-review** `f085463..adf2167`: kết luận `CHANGES_REQUESTED`, chạy ở phiên reviewer mới.
+  - B1, M4, m6, S-minor, S-nit `resolved`. M3 và M5 được chấp nhận hoãn hoặc bác.
+  - B2 và m7 chỉ `partially`. Có thêm 1 minor và 1 nit.
+- **B2:** Laravel nạp dotenv trước khi tính đường dẫn cache. Đã sửa:
+  - `LaravelOverrideProbe::paths()` báo thêm file dotenv, các biến thể `.*` và `.<APP_ENV>`;
+  - thêm `forApplication()`, guard destructive và `verify_run.sh` dùng chung.
+  - Hai giới hạn còn lại (không xét `--env`, chỉ kiểm theo trạng thái lúc gọi) đã ghi `shortcut:` và ghi trong mục rủi ro của plan.
+- **Minor:** `make:provider` với `.laravel/`, chỉ thêm comment và ghi rủi ro. **Nit:** thêm `shortcut:` trên `handle()`. **m7:** sửa Review Focus 1.
+- **Disposable** `cbp2disposable20261125` bị dừng (`Exited (255)`, không phải OOM), đã `start` lại theo duyệt. UUID `393ba225-…` không đổi, vẫn 0 bảng.
+  - Stack verify không có restart policy, nên sau khi Docker hoặc máy khởi động lại phải bật tay.
+- **RED:** unit probe `Tests: 7, Errors: 1, Failures: 3`.
+- **GREEN:**
+  - disposable: unit `OK (625 tests, 1549 assertions)`, destructive `OK (17 tests, 2388 assertions)`, sau suite 0 bảng;
+  - verify dùng chung: preflight output rỗng, unit 625/1549, feature `OK (36 tests, 120 assertions)`, số dòng không đổi.
+- **Baseline:** unit 625, feature 36, destructive 17, integration 1694/33615.
+- **Tiếp theo:**
+  1. Re-review lần 2.
+  2. Nếu `APPROVED`: gỡ disposable bằng `down -v` (cần duyệt), đóng P2, rồi chốt `main`.
+
+### Snapshot batch sửa 1 sau review toàn branch
+
+**25/11/2026 — P2, batch sửa sau review toàn branch xong, commit `6d6570d`.** Codex viết code, Opus chạy RED/GREEN và sửa docs, người dùng duyệt từng nhóm.
 
 - **Review `04c27e7..f085463`:** kết luận `CHANGES_REQUESTED`. Phân loại đã duyệt, chi tiết trong plan P2 mục "Batch sửa sau review toàn branch":
   - **Sửa:** B1, B2, M4, m6 và nit (code); m7 và stub Laravel trong `THIRD-PARTY-NOTICES.md` (docs).
