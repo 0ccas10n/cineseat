@@ -6,6 +6,77 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 
 ## Công việc hiện tại (snapshot)
 
+**26/11/2026 — P3 (14.3): Task 1–4 Step 1b–3 ✅, chờ commit docs và Codex review toàn nhánh.** Nhánh `feature/laravel-p3-models`: `04d1931` (Task 1) → `d4f8b51` (Task 2) → `a50ff4b` (Task 3), chưa push.
+- **Baseline cho P4:** unit 625/1549, feature 69/535, integration 1694/33615, destructive 17/2388 (chạy trên disposable mới mỗi lần), jsdom 9/9.
+- **Stack:** verify dùng chung `cbcancelapiverify20261030a` (`app`/`db`/`mailpit` chạy, không có `scheduler`, theo D8). Dev `cinema_booking` đã khôi phục ở Task 1 Step 6. Disposable `cbp3disposable20261125` đã gỡ.
+- **Graphify:** `graphify update .` đã chạy được trên host (5867 node, 18535 edge).
+- **Tiếp:**
+  - Step 4: commit `docs: record P3 eloquent models` (plan, HANDOFF, TASKS; cần duyệt Git).
+  - Step 5: Codex review toàn nhánh `3f0c593..HEAD`, do một phiên không phải writer thực hiện, prompt dùng manifest hash đầy đủ.
+  - Sau đó đóng 14.3, rồi lập plan P4.
+
+**25/11/2026 — P3 (14.3) ĐANG LÀM.** Plan `docs/plans/2026-11-25-laravel-p3-eloquent-models.md` r6 đã duyệt (Q-P3-1…8, subagent-driven). Nhánh `feature/laravel-p3-models` từ `3f0c593`. Task 0 ✅ (verify `ac980b57-…`, 37 bảng, `migrations` 4 dòng, không có container scheduler). Task 1 Step 0 ✅: dev `app`/`scheduler`/`worker` đã dừng (`scheduler`/`worker` thoát mã 137, tức bị SIGKILL sau thời gian chờ, không thoát sạch bằng SIGTERM). Task 1 Step 1–3 ✅ (Codex writer; 24 model sang `App\Legacy\Models`, 82 caller; Opus kiểm byte độc lập). Step 4 ✅ (autoload 6047 class, `php -l` 106 file 0 lỗi). Step 5 ✅ trên verify `ac980b57-…`: unit 625/1549, feature 36/120, integration 1694/33615, số dòng 37 bảng không đổi. Step 6 ✅: dev `app` running, `scheduler`/`worker` healthy, `/` và `/health` 200. Codex review Task 1 `APPROVED` (0 finding, phiên reviewer khác writer). Step 7 ✅ commit `04d1931`. **Task 1 ✅.** Tiếp: Task 2 (base model UTC, `UtcMySqlConnection`, 6 enum, guard test).
+
+**25/11/2026 — P3 Task 2 Step 1–6 ✅, chờ Codex review rồi Step 7 commit.** Codex writer, Opus kiểm hash/diff và chạy PHPUnit sau Cổng D8 (mỗi lượt verify không có container `scheduler`). Mọi lần chạy trên verify `cbcancelapiverify20261030a` (UUID `ac980b57-…`, DB `cinema_booking_test`). `user_sessions` có 24 dòng trước và sau mỗi lượt, tức rollback đủ.
+
+- **Step 1/1b (`SOURCE_INSPECTION`, writer):** `rg 'DB::|->table\('` ngoài `app/Legacy` ra 15 dòng (seeder, provider, baseline/dump), không có binding `DateTimeInterface`. Rà toàn bộ lời gọi DB của `tests/Feature/Models` và `tests/Support/{GuardedTransaction,VerifyDatabaseIdentity}.php`: không tạo PDO/connection mới, không SQL transaction/`SET`/DDL; `setPdo`/`reconnect`/native `beginTransaction` chỉ ở ca lỗi của `GuardedTransactionTest`.
+- **Step 2b (mutant, RED):** dòng đường dẫn mutant có trong output cả hai lần. `no-reconnect-block` (bỏ `setReconnector`) làm `test_reconnect_blocked_while_open` đỏ ở `:135` (`null is an instance of LogicException`). `close-via-laravel-only` (bỏ rollback PDO trực tiếp) làm `test_close_rolls_back_pdo_when_level_desynced` đỏ ở `:158` (`true is false`). Mutant ở `storage/framework/mutants/` (gitignore), không commit.
+- **Step 4 (RED bản gốc):** lần 1 `17 tests, 52 assertions, 9 failures`, lệch plan: 6 ca enum đỏ vì `information_schema.CHECK_CLAUSE` escape nháy (`_utf8mb4\'x\'`), regex không trích được giá trị. Writer sửa `EnumCheckConstraintTest` (`stripslashes` + `assertNotSame([], …)` chống xanh rỗng; SHA-256 `2763a3ed…c7de`). Lần 2 `17 tests, 58 assertions, 3 failures`, đúng plan: ghi/đọc ra `19:00:00.123456` (cần `12:00`), `created_at` lệch 25 199 998 036 µs (~7 giờ), binding ra `19:00:00.000000`.
+- **Step 5:** `app/Models/Model.php` (`asDateTime`/`fromDateTime` UTC, `52559d4e…`), `app/Database/UtcMySqlConnection.php` (`prepareBindings`, `98c74fa7…`), `AppServiceProvider::register()` (`Connection::resolverFor('mysql', …)`, `05ef1df6…`).
+- **Step 6 (GREEN):** `tests/Feature/Models` `OK (17 tests, 61 assertions)`; unit `OK (625 tests, 1549 assertions)`; feature `OK (53 tests, 181 assertions)` (36 + 17; 120 + 61). Không skipped/warning/deprecation. Integration chưa chạy (Task 4 Step 1).
+- **Rủi ro ghi nhận (nit, không chặn P3):** chuỗi chỉ có ngày (`DATE`, ví dụ `movies.release_date`) đi vào `parent::asDateTime()->utc()`. Laravel parse theo múi giờ app lúc 00:00 nên đổi sang UTC sẽ lùi một ngày. P3 an toàn vì plan dòng 36 cấm cast cột `date`/`time` và Task 3 có `test_casts_follow_column_types`. Ai thêm cast `date` sau này phải xử lý nhánh `Y-m-d` trong `Model::asDateTime`.
+- **Codex review Task 2 vòng 1: `CHANGES_REQUESTED`.** Opus kiểm chứng (skill `receiving-code-review`):
+  - F1 (reviewer: major, Opus hạ xuống minor): chuỗi tháng 13 bị Carbon cho tràn sang năm sau, không ném lỗi. Lỗi có sẵn trong parent Laravel. Đã sửa: format lại rồi so với chuỗi gốc, lệch thì ném `InvalidArgumentException`.
+  - F2 (Opus: nit): `empty(0)` khiến MySQL báo 1292. Đã sửa: chỉ giữ nguyên `null`/`''`.
+  - F3 (minor): **bác**. Laravel dựng PDO mới cho mỗi test, không persistent, rollback chỉ chạm PDO riêng của test.
+  - F4 (nit): đã sửa comment `UtcMySqlConnection` thành nêu lý do.
+- **Sau sửa:** hash `Model.php` `1885d9e0…`, `UtcMySqlConnection.php` `345d4e7f…`, `ModelDatetimeTest.php` `bdfaf91a…`. RED trên bản cũ (`52559d4e…` dựng lại ở `storage/framework/mutants/model-before-fix/`, gitignore, nạp qua `auto_prepend_file`, có dòng đường dẫn mutant): `Tests: 3, Errors: 1, Failures: 2`. Hai ca tháng 13 fail vì không có exception, ca epoch lỗi 1292. GREEN: Models `OK (20 tests, 66 assertions)`, feature `OK (56 tests, 186 assertions)`, unit `OK (625 tests, 1549 assertions)`. Không skipped/warning. `user_sessions` có 24 dòng trước và sau.
+- **Re-review vòng 2 (cùng phiên reviewer): `APPROVED`.** F1, F2, F4 `resolved`; F3 `accepted` (chấp nhận bác); không có finding mới; 15/15 hash khớp.
+- **Step 7 ✅ commit `d4f8b51`** `feat(models): utc base model, datetime bindings and status enums` (15 file: 14 mới + `AppServiceProvider.php`, 655 dòng thêm; stage từng path). `HANDOFF.md` chưa commit, để dành cho commit docs ở Task 4. Mutant trong `storage/framework/mutants/` đã gitignore. Chưa push. **Task 2 ✅.** Tiếp: Task 3 (25 model, quan hệ, cast).
+
+**25/11/2026 — P3 Task 3 Step 1–2 ✅.** Writer là phiên Codex đã review Task 2, nên **reviewer Task 3 phải là phiên khác**. Ba file test: `SchemaCoverageTest` `4aaf6c4b…`, `RelationDataTest` `2d96b31b…`, `ShowtimeSeatKeyTest` `3b16402a…`. Opus đã đối chiếu fixture với `mysql-schema.sql`: đủ mọi cột NOT NULL không có default, thỏa các CHECK liên quan, đúng độ dài natural key, schema không có trigger. Framework không khai báo return type native `BelongsTo`, nên ca FK chỉ duyệt quan hệ do model khai báo.
+- **Step 2 RED** (verify `ac980b57-…`, Cổng D8 đạt): `Tests: 32, Assertions: 77, Errors: 12`. 20 ca cũ xanh; 12 ca mới báo `Class "App\Models\…" not found`. Junit cho thấy phần đối chiếu metadata đã chạy thật trước lỗi class: tập bảng 2 assertion, FK 5, cột/cast 1, binary 1, generated 1, timestamps 1. Số dòng 22 bảng trước bằng sau: `seats` 126, `showtime_seats` 222, `user_sessions` 24, …
+- **Step 3 ✅:** writer tạo 25 model, Opus đã kiểm 25/25 hash.
+  - `ShowtimeSeat` theo Q-P3-4: `$primaryKey = null`, lọc save/select bằng `getOriginal` của cả hai cột khóa, `delete()` ném `LogicException`.
+  - FK có tên khác mặc định thì truyền tường minh.
+  - `AuditLog::UPDATED_AT = null`.
+- **Step 4 GREEN** (verify `ac980b57-…`, đạt Cổng D8, lint 26 file sạch):
+  - Models `OK (32 tests, 401 assertions)`
+  - feature `OK (68 tests, 521 assertions)`
+  - unit `OK (625 tests, 1549 assertions)`
+  - Không skipped/warning. Số dòng 22 bảng trước và sau bằng nhau.
+- **Codex review Task 3 vòng 1: `CHANGES_REQUESTED`.** Lần preflight đầu bị chặn vì Opus viết sai hash rút gọn của `Role`/`User` trong manifest, file không đổi; từ đó prompt chỉ dùng hash đầy đủ. Reviewer báo F1 major (`increment` trên instance chưa lưu thì UPDATE cả bảng), F2 major (`$extra` đổi khóa làm khóa gốc bị cũ), F3 minor (regex refresh chưa neo cuối câu). Opus kiểm chứng ở `Eloquent/Model.php:1159`, `:1179–1186`, `:1332`: cả ba đúng. F1/F2 hạ xuống minor (hành vi chung của Eloquent, chưa có caller) và gộp một cách sửa; F3 nit.
+- **Sau sửa:**
+  - `ShowtimeSeat` chặn `incrementOrDecrement`/`incrementOrDecrementEach` bằng `LogicException` (`4b8cf8e0…`); `ShowtimeSeatKeyTest` thêm `test_increment_and_decrement_refused` và neo regex (`89ba49ac…`).
+  - **RED** với `ShowtimeSeat` cũ `3ff65f0e…` (dựng lại ở `storage/framework/mutants/showtimeseat-before-fix/`): `Tests: 2, Failures: 1`. Ca increment đỏ ở assertion `SUM` (`16935000` → `16935225`, tức UPDATE cả 225 dòng trong transaction); ca refresh vẫn xanh với regex mới.
+  - **GREEN:** Models `OK (33 tests, 415 assertions)`, feature `OK (69 tests, 535 assertions)`, unit `OK (625 tests, 1549 assertions)`.
+  - Rollback: số dòng 22 bảng và `SUM(price_vnd)` = `16605000` trước và sau.
+  - Plan mục "Rủi ro đã ghi nhận" có thêm 3 dòng: `ShowtimeSeat` chặn increment, `increment` trên instance chưa lưu của model khác, cột `DATE` lùi một ngày.
+- **Re-review vòng 2: `APPROVED`.** F1, F2, F3 `resolved`, không có finding mới, 29/29 hash khớp.
+- **Step 5 ✅ commit `a50ff4b`** `feat(models): eloquent models for full schema`: 28 file mới (25 model + 3 test), 1493 dòng thêm, stage từng path. Plan và `HANDOFF.md` chưa commit, để dành cho commit docs ở Task 4. Chưa push. Đã xóa `storage/framework/mutants/` (4 thư mục mutant, gitignore) theo plan dòng 67, người dùng duyệt. **Task 3 ✅.**
+- **Task 4 Step 1 ✅** (verify `ac980b57-…`, đạt Cổng D8, HEAD `a50ff4b`):
+  - unit `OK (625 tests, 1549 assertions)`
+  - feature `OK (69 tests, 535 assertions)`
+  - integration `OK (1694 tests, 33615 assertions)` (23:41–23:52, 11 phút; các dòng `[seed-wave3]` là output của ca kiểm guard, không phải lỗi)
+  - jsdom 9/9 (exit 0)
+  - Không skipped/warning. Số dòng 37 bảng trước và sau giống hệt nhau (md5 `1006c94d…`).
+- **Task 4 Step 1b ✅ (26/11/2026):** disposable `cbp3disposable20261125` (`compose.verify.yaml`, chỉ `db app`, không `--profile`), volume `cbp3disposable20261125_mysql_data`, UUID `b56dcc12-e8f1-11f1-940f-7a1a7a168acd` (khác `ac980b57-…`), MySQL 8.4.11, `cinema_booking_test` 0 bảng.
+  - Destructive `OK (17 tests, 2388 assertions)`, đúng baseline P2, chạy 9 phút.
+  - Postcheck: UUID không đổi, 0 bảng.
+  - **Đã gỡ** bằng `down -v` (container, volume, network). Project và volume không còn. Verify dùng chung `app`/`db`/`mailpit` vẫn chạy.
+- **Tiếp:** Step 2 `graphify update .`, Step 3 cập nhật docs và TASKS, Step 4 commit docs, Step 5 Codex review toàn nhánh `3f0c593..HEAD`.
+
+**Trạng thái stack theo Q-P3-6** (cập nhật sau mỗi lệnh `stop`/`start`; phiên sau đối chiếu nếu bị ngắt):
+
+| Stack (`-f` / `-p`) | Service | Trạng thái ban đầu | Thao tác | Trạng thái hiện tại |
+|---|---|---|---|---|
+| `compose.yaml` / `cinema_booking` (`--profile dev`) | `app` | running | stop → start ở Task 1 Step 6 | đã khôi phục (Task 1 Step 6) |
+| `compose.yaml` / `cinema_booking` | `scheduler` | running (healthy) | stop → start ở Task 1 Step 6 | đã khôi phục (Task 1 Step 6) |
+| `compose.yaml` / `cinema_booking` | `worker` | running (healthy) | stop → start ở Task 1 Step 6 | đã khôi phục (Task 1 Step 6) |
+| `compose.yaml` / `cinema_booking` | `db`, `mailpit` | running (healthy) | giữ | running |
+| `compose.verify.yaml` / `cbcancelapiverify20261030a` | `app`, `db`, `mailpit` | running (`db`/`mailpit` healthy) | giữ | running |
+| `compose.verify.yaml` / `cbcancelapiverify20261030a` | `scheduler` | không có container (đạt D8) | không làm gì | không có |
+
 **25/11/2026 — P2 ĐÓNG (14.2 ✅).** Re-review lần 2 `adf2167..583dd7c` kết luận `APPROVED`. `main` được fast-forward lên commit đóng P2, chưa push.
 
 - **Docs và comment:** 3 finding docs mức LOW đã sửa: điều kiện `make:provider` (comment trong `bootstrap/app.php` và mục rủi ro), File Structure thiếu dotenv, nguồn của số integration.
