@@ -20,7 +20,7 @@ declare(strict_types=1);
  */
 
 use App\Core\Database;
-use App\Models\Booking;
+use App\Legacy\Models\Booking;
 use App\Services\BookingService;
 
 require __DIR__ . '/../vendor/autoload.php';

@@ -18,7 +18,7 @@ use App\Core\Response;
 use App\Core\Router;
 use App\Core\View;
 use App\Controllers\HealthController;
-use App\Models\HealthModel;
+use App\Legacy\Models\HealthModel;
 use App\Core\Database;
 
 // Ghi đè env: trỏ host vào cổng 1 (đóng), đặt password giả để xác minh

@@ -6,8 +6,8 @@ namespace App\Tests\Integration\Auth;
 
 use App\Core\Database;
 use App\Core\Request;
-use App\Models\AuthRateLimit;
-use App\Models\UserSession;
+use App\Legacy\Models\AuthRateLimit;
+use App\Legacy\Models\UserSession;
 use App\Services\Auth\ServiceUnavailableException;
 use App\Services\Auth\TooManyRequestsException;
 use App\Services\RateLimitService;

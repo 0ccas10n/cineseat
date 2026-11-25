@@ -5,10 +5,10 @@ declare(strict_types=1);
 namespace App\Services\Ticket;
 
 use App\Core\Database;
-use App\Models\BookingConcession;
-use App\Models\BookingItem;
-use App\Models\Showtime;
-use App\Models\Ticket;
+use App\Legacy\Models\BookingConcession;
+use App\Legacy\Models\BookingItem;
+use App\Legacy\Models\Showtime;
+use App\Legacy\Models\Ticket;
 use App\Services\Crypto\TokenVault;
 use App\Services\Crypto\TokenVaultException;
 use DateTimeImmutable;

@@ -6,8 +6,8 @@ namespace App\Services;
 
 use App\Core\Database;
 use App\Core\Request;
-use App\Models\AuthRateLimit;
-use App\Models\User;
+use App\Legacy\Models\AuthRateLimit;
+use App\Legacy\Models\User;
 use App\Services\Auth\ServiceUnavailableException;
 use App\Services\Auth\TooManyRequestsException;
 use DateTimeImmutable;

@@ -19,9 +19,9 @@ declare(strict_types=1);
  */
 
 use App\Core\Database;
-use App\Models\SeatHold;
-use App\Models\Showtime;
-use App\Models\ShowtimeSeat;
+use App\Legacy\Models\SeatHold;
+use App\Legacy\Models\Showtime;
+use App\Legacy\Models\ShowtimeSeat;
 use App\Services\IdempotencyService;
 
 require __DIR__ . '/../../vendor/autoload.php';

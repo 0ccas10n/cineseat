@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace App\Tests\Integration\Booking;
 
 use App\Core\Database;
-use App\Models\Booking;
-use App\Models\BookingItem;
+use App\Legacy\Models\Booking;
+use App\Legacy\Models\BookingItem;
 use PDOException;
 use PHPUnit\Framework\TestCase;
 

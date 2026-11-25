@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Core\Database;
-use App\Models\Room;
-use App\Models\Showtime;
+use App\Legacy\Models\Room;
+use App\Legacy\Models\Showtime;
 use PDO;
 use PDOException;
 use Throwable;

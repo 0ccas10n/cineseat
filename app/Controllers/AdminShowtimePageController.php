@@ -10,8 +10,8 @@ use App\Core\Request;
 use App\Core\Response;
 use App\Core\View;
 use App\Middleware\RoleMiddleware;
-use App\Models\Movie;
-use App\Models\Room;
+use App\Legacy\Models\Movie;
+use App\Legacy\Models\Room;
 use RuntimeException;
 use Throwable;
 

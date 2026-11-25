@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\Integration\Checkin;
 
 use App\Core\Database;
-use App\Models\Ticket;
+use App\Legacy\Models\Ticket;
 use App\Services\Audit\AuditActor;
 use App\Services\Crypto\TokenVault;
 use App\Services\Ticket\TicketCheckinService;

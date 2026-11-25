@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Payment;
 
 use App\Core\Database;
-use App\Models\OutboxMessage;
+use App\Legacy\Models\OutboxMessage;
 use App\Services\Crypto\TokenVault;
 use JsonException;
 

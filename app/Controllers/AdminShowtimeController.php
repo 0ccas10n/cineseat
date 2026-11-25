@@ -7,7 +7,7 @@ namespace App\Controllers;
 use App\Core\ExceptionSummary;
 use App\Core\Request;
 use App\Core\Response;
-use App\Models\Showtime;
+use App\Legacy\Models\Showtime;
 use App\Services\CancelShowtimeException;
 use App\Services\CreateShowtimeException;
 use App\Services\Pricing\IndeterminatePriceException;

@@ -8,7 +8,7 @@ use App\Contracts\Mail\MailerException;
 use App\Contracts\Mail\MailMessage;
 use App\Contracts\Mailer;
 use App\Core\Database;
-use App\Models\OutboxMessage;
+use App\Legacy\Models\OutboxMessage;
 use App\Services\Crypto\TokenVault;
 use App\Services\Crypto\TokenVaultException;
 use DateTimeImmutable;

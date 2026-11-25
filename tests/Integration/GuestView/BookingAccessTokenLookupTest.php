@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\Integration\GuestView;
 
 use App\Core\Database;
-use App\Models\BookingAccessToken;
+use App\Legacy\Models\BookingAccessToken;
 use App\Services\Crypto\TokenVault;
 use App\Tests\Integration\Outbox\OutboxFixtureTrait;
 use InvalidArgumentException;

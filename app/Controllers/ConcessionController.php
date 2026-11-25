@@ -7,7 +7,7 @@ namespace App\Controllers;
 use App\Core\ExceptionSummary;
 use App\Core\Request;
 use App\Core\Response;
-use App\Models\Concession;
+use App\Legacy\Models\Concession;
 use Throwable;
 
 /** `GET /api/concessions` — danh mục đồ ăn công khai, không session/CSRF. */

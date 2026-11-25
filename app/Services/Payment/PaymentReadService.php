@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace App\Services\Payment;
 
 use App\Core\Database;
-use App\Models\Booking;
-use App\Models\PaymentTransaction;
+use App\Legacy\Models\Booking;
+use App\Legacy\Models\PaymentTransaction;
 use App\Services\BookingAccessPolicy;
 use DateTimeImmutable;
 use DateTimeZone;

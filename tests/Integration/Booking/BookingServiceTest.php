@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\Integration\Booking;
 
 use App\Core\Database;
-use App\Models\User;
+use App\Legacy\Models\User;
 use App\Services\BookingException;
 use App\Services\BookingService;
 use App\Services\HoldService;

@@ -6,7 +6,7 @@ namespace App\Tests\Integration\Outbox;
 
 use App\Contracts\Payment\VerifiedNotification;
 use App\Core\Database;
-use App\Models\OutboxMessage;
+use App\Legacy\Models\OutboxMessage;
 use App\Services\BookingService;
 use App\Services\Payment\ApplyOutcome;
 use App\Services\Payment\PaymentGatewayRegistry;

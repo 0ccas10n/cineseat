@@ -7,7 +7,7 @@ namespace App\Middleware;
 use App\Core\AppContext;
 use App\Core\Request;
 use App\Core\Response;
-use App\Models\User;
+use App\Legacy\Models\User;
 use App\Services\Auth\ServiceUnavailableException;
 use PDOException;
 

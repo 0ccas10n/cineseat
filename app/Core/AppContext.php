@@ -5,9 +5,9 @@ declare(strict_types=1);
 namespace App\Core;
 
 use App\Middleware\RateLimitMiddleware;
-use App\Models\Role;
-use App\Models\User;
-use App\Models\UserSession;
+use App\Legacy\Models\Role;
+use App\Legacy\Models\User;
+use App\Legacy\Models\UserSession;
 use App\Services\AuthService;
 use App\Services\CsrfService;
 use App\Services\RateLimitService;

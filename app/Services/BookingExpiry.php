@@ -5,9 +5,9 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Core\Database;
-use App\Models\Booking;
-use App\Models\ShowtimeSeat;
-use App\Models\PaymentTransaction;
+use App\Legacy\Models\Booking;
+use App\Legacy\Models\ShowtimeSeat;
+use App\Legacy\Models\PaymentTransaction;
 use LogicException;
 
 /** Chỉ thu hồi allocation còn thuộc đơn tới hạn, trong transaction đã khóa suất. */

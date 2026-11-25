@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace App\Models;
+namespace App\Legacy\Models;
 
 use App\Core\Model;
 use App\Services\Auth\EmailTakenException;

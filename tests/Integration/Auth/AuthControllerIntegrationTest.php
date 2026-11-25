@@ -10,7 +10,7 @@ use App\Core\Request;
 use App\Core\Response;
 use App\Core\Router;
 use App\Core\SessionManager;
-use App\Models\UserSession;
+use App\Legacy\Models\UserSession;
 use App\Services\CsrfService;
 use DateTimeImmutable;
 use DateTimeZone;
@@ -377,7 +377,7 @@ final class AuthControllerIntegrationTest extends TestCase
 
         $response = (new \App\Controllers\HealthController(
             new \App\Core\View(),
-            new \App\Models\HealthModel(new Database(null, $failing))
+            new \App\Legacy\Models\HealthModel(new Database(null, $failing))
         ))->check($this->get('/health'));
 
         $this->assertSame(503, $response->getStatus(), 'Health giữ hợp đồng 503 khi DB lỗi');

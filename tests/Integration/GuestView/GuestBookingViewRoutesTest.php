@@ -10,7 +10,7 @@ use App\Core\Request;
 use App\Core\Response;
 use App\Core\Router;
 use App\Core\View;
-use App\Models\BookingAccessToken;
+use App\Legacy\Models\BookingAccessToken;
 use App\Services\BookingService;
 use App\Services\Crypto\TokenVault;
 use App\Services\Crypto\TokenVaultException;

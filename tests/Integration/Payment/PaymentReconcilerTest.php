@@ -14,7 +14,7 @@ use App\Services\Crypto\TokenVault;
 use App\Services\Payment\PaymentGatewayRegistry;
 use App\Services\Payment\PaymentReconciler;
 use App\Services\Payment\PaymentService;
-use App\Models\PaymentNotification;
+use App\Legacy\Models\PaymentNotification;
 use App\Tests\Support\FaultInjectingPdo;
 use App\Tests\Integration\Booking\BookingFixtureTrait;
 use PHPUnit\Framework\TestCase;

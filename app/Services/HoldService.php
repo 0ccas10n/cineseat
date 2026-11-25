@@ -5,9 +5,9 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Core\Database;
-use App\Models\SeatHold;
-use App\Models\Showtime;
-use App\Models\ShowtimeSeat;
+use App\Legacy\Models\SeatHold;
+use App\Legacy\Models\Showtime;
+use App\Legacy\Models\ShowtimeSeat;
 use DateTimeImmutable;
 use DateTimeZone;
 use InvalidArgumentException;

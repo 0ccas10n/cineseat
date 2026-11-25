@@ -20,7 +20,7 @@ use App\Controllers\HealthController;
 use App\Core\Database;
 use App\Core\Request;
 use App\Core\View;
-use App\Models\HealthModel;
+use App\Legacy\Models\HealthModel;
 
 $db = new Database([
     'host' => '127.0.0.1',
