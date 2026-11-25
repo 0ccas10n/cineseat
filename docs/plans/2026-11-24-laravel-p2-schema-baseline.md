@@ -38,10 +38,10 @@
 
 ## Review Focus
 
-1. **Nạp dump lên DB có dữ liệu.** `artisan migrate` trên DB cũ chưa đánh dấu phải dừng trước khi chạy câu SQL nào và gợi ý `cinema:baseline-mark`; dữ liệu còn nguyên. Test: `BaselineTest::test_existing_db_marks_baseline_without_rerun` (pha refuse).
+1. **Nạp dump lên DB có dữ liệu.** `artisan migrate` trên DB cũ chưa đánh dấu phải dừng trước mọi DDL và trước khi nạp dump (chỉ chạy truy vấn chỉ đọc `SHOW FULL TABLES`), gợi ý `cinema:baseline-mark`, kể cả với `--graceful`. Dữ liệu còn nguyên. Test: `BaselineTest::test_existing_db_marks_baseline_without_rerun` (pha refuse).
 2. **Dump sinh từ DB bẩn hoặc lệch client.** Bảng thừa, trigger fixture, `AUTO_INCREMENT`, dòng sandbox của MariaDB, `DEFINER`. Test: `test_fresh_migrate_equals_legacy_schema` so đúng tập bảng và từng `SHOW CREATE TABLE`; Task 2 Step 5 grep dump.
 3. **Hai công cụ migrate lệch nhau.** Trên DB do Laravel tạo, `bin/migrate.php status` phải báo 9 applied, không `pending`, không `MISMATCH`. Test: `test_fresh_migrate_equals_legacy_schema`.
-4. **`schema:dump --prune` xóa `database/migrations/`.** Không chạy thật trong test, vì guard hỏng thì lệnh sẽ xóa file trong repo qua bind mount. Test: `MigrationGuardTest::test_dump_with_prune_refused` (unit) và `MigrationWiringTest::test_command_starting_listener_registered`.
+4. **`schema:dump --prune` xóa `database/migrations/`.** Không chạy thật trong test, vì guard hỏng thì lệnh sẽ xóa file trong repo qua bind mount. Test: `MigrationGuardTest::test_dump_with_prune_refused` (unit), `MigrationWiringTest::test_migrate_and_dump_commands_are_guarded` và `test_dump_prune_refused_on_direct_run`.
 5. **Seeder lệch bản cũ hoặc không idempotent:** thiếu hay thừa dòng, `updated_at` bị đổi ở lần chạy hai, lỗi bị nuốt. Test: `SeederTest::test_seeders_idempotent_twice`, `test_laravel_seed_matches_legacy_seed`.
 
 ---
@@ -50,7 +50,9 @@
 
 | File | Trách nhiệm |
 |---|---|
-| `app/Database/MigrationGuard.php` | Quyết định thuần `refusal(...)`, listener `CommandStarting` ném `MigrationRefusedException` |
+| `app/Database/MigrationGuard.php` | Quyết định thuần `refusal(...)`. `GuardedMigrateCommand::prepareDatabase()` và `GuardedDumpCommand::handle()` gọi hàm này. Listener `CommandStarting` ban đầu đã bỏ, xem Task 1 |
+| `app/Console/Commands/Guarded{Migrate,Dump}Command.php` | Thay `MigrateCommand`/`DumpCommand` của Laravel qua `extend` và `alias` trong `AppServiceProvider` |
+| `app/Support/LaravelOverrideProbe.php` | Phát hiện config cache và bootstrap `.laravel/`. `verify_run.sh` và guard destructive dùng chung |
 | `app/Database/MigrationRefusedException.php` | Exception của guard |
 | `app/Database/LegacyBaseline.php` | Hằng `MARKER`, đọc version + checksum từ file `.up.sql`, so với `schema_migrations` |
 | `app/Database/AppendLegacyMigrationRows.php` | Listener `SchemaDumped`: nối INSERT `schema_migrations` vào dump |
@@ -122,7 +124,7 @@
     - `test_mismatch_on_missing_version`
     - `test_mismatch_on_checksum`
     - `test_mismatch_on_extra_version`
-  - Feature `MigrationWiringTest::test_command_starting_listener_registered`: `Event::hasListeners(CommandStarting::class)` là true.
+  - ~~Feature `MigrationWiringTest::test_command_starting_listener_registered`~~. Bỏ cùng listener. Thay bằng `test_migrate_and_dump_commands_are_guarded`, kiểm binding của hai command.
   - Destructive `BaselineTest`:
     - `test_existing_db_marks_baseline_without_rerun`, phần 1 (refuse). Sau `bin/migrate.php up`, chèn sentinel `cinemas.code='P2-SENTINEL'`. Chạy `php artisan migrate --no-interaction` → exit ≠ 0, output chứa `cinema:baseline-mark`. Bảng `migrations` không có hoặc rỗng, tập bảng không đổi, sentinel còn. Sau đó `cinema:baseline-mark` → exit 0. Gọi lần hai → exit 0, có `already marked`. Bảng `migrations` = đúng 1 dòng `MARKER`, batch 1.
     - `test_mark_refuses_incomplete_or_tampered_legacy`: (a) `bin/migrate.php up --to=2026_11_04_008_idempotency_lease_token` rồi mark → exit 1, bảng `migrations` không tồn tại. (b) Reset, `up` đủ, `UPDATE schema_migrations SET checksum=REPEAT('0',64)` một dòng, mark → exit 1, bảng `migrations` không tồn tại.
@@ -130,7 +132,7 @@
 - [x] **Step 2 (duyệt PHPUnit):** chạy các test mới. Kỳ vọng đỏ vì chưa có class (unit, feature) hoặc exit/assert sai (destructive). Dán output.
 - [x] **Step 3:** implement theo Interfaces, tách `DestructiveDatabaseTrait` từ `FreshDatabaseTest` (giữ nguyên thứ tự guard → empty → ownership, logic reset, `fail` không `skip`). Thêm `showCreate(string $table): string` (bỏ `AUTO_INCREMENT=\d+`) và `legacySnapshot(): array<string,string>`.
 - [x] **Step 4 (duyệt PHPUnit):** test mới xanh. Unit = 596 + số test mới. Feature = 29 + 1. Destructive xanh toàn bộ (gồm `FreshDatabaseTest` 3/3). Dán output.
-- [ ] **Step 5 (duyệt Git):** commit `feat(db): guard artisan migrate and mark legacy baseline`.
+- [x] **Step 5 (duyệt Git):** commit `feat(db): guard artisan migrate and mark legacy baseline` (`709189e`).
 - **Kết quả (24/11/2026):** review `CHANGES_REQUESTED` (P1 blocker) → batch sửa 1 → re-review `CHANGES_REQUESTED` (N1, N2) → batch sửa 2 → re-review lần 2 **APPROVED** (N3 comment đã sửa). GREEN cuối: destructive `OK (9 tests, 157 assertions)`, unit 607/1501, feature 31/104. Chi tiết: HANDOFF.
 
 ### Task 2: Bảng framework và schema dump
@@ -222,15 +224,15 @@
 - [x] **Step 2 (duyệt DB, verify dùng chung):**
   1. Kiểm `@@server_uuid` = `ac980b57-…`.
   2. `cinema:baseline-mark` → `migrate`, ghi output.
-  3. Kiểm `migrations` có 4 dòng, có đủ 7 bảng framework, và số dòng của 29 bảng không đổi so với trước (đếm trước/sau).
+  3. Kiểm `migrations` có 4 dòng, có đủ 7 bảng framework, và số dòng của 30 bảng cũ (29 bảng nghiệp vụ cùng `schema_migrations`) không đổi so với trước (đếm trước/sau).
 - [x] **Step 3 (duyệt PHPUnit):** full suite trên verify dùng chung: unit, integration, feature (35 test, gồm `SchemaDumpAtomicTest`), destructive (không opt-in; kỳ vọng 15 test: Fresh 3 + Baseline 7 + Seeder 5, cả 15 đỏ ở guard), jsdom. Kỳ vọng integration `1694` test, `33615` assertion. Baseline P1 là 33614; `Wave4Test::testWave4TablesAreSubsetAndTotalIs29` thêm 1 assertion ở Task 2. Assertion so bằng junit nếu tổng lệch (nợ của P1). Dán output.
 - [x] **Step 4 (duyệt DB, dev):**
   1. `mysqldump` dữ liệu `cinema_booking` ra `storage/backup/cinema_booking-<ngày>.sql`, ghi kích thước và SHA-256. Chạy `mysqldump` của MySQL 8.4 trong container `db` để tránh lỗi TLS của client MariaDB.
   2. `cinema:baseline-mark` → `migrate`. `bin/migrate.php status` trên dev cần `--allow-dev-db`; lệnh này chỉ đọc.
-  3. Số dòng 29 bảng trước = sau. Tạm dừng `worker`/`scheduler` trong lúc ghi để số đếm không lẫn với việc tiến trình nền ghi DB.
+  3. Số dòng 30 bảng cũ trước = sau. Tạm dừng `worker`/`scheduler` trong lúc ghi để số đếm không lẫn với việc tiến trình nền ghi DB.
   4. Smoke `GET /` và `/health` trên dev = 200.
 - [x] **Step 5:** `graphify update .`; cập nhật HANDOFF (snapshot, uuid, hash dump, output) và TASKS 14.2 ✅ (chờ review).
-- [ ] **Step 6 (duyệt Git):** commit `docs: record P2 schema baseline`. Sau đó Codex review `04c27e7..HEAD` (read-only).
+- [x] **Step 6 (duyệt Git):** commit `docs: record P2 schema baseline` (`f085463`). Sau đó Codex review `04c27e7..HEAD` (read-only).
 - **Bản đã làm (25/11/2026):**
   - **Step 1.** Gỡ disposable `cbp2disposable20261124` bằng `down -v` (2 container, volume, network). Stack verify dùng chung và stack dev không bị chạm.
   - **Step 2.** Verify dùng chung, UUID `ac980b57-d44b-11f1-bed6-eea7761b6d84`: có 30 bảng, chưa có bảng framework. Mark và migrate xong lên 37 bảng, `migrations` 4 dòng. Số dòng 30 bảng cũ không đổi.
@@ -245,10 +247,55 @@
     - `/` và `/health` đều 200. `worker`/`scheduler` dừng trong lúc ghi rồi chạy lại, healthy.
   - **Step 5.** `graphify update .` chạy được: 5566 node, 17975 cạnh.
 
+### Batch sửa sau review toàn branch
+
+Review `04c27e7..f085463` kết luận `CHANGES_REQUESTED`: Spec có 2 blocker, 3 major, 2 minor; Standards có 1 minor, 1 nit. Người dùng đã duyệt bảng phân loại. Codex là writer, Opus chạy RED/GREEN. Commit `6d6570d`.
+
+| # | Finding | Xử lý |
+|---|---|---|
+| B1 blocker | Thư mục `.laravel/` khiến Laravel đọc `providers.php` ở chỗ khác, bỏ qua `AppServiceProvider` cùng mọi guard | `bootstrap/app.php` nạp tường minh `withProviders(require providers.php, withBootstrapProviders: false)` |
+| B2 blocker | Artisan con trong suite destructive có thể đọc config cache trỏ sang DB khác | `LaravelOverrideProbe` (config cache, `.laravel/`); guard destructive từ chối trước PDO; `verify_run.sh` dùng chung |
+| M3 major | Hai `migrate` đồng thời trên DB rỗng cùng nạp dump | Hoãn, ghi ở "Rủi ro đã ghi nhận" |
+| M4 major | `bin/migrate.php down` sau khi mark làm lệch hai lịch sử | `down` exit 15 khi có marker, kiểm trước SQL client |
+| M5 major | `--schema-path` trỏ tới file có `USE` | Bác, ghi ở "Rủi ro đã ghi nhận" |
+| m6 minor | `migrate --graceful` trả exit 0 khi guard từ chối | `handle()` ném lại `MigrationRefusedException` |
+| m7 minor | Plan lỗi thời | Sửa Review Focus, File Structure, Task 1 Step 5, số bảng ở Task 4 |
+| S minor | Thiếu ghi nhận stub Laravel | `THIRD-PARTY-NOTICES.md` |
+| S nit | `shortcut:` hai dòng | Gộp về một dòng |
+
+- **RED** trên disposable mới `cbp2disposable20261125`, UUID `393ba225-e843-11f1-a1e3-92a1e9e2ce25`:
+  - unit có 7 lỗi;
+  - feature có 1 failure (B1);
+  - destructive có 2 failure trên 17 ca (M4, m6).
+- **GREEN:**
+  - Disposable:
+    - unit `OK (621 tests, 1532 assertions)`;
+    - feature `MigrationWiringTest` `OK (3 tests, 11 assertions)`;
+    - destructive `OK (17 tests, 2388 assertions)`.
+  - Verify dùng chung:
+    - unit 621/1532;
+    - feature `OK (36 tests, 120 assertions)`;
+    - integration `OK (1694 tests, 33615 assertions)`, junit khớp 1694/1694 với Task 4.
+- **Sự cố G2:**
+  - Lượt integration đầu bị ngắt khi phiên kết thúc, để lại 54 dòng fixture `holdtest-…-05b4563aef` ở 17 bảng.
+  - Lượt chạy lại đỏ 204 ca: 202 ca là guard "ngoài fixture" của test, 2 ca là timeout `FrontControllerBootTest` do tải; chạy riêng class này thì xanh.
+  - Người dùng duyệt C1–C3. Opus xóa đúng 54 dòng theo id trong một transaction, `foreign_key_checks=0` chỉ trong session, kiểm orphan theo constraint nhiều cột (41 khóa, 0 orphan).
+  - Integration sau đó xanh.
+  - Bài học: kiểm orphan phải so cả bộ cột của constraint. Lần kiểm theo từng cột báo nhầm 308 dòng, và transaction đã rollback.
+- **Baseline mới:** unit 621, feature 36, destructive 17. Integration giữ 1694/33615.
+
 ## Rủi ro đã ghi nhận
 
 - `database/schema/mysql-schema.sql` sinh bằng `mysqldump` của MariaDB 11.8 và có dòng `/*M!999999\- enable the sandbox mode */` (dòng 1 và 865). Client nạp hiện cũng là MariaDB nên chạy được. Nếu đổi image sang client Oracle MySQL thì phải kiểm lại việc nạp dump, hoặc sinh lại dump bằng client mới.
 - `db:seed` dùng thông điệp lỗi kết nối của Laravel, khác `bin/seed.php`. Chuẩn hóa khi bỏ seed legacy ở P11.
+- **M3 và TOCTOU của M4:** chưa có khóa chung giữa các lệnh ghi schema.
+  - Hai `artisan migrate` đồng thời trên DB chỉ có repository rỗng có thể cùng qua guard rồi cùng nạp dump. Dump có `DROP TABLE`, nên dữ liệu chèn trong khoảng giữa hai lần nạp sẽ mất.
+  - Tương tự, `cinema:baseline-mark` chạy cùng lúc với `bin/migrate.php down` có thể chèn marker sau khi `down` đã kiểm.
+  - Chỉ xảy ra khi khởi tạo DB mới hoặc khi có thao tác tay song song. Hai DB đang dùng đều đã mark.
+  - Nâng cấp bằng `GET_LOCK` theo DB đích khi CI hoặc deploy tự động chạy `migrate`.
+- **M5:** `migrate --schema-path=<file>` nạp mọi file người chạy chỉ định, kể cả file có `USE` sang schema khác. Việc này tương đương tự chạy `mysql < file`. Đường mặc định chỉ dùng `database/schema/mysql-schema.sql`, mà dump này không có `USE`.
+- **B2 chưa kiểm runtime:** chưa có lượt chạy PHPUnit thật với `APP_CONFIG_CACHE` hoặc `.laravel/` để xác nhận guard từ chối trước PDO. Vị trí gọi được kiểm qua source, và logic phát hiện có unit test trên thư mục tạm.
+- **Integration bị ngắt để lại fixture:** test dọn dữ liệu ở `tearDown`, nên khi process bị dừng giữa chừng thì phần dọn không chạy. Lượt kế tiếp sẽ đỏ ở guard "ngoài fixture". Phải dọn theo id rồi mới chạy lại.
 
 ## Không làm trong P2
 

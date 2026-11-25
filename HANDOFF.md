@@ -6,6 +6,51 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 
 ## Công việc hiện tại (snapshot)
 
+**25/11/2026 — P2, batch sửa sau review toàn branch xong, commit `6d6570d`. Chờ re-review cùng phiên reviewer toàn branch (`f085463..HEAD`).** Codex viết code, Opus chạy RED/GREEN và sửa docs, người dùng duyệt từng nhóm.
+
+- **Review `04c27e7..f085463`:** kết luận `CHANGES_REQUESTED`. Phân loại đã duyệt, chi tiết trong plan P2 mục "Batch sửa sau review toàn branch":
+  - **Sửa:** B1, B2, M4, m6 và nit (code); m7 và stub Laravel trong `THIRD-PARTY-NOTICES.md` (docs).
+  - **Hoãn:** M3, ghi thành rủi ro.
+  - **Bác:** M5, ghi thành rủi ro.
+- **Code đã sửa:**
+  - **B1:** `bootstrap/app.php` nạp tường minh provider từ `bootstrap/providers.php`, nên guard vẫn còn khi có thư mục `.laravel/`.
+  - **B2:** thêm `App\Support\LaravelOverrideProbe`. Guard destructive và `verify_run.sh` cùng dùng nó để từ chối config cache hoặc `.laravel/`, trước khi mở PDO.
+  - **M4:** `bin/migrate.php down` thoát với exit 15 khi DB đã có marker.
+  - **m6:** `migrate --graceful` vẫn trả exit khác 0 khi guard từ chối.
+- **Disposable mới** `cbp2disposable20261125`, UUID `393ba225-e843-11f1-a1e3-92a1e9e2ce25`, dựng bằng `up -d --wait --no-build db app`. Stack này còn chạy tới khi re-review xong, sau đó gỡ bằng `down -v`, việc này cần người dùng duyệt.
+- **RED:**
+  - unit có 7 lỗi;
+  - feature có 1 failure;
+  - destructive có 2 failure trên 17 ca.
+- **GREEN:**
+  - **Trên disposable:**
+    - unit `OK (621 tests, 1532 assertions)`;
+    - feature `MigrationWiringTest` `OK (3 tests, 11 assertions)`;
+    - destructive `OK (17 tests, 2388 assertions)`, sau suite còn 0 bảng.
+  - **Trên verify dùng chung** `ac980b57-…`:
+    - unit 621/1532;
+    - feature `OK (36 tests, 120 assertions)`;
+    - integration `OK (1694 tests, 33615 assertions)`. So junit với Task 4: khớp 1694/1694. Sau suite vẫn 37 bảng, `migrations` 4 dòng.
+- **Sự cố G2:**
+  - **Nguyên nhân:** lượt integration đầu bị ngắt khi phiên Claude kết thúc, để lại 54 dòng fixture `holdtest-…-05b4563aef` ở 17 bảng.
+  - **Hậu quả:** lượt chạy lại đỏ 204 ca. 202 ca dừng ở guard "ngoài fixture"; 2 ca là timeout của `FrontControllerBootTest` do tải máy, chạy riêng class này thì `OK (10 tests, 83 assertions)`.
+  - **Dọn dẹp (C1–C3, người dùng duyệt):**
+    - **Liệt kê:** gom theo `created_at`, rồi truy theo khóa ngoại.
+    - **Xóa:** đúng theo id, trong một transaction.
+    - **Lần kiểm orphan đầu:** xét từng cột riêng nên báo nhầm 308 dòng, transaction rollback.
+    - **Lần kiểm lại:** xét theo constraint và cả bộ cột, 41 khóa ngoại, 0 orphan, commit.
+    - **Sau dọn:** số dòng 30 bảng về đúng mốc trước G2.
+  - **Script** ở scratchpad của phiên: `p2fix-leftover-list.php`, `p2fix-cleanup.php`.
+- **Baseline mới:** unit 621, feature 36, destructive 17, integration 1694/33615.
+- **Rủi ro mở** (ghi trong plan):
+  - M3 cùng TOCTOU của M4;
+  - M5;
+  - B2 chưa kiểm bằng runtime thật;
+  - integration bị ngắt sẽ để lại fixture.
+- **Graphify:** phiên Codex không chạy được; phiên Opus chưa chạy lại sau batch này.
+
+### Snapshot P2 Task 4 trước batch sửa
+
 **25/11/2026 — P2 Task 4 xong; P2 chờ Codex review toàn branch `04c27e7..HEAD`.** Opus chạy mọi lệnh, người dùng duyệt từng nhóm, Codex không ghi working tree.
 
 - **Disposable.** `cbp2disposable20261124` đã gỡ bằng `down -v` (2 container, volume `_mysql_data`, network). Muốn chạy lại suite destructive thì phải dựng một disposable mới (Q-P2-1).
