@@ -4,11 +4,14 @@ declare(strict_types=1);
 
 namespace App\Tests\Unit\Bin;
 
+use App\Database\LegacyBaseline;
+use CinemaBooking\Migrate\MigrateRefused;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use function CinemaBooking\Migrate\assertClientReady;
 use function CinemaBooking\Migrate\assertConnectedToTarget;
 use function CinemaBooking\Migrate\assertDatabaseAllowed;
+use function CinemaBooking\Migrate\assertLegacyDownAllowed;
 use function CinemaBooking\Migrate\assertUpFilesReadable;
 use function CinemaBooking\Migrate\buildOptionFile;
 use function CinemaBooking\Migrate\containsDelimiterDirective;
@@ -22,6 +25,7 @@ use function CinemaBooking\Migrate\runSqlFile;
 use function CinemaBooking\Migrate\selectPendingMigrations;
 use function CinemaBooking\Migrate\shouldEnsureMetadataTable;
 use function CinemaBooking\Migrate\SQLClientFailed;
+use const CinemaBooking\Migrate\LEGACY_BASELINE_MARKER;
 use const CinemaBooking\Migrate\SQL_CLIENT_PATH;
 
 require_once dirname(__DIR__, 3) . '/bin/lib/migrate_safety.php';
@@ -227,6 +231,39 @@ final class MigrateGuardTest extends TestCase
         $this->assertStringContainsString("Refusing to run 'down' on development database", $e->getMessage());
         $this->assertStringContainsString('up, status', $e->getMessage());
         $this->assertSame(3, $e->exitCode());
+    }
+
+    public function testDownIsRefusedWhenLaravelBaselineIsMarked(): void
+    {
+        try {
+            assertLegacyDownAllowed(true, static fn (string $marker): bool => $marker === LegacyBaseline::MARKER);
+            $this->fail('Phải từ chối down khi Laravel đã đánh dấu baseline');
+        } catch (MigrateRefused $e) {
+            $this->assertSame(
+                "Refusing 'down': Laravel legacy baseline is marked; roll back through a coordinated procedure.",
+                $e->getMessage()
+            );
+            $this->assertSame(15, $e->exitCode());
+        }
+    }
+
+    public function testDownIsAllowedWhenLaravelRepositoryHasNoMarker(): void
+    {
+        assertLegacyDownAllowed(true, static fn (string $marker): bool => false);
+        $this->addToAssertionCount(1);
+    }
+
+    public function testDownIsAllowedWithoutLaravelRepository(): void
+    {
+        assertLegacyDownAllowed(false, static function (string $marker): bool {
+            throw new RuntimeException('Không được đọc marker khi bảng migrations chưa tồn tại');
+        });
+        $this->addToAssertionCount(1);
+    }
+
+    public function testLegacyBaselineMarkerMatchesLaravel(): void
+    {
+        $this->assertSame(LegacyBaseline::MARKER, LEGACY_BASELINE_MARKER);
     }
 
     public function testUnknownCommandOnDevDbIsRefusedEvenWithFlag(): void

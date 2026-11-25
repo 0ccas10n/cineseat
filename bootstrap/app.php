@@ -11,6 +11,8 @@ use Illuminate\Http\Middleware\TrustProxies;
 use Illuminate\Support\Facades\Route;
 
 $app = Application::configure(basePath: dirname(__DIR__))
+    // Giữ provider của repo khi Laravel chọn thư mục bootstrap thay thế.
+    ->withProviders(require __DIR__ . '/providers.php', withBootstrapProviders: false)
     ->withRouting(
         // Tách chuỗi: ConfigPathTest chặn literal đường dẫn route cũ; đây là file route Laravel.
         web: __DIR__ . '/../routes/' . 'web.php',

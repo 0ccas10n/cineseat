@@ -39,6 +39,7 @@ declare(strict_types=1);
  *     (3) SELECT DATABASE() trên connection thật khớp tên DB trong config.
  *   Cờ này KHÔNG mở DB hệ thống và KHÔNG mở `down` trên dev DB.
  *   Guard chạy trước MỌI DDL, kể cả CREATE TABLE schema_migrations.
+ *   `down` từ chối với exit 15 khi DB đã có marker Laravel legacy baseline.
  *
  * `status` là lệnh CHỈ ĐỌC:
  *   - KHÔNG tạo bảng `schema_migrations`, KHÔNG DDL/DML.
@@ -84,6 +85,7 @@ use CinemaBooking\Migrate\SqlClientFailed;
 use function CinemaBooking\Migrate\assertClientReady;
 use function CinemaBooking\Migrate\assertConnectedToTarget;
 use function CinemaBooking\Migrate\assertDatabaseAllowed;
+use function CinemaBooking\Migrate\assertLegacyDownAllowed;
 use function CinemaBooking\Migrate\detectMetadataState;
 use function CinemaBooking\Migrate\executeUp;
 use function CinemaBooking\Migrate\rawAppEnv;
@@ -330,6 +332,27 @@ if ($allowDevDb && $dbName === \CinemaBooking\Migrate\DEV_DATABASE) {
         );
     } catch (MigrateRefused $e) {
         fail($e->getMessage(), $e->exitCode());
+    }
+}
+
+if ($command === 'down') {
+    try {
+        $pdo = $database->pdo();
+        $repositoryExists = (bool) $pdo->query(
+            "SELECT EXISTS(SELECT 1 FROM information_schema.tables "
+            . "WHERE table_schema = DATABASE() AND table_name = 'migrations')"
+        )->fetchColumn();
+
+        assertLegacyDownAllowed($repositoryExists, static function (string $marker) use ($pdo): bool {
+            $statement = $pdo->prepare('SELECT EXISTS(SELECT 1 FROM migrations WHERE migration = ?)');
+            $statement->execute([$marker]);
+            return (bool) $statement->fetchColumn();
+        });
+    } catch (MigrateRefused $e) {
+        fail($e->getMessage(), $e->exitCode());
+    } catch (\PDOException $e) {
+        fail('Cannot read Laravel legacy baseline state: PDOException code='
+            . $e->getCode() . ' (connection, permission or schema problem).', 11);
     }
 }
 

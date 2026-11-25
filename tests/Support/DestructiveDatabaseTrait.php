@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Support;
 
+use App\Support\LaravelOverrideProbe;
 use PDO;
 use PHPUnit\Framework\AssertionFailedError;
 
@@ -47,7 +48,7 @@ trait DestructiveDatabaseTrait
     }
 
     /**
-     * Guard D4 (fail, không skip). Env kiểm TRƯỚC khi mở kết nối ⇒ thiếu opt-in thì không chạm DB.
+     * Guard D4 (fail, không skip). Kiểm env và đường dẫn override trước khi mở kết nối.
      */
     private function assertDestructiveGuard(): void
     {
@@ -63,6 +64,12 @@ trait DestructiveDatabaseTrait
         $expectedUuid = getenv('CINEMA_VERIFY_SERVER_UUID');
         if (!is_string($expectedUuid) || preg_match('/\A[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\z/D', $expectedUuid) !== 1) {
             $this->fail('destructive guard: CINEMA_VERIFY_SERVER_UUID thiếu hoặc không phải UUID canonical');
+        }
+
+        $app = require dirname(__DIR__, 2) . '/bootstrap/app.php';
+        $overrides = LaravelOverrideProbe::paths($app->getCachedConfigPath(), $app->basePath('.laravel'));
+        if ($overrides !== []) {
+            $this->fail('destructive guard: Laravel override không được phép: ' . implode(', ', $overrides));
         }
 
         $identity = $this->pdo()->query('SELECT DATABASE() AS db, @@server_uuid AS uuid')->fetch(PDO::FETCH_ASSOC);

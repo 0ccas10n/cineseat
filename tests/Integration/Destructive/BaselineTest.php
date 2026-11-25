@@ -85,6 +85,34 @@ final class BaselineTest extends TestCase
         $this->assertStringNotContainsString('MISMATCH', $output);
     }
 
+    public function test_legacy_down_refused_after_baseline_mark(): void
+    {
+        $this->migrateLegacy();
+        $mark = $this->artisan('cinema:baseline-mark');
+        $this->assertSame(0, $mark['exit'], $this->describe($mark));
+        $legacySchema = $this->legacySnapshot();
+
+        $down = $this->cli([PHP_BINARY, 'bin/migrate.php', 'down'], ['CINEMA_APP_ENV' => 'test']);
+        $this->assertSame(15, $down['exit'], $this->describe($down));
+        $this->assertStringContainsString(
+            "Refusing 'down': Laravel legacy baseline is marked; roll back through a coordinated procedure.",
+            $down['stderr']
+        );
+        $this->assertSame(9, $this->countRows('schema_migrations'));
+        $this->assertSame($legacySchema, $this->legacySnapshot());
+    }
+
+    public function test_graceful_migrate_still_fails_on_refusal(): void
+    {
+        $this->migrateLegacy();
+        $before = $this->tables();
+
+        $migrate = $this->artisan('migrate', ['--graceful']);
+        $this->assertGreaterThan(0, $migrate['exit'], $this->describe($migrate));
+        $this->assertStringContainsString('cinema:baseline-mark', $migrate['stdout'] . $migrate['stderr']);
+        $this->assertSame($before, $this->tables());
+    }
+
     public function test_pretend_migrate_refused_on_unmarked_legacy_db(): void
     {
         $this->migrateLegacy();
