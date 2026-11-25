@@ -12,6 +12,7 @@ use Illuminate\Support\Facades\Route;
 
 $app = Application::configure(basePath: dirname(__DIR__))
     // Giữ provider của repo khi Laravel chọn thư mục bootstrap thay thế.
+    // shortcut: make:provider ghi vào .laravel/providers.php nếu có thư mục .laravel/, đăng ký tay vào bootstrap/providers.php hoặc bỏ .laravel/.
     ->withProviders(require __DIR__ . '/providers.php', withBootstrapProviders: false)
     ->withRouting(
         // Tách chuỗi: ConfigPathTest chặn literal đường dẫn route cũ; đây là file route Laravel.

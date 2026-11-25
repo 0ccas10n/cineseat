@@ -11,6 +11,7 @@ use Throwable;
 
 final class GuardedMigrateCommand extends MigrateCommand
 {
+    // shortcut: chép luồng điều khiển của MigrateCommand::handle() trong Laravel 13.43.0, đối chiếu lại khi nâng framework.
     public function handle(): int
     {
         if (!$this->confirmToProceed()) {
