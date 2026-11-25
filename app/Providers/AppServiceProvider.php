@@ -7,7 +7,9 @@ namespace App\Providers;
 use App\Console\Commands\GuardedDumpCommand;
 use App\Console\Commands\GuardedMigrateCommand;
 use App\Database\AppendLegacyMigrationRows;
+use App\Database\UtcMySqlConnection;
 use Illuminate\Contracts\Events\Dispatcher;
+use Illuminate\Database\Connection;
 use Illuminate\Database\Console\DumpCommand;
 use Illuminate\Database\Console\Migrations\MigrateCommand;
 use Illuminate\Database\Events\SchemaDumped;
@@ -20,6 +22,12 @@ class AppServiceProvider extends ServiceProvider
 {
     public function register(): void
     {
+        // Laravel không đổi múi giờ khi định dạng binding ngày giờ cho MySQL.
+        Connection::resolverFor(
+            'mysql',
+            static fn ($pdo, $database, $prefix, $config) => new UtcMySqlConnection($pdo, $database, $prefix, $config),
+        );
+
         $this->app->extend(
             MigrateCommand::class,
             static fn ($command, $app) => new GuardedMigrateCommand($app['migrator'], $app[Dispatcher::class]),
