@@ -76,6 +76,16 @@ Composer cài các thư viện dưới đây vào `vendor/`. Workspace không ph
 
 `chillerlan/php-qrcode` ghi nhận mã chuyển từ ZXing và Ashot Khanamiryan trong [NOTICE của bản 6.0.1](https://github.com/chillerlan/php-qrcode/blob/6.0.1/NOTICE), đi kèm `LICENSE-MIT` và `LICENSE-ASL-2.0` của gói.
 
+## laravel/framework — stub migration
+
+- **Nội dung sao chép:** ba migration bảng framework trong `database/migrations/`, chép từ stub của `laravel/framework` `v13.43.0` đã cài trong `vendor/` (P2 Task 2).
+  - `2026_11_24_000001_create_sessions_table.php`: từ `src/Illuminate/Session/Console/stubs/database.stub`.
+  - `2026_11_24_000002_create_cache_table.php`: từ `src/Illuminate/Cache/Console/stubs/cache.stub`.
+  - `2026_11_24_000003_create_jobs_table.php`: gộp `jobs.stub`, `batches.stub` và `failed_jobs.stub` trong `src/Illuminate/Queue/Console/stubs/`.
+- **Nguồn:** https://github.com/laravel/framework
+- **Bản quyền:** Copyright (c) Taylor Otwell.
+- **Giấy phép:** MIT. Văn bản đầy đủ nằm ở `vendor/laravel/framework/LICENSE.md`; điều khoản giống văn bản MIT ở mục `mattpocock/skills`, chỉ khác dòng bản quyền.
+
 ## Docker image
 
 - [`axllent/mailpit:v1.33.0`](https://github.com/axllent/mailpit/releases/tag/v1.33.0), [MIT](https://github.com/axllent/mailpit/blob/v1.33.0/LICENSE).
@@ -83,6 +93,8 @@ Composer cài các thư viện dưới đây vào `vendor/`. Workspace không ph
 ---
 
 ## Lịch sử cập nhật
+
+- **25/11/2026 (P2):** thêm mục stub migration của `laravel/framework` v13.43.0 (sessions, cache, jobs), theo review toàn branch P2.
 
 - **16/10/2026 (phiên 2):** tạo file này, ghi nhận nguồn
   `mattpocock/skills` 1.3.1 (commit `49dd158`) cho 3 skill
