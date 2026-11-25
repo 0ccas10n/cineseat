@@ -67,7 +67,7 @@ trait DestructiveDatabaseTrait
         }
 
         $app = require dirname(__DIR__, 2) . '/bootstrap/app.php';
-        $overrides = LaravelOverrideProbe::paths($app->getCachedConfigPath(), $app->basePath('.laravel'));
+        $overrides = LaravelOverrideProbe::forApplication($app);
         if ($overrides !== []) {
             $this->fail('destructive guard: Laravel override không được phép: ' . implode(', ', $overrides));
         }

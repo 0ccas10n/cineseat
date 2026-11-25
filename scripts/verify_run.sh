@@ -56,20 +56,7 @@ use App\Support\LaravelOverrideProbe;
 
 require 'vendor/autoload.php';
 $app = require 'bootstrap/app.php';
-$found = LaravelOverrideProbe::paths($app->getCachedConfigPath(), $app->basePath('.laravel'));
-$envFile = $app->environmentFilePath();
-$candidates = array_merge([$envFile], glob($envFile . '.*') ?: []);
-// LoadEnvironmentVariables nối nguyên APP_ENV (có thể chứa '/') vào tên dotenv.
-$appEnv = \Illuminate\Support\Env::get('APP_ENV');
-if (is_string($appEnv) && $appEnv !== '') {
-    $candidates[] = $envFile . '.' . $appEnv;
-}
-foreach (array_unique($candidates) as $file) {
-    if (file_exists($file)) {
-        $found[] = $file;
-    }
-}
-echo implode(' ', $found);
+echo implode(' ', LaravelOverrideProbe::forApplication($app));
 PHP
 ); then
     fail "Cannot inspect Laravel config cache, alternate bootstrap and dotenv paths."
