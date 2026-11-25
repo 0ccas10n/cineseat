@@ -45,19 +45,18 @@ fail() {
 }
 
 # --- 1. Từ chối cấu hình ngoài môi trường verify, TRƯỚC mọi lệnh DB --------
-# Config cache hoặc file dotenv khiến Artisan dùng kết nối khác với PDO đã kiểm tra. Hỏi chính Laravel
-# (APP_CONFIG_CACHE, thư mục .laravel/, biến thể dotenv theo env) thay vì liệt kê từng đường dẫn.
+# Config cache, bootstrap thay thế hoặc dotenv có thể đổi cấu hình Artisan sau khi kiểm tra PDO.
+# Lấy đường dẫn config cache (kể cả APP_CONFIG_CACHE) và dotenv từ chính Laravel.
 # Chỉ dựng app, không bootstrap và không kết nối DB.
 if ! laravel_overrides=$(php <<'PHP'
 <?php
 declare(strict_types=1);
+
+use App\Support\LaravelOverrideProbe;
+
 require 'vendor/autoload.php';
 $app = require 'bootstrap/app.php';
-$found = [];
-// Cùng điều kiện file_exists() mà LoadConfiguration dùng trước khi require cache.
-if (file_exists($app->getCachedConfigPath())) {
-    $found[] = $app->getCachedConfigPath();
-}
+$found = LaravelOverrideProbe::paths($app->getCachedConfigPath(), $app->basePath('.laravel'));
 $envFile = $app->environmentFilePath();
 $candidates = array_merge([$envFile], glob($envFile . '.*') ?: []);
 // LoadEnvironmentVariables nối nguyên APP_ENV (có thể chứa '/') vào tên dotenv.
@@ -73,10 +72,10 @@ foreach (array_unique($candidates) as $file) {
 echo implode(' ', $found);
 PHP
 ); then
-    fail "Cannot inspect Laravel config cache and dotenv paths."
+    fail "Cannot inspect Laravel config cache, alternate bootstrap and dotenv paths."
 fi
 [ -z "$laravel_overrides" ] \
-    || fail "Laravel config cache or dotenv file is forbidden (P1 F3, Q-P1-3): $laravel_overrides. Run 'php artisan config:clear' and remove the file, then retry."
+    || fail "Laravel config cache, alternate bootstrap directory or dotenv override is forbidden (P1 F3, Q-P1-3): $laravel_overrides. Clear the reported override before retrying."
 
 [ "${CINEMA_VERIFY_STACK:-}" = "1" ] \
     || fail "CINEMA_VERIFY_STACK is not 1. Run this inside the app container of

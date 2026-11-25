@@ -7,9 +7,30 @@ namespace App\Console\Commands;
 use App\Database\MigrationGuard;
 use App\Database\MigrationRefusedException;
 use Illuminate\Database\Console\Migrations\MigrateCommand;
+use Throwable;
 
 final class GuardedMigrateCommand extends MigrateCommand
 {
+    public function handle(): int
+    {
+        if (!$this->confirmToProceed()) {
+            return self::FAILURE;
+        }
+
+        try {
+            $this->runMigrations();
+        } catch (Throwable $e) {
+            // Guard phải giữ exit khác 0 kể cả khi caller dùng --graceful.
+            if ($e instanceof MigrationRefusedException || !$this->option('graceful')) {
+                throw $e;
+            }
+
+            $this->components->warn($e->getMessage());
+        }
+
+        return self::SUCCESS;
+    }
+
     protected function prepareDatabase()
     {
         // Kiểm tra trước migrate:install, kể cả khi --pretend bỏ qua bước nạp schema.

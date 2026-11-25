@@ -50,6 +50,9 @@ const DEV_ALLOWED_ENV = 'development';
 /** Lệnh được phép trên dev DB. `down` không nằm trong danh sách này. */
 const DEV_ALLOWED_COMMANDS = ['up', 'status'];
 
+/** Tên marker trong repository Laravel, kiểm đồng bộ với LegacyBaseline::MARKER qua unit test. */
+const LEGACY_BASELINE_MARKER = '2026_11_24_000000_legacy_baseline_001_009';
+
 /** Trạng thái bảng metadata `schema_migrations`. */
 const METADATA_PRESENT = 'present';
 const METADATA_MISSING = 'missing';
@@ -153,6 +156,17 @@ function assertConnectedToTarget(string $configName, ?string $actualDbName): voi
             "Refusing --allow-dev-db: connection is on database '{$actual}', "
             . "config says '{$configName}'.",
             3
+        );
+    }
+}
+
+/** @param callable(string): bool $markerExists */
+function assertLegacyDownAllowed(bool $repositoryExists, callable $markerExists): void
+{
+    if ($repositoryExists && $markerExists(LEGACY_BASELINE_MARKER)) {
+        throw new MigrateRefused(
+            "Refusing 'down': Laravel legacy baseline is marked; roll back through a coordinated procedure.",
+            15
         );
     }
 }
