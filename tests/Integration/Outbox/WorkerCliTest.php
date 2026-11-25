@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\Integration\Outbox;
 
 use App\Core\Database;
-use App\Models\OutboxMessage;
+use App\Legacy\Models\OutboxMessage;
 use App\Tests\Support\MailpitClient;
 use App\Tests\Support\ProcessRunnerTrait;
 use PHPUnit\Framework\Attributes\DataProvider;

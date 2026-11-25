@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
-use App\Models\UserSession;
+use App\Legacy\Models\UserSession;
 
 /**
  * CsrfService — quản lý CSRF token lưu trong `user_sessions.payload`.

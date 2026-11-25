@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\Integration\Account;
 
 use App\Core\Database;
-use App\Models\Booking;
+use App\Legacy\Models\Booking;
 use App\Services\BookingService;
 use App\Services\Crypto\TokenVault;
 use App\Services\Crypto\TokenVaultException;

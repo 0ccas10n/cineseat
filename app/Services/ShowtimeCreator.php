@@ -5,9 +5,9 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Core\Database;
-use App\Models\Movie;
-use App\Models\Room;
-use App\Models\Showtime;
+use App\Legacy\Models\Movie;
+use App\Legacy\Models\Room;
+use App\Legacy\Models\Showtime;
 use DateTimeImmutable;
 use DateTimeZone;
 use PDO;

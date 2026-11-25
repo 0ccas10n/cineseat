@@ -8,7 +8,7 @@ use App\Core\AppContext;
 use App\Core\Request;
 use App\Core\Response;
 use App\Core\View;
-use App\Models\Booking;
+use App\Legacy\Models\Booking;
 use App\Services\Crypto\TokenVaultException;
 use App\Services\Ticket\BookingTicketReadService;
 use Closure;

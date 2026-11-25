@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace App\Services\Payment;
 
 use App\Core\Database;
-use App\Models\BookingItem;
-use App\Models\Ticket;
+use App\Legacy\Models\BookingItem;
+use App\Legacy\Models\Ticket;
 use App\Services\Crypto\TokenVault;
 
 /**

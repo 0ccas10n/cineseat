@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\Unit\Models;
 
 use App\Core\Database;
-use App\Models\User;
+use App\Legacy\Models\User;
 use App\Services\Auth\EmailTakenException;
 use App\Services\Auth\ServiceUnavailableException;
 use PDO;

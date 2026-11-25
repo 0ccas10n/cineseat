@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\Integration\Booking;
 
 use App\Core\Database;
-use App\Models\Concession;
+use App\Legacy\Models\Concession;
 use PHPUnit\Framework\TestCase;
 
 /**

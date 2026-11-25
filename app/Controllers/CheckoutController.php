@@ -8,7 +8,7 @@ use App\Core\ExceptionSummary;
 use App\Core\Request;
 use App\Core\Response;
 use App\Core\View;
-use App\Models\Showtime;
+use App\Legacy\Models\Showtime;
 use App\Services\Payment\PaymentGatewayRegistry;
 use DateTimeImmutable;
 use DateTimeZone;

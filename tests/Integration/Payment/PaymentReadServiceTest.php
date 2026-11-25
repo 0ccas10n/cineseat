@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\Integration\Payment;
 
 use App\Core\Database;
-use App\Models\PaymentReview;
+use App\Legacy\Models\PaymentReview;
 use App\Services\BookingService;
 use App\Services\Crypto\TokenVault;
 use App\Services\Payment\PaymentException;

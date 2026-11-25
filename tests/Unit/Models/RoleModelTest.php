@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\Unit\Models;
 
 use App\Core\Database;
-use App\Models\Role;
+use App\Legacy\Models\Role;
 use PDO;
 use PHPUnit\Framework\TestCase;
 

@@ -522,7 +522,7 @@ final class SessionManagerIntegrationTest extends TestCase
 
         // A gọi model rotate TRỰC TIẾP với expected hash cũ + payload mới
         // (cố set csrf + auth_started_at mới).
-        $userSession = new \App\Models\UserSession($this->db);
+        $userSession = new \App\Legacy\Models\UserSession($this->db);
         $aNewPayload = json_encode(['csrf' => 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
             'auth_started_at' => (new \DateTimeImmutable('now', new \DateTimeZone('UTC')))
                 ->modify('+2 days')->format('Y-m-d H:i:s.u')]);
@@ -716,7 +716,7 @@ final class SessionManagerIntegrationTest extends TestCase
             'UPDATE user_sessions SET expires_at = ? WHERE id = ?'
         )->execute([$future, $result['id']]);
 
-        $userSession = new \App\Models\UserSession($this->db);
+        $userSession = new \App\Legacy\Models\UserSession($this->db);
         // absoluteDeadline = now - 1 day (đã qua). SessionManager sẽ
         // tính deadline này từ auth_started_at + ttl_auth_absolute_seconds;
         // test truyền thẳng giá trị đã qua để mô phỏng "request tới
@@ -752,7 +752,7 @@ final class SessionManagerIntegrationTest extends TestCase
             'UPDATE user_sessions SET expires_at = ? WHERE id = ?'
         )->execute([$future, $result['id']]);
 
-        $userSession = new \App\Models\UserSession($this->db);
+        $userSession = new \App\Legacy\Models\UserSession($this->db);
         $pastDeadline = (new \DateTimeImmutable('now', new \DateTimeZone('UTC')))
             ->modify('-1 day');
         $ok = $userSession->rotate(
@@ -785,7 +785,7 @@ final class SessionManagerIntegrationTest extends TestCase
         $result = $this->manager->createSession($this->testUserId, Request::forTest('GET', '/'));
         $this->trackSessionId($result['id']);
 
-        $userSession = new \App\Models\UserSession($this->db);
+        $userSession = new \App\Legacy\Models\UserSession($this->db);
         $futureDeadline = (new \DateTimeImmutable('now', new \DateTimeZone('UTC')))
             ->modify('+6 days');
         $ok = $userSession->refreshActive(

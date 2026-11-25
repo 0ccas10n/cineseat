@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Core\Database;
-use App\Models\Movie;
+use App\Legacy\Models\Movie;
 use DateTimeImmutable;
 use DateTimeZone;
 use PDO;

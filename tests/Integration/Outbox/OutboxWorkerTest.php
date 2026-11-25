@@ -6,7 +6,7 @@ namespace App\Tests\Integration\Outbox;
 
 use App\Contracts\Mail\MailMessage;
 use App\Core\Database;
-use App\Models\OutboxMessage;
+use App\Legacy\Models\OutboxMessage;
 use App\Services\Outbox\BookingConfirmedEmail;
 use App\Services\Outbox\OutboxWorker;
 use App\Tests\Support\FakeMailer;

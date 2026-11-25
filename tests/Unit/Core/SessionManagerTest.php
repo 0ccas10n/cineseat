@@ -7,7 +7,7 @@ namespace App\Tests\Unit\Core;
 use App\Core\Database;
 use App\Core\Request;
 use App\Core\SessionManager;
-use App\Models\UserSession;
+use App\Legacy\Models\UserSession;
 use DateTimeImmutable;
 use DateTimeZone;
 use PDO;

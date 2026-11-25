@@ -5,10 +5,10 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Core\Database;
-use App\Models\Room;
-use App\Models\Seat;
-use App\Models\Showtime;
-use App\Models\ShowtimeSeat;
+use App\Legacy\Models\Room;
+use App\Legacy\Models\Seat;
+use App\Legacy\Models\Showtime;
+use App\Legacy\Models\ShowtimeSeat;
 use DateTimeImmutable;
 use DateTimeZone;
 use PDO;
@@ -93,7 +93,7 @@ final class ShowtimePublisher
         $this->rooms = new Room($database);
         $this->seats = new Seat($database);
         $this->inventory = new ShowtimeSeat($database);
-        $this->pricing = $pricing ?? new PriceRuleService(new \App\Models\PriceRule($database));
+        $this->pricing = $pricing ?? new PriceRuleService(new \App\Legacy\Models\PriceRule($database));
     }
 
     /**

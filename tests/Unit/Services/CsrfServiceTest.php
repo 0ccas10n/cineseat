@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\Unit\Services;
 
 use App\Core\Database;
-use App\Models\UserSession;
+use App\Legacy\Models\UserSession;
 use App\Services\CsrfService;
 use DateTimeImmutable;
 use PDO;

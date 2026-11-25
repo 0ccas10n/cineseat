@@ -8,7 +8,7 @@ use App\Core\ExceptionSummary;
 use App\Core\Request;
 use App\Core\Response;
 use App\Core\View;
-use App\Models\Movie;
+use App\Legacy\Models\Movie;
 use DateTimeImmutable;
 use DateTimeZone;
 use PDOException;

@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\Integration\Showtime;
 
 use App\Core\Database;
-use App\Models\Showtime as ShowtimeModel;
+use App\Legacy\Models\Showtime as ShowtimeModel;
 use App\Services\CreateShowtimeException;
 use App\Services\ShowtimeCreator;
 use App\Services\ShowtimePublisher;

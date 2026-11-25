@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\Integration\Auth;
 
 use App\Core\Database;
-use App\Models\User;
+use App\Legacy\Models\User;
 use App\Services\Auth\EmailTakenException;
 use App\Tests\Integration\Auth\AuthFixtureTrait;
 use PHPUnit\Framework\TestCase;

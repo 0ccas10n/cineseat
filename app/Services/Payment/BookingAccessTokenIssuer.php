@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Payment;
 
 use App\Core\Database;
-use App\Models\BookingAccessToken;
+use App\Legacy\Models\BookingAccessToken;
 use App\Services\Crypto\TokenVault;
 use DateTimeImmutable;
 

@@ -9,7 +9,7 @@ use App\Core\AppContext;
 use App\Core\Request;
 use App\Core\Response;
 use App\Core\View;
-use App\Models\Room;
+use App\Legacy\Models\Room;
 use App\Services\AdminRoomService;
 use RuntimeException;
 use Throwable;

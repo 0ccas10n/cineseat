@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Core\Database;
-use App\Models\IdempotencyKey;
+use App\Legacy\Models\IdempotencyKey;
 use InvalidArgumentException;
 use LogicException;
 use PDO;

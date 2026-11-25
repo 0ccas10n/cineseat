@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
-use App\Models\PriceRule;
+use App\Legacy\Models\PriceRule;
 use App\Services\Pricing\IndeterminatePriceException;
 use DateTimeImmutable;
 use DateTimeZone;

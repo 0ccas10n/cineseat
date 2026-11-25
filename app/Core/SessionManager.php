@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Core;
 
-use App\Models\UserSession;
+use App\Legacy\Models\UserSession;
 use DateTimeImmutable;
 use DateTimeZone;
 

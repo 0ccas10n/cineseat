@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Core\Database;
-use App\Models\SeatHold;
-use App\Models\ShowtimeSeat;
+use App\Legacy\Models\SeatHold;
+use App\Legacy\Models\ShowtimeSeat;
 use LogicException;
 
 /**

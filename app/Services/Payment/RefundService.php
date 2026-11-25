@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Payment;
 
 use App\Core\Database;
-use App\Models\Refund;
+use App\Legacy\Models\Refund;
 
 /** Tạo yêu cầu bù trừ trong transaction capture, không gọi gateway. */
 final class RefundService

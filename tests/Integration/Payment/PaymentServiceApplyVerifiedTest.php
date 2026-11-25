@@ -345,7 +345,7 @@ final class PaymentServiceApplyVerifiedTest extends TestCase
         $database = new Database(null, $this->pdo);
         $this->pdo->beginTransaction();
         try {
-            (new \App\Models\Showtime($database))->lockById($this->showtimeId);
+            (new \App\Legacy\Models\Showtime($database))->lockById($this->showtimeId);
             $this->assertSame(1, (new \App\Services\BookingExpiry($database))->expireDue($this->showtimeId, $this->at($this->dbNow())));
             $this->pdo->commit();
         } catch (Throwable $e) {
@@ -414,7 +414,7 @@ final class PaymentServiceApplyVerifiedTest extends TestCase
         $database = new Database(null, $this->pdo);
         $now = $this->at($this->dbNow());
         $amount = (int) $fx['attempt']['amount_vnd'] + 1;
-        $reviewId = (new \App\Models\PaymentReview($database))->insert([
+        $reviewId = (new \App\Legacy\Models\PaymentReview($database))->insert([
             'transactionId' => (int) $fx['attempt']['id'], 'reason' => 'amount_mismatch', 'notes' => 'legacy', 'now' => $now,
         ]);
         $refundId = (new \App\Services\Payment\RefundService($database))->requestCompensation(
@@ -603,7 +603,7 @@ final class PaymentServiceApplyVerifiedTest extends TestCase
     /** Dựng dòng legacy thuộc attempt fixture để teardown luôn dọn được. */
     private function seedDeferred(array $attempt, VerifiedNotification $notification): int
     {
-        $model = new \App\Models\PaymentNotification(new Database(null, $this->pdo));
+        $model = new \App\Legacy\Models\PaymentNotification(new Database(null, $this->pdo));
         $now = $this->at($this->dbNow());
         $id = $model->insertReceived([
             'provider' => 'fake', 'eventKey' => $notification->eventKey, 'merchantRef' => $notification->merchantRef,

@@ -9,7 +9,7 @@ use App\Core\Database;
 use App\Core\Request;
 use App\Core\Response;
 use App\Core\View;
-use App\Models\HealthModel;
+use App\Legacy\Models\HealthModel;
 use PDO;
 use PDOException;
 use PHPUnit\Framework\TestCase;

@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\Unit\Services;
 
 use App\Core\Database;
-use App\Models\PriceRule;
+use App\Legacy\Models\PriceRule;
 use App\Services\PriceRuleService;
 use App\Services\Pricing\IndeterminatePriceException;
 use DateTimeImmutable;

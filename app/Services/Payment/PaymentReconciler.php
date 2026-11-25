@@ -6,10 +6,10 @@ namespace App\Services\Payment;
 
 use App\Core\Database;
 use App\Contracts\Payment\PaymentQuery;
-use App\Models\Booking;
-use App\Models\PaymentNotification;
-use App\Models\PaymentTransaction;
-use App\Models\Showtime;
+use App\Legacy\Models\Booking;
+use App\Legacy\Models\PaymentNotification;
+use App\Legacy\Models\PaymentTransaction;
+use App\Legacy\Models\Showtime;
 use DateTimeImmutable;
 use DateTimeZone;
 use InvalidArgumentException;
