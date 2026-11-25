@@ -1,7 +1,8 @@
 # P2 — Schema baseline, bảng framework, seeder Laravel — Implementation Plan
 
 > **Cho agent thực thi:** AGENTS.md mục 6.2 (Claude Code/Sol writer, Codex review read-only). Nhánh `feature/laravel-p2-schema` tách từ `main` = `04c27e7`. Mọi lệnh Docker/Composer/PHPUnit/DB/Git cần người dùng duyệt **trong lượt**. Steps dùng checkbox (`- [ ]`).
-> **Trạng thái:** r1 (24/11/2026). Q-P2-1…Q-P2-5 **ĐÃ DUYỆT** theo cột "Đề xuất". Cách thực thi: **subagent-driven** theo quy trình của dự án. Mỗi task (T1–T3) do một phiên Codex writer làm theo prompt Opus soạn, sau đó một phiên Codex **khác** review read-only rồi mới sang task kế. T0 và T4 do Opus chạy. Cuối batch có review toàn nhánh. Lệnh runtime/Git vẫn duyệt trong lượt.
+> **Trạng thái: ĐÃ ĐÓNG (25/11/2026).** Review toàn branch `04c27e7..583dd7c` qua 2 batch sửa; re-review lần 2 `APPROVED`. Nợ còn lại nằm ở "Rủi ro đã ghi nhận". Disposable `cbp2disposable20261125` đã gỡ.
+> r1 (24/11/2026). Q-P2-1…Q-P2-5 **ĐÃ DUYỆT** theo cột "Đề xuất". Cách thực thi: **subagent-driven** theo quy trình của dự án. Mỗi task (T1–T3) do một phiên Codex writer làm theo prompt Opus soạn, sau đó một phiên Codex **khác** review read-only rồi mới sang task kế. T0 và T4 do Opus chạy. Cuối batch có review toàn nhánh. Lệnh runtime/Git vẫn duyệt trong lượt.
 
 **Goal:** DB tạo mới bằng `php artisan migrate` có schema giống hệt DB tạo bằng `bin/migrate.php up`, cộng thêm các bảng framework. DB đang có dữ liệu (dev, verify dùng chung) được đánh dấu baseline mà không chạy lại DDL cũ và không mất dữ liệu. Seeder Laravel cho ra đúng dữ liệu của `bin/seed.php seed`.
 
@@ -52,7 +53,7 @@
 |---|---|
 | `app/Database/MigrationGuard.php` | Quyết định thuần `refusal(...)`. `GuardedMigrateCommand::prepareDatabase()` và `GuardedDumpCommand::handle()` gọi hàm này. Listener `CommandStarting` ban đầu đã bỏ, xem Task 1 |
 | `app/Console/Commands/Guarded{Migrate,Dump}Command.php` | Thay `MigrateCommand`/`DumpCommand` của Laravel qua `extend` và `alias` trong `AppServiceProvider` |
-| `app/Support/LaravelOverrideProbe.php` | Phát hiện config cache và bootstrap `.laravel/`. `verify_run.sh` và guard destructive dùng chung |
+| `app/Support/LaravelOverrideProbe.php` | Phát hiện config cache, bootstrap `.laravel/`, file dotenv cùng các biến thể `.*` và `.<APP_ENV>`. `verify_run.sh` và guard destructive dùng chung `forApplication()` |
 | `app/Database/MigrationRefusedException.php` | Exception của guard |
 | `app/Database/LegacyBaseline.php` | Hằng `MARKER`, đọc version + checksum từ file `.up.sql`, so với `schema_migrations` |
 | `app/Database/AppendLegacyMigrationRows.php` | Listener `SchemaDumped`: nối INSERT `schema_migrations` vào dump |
@@ -305,7 +306,17 @@ Re-review `f085463..adf2167` kết luận `CHANGES_REQUESTED`. Phiên reviewer m
   - Disposable: unit `OK (625 tests, 1549 assertions)`, destructive `OK (17 tests, 2388 assertions)`, trước và sau suite đều 0 bảng.
   - Verify dùng chung: preflight `forApplication()` output rỗng; unit 625/1549; feature `OK (36 tests, 120 assertions)`; số dòng không đổi.
   - Không chạy integration, vì batch chỉ đổi probe, guard destructive, `verify_run.sh` và comment.
-- **Baseline mới:** unit 625, feature 36, destructive 17, integration 1694/33615.
+- **Baseline mới:** unit 625, feature 36, destructive 17. Integration là 1694/33615, lấy từ batch 1; batch 2 không chạy integration.
+
+### Re-review lần 2 và đóng P2
+
+- Re-review `adf2167..583dd7c` (phiên mới, đối chiếu biên bản lần 1) kết luận **`APPROVED`**.
+  - **`resolved`:** B2, m7, nit; các mục `resolved` của lần 1 giữ nguyên.
+  - **`accepted`:** minor `make:provider`, M3, M5.
+- Còn 5 finding LOW:
+  - 3 finding về docs đã sửa trong commit đóng P2: điều kiện của `make:provider` (comment trong `bootstrap/app.php` và mục rủi ro), File Structure thiếu dotenv, nguồn của số integration.
+  - 2 finding về test ghi thành nợ ở "Rủi ro đã ghi nhận". Ghi chú về DNS/server ghi thành rủi ro.
+- Disposable `cbp2disposable20261125` đã gỡ bằng `down -v` sau khi người dùng duyệt.
 
 ## Rủi ro đã ghi nhận
 
@@ -320,7 +331,11 @@ Re-review `f085463..adf2167` kết luận `CHANGES_REQUESTED`. Phiên reviewer m
 - **B2 chưa kiểm runtime:** chưa có lượt chạy PHPUnit thật với `APP_CONFIG_CACHE`, `.laravel/` hoặc file dotenv để xác nhận guard từ chối trước PDO. Vị trí gọi được kiểm qua source. Logic phát hiện có unit test trên thư mục tạm, và một ca xác nhận workspace sạch trả `[]`.
   - Probe không xét `artisan --env=<x>`, vì harness không truyền cờ này.
   - Probe kiểm theo trạng thái lúc gọi. Nếu có tiến trình khác tạo file override trong lúc verify chạy thì probe không bắt được.
-- **`make:provider` khi có `.laravel/`:** generator ghi vào `.laravel/providers.php`, còn app chỉ đọc `bootstrap/providers.php`, nên provider mới sẽ không được nạp. Repo không dùng `.laravel/`, và đường verify cùng test destructive từ chối chạy khi thư mục này tồn tại. Nếu có ngày cần dùng `.laravel/`, đăng ký tay vào `bootstrap/providers.php`.
+- **`make:provider` khi có `.laravel/`:** generator vẫn tạo class provider. Phần đăng ký thì phụ thuộc file `.laravel/providers.php` (`ServiceProvider::addProviderToBootstrapFile`): nếu file có, provider được ghi vào đó; nếu chỉ có thư mục, bước đăng ký bị bỏ qua. Trong cả hai trường hợp, app chỉ đọc `bootstrap/providers.php`, nên provider mới không được nạp. Repo không dùng `.laravel/`, và đường verify cùng test destructive từ chối chạy khi thư mục này tồn tại. Xem lại khi repo bắt đầu hỗ trợ `.laravel/`; trước đó, đăng ký tay vào `bootstrap/providers.php`.
+- **Danh tính DB chỉ kiểm một lần:** PDO của tiến trình cha, Artisan con và trình nạp dump mở kết nối riêng, ở các thời điểm khác nhau. Nếu server hoặc DNS của `db` đổi sau khi UUID đã được kiểm, các kết nối sau có thể tới đích khác. Kết luận B2 dựa trên cấu hình Compose và workspace ổn định trong lượt chạy.
+- **Nợ test** (làm cùng batch `fix/` cho nợ dao động assertion của P1):
+  - `LaravelOverrideProbeTest` chưa có ca dương đi qua `forApplication()` với `APP_ENV` lấy từ process env và một app dựng trên thư mục tạm. Ca `'sub/x'` hiện chỉ gọi thẳng `paths()`.
+  - `tearDown` chưa kiểm thư mục tạm đã thật sự biến mất. `Filesystem::deleteDirectory()` có thể trả `true` dù có lệnh xóa bên trong thất bại.
 - **Integration bị ngắt để lại fixture:** test dọn dữ liệu ở `tearDown`, nên khi process bị dừng giữa chừng thì phần dọn không chạy. Lượt kế tiếp sẽ đỏ ở guard "ngoài fixture". Phải dọn theo id rồi mới chạy lại.
 
 ## Không làm trong P2

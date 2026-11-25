@@ -6,7 +6,20 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 
 ## Công việc hiện tại (snapshot)
 
-**25/11/2026 — P2, batch sửa 2 xong, commit `8984fa1`. Chờ re-review lần 2 (`adf2167..HEAD`).**
+**25/11/2026 — P2 ĐÓNG (14.2 ✅).** Re-review lần 2 `adf2167..583dd7c` kết luận `APPROVED`. `main` được fast-forward lên commit đóng P2, chưa push.
+
+- **Docs và comment:** 3 finding docs mức LOW đã sửa: điều kiện `make:provider` (comment trong `bootstrap/app.php` và mục rủi ro), File Structure thiếu dotenv, nguồn của số integration.
+- **Nợ test:** 2 nợ test của `LaravelOverrideProbeTest` (ca dương qua `forApplication()` với env thật; kiểm thư mục tạm đã biến mất) ghi trong plan. Làm cùng batch `fix/` cho nợ dao động assertion của P1.
+- **Rủi ro:** ghi thêm rủi ro DNS/server đổi sau khi đã kiểm UUID.
+- **Disposable** `cbp2disposable20261125` đã gỡ bằng `down -v`. Hai stack còn lại:
+  - verify dùng chung `cbcancelapiverify20261030a` (UUID `ac980b57-…`): 37 bảng, đã mark;
+  - dev `cinema_booking` (UUID `fc1f6002-…`): 37 bảng, đã mark, backup ở `storage/backup/cinema_booking-20261125.sql`.
+- **Baseline cho P3:** unit 625, feature 36, integration 1694/33615, destructive 17 (cần một disposable mới mỗi lần chạy), jsdom 9/9.
+- **Tiếp theo:** P3 (14.3), gồm 29 Eloquent model và enum trạng thái. Lập plan theo roadmap `docs/plans/2026-11-23-laravel-full-migration-roadmap.md` mục P3.
+
+### Snapshot batch sửa 2
+
+**25/11/2026 — P2, batch sửa 2 xong, commit `8984fa1`.**
 
 - **Re-review** `f085463..adf2167`: kết luận `CHANGES_REQUESTED`, chạy ở phiên reviewer mới.
   - B1, M4, m6, S-minor, S-nit `resolved`. M3 và M5 được chấp nhận hoãn hoặc bác.
@@ -22,7 +35,7 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 - **GREEN:**
   - disposable: unit `OK (625 tests, 1549 assertions)`, destructive `OK (17 tests, 2388 assertions)`, sau suite 0 bảng;
   - verify dùng chung: preflight output rỗng, unit 625/1549, feature `OK (36 tests, 120 assertions)`, số dòng không đổi.
-- **Baseline:** unit 625, feature 36, destructive 17, integration 1694/33615.
+- **Baseline:** unit 625, feature 36, destructive 17. Integration là 1694/33615, lấy từ batch 1 (`6d6570d`); batch 2 không chạy integration.
 - **Tiếp theo:**
   1. Re-review lần 2.
   2. Nếu `APPROVED`: gỡ disposable bằng `down -v` (cần duyệt), đóng P2, rồi chốt `main`.
