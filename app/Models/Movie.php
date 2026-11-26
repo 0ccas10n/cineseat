@@ -28,6 +28,8 @@ final class Movie extends Model
 
     public function genres(): BelongsToMany
     {
-        return $this->belongsToMany(Genre::class, 'movie_genres')->withPivot('created_at');
+        return $this->belongsToMany(Genre::class, 'movie_genres')
+            ->using(UtcPivot::class)
+            ->withPivot('created_at');
     }
 }
