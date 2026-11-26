@@ -98,9 +98,9 @@
 
 **Files:** không đổi file.
 
-- [ ] **Step 1:** `git status --short` chỉ có 9 file legacy untracked, cộng `.claude/settings.local.json` nếu global ignore không đọc được; index rỗng; `git rev-parse main` = `3e88066…`.
-- [ ] **Step 2 (duyệt Git):** `git switch -c feature/laravel-p4-identity main`.
-- [ ] **Step 3 (duyệt Docker):** verify `cbcancelapiverify20261030a`: `printenv` ra `1/test/cinema_booking_test`; `@@server_uuid` = `ac980b57-…`; Cổng D8 đạt; 37 bảng. Ghi vào HANDOFF.
+- [x] **Step 1:** `git status --short` chỉ có 9 file legacy untracked, cộng `.claude/settings.local.json` nếu global ignore không đọc được; index rỗng; `git rev-parse main` = `3e88066…`.
+- [x] **Step 2 (duyệt Git):** `git switch -c feature/laravel-p4-identity main`.
+- [x] **Step 3 (duyệt Docker):** verify `cbcancelapiverify20261030a`: `printenv` ra `1/test/cinema_booking_test`; `@@server_uuid` = `ac980b57-…`; Cổng D8 đạt; 37 bảng. Ghi vào HANDOFF.
 
 ### Task 1: Nền session, visitor, cookie, tuổi phiên
 
@@ -196,12 +196,14 @@
 
 ### Task 5: Regression, smoke, docs, review
 
-- [ ] **Step 1 (duyệt PHPUnit):** trên verify dùng chung, sau Cổng D8: unit, feature, integration, jsdom. Ghi số; số dòng 37 bảng trước = sau.
-- [ ] **Step 1b (duyệt Docker + PHPUnit):** destructive trên disposable mới, quy trình như P3 Task 4 Step 1b (project `cbp4disposable<ngày>`). Kỳ vọng `OK (17 tests, 2388 assertions)`.
-- [ ] **Step 2 (duyệt Docker):** smoke qua Apache trên stack dev (`localhost:8080`): guest giữ ghế → đăng ký → đăng nhập ⇒ hold vẫn còn; `/account/bookings` 200; đăng xuất ⇒ `/account/bookings` redirect `/login`; admin vào `/admin/showtimes`. Ghi kết quả từng bước.
-- [ ] **Step 3:** `graphify update .`; cập nhật plan (tick), roadmap P4, TASKS 14.4, HANDOFF (baseline mới cho P5).
-- [ ] **Step 4 (duyệt Git):** commit `docs: record P4 identity`.
-- [ ] **Step 5:** Codex review toàn nhánh `3e88066..HEAD` (read-only, phiên không phải writer).
+- [x] **Step 1 (duyệt PHPUnit):** trên verify dùng chung, sau Cổng D8: unit, feature, integration, jsdom. Ghi số; số dòng 37 bảng trước = sau.
+- [x] **Step 1b (duyệt Docker + PHPUnit):** destructive trên disposable mới, quy trình như P3 Task 4 Step 1b (project `cbp4disposable<ngày>`). Kỳ vọng `OK (17 tests, 2388 assertions)`.
+- [x] **Step 2 (duyệt Docker):** smoke qua Apache trên stack dev (`localhost:8080`): guest giữ ghế → đăng ký → đăng nhập ⇒ hold vẫn còn; `/account/bookings` 200; đăng xuất ⇒ `/account/bookings` redirect `/login`; admin vào `/admin/showtimes`. Ghi kết quả từng bước.
+- [x] **Step 3:** `graphify update .`; cập nhật plan (tick), roadmap P4, TASKS 14.4, HANDOFF (baseline mới cho P5).
+- [x] **Step 4 (duyệt Git):** commit `docs: record P4 identity`.
+- [x] **Step 5:** Codex review toàn nhánh `3e88066..HEAD` (read-only, phiên không phải writer).
+
+**Kết quả T5 (26/11):** baseline ở HANDOFF. Step 5 do hai phiên Claude (account 2) review thay Codex theo thiết lập của ngày; finding A-01…A-04, B-02…B-06 sửa ở `fd9a8d6`. Smoke cần thêm một suất chiếu thử (người dùng duyệt), đã xóa sau smoke.
 
 ## Rủi ro đã ghi nhận
 

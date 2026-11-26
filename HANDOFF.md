@@ -4,7 +4,45 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 
 ---
 
+## Cách làm từ P5 (người dùng duyệt 26/11/2026, áp dụng toàn project)
+
+1. Mỗi phase một phiên; không chạy song song hai phiên cùng ghi.
+2. Quyền (test, commit, smoke, dọn dữ liệu thử) ghi và duyệt một lần trong plan phase. Push, merge `main`, `down -v`, `.env` vẫn hỏi riêng; quy tắc `AGENTS.md` không đổi.
+3. Task nhỏ, dưới khoảng 10 file.
+4. Đang sửa chỉ chạy nhóm liên quan; full suite một lần cuối phase. Đụng auth/session/DB/config dùng chung thì chạy đầy đủ ngay.
+5. Review theo rủi ro: auth, giữ ghế, thanh toán review từng task; việc nhỏ review cuối phase.
+6. Trước P5: đo thử tăng tốc test (mã trong WSL2, opcache CLI); chuyển hay không do người dùng quyết sau khi có số đo.
+7. Giữ file này ngắn: chuyển lịch sử cũ sang `docs/` (việc riêng, chưa làm).
+8. Từ 27/11/2026 chia vai gối đầu (người dùng duyệt tối 26/11), bảng dưới. P4 còn lại chỉ dùng Claude.
+
+| Giai đoạn | Claude Code (writer duy nhất, test, commit) | Codex (chỉ đọc), cùng lúc đó |
+|---|---|---|
+| Đầu phase | Viết plan | Liệt kê bất biến phải giữ và ca test còn thiếu |
+| Task N | Test RED rồi code, chạy nhóm liên quan | Review commit của task N−1 |
+| Xong task N | Commit, sang task kế | Review commit task N |
+| Cuối phase, bước 1 | Sửa finding | Review toàn nhánh |
+| Cuối phase, bước 2 | Full suite một lần, smoke, docs, commit | Soạn trước phần việc phase sau |
+
+- Codex review theo mã commit, không đọc file đang sửa dở.
+- Review không chặn task kế, trừ đăng nhập/auth, khóa ghế và thanh toán (phải `APPROVED` mới đi tiếp).
+- Review toàn nhánh xong và sửa xong rồi mới chạy full suite.
+- Người dùng không chuyển tin: Codex CLI có trên máy (`AppData/Roaming/npm/codex`, chưa thử gọi): đầu P5 thử cho Claude gọi trực tiếp, không được thì Codex ghi kết quả vào file.
+- Commit trên nhánh phase **trước** review, sửa bằng commit sau; thay quy tắc "commit sau APPROVED" ở mục 2. Merge `main` chỉ khi mọi thứ đạt và người dùng duyệt. Mỗi plan phase ghi quyền này để duyệt trong phiên (`AGENTS.md` mục 6.2).
+- Không cho hai bên cùng viết.
+
+---
+
 ## Công việc hiện tại (snapshot)
+
+**26/11/2026 — P4 (14.4 Identity) ĐÓNG ✅ trên nhánh `feature/laravel-p4-identity` (chưa merge `main`, chưa push).**
+- Commit: T1 `89f5337`, T2 `35b1f6e`, T3 `e3af03d`, T4 `3f34d92`, sửa sau review toàn nhánh `fd9a8d6`, docs (commit chứa mục này).
+- **Baseline mới cho P5 (tại `fd9a8d6`):** unit 534/1362, feature 250/4829, integration 1531/32076 (chạy theo từng thư mục, 0 lỗi), destructive 17/2388 (stack `cbp4disposable20261126`, đã `down -v`), jsdom 9/9; 37 bảng DB test sạch.
+- **Review toàn nhánh `3e88066..3f34d92` (account 2, 2 phiên chỉ đọc):** bảo mật **APPROVED** (A-01…A-04); spec/test `CHANGES_REQUESTED` (B-01 thiếu full suite trên code cuối, B-02…B-07). Sửa A-01…A-04, B-02…B-06 (RED đúng 5 ca → GREEN); re-review bản sửa **APPROVED** với điều kiện full suite xanh ⇒ đã đạt, B-01 đóng. B-07 chấp nhận (probe route đi tắt kernel).
+- **Smoke dev `localhost:8080`:** 14/14 bước đạt (admin tạo + publish suất chiếu, guest giữ ghế → đăng ký → đăng nhập, hold còn nguyên, `/account/bookings` 200, đăng xuất → 302 `/login`). Đã `up -d --no-deps app` dev để nhận `APP_KEY` (trước đó `/login` 500); migrate: không có gì chạy. Đã xóa đúng dữ liệu thử (suất chiếu, hold, 3 user thử, phiên/cache do smoke và lệnh curl kiểm tra).
+- **Follow-up:** sửa/xóa `tests/Support/smoke_b3_login.sh`, `smoke_b4_ratelimit.sh` (còn luồng cũ); khi khóa user chưa revoke hàng visitor; P6 thêm ca Gate cho admin bị khóa/guest/config sai; ca locked trên route cũ chỉ còn kiểm đăng xuất; test biên hạn tuyệt đối dùng số cứng 604800; integration ~25 phút (xem nháp tăng tốc).
+- **Nháp chưa commit, chưa duyệt (account 2 soạn, chưa kiểm):** `docs/plans/2026-11-27-draft-laravel-p5-public.md`, `…-draft-test-speedup.md`, `…-draft-p7-p8-invariants.md`.
+- **Tiếp:** người dùng quyết fast-forward `main`; mở phiên mới cho P5 (đọc mục "Cách làm từ P5").
+
 
 **26/11/2026 — P4 (14.4 Identity) ĐANG LÀM: T0 ✅, T1 ✅ (`89f5337`), tiếp T2.**
 - Plan: `docs/plans/2026-11-26-laravel-p4-identity.md` (commit `0cb53c7`). Q-P4-1 chốt "chuyển hết ngay" (29 file test route cũ qua trait `LegacyHttpDispatch`); Q-P4-2…Q-P4-10 duyệt theo đề xuất.
