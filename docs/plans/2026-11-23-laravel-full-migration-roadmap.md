@@ -174,6 +174,8 @@ Mỗi batch làm theo cùng một mẫu:
 | P8 | Payment + fulfillment | PaymentService, Registry, FakeGateway, TicketIssuer, BookingAccessTokenIssuer, `SendBookingConfirmedMail` job + `BookingConfirmed` Mailable (Blade html/text) | `Payment/*`, `Outbox/*`, `Mail/*` | Review Focus 3 và 5; `test_fake_routes_absent_in_production` |
 | P9 | Account/guest/check-in | BookingTicketReadService, TicketCheckinService, TicketQrRenderer | `Account/*`, `GuestView/*`, `Checkin/*` | `test_checkin_exactly_once_concurrent` |
 
+**P5 đóng 27/11/2026** trên nhánh `feature/laravel-p5-public` (đến `55fe2ff` + docs), chưa merge `main`. unit 495, feature 432, integration 1500 (2 ca quá 15s, chạy riêng đạt), destructive 17/2388, jsdom 9/9. So baseline P4: unit −39, feature +182, integration −31. Chi tiết và ánh xạ test: `docs/plans/2026-11-26-laravel-p5-public.md`.
+
 ## P10 — Scheduler và command
 
 **Files:**
