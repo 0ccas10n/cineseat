@@ -194,20 +194,20 @@ Báo bảng số A/B vào HANDOFF. Đề xuất ngưỡng đáng đổi: suite f
 
 **Files:** không đổi file code. Ghi HANDOFF.
 
-- [ ] **Step 1:** `git status --short` chỉ còn file untracked đã biết; index rỗng; `main` = điểm tách.
-- [ ] **Step 2 (Git):** `git switch -c feature/laravel-p5-public main`; commit `docs: plan P5 public` (chỉ file plan này).
-- [ ] **Step 3 (Docker):** verify `cbcancelapiverify20261030a`.
+- [x] **Step 1:** `git status --short` chỉ còn file untracked đã biết; index rỗng; `main` = điểm tách.
+- [x] **Step 2 (Git):** `git switch -c feature/laravel-p5-public main`; commit `docs: plan P5 public` (chỉ file plan này).
+- [x] **Step 3 (Docker):** verify `cbcancelapiverify20261030a`.
   - `printenv` ra `1/test/cinema_booking_test`.
   - `@@server_uuid` = `ac980b57-…`.
   - Cổng D8 đạt.
   - Có đủ 37 bảng.
-- [ ] **Step 4 (DB chỉ đọc), precheck BINARY** trên verify và dev, mỗi cột cast enum mà P5 đọc hoặc lọc:
+- [x] **Step 4 (DB chỉ đọc), precheck BINARY** trên verify và dev, mỗi cột cast enum mà P5 đọc hoặc lọc:
   - `SELECT COUNT(*) FROM showtimes WHERE BINARY status NOT IN (<giá trị của app/Enums/ShowtimeStatus>)`
   - `SELECT COUNT(*) FROM showtime_seats WHERE BINARY status NOT IN (<giá trị của ShowtimeSeatStatus>)`
   - `SELECT COUNT(*) FROM movies WHERE BINARY status NOT IN ('draft','published','archived')`
   - Ghi số vào HANDOFF. Khác 0 thì dừng và báo người dùng; không tự sửa dữ liệu.
-- [ ] **Step 5:** chạy mục "Đo tốc độ test", ghi bảng số vào HANDOFF.
-- [ ] **Step 6:** Codex (chỉ đọc) liệt kê bất biến và ca test còn thiếu; writer đối chiếu với source, cập nhật plan r2. Lệnh gọi theo Q-P5-15.
+- [x] **Step 5:** chạy mục "Đo tốc độ test", ghi bảng số vào HANDOFF.
+- [x] **Step 6:** Codex (chỉ đọc) liệt kê bất biến và ca test còn thiếu; writer đối chiếu với source, cập nhật plan r2. Lệnh gọi theo Q-P5-15.
 
 ### Task 1: Service đọc catalog trên Eloquent (chưa đổi route)
 
@@ -223,14 +223,14 @@ Báo bảng số A/B vào HANDOFF. Đề xuất ngưỡng đáng đổi: suite f
 - `showtimeSeats(int $showtimeId): list<array<string,mixed>>`: cột và `ORDER BY row_label_snapshot, col_index_snapshot, seat_id` như `ShowtimeSeat::findByShowtime`.
 - `activeConcessions(): list<array{id:int,sku:string,name:string,priceVnd:int,imagePath:?string}>`: giữ khóa camelCase của model cũ (V8).
 
-- [ ] **Step 1: Viết test fail.** Port 30 ca `MovieModelTest` và ca `findActiveOrdered` của `ConcessionModelTest` (cùng tên ca, cùng assertion, kế thừa `ModelTestCase`). Thêm:
+- [x] **Step 1: Viết test fail.** Port 30 ca `MovieModelTest` và ca `findActiveOrdered` của `ConcessionModelTest` (cùng tên ca, cùng assertion, kế thừa `ModelTestCase`). Thêm:
   - `test_showtime_seats_order_and_columns` (giá trị kỳ vọng viết tay, không gọi `findByShowtime` cũ vì Task 7 xóa nó; r3 B2);
   - `test_bookable_showtime_matches_legacy_conditions` (bảng biên: chưa mở bán, đã đóng bán, đã bắt đầu, phim draft);
   - `test_status_other_case_returned_raw` (A2: fixture `'Held'` nếu CHECK nhận; nếu MySQL từ chối thì ghi lại và đổi ca thành kiểm CHECK từ chối).
-- [ ] **Step 2 (PHPUnit): RED.** Dán output.
-- [ ] **Step 3:** viết service. Comment tiếng Việt nêu lý do dùng `toBase()` (Q-P5-4).
-- [ ] **Step 4 (PHPUnit): GREEN** ở T-nhóm (`tests/Feature/Catalog`, `tests/Feature/Models`); unit và feature không đổi số so với baseline cộng ca mới; 37 bảng trước bằng sau.
-- [ ] **Step 5 (Git):** commit `feat(catalog): eloquent read service for public catalog`.
+- [x] **Step 2 (PHPUnit): RED.** Dán output.
+- [x] **Step 3:** viết service. Comment tiếng Việt nêu lý do dùng `toBase()` (Q-P5-4).
+- [x] **Step 4 (PHPUnit): GREEN** ở T-nhóm (`tests/Feature/Catalog`, `tests/Feature/Models`); unit và feature không đổi số so với baseline cộng ca mới; 37 bảng trước bằng sau.
+- [x] **Step 5 (Git):** commit `feat(catalog): eloquent read service for public catalog`.
 
 ### Task 2: Presenter thuần
 
@@ -241,11 +241,11 @@ Báo bảng số A/B vào HANDOFF. Đề xuất ngưỡng đáng đổi: suite f
 - `MoviePresenter`: `card(array $row): array`, `detail(array $row): array`, `showtimeDays(list<array> $rows): list<array{date,showtimes}>`, `detailTitle(array): string`, `detailDescription(array): string`, `safeSlug(mixed): ?string`, `safePosterUrl(mixed): ?string`, hằng `SLUG_PATTERN`.
 - `SeatMapPresenter`: `withEffectiveStatus(list<array>, DateTimeImmutable): list<array>`, `useSnapshotRowIndex(list<array>): bool`, `groups(list<array>, bool): list<array>`, `sorted(list<array>, bool): list<array>`, `showtime(array): array`, `pageTitle(array): string`, hằng `STATUS_LABELS`.
 
-- [ ] **Step 1: Viết test fail.** Chuyển các ca logic thuần của `HomeControllerTest` và `ShowtimeControllerTest` (sắp hàng tự nhiên, snapshot đầy đủ hoặc trộn NULL hoặc mâu thuẫn, tie-break, poster scheme, slug, gom ngày 17:00 UTC, `mb_strimwidth` 160) thành ca gọi presenter, **giữ assertion**. Lập bảng ánh xạ.
-- [ ] **Step 2 (PHPUnit): RED.**
-- [ ] **Step 3:** chép nguyên văn thân hàm từ controller cũ, chỉ đổi `private` thành `public` nơi cần. Không sửa thuật toán.
-- [ ] **Step 4 (PHPUnit): GREEN** (`tests/Unit/Services/Catalog`, unit đầy đủ).
-- [ ] **Step 5 (Git):** commit `refactor(catalog): extract public presenters from legacy controllers`.
+- [x] **Step 1: Viết test fail.** Chuyển các ca logic thuần của `HomeControllerTest` và `ShowtimeControllerTest` (sắp hàng tự nhiên, snapshot đầy đủ hoặc trộn NULL hoặc mâu thuẫn, tie-break, poster scheme, slug, gom ngày 17:00 UTC, `mb_strimwidth` 160) thành ca gọi presenter, **giữ assertion**. Lập bảng ánh xạ.
+- [x] **Step 2 (PHPUnit): RED.**
+- [x] **Step 3:** chép nguyên văn thân hàm từ controller cũ, chỉ đổi `private` thành `public` nơi cần. Không sửa thuật toán.
+- [x] **Step 4 (PHPUnit): GREEN** (`tests/Unit/Services/Catalog`, unit đầy đủ).
+- [x] **Step 5 (Git):** commit `refactor(catalog): extract public presenters from legacy controllers`.
 
 ### Task 3: Blade views và parity
 
@@ -256,17 +256,17 @@ Báo bảng số A/B vào HANDOFF. Đề xuất ngưỡng đáng đổi: suite f
 - View trang: `@extends('layouts.main')`, `@section('title', $page_title)`, biến `page_description` cho layout, cùng tên biến với view cũ (`movies`, `movie`, `showtime_days`, `showtime`, `seat_groups`).
 - `errors/404` là fragment, `health/unavailable` là trang đầy đủ, cả hai không extend layout (V6, V7).
 
-- [ ] **Step 1: Viết test fail.** `BladeParityTest` render `App\Core\View` (layout `main` hoặc `''` như controller cũ) và `view(...)->render()` với cùng dữ liệu từ presenter. Chuẩn hoá: gộp chuỗi khoảng trắng thành một dấu cách và bỏ khoảng trắng giữa `>` và `<` (A3). Các ca:
+- [x] **Step 1: Viết test fail.** `BladeParityTest` render `App\Core\View` (layout `main` hoặc `''` như controller cũ) và `view(...)->render()` với cùng dữ liệu từ presenter. Chuẩn hoá: gộp chuỗi khoảng trắng thành một dấu cách và bỏ khoảng trắng giữa `>` và `<` (A3). Các ca:
   - `test_home_parity` (danh sách rỗng; có poster; không poster; tiêu đề chứa `<script>"'&`);
   - `test_movie_detail_parity` (có hoặc không lịch; `original_title`/`overview`/`age_rating` null);
   - `test_seat_map_parity` (không ghế; 5 trạng thái; ghế bị khóa có `disabled`; giá `75.000`);
   - `test_error_pages_parity`;
   - `test_nav_parity_guest_and_authenticated` (layout cũ `nav_authenticated` true/false so với Blade khi có và không có `Auth::login`);
   - `test_nav_locked_user_matches_legacy` (V17).
-- [ ] **Step 2 (PHPUnit): RED.**
-- [ ] **Step 3:** chép markup. Dùng `{{ }}` cho mọi giá trị. `number_format` và `str_replace` giá tiền giữ trong view như cũ.
-- [ ] **Step 4 (PHPUnit): GREEN** (`tests/Feature/Public/BladeParityTest.php`, feature đầy đủ).
-- [ ] **Step 5 (Git):** commit `feat(public): blade views mirroring legacy markup`.
+- [x] **Step 2 (PHPUnit): RED.**
+- [x] **Step 3:** chép markup. Dùng `{{ }}` cho mọi giá trị. `number_format` và `str_replace` giá tiền giữ trong view như cũ.
+- [x] **Step 4 (PHPUnit): GREEN** (`tests/Feature/Public/BladeParityTest.php`, feature đầy đủ).
+- [x] **Step 5 (Git):** commit `feat(public): blade views mirroring legacy markup`.
 
 ### Task 4: Trang chủ và chi tiết phim trên Laravel (seam routing, review chặn)
 
@@ -281,7 +281,7 @@ Báo bảng số A/B vào HANDOFF. Đề xuất ngưỡng đáng đổi: suite f
 - Thứ tự giữ nguyên: validate, rồi tra phim, rồi tra suất. Lỗi bất kỳ ⇒ log `[home]`/`[movies.detail] DB failure|unexpected failure: ` + `ExceptionSummary::of()`, trả 503 `health.unavailable`.
 - `MovieSlugRequest::failedValidation()` ⇒ 404 với `errors.404` fragment.
 
-- [ ] **Step 1: Viết test fail.**
+- [x] **Step 1: Viết test fail.**
   - `PublicHttpContractTest::test_get_root_is_served_by_laravel_not_bridge` (route khớp `GET /` có controller `Public\HomeController`; phải đỏ khi còn `any('/')`, V15) và `test_head_root_returns_200` (Q-P5-14);
   - Ca roadmap `PublicPagesTest::test_public_pages_no_session_write`:
     - phần A: `GET /health` không cookie ⇒ `sessions` không đổi số hàng, không `Set-Cookie`;
@@ -292,11 +292,11 @@ Báo bảng số A/B vào HANDOFF. Đề xuất ngưỡng đáng đổi: suite f
     - `test_html_content_type_header` (`text/html; charset=utf-8`);
     - `test_unknown_html_path_still_legacy_404_with_layout`.
   - `HomePageTest`: port ca DB và HTTP của `HomeControllerTest`, giữ assertion.
-- [ ] **Step 2 (PHPUnit): RED.** Xác nhận V15 và 405 bằng output thật.
-- [ ] **Step 3:** làm theo Interfaces, Q-P5-3, Q-P5-6, Q-P5-9.
-- [ ] **Step 4 (PHPUnit): GREEN** ở T-chung; `HomeControllerIntegrationTest` (14) và `ApiErrorResponseTest` (5) xanh **không sửa**.
-- [ ] **Step 5:** `php artisan route:list` trên verify: `/` và `/movies` là route Laravel, còn bridge fallback.
-- [ ] **Step 6 (Git):** commit `feat(public): home and movie detail on laravel`. Codex review **chặn** trước Task 5.
+- [x] **Step 2 (PHPUnit): RED.** Xác nhận V15 và 405 bằng output thật.
+- [x] **Step 3:** làm theo Interfaces, Q-P5-3, Q-P5-6, Q-P5-9.
+- [x] **Step 4 (PHPUnit): GREEN** ở T-chung; `HomeControllerIntegrationTest` (14) và `ApiErrorResponseTest` (5) xanh **không sửa**.
+- [x] **Step 5:** `php artisan route:list` trên verify: `/` và `/movies` là route Laravel, còn bridge fallback.
+- [x] **Step 6 (Git):** commit `feat(public): home and movie detail on laravel`. Codex review **chặn** trước Task 5.
 
 ### Task 5: Sơ đồ ghế, trang và API
 
@@ -312,18 +312,18 @@ Báo bảng số A/B vào HANDOFF. Đề xuất ngưỡng đáng đổi: suite f
 - API: 404 `showtime_unavailable`; 503 `service_unavailable`, log `[showtime.seats.api]`. Trang: log `[showtime.seats]`.
 - JSON payload `{ok, showtime_id, seats[]}`, cờ encode như V8.
 
-- [ ] **Step 1: Viết test fail.**
+- [x] **Step 1: Viết test fail.**
   - `SeatMapTest`: port ca DB và HTTP của `ShowtimeControllerTest`;
   - `test_status_with_other_case_renders_unknown_not_500` (A2);
   - `test_api_json_bytes_unescaped_unicode_and_slashes`;
   - `test_api_outside_web_sets_no_cookie_and_no_sessions_row`;
   - `test_api_stays_200_when_sessions_table_unavailable` (API ngoài `web` nên không chạm `sessions`; r3);
   - `test_moved_routes_keep_405_with_allow` mở rộng: `POST /api/showtime-seats` ⇒ JSON 405 `method_not_allowed` kèm `Allow: GET`.
-- [ ] **Step 2 (PHPUnit): RED.**
-- [ ] **Step 3:** làm theo Interfaces.
-- [ ] **Step 4 (PHPUnit): GREEN** ở T-chung, cộng jsdom `SeatMapCheckoutLinkTest.mjs`; `ShowtimeSeatsIntegrationTest` (20) và `HoldApiTest` xanh không sửa.
-- [ ] **Step 4b (PHPUnit):** T-đủ (Q-P5-16).
-- [ ] **Step 5 (Git):** commit `feat(public): seat map page and api on laravel`.
+- [x] **Step 2 (PHPUnit): RED.**
+- [x] **Step 3:** làm theo Interfaces.
+- [x] **Step 4 (PHPUnit): GREEN** ở T-chung, cộng jsdom `SeatMapCheckoutLinkTest.mjs`; `ShowtimeSeatsIntegrationTest` (20) và `HoldApiTest` xanh không sửa.
+- [x] **Step 4b (PHPUnit):** T-đủ (Q-P5-16).
+- [x] **Step 5 (Git):** commit `feat(public): seat map page and api on laravel`.
 
 ### Task 6: API concession
 
@@ -336,14 +336,14 @@ Báo bảng số A/B vào HANDOFF. Đề xuất ngưỡng đáng đổi: suite f
 - `list(PublicCatalogService): Response` ⇒ `{"ok":true,"concessions":[{id,sku,name,price_vnd,image_path}]}` với `JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE`.
 - Lỗi ⇒ 503 `{"ok":false,"error":"service_unavailable"}`, log `[concessions.list] unavailable: `.
 
-- [ ] **Step 1: Viết test fail:**
+- [x] **Step 1: Viết test fail:**
   - `test_concession_json_bytes_match_legacy` (có `\/` trong `image_path`);
   - `test_concession_503_body_and_log`;
   - `DELETE /api/concessions` ⇒ 405 JSON kèm `Allow: GET`.
-- [ ] **Step 2 (PHPUnit): RED.**
-- [ ] **Step 3:** làm.
-- [ ] **Step 4 (PHPUnit): GREEN** ở T-chung; `ConcessionApiTest` (2) và `ApiErrorResponseTest` xanh không sửa; 2 test ở V22 xanh sau khi sửa như trên.
-- [ ] **Step 5 (Git):** commit `feat(public): concessions api on laravel`.
+- [x] **Step 2 (PHPUnit): RED.**
+- [x] **Step 3:** làm.
+- [x] **Step 4 (PHPUnit): GREEN** ở T-chung; `ConcessionApiTest` (2) và `ApiErrorResponseTest` xanh không sửa; 2 test ở V22 xanh sau khi sửa như trên.
+- [x] **Step 5 (Git):** commit `feat(public): concessions api on laravel`.
 
 ### Task 7: Gỡ code đọc công khai cũ
 
@@ -359,15 +359,15 @@ Báo bảng số A/B vào HANDOFF. Đề xuất ngưỡng đáng đổi: suite f
 
 Danh sách trên khoảng 11 file. Nếu vượt ngưỡng, tách phần sửa comment thành commit riêng trong cùng task.
 
-- [ ] **Step 1:** `grep -rn "findNowShowing\|findPublishedBySlug\|findBookableShowtimes\|findByShowtime(\|findActiveOrdered\|App\\\\Controllers\\\\\(Home\|Showtime\|Concession\)Controller\|home/index\|movies/detail\|showtimes/seats'" app routes tests` chỉ còn trong code mới hoặc comment đã đổi.
-- [ ] **Step 2 (PHPUnit):** T-chung xanh; `CheckoutPageTest` (7) và `ShowtimeCreatorTest` xanh (`findBookableById` cũ vẫn còn).
-- [ ] **Step 3 (Git):** commit `refactor(public): remove legacy public read path`.
+- [x] **Step 1:** `grep -rn "findNowShowing\|findPublishedBySlug\|findBookableShowtimes\|findByShowtime(\|findActiveOrdered\|App\\\\Controllers\\\\\(Home\|Showtime\|Concession\)Controller\|home/index\|movies/detail\|showtimes/seats'" app routes tests` chỉ còn trong code mới hoặc comment đã đổi.
+- [x] **Step 2 (PHPUnit):** T-chung xanh; `CheckoutPageTest` (7) và `ShowtimeCreatorTest` xanh (`findBookableById` cũ vẫn còn).
+- [x] **Step 3 (Git):** commit `refactor(public): remove legacy public read path`.
 
 ### Task 8: Review toàn nhánh, regression, smoke, docs
 
-- [ ] **Step 1:** Codex review toàn nhánh `main..HEAD` (chỉ đọc). Writer kiểm từng finding (`receiving-code-review`), sửa bằng commit sau, chạy T-nhóm cho phần sửa.
-- [ ] **Step 2 (PHPUnit): T-cuối** trên verify sau Cổng D8: unit, feature, integration, jsdom. Ghi số: baseline trừ ca đã xóa, cộng ca mới, kèm bảng ánh xạ. 37 bảng trước bằng sau.
-- [ ] **Step 3 (Docker + PHPUnit):** destructive trên disposable mới `cbp5disposable<ngày>`. Kỳ vọng `OK (17 tests, 2388 assertions)`. Gỡ bằng `down -v` chính project đó.
+- [x] **Step 1:** Codex review toàn nhánh `main..HEAD` (chỉ đọc). Writer kiểm từng finding (`receiving-code-review`), sửa bằng commit sau, chạy T-nhóm cho phần sửa.
+- [x] **Step 2 (PHPUnit): T-cuối** trên verify sau Cổng D8: unit, feature, integration, jsdom. Ghi số: baseline trừ ca đã xóa, cộng ca mới, kèm bảng ánh xạ. 37 bảng trước bằng sau.
+- [x] **Step 3 (Docker + PHPUnit):** destructive trên disposable mới `cbp5disposable<ngày>`. Kỳ vọng `OK (17 tests, 2388 assertions)`. Gỡ bằng `down -v` chính project đó.
 - [ ] **Step 4 (Docker), smoke dev `localhost:8080`:**
   - `GET /` 200 có danh sách phim;
   - `GET /movies?slug=<slug thật>` 200; slug sai ⇒ 404 fragment;
@@ -377,8 +377,8 @@ Danh sách trên khoảng 11 file. Nếu vượt ngưỡng, tách phần sửa c
   - `POST /` ⇒ 405;
   - `GET /api/holds/current?showtime_id=<id>&start=1` lấy token, rồi `POST /api/holds` ⇒ giữ được ghế; `GET /api/showtime-seats` thấy ghế `held`.
   - Ghi kết quả từng bước. Kiểm bằng trình duyệt (DevTools) là phần người dùng tự làm; ghi rõ là chưa kiểm nếu không làm.
-- [ ] **Step 5:** `graphify update .`; tick plan; cập nhật roadmap hàng P5, `TASKS.md` 14.5, `HANDOFF.md` (baseline cho P6, quyền đã dùng, stack).
-- [ ] **Step 6 (Git):** commit `docs: record P5 public`. Không push, không merge `main`.
+- [x] **Step 5:** `graphify update .`; tick plan; cập nhật roadmap hàng P5, `TASKS.md` 14.5, `HANDOFF.md` (baseline cho P6, quyền đã dùng, stack).
+- [x] **Step 6 (Git):** commit `docs: record P5 public`. Không push, không merge `main`.
 
 ---
 
@@ -413,6 +413,32 @@ Nguồn: `storage/logs/codex-p5-invariants.md` (gitignore; `gpt-6.2-sol`, effort
 | Ca nav bị khóa nằm ở `PublicPagesTest::test_nav_follows_account_status_and_matches_legacy` | Cần phiên lưu thật và so với layout cũ (C9) |
 | Fixture `Held` ở Task 1 giữ `Blocked` | Cùng chứng minh giá trị thô; `Held` quá hạn đã có ở `SeatMapPresenterTest` |
 | Task 3 và Task 4 chưa chạy lại feature đầy đủ ngay sau task 3 | Chạy gộp ở T-chung của Task 4 |
+
+## Kết quả thực thi (27/11/2026)
+
+| Việc | Kết quả |
+|---|---|
+| Commit | `24f8333`, `4abaac2`, `b74aa9e`, `74999bf`, `4ad9328`, `6f2b36c`, `d0977f2`, `fefb821`, `da03af4`, `9cb164e`, `5652724`, `0a34e22`, `1d7e57a`, `55fe2ff`, rồi commit docs |
+| Review Codex | T1 sửa 2/3 góp ý; T2 APPROVED; T3, T4 APPROVED sau `fefb821`; T5 APPROVED sau `5652724`; toàn nhánh (gồm T6, T7) APPROVED sau `55fe2ff` |
+| unit | `OK (495, 1204)` |
+| feature | `OK (432, 5515)` |
+| integration | 1500 ca, 31944 assertion, **2 ca đỏ do `runner timeout 15s`** (`FrontControllerBootTest::testFrontControllerEnablesIgnoreArgs`, `…testProductionValidKeyContinuesToRouter`); chạy riêng class ngay sau đó `OK (10, 83)`, ca chậm nhất 8,2s. Không chạy lại cả suite |
+| destructive | `OK (17, 2388)` trên `cbp5disposable20261127` (UUID `814409e7-…`), đã `down -v` |
+| jsdom | 9/9 |
+| Dữ liệu DB test | Số dòng 37 bảng trước bằng sau |
+| Smoke dev | Đạt: `/` 200, `/movies` 200 và 404, 404 trang ghế, API ghế 404/400, concessions 200, `/` cuối (404 và `/movies/` 200), 405 kèm `Allow: GET` cho 5 path, `HEAD /` 200, `/health`, `/login`, API GET không cookie. **Chưa kiểm:** trang ghế 200 và giữ ghế vì dev không có suất đang bán; kiểm bằng trình duyệt |
+
+Bổ sung r4 sau review toàn nhánh: middleware `LegacyTrailingSlash` giữ 404 cho `/showtimes/seats/`, `/api/showtime-seats/`, `/api/concessions/` (chỉ `/movies/` đổi theo Q-P5-14); fragment 404 so từng byte. Task 7 gộp sửa comment vào một commit 18 file (lệch giới hạn 10 file, không viết lại lịch sử).
+
+Ánh xạ test cũ → mới:
+
+| Cũ (đã xóa) | Mới |
+|---|---|
+| `HomeControllerTest` (28 method, 35 ca) | `HomePageTest` (HTTP trên MySQL), `MoviePresenterTest` |
+| `ShowtimeControllerTest` (32 method, 65 ca) | `SeatMapTest`, `SeatMapPresenterTest`. Đổi fixture: ca `held` dùng hạn tương lai (B1); chuỗi HTML ngắn lại cho cột `varchar(16)`; chống lộ ownership so từng byte |
+| `MovieModelTest` (30) | `PublicCatalogServiceTest` (cùng tên ca) |
+| `ConcessionModelTest::testFindActiveOrderedExcludesInactiveAndSortsByName` | cùng tên trong `PublicCatalogServiceTest` |
+| `BridgeHttpTest::test_home_via_laravel_equals_legacy_html`, parity 3 view trang | `HomePageTest`, `PublicHttpContractTest`, `SeatMapTest::test_page_keeps_selectors_used_by_seat_map_js` |
 
 ## Ca test bắt buộc (tổng hợp)
 

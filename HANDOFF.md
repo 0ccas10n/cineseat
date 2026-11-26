@@ -34,14 +34,25 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 
 ## Công việc hiện tại (snapshot)
 
-**26/11/2026 — P4 (14.4 Identity) ĐÓNG ✅ trên nhánh `feature/laravel-p4-identity` (chưa merge `main`, chưa push).**
+**27/11/2026 — P5 (14.5 Public) ĐÓNG ✅ trên `feature/laravel-p5-public` (từ `main` = `27f7928`), chưa merge, chưa push.**
+- 5 route công khai (`/`, `/movies`, `/showtimes/seats`, `/api/showtime-seats`, `/api/concessions`) chạy trên Laravel; 2 API ngoài nhóm `web` (`routes/public.php`). Commit, review, số test, smoke, ánh xạ test: mục "Kết quả thực thi" của plan `docs/plans/2026-11-26-laravel-p5-public.md`.
+- **Baseline cho P6 (tại `55fe2ff`):** unit 495/1204, feature 432/5515, integration 1500/31944, destructive 17/2388, jsdom 9/9; 37 bảng DB test sạch.
+- **Chưa đạt hẳn:** integration lượt cuối có 2 ca `runner timeout 15s` ở `FrontControllerBootTest` (chạy riêng class `OK (10, 83)`); smoke dev chưa kiểm trang ghế 200 và giữ ghế vì dev không có suất đang bán (tạo suất thử cần người dùng duyệt ghi DB dev).
+- **Hành vi đổi so với trước (đã duyệt Q-P5-2, 6, 14):** API công khai không còn cookie/phiên; `showtime_id` vượt int64 ⇒ 400/404; `HEAD` và `/movies/` 200; trang HTML thêm cookie `XSRF-TOKEN`.
+- **Follow-up P6/P7/P11:** P7 cho `/checkout` dùng `PublicCatalogService::bookableShowtime` rồi xóa `Showtime::findBookableById`; model có cast enum phải xử lý giá trị lệch hoa thường; xóa ở P11 `$movedToLaravel`, `LegacyTrailingSlash`, `errors/*` và `health/*` bản PHP, `BladeParityTest`; guard cổng thanh toán ở `public/index.php` rà lại ở P8; ca timeout 15s nên nới hoặc tăng tốc.
+- **Đo tốc độ (một lượt mỗi chế độ; B = opcache CLI + file cache tạm trong `/tmp` container):** boot `artisan --version` A 10,2s, B 10,4s; feature A 342,6s, B 276,5s (nhanh hơn 19%, dưới ngưỡng 30%). Không đổi Dockerfile; WSL2 chưa đo.
+- **Codex:** luôn tắt fast `-c service_tier=default --disable fast_mode --disable ultrafast_mode`, không `resume` phiên fast; kiểm `service_tier` trong `~/.codex/sessions/`. Người dùng được báo có thể cập nhật CLI (kiểm lại cờ sau cập nhật).
+- **Stack:** verify `cbcancelapiverify20261030a` (`--profile mail`) và dev `cinema_booking` đang chạy; disposable P5 đã gỡ. Sau khi tắt máy: `docker compose ... start`, không `up`, không `down -v`.
+- **Tiếp:** người dùng quyết fast-forward `main`; P6 mở phiên mới.
+
+**26/11/2026 — P4 (14.4 Identity) ĐÓNG ✅ trên nhánh `feature/laravel-p4-identity` (đã fast-forward `main` tới `27f7928` theo yêu cầu người dùng, chưa push).**
 - Commit: T1 `89f5337`, T2 `35b1f6e`, T3 `e3af03d`, T4 `3f34d92`, sửa sau review toàn nhánh `fd9a8d6`, docs (commit chứa mục này).
 - **Baseline mới cho P5 (tại `fd9a8d6`):** unit 534/1362, feature 250/4829, integration 1531/32076 (chạy theo từng thư mục, 0 lỗi), destructive 17/2388 (stack `cbp4disposable20261126`, đã `down -v`), jsdom 9/9; 37 bảng DB test sạch.
 - **Review toàn nhánh `3e88066..3f34d92` (account 2, 2 phiên chỉ đọc):** bảo mật **APPROVED** (A-01…A-04); spec/test `CHANGES_REQUESTED` (B-01 thiếu full suite trên code cuối, B-02…B-07). Sửa A-01…A-04, B-02…B-06 (RED đúng 5 ca → GREEN); re-review bản sửa **APPROVED** với điều kiện full suite xanh ⇒ đã đạt, B-01 đóng. B-07 chấp nhận (probe route đi tắt kernel).
 - **Smoke dev `localhost:8080`:** 14/14 bước đạt (admin tạo + publish suất chiếu, guest giữ ghế → đăng ký → đăng nhập, hold còn nguyên, `/account/bookings` 200, đăng xuất → 302 `/login`). Đã `up -d --no-deps app` dev để nhận `APP_KEY` (trước đó `/login` 500); migrate: không có gì chạy. Đã xóa đúng dữ liệu thử (suất chiếu, hold, 3 user thử, phiên/cache do smoke và lệnh curl kiểm tra).
 - **Follow-up:** sửa/xóa `tests/Support/smoke_b3_login.sh`, `smoke_b4_ratelimit.sh` (còn luồng cũ); khi khóa user chưa revoke hàng visitor; P6 thêm ca Gate cho admin bị khóa/guest/config sai; ca locked trên route cũ chỉ còn kiểm đăng xuất; test biên hạn tuyệt đối dùng số cứng 604800; integration ~25 phút (xem nháp tăng tốc).
 - **Nháp chưa commit, chưa duyệt (account 2 soạn, chưa kiểm):** `docs/plans/2026-11-27-draft-laravel-p5-public.md`, `…-draft-test-speedup.md`, `…-draft-p7-p8-invariants.md`.
-- **Tiếp:** người dùng quyết fast-forward `main`; mở phiên mới cho P5 (đọc mục "Cách làm từ P5").
+- **Tiếp (đã làm):** P5, xem mục trên.
 
 
 **26/11/2026 — P4 (14.4 Identity) ĐANG LÀM: T0 ✅, T1 ✅ (`89f5337`), tiếp T2.**
