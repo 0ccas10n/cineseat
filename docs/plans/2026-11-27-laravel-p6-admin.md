@@ -1,0 +1,149 @@
+# P6 — Admin catalog trên Laravel (phim, phòng/ghế, suất chiếu): Implementation Plan
+
+> **Trạng thái: ĐÃ DUYỆT (27/11/2026)** — người dùng duyệt toàn bộ Q-P6-1…14 theo cột "Đề xuất" và bảng quyền một lần.
+> Làm theo AGENTS.md mục 6.2 và HANDOFF "Cách làm từ P5". Steps dùng checkbox.
+
+**Goal:** 22 route quản trị (permission `catalog.manage`) chạy trên Laravel, service viết trên connection Laravel, hành vi giữ như bộ test hiện có.
+
+| Nhóm | Route |
+|---|---|
+| 5 trang | `GET /admin/{movies,rooms,showtimes,showtimes/detail,showtimes/create}` |
+| 5 API phim | `GET, POST /api/admin/movies`; `GET …/detail`; `POST …/update`, `…/archive` |
+| 6 API phòng | `GET, POST /api/admin/rooms`; `GET …/detail`, `…/seats`; `POST …/update`, `…/seats/update` |
+| 6 API suất | `GET, POST /api/admin/showtimes`; `GET …/detail`; `POST …/publish`, `…/update`, `…/cancel` |
+
+Không thuộc P6: `/staff/*` (P9), hold/booking/pricing (P7), thanh toán (P8), xóa Router cũ (P11).
+
+## Đã xác minh trong source (`SOURCE_INSPECTION`, tại `58e842b`)
+
+| # | Nội dung |
+|---|---|
+| V1 | Guard hiện tại (`routes/legacy.php` before-hook + `RoleMiddleware`): đăng nhập → quyền theo `config/cinema/permissions.php` → CSRF (POST/PUT/PATCH/DELETE; token từ POST body hoặc header, không nhận query). Path `/admin*`, `/api/admin*` chưa map ⇒ 403 cho cả admin. Sai method + có quyền ⇒ 405 kèm `Allow` |
+| V2 | `PreventRequestForgery` của Laravel cho qua request có `Sec-Fetch-Site: same-origin` mà không cần token, bỏ qua kiểm CSRF khi chạy unit test, và đứng trước bước đăng nhập. Dùng nó cho admin sẽ đổi hành vi V1 |
+| V3 | `ValidateVisitorSession` chỉ hoãn lỗi storage cho route bridge. Route Laravel ném thẳng ⇒ HTML 503, trong khi API admin hiện trả JSON 503 `service_unavailable` |
+| V4 | Mã lỗi khác nhau theo route: input sai ở POST suất = 422, ở POST phim/phòng = 400, ở query = 400; trang có tham số sai = 404 fragment. Trường cấm (`PROTECTED_FIELDS`, `UPDATE_IMMUTABLE_FIELDS`) bị kiểm trước khi parse |
+| V5 | Controller cũ chỉ đọc body khi method POST **và** content type là form (`LegacyBridge::toLegacyRequest`); body JSON bị bỏ qua. `Request::post()` của Laravel sẽ nhận JSON |
+| V6 | Service sở hữu transaction: từ chối transaction của caller, `READ COMMITTED`, `opened=false` trước commit, phân biệt `COMMIT_OUTCOME_UNKNOWN`/`TRANSACTION_CLOSE_FAILED`/`ROLLBACK_FAILED` và ghi "không dùng lại connection" |
+| V7 | `Connection::commit()` của Laravel bỏ qua giá trị trả về của `PDO::commit()`; commit ném lỗi thì bộ đếm transaction vẫn là 1. `disconnect()` đặt lại bộ đếm |
+| V8 | Service rewrite sẽ dùng **chung connection** với session database (khác hiện tại: service dùng PDO riêng của `App\Core\Database`) |
+| V9 | `PriceRuleService` (P7 theo roadmap) chỉ được `ShowtimePublisher` gọi, và phải đọc trên đúng connection của transaction publish |
+| V10 | `App\Legacy\Models\{Showtime,ShowtimeSeat}` còn dùng ở hold/booking/payment/vé/email (P7–P9). `Legacy\Models\{Movie,Room,Seat}` chỉ có caller admin và 5 service P6 |
+| V11 | `AdminShowtimePageController::guardFailure()` còn phục vụ `/staff` và path admin chưa map trên Router cũ |
+| V12 | `Showtime`, `Movie`, `Room`, `Seat` Eloquent có cast; `status` collation `ai_ci` nên giá trị lệch hoa thường qua được CHECK (follow-up P5) |
+| V13 | JS admin đọc `data-csrf-token`, `data-csrf-header` (`X-CSRF-Token`; header HTTP không phân biệt hoa thường). Không cần sửa JS |
+| V14 | Test: `Integration/Admin` 227 method, `Integration/Showtime` (trừ `ShowtimeSeatsIntegrationTest`) 99 method. Nhiều ca dùng PDO tiêm lỗi; 4 worker dựng service từ PDO; `AdminShowtimePageTest` so SQL chữ thường `from movies` |
+
+## Quyết định cần duyệt
+
+| # | Câu hỏi | Đề xuất | Phương án khác / hệ quả |
+|---|---|---|---|
+| Q-P6-1 | Phạm vi và nhánh | Một phiên, một nhánh `feature/laravel-p6-admin` từ `main` = `58e842b`; 22 route ở Goal | Cắt đôi (P6a: HTTP; P6b: service) nếu muốn merge sớm |
+| Q-P6-2 | Tầng dữ liệu | **Theo roadmap, hai bước:** (1) chuyển HTTP, controller vẫn gọi service cũ; (2) viết lại từng service trên `Illuminate\Database\Connection`, có test HTTP của (1) làm lưới an toàn | Giữ service PDO tới P11, chỉ chuyển HTTP: ít rủi ro, bỏ Task 6–9 (còn khoảng nửa công), nhưng lệch roadmap và dồn việc cho P11 |
+| Q-P6-3 | Transaction trên Laravel | `beginTransaction()`/`commit()`/`rollBack()` **thủ công** trên connection (không `DB::transaction`, vì mất phân biệt commit-unknown). Commit hoặc rollback lỗi ⇒ `disconnect()`. Sau begin, kiểm PDO vẫn là PDO đã chạy `SET TRANSACTION` | Lệch chữ AGENTS 3.2 (`DB::transaction`), giữ đúng ý (khóa trong transaction) |
+| Q-P6-4 | 3 ca test "commit/rollback trả `false`" (`ShowtimeCancellerTest` 2, `ShowtimeUpdaterTest` 1) | **Xóa**: Laravel ép `ERRMODE_EXCEPTION` và bỏ qua giá trị trả về; ca "ném lỗi sau khi commit thật" vẫn giữ | Override `commit()`/`rollBack()` trong `UtcMySqlConnection` để giữ 3 ca (thêm code lõi chỉ phục vụ test). Đây là chỗ duy nhất đổi assertion |
+| Q-P6-5 | Cách truy vấn | Query builder/Eloquent builder + `toBase()`, `select` tường minh, `lockForUpdate()`/`sharedLock()` đúng thứ tự cũ; **ghi bằng builder cơ sở** (Eloquent builder tự thêm `updated_at`, phá token chống ghi đè); giữ kiểm số dòng bị ảnh hưởng; không đọc thuộc tính cast enum | SQL thô qua `$connection->select()` (giữ matcher test, lệch E-roadmap). Matcher PDO tiêm lỗi được sửa theo SQL mới, assertion giữ nguyên |
+| Q-P6-6 | Guard admin | Middleware mới `AdminGate` cho route Laravel, làm đúng chuỗi V1 (đăng nhập → Gate theo map route trong config → CSRF token, không dựa `Sec-Fetch-Site`); nhóm route admin bỏ `PreventRequestForgery` | `can:` + CSRF của Laravel: gọn hơn nhưng đổi thứ tự lỗi và nới CSRF (V2) |
+| Q-P6-7 | 503 khi lỗi visitor/role | `ValidateVisitorSession` hoãn lỗi cho cả path admin; `AdminGate` trả JSON 503 (API) hoặc `health/unavailable` (trang). Lỗi ở `StartSession` giữ HTML 503 như hiện nay | Để handler chung trả HTML cho API (đổi hợp đồng) |
+| Q-P6-8 | Route cũ sau khi chuyển | Giữ before-hook admin trên Router cũ cho path chưa map và sai method (403/405 như cũ); thêm 22 route vào `$movedToLaravel`; gắn `LegacyTrailingSlash` trước `AdminGate`; tách `guardFailure()` ra lớp nhỏ để bỏ phụ thuộc model cũ | Chuyển cả 404/405 admin sang Laravel (thêm việc, P11 làm) |
+| Q-P6-9 | Khác biệt do Laravel | Chấp nhận `HEAD` trên route GET admin đi như GET: admin đủ quyền nhận 200 thay vì 405; guest và người thiếu quyền vẫn bị chặn như cũ | Chặn để giữ 405 |
+| Q-P6-10 | Validate | FormRequest mỗi nhóm input, chứa **nguyên văn** parser cũ (regex, RFC 3339, token `updated_at`); đọc body theo V5; `failedValidation` trả đúng mã V4. Không dùng rule `integer`/`date` | Parse trong controller (ít file, lệch AGENTS 3.2) |
+| Q-P6-11 | `PriceRuleService` | Để P7. Publisher dựng nó trên `new Database(null, $connection->getPdo())` (`shortcut:` tới P7) | Port luôn ở P6: thêm khoảng 5 file và 2 file test pricing |
+| Q-P6-12 | Vị trí test | Giữ file ở `tests/Integration/*`, chỉ đổi cách dựng service/PDO; test mới ở `tests/Feature/Admin/`. Chuyển thư mục ở P11 (như Q-P5-8) | Chuyển sang `tests/Feature/` ngay (đổi namespace khoảng 28 file) |
+| Q-P6-13 | Review chặn task kế | Task 1 (guard) và Task 8, 9 (khóa phòng/suất/ghế) phải `APPROVED`. Task khác không chặn | |
+| Q-P6-14 | Codex | Được gọi `codex exec -s read-only` (cờ tắt fast ở mục Quyền) để liệt kê bất biến đầu phase, review theo commit và toàn nhánh. Nội dung repo gửi tới OpenAI; sandbox vẫn đọc được `.env`, prompt cấm nhưng không chặn được kỹ thuật | Người dùng tự chạy Codex |
+
+## Quyền xin duyệt một lần (cả phase P6)
+
+Chỉ hiệu lực cho phiên thực thi P6; phiên khác phải xin lại.
+
+| Nhóm | Được tự chạy | Vẫn hỏi riêng |
+|---|---|---|
+| Git | `git switch -c feature/laravel-p6-admin main`; `git add <path>`; commit plan, commit mỗi task **trước** review, commit sửa finding, commit docs | push, merge, reset/restore/stash/clean/rebase, xóa nhánh |
+| Docker verify `cbcancelapiverify20261030a` | `exec -T app` cho PHPUnit, `php -l`, `artisan route:list`; `docker compose ... start`/`--profile mail start` nếu đang dừng; `--profile scheduler ps -a` (Cổng D8) | `up`/recreate, `down`, `down -v`, đổi compose |
+| Docker disposable `cbp6disposable<ngày>` | Tạo từ `compose.verify.yaml` (`db app`), chạy destructive, `down -v` **chính project đó**; kiểm UUID khác `ac980b57-…` | Project/volume khác |
+| Docker dev `cinema_booking` | `start` nếu đang dừng; `exec app php artisan route:list`; smoke `curl`/trình duyệt trên `localhost:8080` | `down -v`, migrate có ghi, `.env` |
+| DB | Chỉ đọc trên verify/dev (precheck `BINARY`, đếm 37 bảng). Verify: `DELETE` theo id hàng thừa do test P6. Dev (smoke): tạo 1 user admin thử + role, 1 phim, 1 phòng, 2 suất (hủy 1 nháp, publish 1), rồi **xóa đúng các id đó** và phiên của smoke; ghi danh sách vào HANDOFF | Mọi ghi khác |
+| Codex | `codex exec -s read-only --ephemeral -c service_tier=default --disable fast_mode --disable ultrafast_mode -C <repo> -o <file> "<prompt>" < /dev/null`; không `resume` phiên fast; kiểm `service_tier` trong `~/.codex/sessions/` | Quyền ghi, `--dangerously-*` |
+| Khác | `graphify update .`; ghi plan, `TASKS.md`, `HANDOFF.md`, roadmap | Dependency, skill, hook, MCP mới |
+
+## Global Constraints
+
+- Không đổi schema. Không ghi pivot.
+- Giữ tên class service, method public, reason code, exception, thông điệp tiếng Việt, tiền tố `error_log` (qua `ExceptionSummary::of()`).
+- JSON controller: `JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR`; JSON của guard: chỉ `JSON_THROW_ON_ERROR`; `Content-Type: application/json; charset=utf-8`; không `response()->json()`.
+- Trang admin: `Cache-Control: no-store`; token = `session()->token()`; giữ markup, id, `data-*`, `aria-*`; Blade chỉ `{{ }}`.
+- Thứ tự khóa giữ nguyên: publish = phòng → suất → rạp → phim; create = phòng → phim `FOR SHARE`; cancel = phòng → suất; sửa ghế = phòng → loại ghế `FOR SHARE` → ghế (id tăng); updater/phim/phòng theo đúng source. Giá và guard "starts in past" giữ nguồn thời gian cũ.
+- Cột thời gian giữ micro giây; so token `updated_at` theo chuỗi `Y-m-d H:i:s.u`.
+- Trạng thái đọc dạng chuỗi thô; không để giá trị lệch hoa thường thành 500.
+- Mỗi task dưới khoảng 10 file; vượt thì tách commit.
+- Cổng D8 trước mọi lượt PHPUnit trên verify; không chạy hai suite đè nhau, không sửa file khi suite đang chạy; 37 bảng trước bằng sau (`sessions`, `cache` về 0).
+
+### Bẫy đã gặp, áp dụng cho P6
+
+1. Route `any()` cùng URI ghi đè route Laravel (P5 V15): ca `test_admin_routes_served_by_laravel_not_bridge` duyệt đủ 22 route.
+2. Test client của Laravel cắt `/` cuối URL: ca trailing slash đi qua `HttpRequest::create` + kernel (`LegacyHttpDispatch`), không dùng `$this->get()`.
+3. DB verify có sẵn seed: ca danh sách assert theo id fixture, không giả định bảng rỗng hay tổng số.
+4. Quên một path trong `$movedToLaravel` làm 405 thành 404: ma trận 405 phủ mọi path.
+5. Ca `runner timeout 15s` chập chờn: chạy riêng class và báo cả hai kết quả.
+
+## Ca test bắt buộc
+
+| Ca (`tests/Feature/Admin/` nếu mới) | Task |
+|---|---|
+| `AdminGateTest::test_admin_routes_require_admin_gate` (roadmap): duyệt `Route::getRoutes()`, mọi URI `admin*`/`api/admin*` có `AdminGate`, tập route trùng map `catalog.manage`; mỗi route × guest/customer/staff/admin bị khóa/admin: 302 hoặc 401 / 403 / 403 / 302 hoặc 401 / qua guard, không ghi DB nghiệp vụ khi bị chặn | 1, mở rộng 2–5 |
+| `test_guest_gets_401_json_or_login_redirect_no_store`, `test_locked_admin_mid_session_is_logged_out` (follow-up P4) | 1 |
+| `test_misconfigured_permission_never_allows`: route thiếu trong map ⇒ 403; role lạ ⇒ 403; permission không khai báo ⇒ ném lỗi khi boot, handler không chạy (follow-up P4) | 1 |
+| `test_csrf_not_bypassed_by_same_origin_header`, `test_csrf_token_in_query_rejected`, `test_forbidden_checked_before_csrf` | 1, 2 |
+| `test_storage_failure_returns_json_503_for_api_and_html_503_for_page` | 1 |
+| `test_admin_routes_served_by_laravel_not_bridge`; 405 + `Allow`; trailing slash giữ 403 | 1–5 |
+| `test_json_body_is_ignored_like_legacy` | 2, 3, 5 |
+| `test_status_with_other_case_is_not_500` (list, detail, publish, cancel, update, archive) | 4, 5, 8, 9 |
+| `test_failed_commit_disconnects_before_session_save`, `test_transaction_runs_read_committed`, `test_lock_statements_keep_order` (log SQL), `test_write_keeps_updated_at_token_semantics` | 6–9 |
+| Giữ nguyên: race cancel–publish, race archive–create/publish, publish đồng thời, ma trận quyền | 6–9 |
+
+## Test theo tầng
+
+| Tầng | Khi nào | Phạm vi |
+|---|---|---|
+| T-nhóm | Mỗi RED/GREEN | Test mới của task + file `Integration/Admin`, `Integration/Showtime` đúng module; jsdom `Admin*.mjs` khi đổi view |
+| T-chung | Task 1 và task chạm `routes/*`, `bootstrap/app.php`, `ValidateVisitorSession` | T-nhóm + unit, feature đầy đủ + `Integration/{Admin,Security,Routing,Auth}` |
+| T-đủ | Một lần sau Task 1 (đụng session/config dùng chung) | unit, feature, integration đầy đủ (~25 phút) |
+| T-cuối | Một lần, sau review toàn nhánh và sửa xong | unit, feature, integration, destructive (disposable), jsdom |
+
+Baseline (tại `55fe2ff`, không chạy lại đầu phase): unit 495/1204, feature 432/5515, integration 1500/31944, destructive 17/2388, jsdom 9/9; 37 bảng sạch. Cuối phase báo chênh lệch kèm ánh xạ ca thêm/xóa.
+
+## Tasks
+
+Mỗi task: RED → code → GREEN theo tầng → commit → review (Codex gối đầu).
+
+- [ ] **T0 — Precheck.** `git status` sạch ngoài untracked đã biết; tạo nhánh; commit `docs: plan P6 admin`. Stack verify, UUID, D8. Query chỉ đọc đếm `status` lệch hoa thường ở `movies`, `showtimes`. Codex liệt kê bất biến và ca thiếu; bổ sung plan (r2).
+- [ ] **T1 — Guard + trang phim (chặn).** `app/Http/Middleware/AdminGate.php`, `routes/admin.php` (nhóm `web` trừ `PreventRequestForgery`, `LegacyTrailingSlash`, `AdminGate`), `bootstrap/app.php`, `ValidateVisitorSession`, `Admin/MoviePageController`, Blade `admin/movies/index` + `errors/403`, `routes/legacy.php`, `AdminGateTest`. Sau đó T-đủ. Commit `feat(admin): laravel admin gate and movie page`.
+- [ ] **T2 — API phim (HTTP).** `Admin/MovieController`, `Http/Requests/Admin/Movie*`, response JSON chung, bỏ `AdminMovie{,Page}Controller` cũ và view cũ.
+- [ ] **T3 — Phòng (HTTP).** `Admin/RoomController` (+ trang), `Http/Requests/Admin/Room*`, Blade `admin/rooms/index`, xóa code cũ.
+- [ ] **T4 — Suất: 3 trang + list/detail API.** `Admin/ShowtimePageController`, `ShowtimeController` (đọc), 3 Blade; tách `guardFailure()`.
+- [ ] **T5 — Suất: create/publish/update/cancel API.** Hoàn tất controller, requests; xóa `AdminShowtimeController` cũ. Hết bước (1) của Q-P6-2.
+- [ ] **T6 — `AdminMovieService` trên Laravel** (gồm truy vấn đọc admin của phim), sửa fixture/worker.
+- [ ] **T7 — `AdminRoomService` trên Laravel** (gồm đọc phòng, ghế).
+- [ ] **T8 — `ShowtimeCreator`, `ShowtimeUpdater` (chặn).** Worker `showtime_create_worker`.
+- [ ] **T9 — `ShowtimePublisher`, `ShowtimeCanceller` (chặn).** Worker publish, cancel–publish; đọc admin của suất; xóa `Legacy\Models\{Movie,Room,Seat}` và method hết caller của `Legacy\Models\Showtime`.
+- [ ] **T10 — Đóng phase.** Codex review toàn nhánh `main..HEAD` → sửa (skill `receiving-code-review`) → T-cuối → smoke dev (admin: tạo phim, tạo phòng, tạo/sửa/publish/hủy suất, 3 trang không lỗi console) → dọn dữ liệu thử → `HANDOFF.md`, `TASKS.md` (14.6), roadmap → `graphify update .` → commit docs. Merge `main` chỉ khi người dùng duyệt.
+
+## File Structure
+
+| File | Trách nhiệm |
+|---|---|
+| `app/Http/Middleware/AdminGate.php` | Chuỗi đăng nhập → quyền → CSRF, phản hồi JSON/HTML |
+| `routes/admin.php`, `bootstrap/app.php` | 22 route, nạp trong `then:` trước bridge |
+| `app/Http/Controllers/Admin/*` | Điều phối, map reason → mã HTTP |
+| `app/Http/Requests/Admin/*` | Parser input cũ |
+| `app/Services/{AdminMovieService,AdminRoomService,Showtime*}.php` | Viết lại tại chỗ trên `Connection` |
+| `resources/views/{admin/**,errors/403}.blade.php` | Markup chép từ view cũ |
+| `tests/Feature/Admin/*` | Ca mới |
+
+## Rủi ro
+
+- **Transaction trên connection chung (V7, V8):** lỗi commit không `disconnect()` sẽ làm session ghi trong transaction treo. Laravel có thể tự nối lại khi mất kết nối ngoài transaction (kể cả lúc begin) ⇒ mất `READ COMMITTED`; Q-P6-3 kiểm PDO sau begin.
+- **SQL khác chuỗi** làm matcher tiêm lỗi không khớp: ca có thể xanh giả. Mỗi ca lỗi phải assert lỗi đã thật sự được tiêm.
+- **`sharedLock()`** sinh `lock in share mode`; trên MySQL 8.4 tương đương `FOR SHARE`, ca khóa phải kiểm bằng chạy thật.
+- **Hai đường guard** (`AdminGate` và `RoleMiddleware`) cùng tồn tại tới P11: ma trận quyền chạy cả hai.
+- **Thời lượng:** ước 6 ngày công; nếu một phiên không đủ, dừng sau T5 (app chạy được, service cũ) và mở phiên mới cho T6–T10 với quyền xin lại.
