@@ -74,8 +74,11 @@ final class AdminGate
 
         if (in_array($method, self::CSRF_REQUIRED_METHODS, true)) {
             // Token trong body (kể cả rỗng hay sai kiểu) thắng header; không nhận token ở query.
-            $token = FormBody::of($request)['_token'] ?? $request->server('HTTP_X_CSRF_TOKEN');
-            if (!is_string($token) || !hash_equals((string) $request->session()->token(), $token)) {
+            $body = FormBody::of($request);
+            $token = array_key_exists('_token', $body) ? $body['_token'] : $request->server('HTTP_X_CSRF_TOKEN');
+            $expected = $request->session()->token();
+            // Phiên có token rỗng không được khớp với token rỗng của request.
+            if (!is_string($expected) || $expected === '' || !is_string($token) || !hash_equals($expected, $token)) {
                 return 'invalid_csrf';
             }
         }
