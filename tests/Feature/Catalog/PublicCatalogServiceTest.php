@@ -559,6 +559,11 @@ final class PublicCatalogServiceTest extends ModelTestCase
         $this->createShowtimeSeat($id, '2', 2, 'available');
         $this->createShowtimeSeat($id, '10', 1, 'blocked');
         $this->createShowtimeSeat($id, '2', 1, 'available');
+        // Trùng nhãn và cột: thứ tự phụ phải là `seat_id`.
+        $this->createShowtimeSeat($id, '2', 1, 'available', 'tie');
+        // Suất khác không được lọt vào kết quả.
+        $other = $this->createShowtime($slug, 'open', '-1 hour', '+1 hour', '+3 days');
+        $this->createShowtimeSeat($other, '1', 1, 'available', 'other');
 
         $rows = $this->service->showtimeSeats($id);
 
@@ -567,7 +572,7 @@ final class PublicCatalogServiceTest extends ModelTestCase
             'seat_type_snapshot', 'price_vnd', 'status', 'row_index_snapshot', 'expires_at',
         ], array_keys($rows[0]));
         // ORDER BY so chuỗi như SQL cũ: hàng '10' đứng trước '2'; consumer sắp lại tự nhiên.
-        $this->assertSame(['101', '21', '22'], array_column($rows, 'seat_code_snapshot'));
+        $this->assertSame(['101', '21', 'tie', '22'], array_column($rows, 'seat_code_snapshot'));
         $this->assertSame([75000, 'blocked', null], [$rows[0]['price_vnd'], $rows[0]['status'], $rows[0]['expires_at']]);
     }
 
@@ -581,16 +586,14 @@ final class PublicCatalogServiceTest extends ModelTestCase
         $this->assertSame('Blocked', $this->service->showtimeSeats($id)[0]['status']);
     }
 
-    public function testActiveConcessionsExcludesInactiveSortsByNameAndKeepsKeys(): void
+    public function testFindActiveOrderedExcludesInactiveAndSortsByName(): void
     {
         $this->createConcession('movietest-b', 'Bắp phô mai', 1);
         $this->createConcession('movietest-a', 'Ắp caramel', 1);
         $this->createConcession('movietest-c', 'Ngừng bán', 0);
 
-        $rows = array_values(array_filter(
-            $this->service->activeConcessions(),
-            static fn (array $row): bool => str_starts_with($row['sku'], self::PREFIX)
-        ));
+        // Như ca gốc: DB verify không có món nền, nên đếm toàn bộ kết quả.
+        $rows = $this->service->activeConcessions();
 
         $this->assertCount(2, $rows);
         $this->assertSame('Ắp caramel', $rows[0]['name']);
@@ -770,9 +773,14 @@ final class PublicCatalogServiceTest extends ModelTestCase
         return $date->modify($delta)->format('Y-m-d H:i:s.u');
     }
 
-    private function createShowtimeSeat(int $showtimeId, string $rowLabel, int $col, string $status): void
-    {
-        $code = $rowLabel . $col;
+    private function createShowtimeSeat(
+        int $showtimeId,
+        string $rowLabel,
+        int $col,
+        string $status,
+        ?string $code = null
+    ): void {
+        $code ??= $rowLabel . $col;
         $this->pdo->prepare(
             'INSERT INTO seat_types (code, name, created_at, updated_at)
              VALUES (?, ?, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))
