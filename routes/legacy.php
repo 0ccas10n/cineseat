@@ -3,8 +3,6 @@
 declare(strict_types=1);
 
 use App\Controllers\AccountBookingController;
-use App\Controllers\AdminRoomController;
-use App\Controllers\AdminRoomPageController;
 use App\Controllers\AdminShowtimeController;
 use App\Controllers\AdminShowtimePageController;
 use App\Controllers\BookingController;
@@ -25,9 +23,7 @@ use App\Legacy\Models\BookingAccessToken;
 use App\Legacy\Models\HealthModel;
 use App\Legacy\Models\Movie;
 use App\Legacy\Models\Room;
-use App\Legacy\Models\Seat;
 use App\Legacy\Models\Showtime;
-use App\Services\AdminRoomService;
 use App\Services\BookingService;
 use App\Services\HoldService;
 use App\Services\IdempotencyService;
@@ -89,16 +85,6 @@ $database = $context->database();
         new Showtime($database),
         new ShowtimeCanceller($database),
         new ShowtimeUpdater($database)
-    );
-    $adminRoomControllerFactory = static fn(): AdminRoomController => new AdminRoomController(
-        new Room($database),
-        new AdminRoomService($database),
-        new Seat($database)
-    );
-    $adminRoomPageControllerFactory = static fn(): AdminRoomPageController => new AdminRoomPageController(
-        $view,
-        $context,
-        new Room($database)
     );
     $holdControllerFactory = static fn(): HoldController => new HoldController(
         $context,
@@ -356,6 +342,12 @@ $database = $context->database();
         '/api/admin/movies/detail' => ['get'],
         '/api/admin/movies/update' => ['post'],
         '/api/admin/movies/archive' => ['post'],
+        '/admin/rooms' => ['get'],
+        '/api/admin/rooms' => ['get', 'post'],
+        '/api/admin/rooms/detail' => ['get'],
+        '/api/admin/rooms/seats' => ['get'],
+        '/api/admin/rooms/update' => ['post'],
+        '/api/admin/rooms/seats/update' => ['post'],
     ];
     foreach ($movedRoutes as $movedPath => $methods) {
         foreach ($methods as $method) {
@@ -431,42 +423,6 @@ $database = $context->database();
     $router->post(
         '/api/admin/showtimes/cancel',
         static fn(Request $request): Response => $adminShowtimeControllerFactory()->cancel($request)
-    );
-
-    // Danh sách / chi tiết phòng quản trị (mọi trạng thái); GET chỉ cần admin guard.
-    $router->get(
-        '/api/admin/rooms',
-        static fn(Request $request): Response => $adminRoomControllerFactory()->index($request)
-    );
-    $router->get(
-        '/api/admin/rooms/detail',
-        static fn(Request $request): Response => $adminRoomControllerFactory()->detail($request)
-    );
-    // Sơ đồ ghế của phòng (Task 5.3 batch 2); chỉ đọc.
-    $router->get(
-        '/api/admin/rooms/seats',
-        static fn(Request $request): Response => $adminRoomControllerFactory()->seatMap($request)
-    );
-
-    // Tạo phòng kèm lưới ghế / sửa tên-mã; guard `/api/admin/` đã xác thực admin + CSRF, service sở hữu transaction.
-    $router->post(
-        '/api/admin/rooms',
-        static fn(Request $request): Response => $adminRoomControllerFactory()->create($request)
-    );
-    $router->post(
-        '/api/admin/rooms/update',
-        static fn(Request $request): Response => $adminRoomControllerFactory()->update($request)
-    );
-    // Đổi loại / khóa / mở ghế theo lô (Task 5.3 batch 2); không chạm showtime_seats đã publish.
-    $router->post(
-        '/api/admin/rooms/seats/update',
-        static fn(Request $request): Response => $adminRoomControllerFactory()->updateSeats($request)
-    );
-
-    // Trang quản trị phòng; mọi dữ liệu phòng và thao tác ghi đi qua API JSON ở trên.
-    $router->get(
-        '/admin/rooms',
-        static fn(Request $request): Response => $adminRoomPageControllerFactory()->index($request)
     );
 
     $notFoundFragment = static fn (): string => $view->setLayout('')->render('errors/404', [

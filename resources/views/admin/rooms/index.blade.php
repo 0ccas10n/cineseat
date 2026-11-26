@@ -1,26 +1,16 @@
-<?php
+{{--
+    Trang quản trị phòng — `GET /admin/rooms?page=N`.
 
-declare(strict_types=1);
+    - View KHÔNG chứa dữ liệu phòng: `admin-rooms.js` tải qua API và ghi DOM bằng `textContent`/`createElement`.
+    - Chỉ nhúng danh sách rạp đang hoạt động, giới hạn lưới ghế, `$page` đã kiểm và token CSRF.
+    - Rạp và kích thước chỉ nhập khi tạo (khối `admin-room-create-only` ẩn và bị khóa khi sửa).
+    - Khối có `hidden` không mang utility `d-flex` (`!important` sẽ đè `[hidden]`).
+--}}
+@extends('layouts.main')
 
-/**
- * Trang quản trị phòng — `GET /admin/rooms?page=N` (Task 5.3 batch 1).
- *
- * Quy tắc:
- * - View KHÔNG chứa dữ liệu phòng: `admin-rooms.js` tải qua API và ghi DOM bằng
- *   `textContent`/`createElement`. Chỉ nhúng dropdown rạp đang hoạt động, giá trị
- *   controller đã kiểm (`$page` canonical, giới hạn kích thước) và token CSRF, luôn escape.
- * - Tạo phòng sinh đủ lưới ghế loại thường; sửa chỉ đổi mã và tên. Rạp, số hàng, số cột
- *   chỉ nhập khi tạo (khối `admin-room-create-only` ẩn và bị khóa khi sửa).
- * - Khối có `hidden` không mang utility `d-flex` (`!important` sẽ đè `[hidden]`).
- *
- * @var string $page
- * @var list<array<string,mixed>> $cinemas
- * @var int $max_rows
- * @var int $max_cols
- * @var string $csrf_token
- * @var string $csrf_header
- */
-?>
+@section('title', $page_title)
+
+@section('content')
 <nav aria-label="breadcrumb">
     <ol class="breadcrumb">
         <li class="breadcrumb-item">Quản trị</li>
@@ -35,15 +25,15 @@ declare(strict_types=1);
 </div>
 
 <div id="admin-rooms"
-     data-page="<?= $this->escape($page) ?>"
+     data-page="{{ $page }}"
      data-list-api="/api/admin/rooms"
      data-detail-api="/api/admin/rooms/detail"
      data-create-api="/api/admin/rooms"
      data-update-api="/api/admin/rooms/update"
      data-seat-map-api="/api/admin/rooms/seats"
      data-seat-update-api="/api/admin/rooms/seats/update"
-     data-csrf-token="<?= $this->escape($csrf_token) ?>"
-     data-csrf-header="<?= $this->escape($csrf_header) ?>">
+     data-csrf-token="{{ $csrf_token }}"
+     data-csrf-header="{{ $csrf_header }}">
     <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
         <span class="text-muted small" id="admin-rooms-status" role="status" aria-live="polite">Đang tải danh sách…</span>
         <button type="button" class="btn btn-outline-primary btn-sm" id="admin-rooms-retry" hidden>Thử lại</button>
@@ -69,25 +59,25 @@ declare(strict_types=1);
                     <label for="rm-cinema" class="form-label">Rạp <span class="text-danger">*</span></label>
                     <select class="form-select" id="rm-cinema" name="cinema_id" required>
                         <option value="">— Chọn rạp —</option>
-                        <?php foreach ($cinemas as $cinema) : ?>
-                            <option value="<?= $this->escape($cinema['id']) ?>"><?= $this->escape($cinema['name']) ?> (<?= $this->escape($cinema['code']) ?>)</option>
-                        <?php endforeach; ?>
+                        @foreach ($cinemas as $cinema)
+                            <option value="{{ $cinema['id'] }}">{{ $cinema['name'] }} ({{ $cinema['code'] }})</option>
+                        @endforeach
                     </select>
-                    <?php if ($cinemas === []) : ?>
+                    @if ($cinemas === [])
                         <div class="form-text text-danger" id="admin-room-no-cinema">Chưa có rạp nào đang hoạt động nên chưa tạo được phòng.</div>
-                    <?php endif; ?>
+                    @endif
                 </div>
                 <div class="col-6 col-md-3">
                     <label for="rm-rows" class="form-label">Số hàng <span class="text-danger">*</span></label>
                     <input type="number" class="form-control" id="rm-rows" name="row_count" min="1"
-                           max="<?= $this->escape($max_rows) ?>" step="1" required>
-                    <div class="form-text">1–<?= $this->escape($max_rows) ?> (hàng A–Z).</div>
+                           max="{{ $max_rows }}" step="1" required>
+                    <div class="form-text">1–{{ $max_rows }} (hàng A–Z).</div>
                 </div>
                 <div class="col-6 col-md-3">
                     <label for="rm-cols" class="form-label">Số cột <span class="text-danger">*</span></label>
                     <input type="number" class="form-control" id="rm-cols" name="col_count" min="1"
-                           max="<?= $this->escape($max_cols) ?>" step="1" required>
-                    <div class="form-text">1–<?= $this->escape($max_cols) ?>.</div>
+                           max="{{ $max_cols }}" step="1" required>
+                    <div class="form-text">1–{{ $max_cols }}.</div>
                 </div>
                 <p class="col-12 small text-muted mb-0" id="admin-room-seat-preview" aria-live="polite"></p>
             </div>
@@ -172,3 +162,4 @@ declare(strict_types=1);
 </noscript>
 
 <script src="/assets/js/admin-rooms.js" defer></script>
+@endsection
