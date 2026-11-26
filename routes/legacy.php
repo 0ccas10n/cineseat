@@ -3,7 +3,6 @@
 declare(strict_types=1);
 
 use App\Controllers\AccountBookingController;
-use App\Controllers\AdminMovieController;
 use App\Controllers\AdminRoomController;
 use App\Controllers\AdminRoomPageController;
 use App\Controllers\AdminShowtimeController;
@@ -28,7 +27,6 @@ use App\Legacy\Models\Movie;
 use App\Legacy\Models\Room;
 use App\Legacy\Models\Seat;
 use App\Legacy\Models\Showtime;
-use App\Services\AdminMovieService;
 use App\Services\AdminRoomService;
 use App\Services\BookingService;
 use App\Services\HoldService;
@@ -91,10 +89,6 @@ $database = $context->database();
         new Showtime($database),
         new ShowtimeCanceller($database),
         new ShowtimeUpdater($database)
-    );
-    $adminMovieControllerFactory = static fn(): AdminMovieController => new AdminMovieController(
-        new Movie($database),
-        new AdminMovieService($database)
     );
     $adminRoomControllerFactory = static fn(): AdminRoomController => new AdminRoomController(
         new Room($database),
@@ -358,6 +352,10 @@ $database = $context->database();
         '/api/showtime-seats' => ['get'],
         '/api/concessions' => ['get'],
         '/admin/movies' => ['get'],
+        '/api/admin/movies' => ['get', 'post'],
+        '/api/admin/movies/detail' => ['get'],
+        '/api/admin/movies/update' => ['post'],
+        '/api/admin/movies/archive' => ['post'],
     ];
     foreach ($movedRoutes as $movedPath => $methods) {
         foreach ($methods as $method) {
@@ -433,32 +431,6 @@ $database = $context->database();
     $router->post(
         '/api/admin/showtimes/cancel',
         static fn(Request $request): Response => $adminShowtimeControllerFactory()->cancel($request)
-    );
-
-    // Danh sách phim quản trị (mọi status); GET chỉ cần admin guard, không yêu cầu CSRF.
-    $router->get(
-        '/api/admin/movies',
-        static fn(Request $request): Response => $adminMovieControllerFactory()->index($request)
-    );
-
-    // Chi tiết phim quản trị (mọi status); GET chỉ cần admin guard.
-    $router->get(
-        '/api/admin/movies/detail',
-        static fn(Request $request): Response => $adminMovieControllerFactory()->detail($request)
-    );
-
-    // Tạo / sửa / lưu trữ phim; guard `/api/admin/` đã xác thực admin + CSRF, service sở hữu transaction.
-    $router->post(
-        '/api/admin/movies',
-        static fn(Request $request): Response => $adminMovieControllerFactory()->create($request)
-    );
-    $router->post(
-        '/api/admin/movies/update',
-        static fn(Request $request): Response => $adminMovieControllerFactory()->update($request)
-    );
-    $router->post(
-        '/api/admin/movies/archive',
-        static fn(Request $request): Response => $adminMovieControllerFactory()->archive($request)
     );
 
     // Danh sách / chi tiết phòng quản trị (mọi trạng thái); GET chỉ cần admin guard.
