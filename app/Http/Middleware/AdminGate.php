@@ -1,0 +1,85 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Http\Middleware;
+
+use App\Core\Permissions;
+use App\Http\Requests\Admin\FormBody;
+use App\Http\Responses\AdminResponses;
+use App\Services\Auth\ServiceUnavailableException;
+use App\Services\VisitorService;
+use Closure;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Gate;
+use PDOException;
+use Symfony\Component\HttpFoundation\Response;
+
+/**
+ * Guard của route quản trị Laravel, cùng thứ tự với `RoleMiddleware` cũ: đăng nhập → quyền theo map
+ * route trong config → CSRF. Không dùng CSRF của framework vì nó cho qua request `same-origin`
+ * không có token. Chạy sau `ValidateVisitorSession`, nên user bị khóa hoặc visitor bị thu hồi đã bị đăng xuất.
+ * shortcut: song song với `RoleMiddleware` (staff, path chưa chuyển), gộp khi xóa Router cũ ở P11.
+ */
+final class AdminGate
+{
+    private const CSRF_REQUIRED_METHODS = ['POST', 'PUT', 'PATCH', 'DELETE'];
+
+    public function handle(Request $request, Closure $next): Response
+    {
+        try {
+            $failure = $this->failure($request);
+        } catch (PDOException | ServiceUnavailableException) {
+            $failure = 'service_unavailable';
+        }
+        if ($failure === null) {
+            return $next($request);
+        }
+
+        $status = match ($failure) {
+            'unauthenticated' => 401,
+            'forbidden', 'invalid_csrf' => 403,
+            default => 503,
+        };
+        if (str_starts_with(AdminExactPath::rawPath($request), '/api/')) {
+            return AdminResponses::guardJson($status, $failure);
+        }
+
+        return match ($status) {
+            401 => response('', 302, ['Location' => '/login', 'Cache-Control' => 'no-store']),
+            403 => AdminResponses::page('errors.403', ['page_title' => '403 — Không có quyền truy cập'], 403),
+            default => AdminResponses::unavailablePage(),
+        };
+    }
+
+    /** @return 'unauthenticated'|'forbidden'|'invalid_csrf'|'service_unavailable'|null null là được đi tiếp. */
+    private function failure(Request $request): ?string
+    {
+        // Lỗi đọc visitor được middleware trước hoãn lại: phải xét trước khi tin trạng thái đăng nhập.
+        if ($request->attributes->get(VisitorService::STORAGE_FAILURE) instanceof PDOException) {
+            return 'service_unavailable';
+        }
+
+        $user = Auth::user();
+        if ($user === null || $user->status !== 'active') {
+            return 'unauthenticated';
+        }
+
+        $method = $request->getRealMethod() === 'HEAD' ? 'GET' : $request->getRealMethod();
+        $permission = app(Permissions::class)->permissionForRoute($method, AdminExactPath::rawPath($request));
+        if ($permission === null || !Gate::forUser($user)->allows($permission)) {
+            return 'forbidden';
+        }
+
+        if (in_array($method, self::CSRF_REQUIRED_METHODS, true)) {
+            // Token trong body (kể cả rỗng hay sai kiểu) thắng header; không nhận token ở query.
+            $token = FormBody::of($request)['_token'] ?? $request->server('HTTP_X_CSRF_TOKEN');
+            if (!is_string($token) || !hash_equals((string) $request->session()->token(), $token)) {
+                return 'invalid_csrf';
+            }
+        }
+
+        return null;
+    }
+}

@@ -1,23 +1,16 @@
-<?php
+{{--
+    Trang quản trị phim — `GET /admin/movies?page=N`.
 
-declare(strict_types=1);
+    - View KHÔNG chứa dữ liệu phim: `admin-movies.js` tải qua API và ghi DOM bằng `textContent`/`createElement`.
+    - Chỉ nhúng giá trị controller đã kiểm (`$page` canonical) và token CSRF.
+    - "Xóa" = lưu trữ (archived), luôn qua bước xác nhận; server mới là nơi quyết định.
+    - Khối có `hidden` không mang utility `d-flex` (`!important` sẽ đè `[hidden]`).
+--}}
+@extends('layouts.main')
 
-/**
- * Trang quản trị phim — `GET /admin/movies?page=N`.
- *
- * Quy tắc:
- * - View KHÔNG chứa dữ liệu phim: `admin-movies.js` tải qua API và ghi DOM bằng
- *   `textContent`/`createElement`.
- * - Chỉ nhúng giá trị controller đã kiểm (`$page` canonical) và token CSRF, luôn escape.
- * - "Xóa" = lưu trữ (archived), luôn qua bước xác nhận; server mới là nơi quyết định
- *   có lưu trữ được hay không (còn suất draft/open thì bị chặn).
- * - Khối có `hidden` không mang utility `d-flex` (`!important` sẽ đè `[hidden]`).
- *
- * @var string $page
- * @var string $csrf_token
- * @var string $csrf_header
- */
-?>
+@section('title', $page_title)
+
+@section('content')
 <nav aria-label="breadcrumb">
     <ol class="breadcrumb">
         <li class="breadcrumb-item">Quản trị</li>
@@ -32,14 +25,14 @@ declare(strict_types=1);
 </div>
 
 <div id="admin-movies"
-     data-page="<?= $this->escape($page) ?>"
+     data-page="{{ $page }}"
      data-list-api="/api/admin/movies"
      data-detail-api="/api/admin/movies/detail"
      data-create-api="/api/admin/movies"
      data-update-api="/api/admin/movies/update"
      data-archive-api="/api/admin/movies/archive"
-     data-csrf-token="<?= $this->escape($csrf_token) ?>"
-     data-csrf-header="<?= $this->escape($csrf_header) ?>">
+     data-csrf-token="{{ $csrf_token }}"
+     data-csrf-header="{{ $csrf_header }}">
     <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
         <span class="text-muted small" id="admin-movies-status" role="status" aria-live="polite">Đang tải danh sách…</span>
         <button type="button" class="btn btn-outline-primary btn-sm" id="admin-movies-retry" hidden>Thử lại</button>
@@ -156,3 +149,4 @@ declare(strict_types=1);
 </noscript>
 
 <script src="/assets/js/admin-movies.js" defer></script>
+@endsection

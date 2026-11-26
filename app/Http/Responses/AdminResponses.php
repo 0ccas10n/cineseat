@@ -1,0 +1,42 @@
+<?php
+
+// Phản hồi dùng chung của khu quản trị, giữ đúng status, header và body của route cũ.
+
+declare(strict_types=1);
+
+namespace App\Http\Responses;
+
+use Illuminate\Http\Response;
+
+final class AdminResponses
+{
+    /** @param array<string,mixed> $data */
+    public static function page(string $view, array $data, int $status = 200): Response
+    {
+        return new Response(view($view, $data)->render(), $status, [
+            'Content-Type' => 'text/html; charset=utf-8',
+            'Cache-Control' => 'no-store',
+        ]);
+    }
+
+    /** Fragment 404 không layout cho tham số trang sai. */
+    public static function notFound(): Response
+    {
+        return self::page('errors.not-found', [], 404);
+    }
+
+    public static function unavailablePage(): Response
+    {
+        return self::page('health.unavailable', ['page_title' => '503 — Service Unavailable'], 503);
+    }
+
+    /** Guard chặn API: chỉ công khai mã lỗi cố định. */
+    public static function guardJson(int $status, string $code): Response
+    {
+        return new Response(
+            json_encode(['ok' => false, 'error' => $code], JSON_THROW_ON_ERROR),
+            $status,
+            ['Content-Type' => 'application/json; charset=utf-8']
+        );
+    }
+}
