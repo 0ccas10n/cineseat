@@ -145,14 +145,15 @@ Sau P11, làm tiếp M3 → M4 → M6 → M7 → M8 → M9 trên Laravel theo ro
 - Modify: `public/assets/js/*` (CSRF header), `AuthService` (rewrite trên Eloquent, giữ exception).
 - Test: port `tests/Integration/Auth/*`, `Security/*`, `PermissionMatrixTest`.
 
-- [ ] Test fail (thêm vào bộ port):
+- [x] Test fail (thêm vào bộ port):
   - `VisitorSessionTest::test_login_keeps_guest_holds_and_bookings`
   - `test_logout_revokes_visitor_and_invalidates_session`
   - `test_post_without_csrf_419_or_403` (giữ mã lỗi hiện tại; nếu khác thì ghi quyết định)
   - `test_locked_account_cannot_login`
   - `test_login_throttle_by_email_and_ip`
   - `test_legacy_routes_see_laravel_auth_user`
-- [ ] Làm. Từ đây toàn app dùng Laravel session; `SessionManager`/`CsrfService` cũ không còn được gọi. Test PASS. Commit `feat(auth): laravel auth visitor session csrf rbac`.
+- [x] Làm. Từ đây toàn app dùng Laravel session; `SessionManager`/`CsrfService` cũ không còn được gọi. Test PASS. Commit `feat(auth): laravel auth visitor session csrf rbac`.
+  - **Đóng 26/11/2026** (`89f5337`, `35b1f6e`, `e3af03d`, `3f34d92`, `fd9a8d6`). Khác danh sách ban đầu: commit tách theo task; tên ca test và adapter theo plan chi tiết `2026-11-26-laravel-p4-identity.md`.
 
 ## P5–P9 — Port module dọc
 
