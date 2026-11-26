@@ -21,11 +21,8 @@ final class BladeParityTest extends TestCase
             ['health/unavailable', 'health.unavailable', '503 — Service Unavailable'],
         ] as [$legacy, $blade, $title]) {
             $data = ['page_title' => $title];
-            $this->assertSame(
-                $this->normalize((new View())->setLayout('')->render($legacy, $data)),
-                $this->normalize(view($blade, $data)->render()),
-                $legacy
-            );
+            // Body lỗi phải giống từng byte, không chuẩn hoá khoảng trắng.
+            $this->assertSame((new View())->setLayout('')->render($legacy, $data), view($blade, $data)->render(), $legacy);
         }
     }
 

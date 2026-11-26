@@ -110,10 +110,12 @@ final class PublicStorageFaultTest extends TestCase
     {
         $this->pdo->failExecute('/`sessions`/', 99, 2006);
 
-        [$response] = $this->dispatchWithLog('/api/showtime-seats', ['showtime_id' => '9223372036854775807']);
+        $showtimeId = $this->createBookableShowtime();
 
-        $this->assertSame(404, $response->getStatus());
-        $this->assertSame('{"ok":false,"error":"showtime_unavailable"}', $response->getBody());
+        [$response] = $this->dispatchWithLog('/api/showtime-seats', ['showtime_id' => (string) $showtimeId]);
+
+        $this->assertSame(200, $response->getStatus());
+        $this->assertSame('{"ok":true,"showtime_id":' . $showtimeId . ',"seats":[]}', $response->getBody());
         $this->assertSame(0, $this->pdo->executeCount('/`sessions`/'));
     }
 
@@ -146,6 +148,32 @@ final class PublicStorageFaultTest extends TestCase
         }
 
         return [$response, $content];
+    }
+
+    private function createBookableShowtime(): int
+    {
+        $slug = $this->createMovie();
+        $movieId = (int) $this->pdo->query('SELECT id FROM movies WHERE slug = ' . $this->pdo->quote($slug))->fetchColumn();
+        $this->pdo->prepare(
+            "INSERT INTO cinemas (code, name, address, timezone, is_active, created_at, updated_at)
+             VALUES (?, 'P5 Fault', 'Test', 'Asia/Ho_Chi_Minh', 1, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))"
+        )->execute(['PF-' . bin2hex(random_bytes(4))]);
+        $this->pdo->prepare(
+            "INSERT INTO rooms (cinema_id, code, name, row_count, col_count, layout_version, is_active,
+                                created_at, updated_at)
+             VALUES (?, 'F1', 'F1', 1, 1, 1, 1, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))"
+        )->execute([(int) $this->pdo->lastInsertId()]);
+        $this->pdo->prepare(
+            "INSERT INTO showtimes (movie_id, room_id, starts_at, ends_at, occupied_until, sales_open_at,
+                                    sales_close_at, movie_title_snapshot, duration_minutes_snapshot, status,
+                                    created_at, updated_at)
+             VALUES (?, ?, UTC_TIMESTAMP(6) + INTERVAL 2 HOUR, UTC_TIMESTAMP(6) + INTERVAL 4 HOUR,
+                     UTC_TIMESTAMP(6) + INTERVAL 5 HOUR, UTC_TIMESTAMP(6) - INTERVAL 1 HOUR,
+                     UTC_TIMESTAMP(6) + INTERVAL 1 HOUR, 'P5 Fault', 100, 'open',
+                     UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))"
+        )->execute([$movieId, (int) $this->pdo->lastInsertId()]);
+
+        return (int) $this->pdo->lastInsertId();
     }
 
     private function createMovie(): string
