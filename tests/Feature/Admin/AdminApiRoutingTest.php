@@ -66,6 +66,11 @@ final class AdminApiRoutingTest extends TestCase
         yield 'movie detail' => ['POST', '/api/admin/movies/detail', 'GET'];
         yield 'movie update' => ['GET', '/api/admin/movies/update', 'POST'];
         yield 'movie archive' => ['DELETE', '/api/admin/movies/archive', 'POST'];
+        yield 'rooms' => ['PATCH', '/api/admin/rooms', 'GET, POST'];
+        yield 'room detail' => ['POST', '/api/admin/rooms/detail', 'GET'];
+        yield 'seat map' => ['POST', '/api/admin/rooms/seats', 'GET'];
+        yield 'room update' => ['GET', '/api/admin/rooms/update', 'POST'];
+        yield 'seat update' => ['GET', '/api/admin/rooms/seats/update', 'POST'];
     }
 
     #[DataProvider('wrongMethods')]
@@ -109,9 +114,15 @@ final class AdminApiRoutingTest extends TestCase
         yield 'movie create' => ['/api/admin/movies', $fields];
         yield 'movie update' => ['/api/admin/movies/update', $missing + ['duration_minutes' => '90'] + $fields];
         yield 'movie archive' => ['/api/admin/movies/archive', $missing];
+
+        $room = ['room_id' => (string) PHP_INT_MAX, 'expected_updated_at' => ''];
+        yield 'room create' => ['/api/admin/rooms', ['cinema_id' => (string) PHP_INT_MAX, 'code' => 'PJ', 'name' => 'Phòng JSON',
+            'row_count' => '0', 'col_count' => '1']];
+        yield 'room update' => ['/api/admin/rooms/update', $room + ['code' => 'PJ', 'name' => 'Phòng JSON']];
+        yield 'seat update' => ['/api/admin/rooms/seats/update', $room + ['action' => 'activate', 'seat_ids' => ['1']]];
     }
 
-    /** @param array<string,string> $payload */
+    /** @param array<string,mixed> $payload */
     #[DataProvider('jsonWrites')]
     public function test_json_body_is_ignored_like_legacy(string $path, array $payload): void
     {

@@ -120,7 +120,8 @@ Mỗi task: RED → code → GREEN theo tầng → commit → review (Codex gố
 - [x] **T1 — Guard + trang phim (chặn).** `05ba9cc`, `4732919`, `3bc5fe6`; Codex APPROVED (7 finding đã đóng). `app/Http/Middleware/AdminGate.php`, `routes/admin.php` (nhóm `web` trừ `PreventRequestForgery`, `LegacyTrailingSlash`, `AdminGate`), `bootstrap/app.php`, `ValidateVisitorSession`, `Admin/MoviePageController`, Blade `admin/movies/index` + `errors/403`, `routes/legacy.php`, `AdminGateTest`. Sau đó T-đủ. Commit `feat(admin): laravel admin gate and movie page`.
 - [x] **T2 — API phim (HTTP).** `Admin/MovieController`, `Http/Requests/Admin/Movie*`, response JSON chung, bỏ `AdminMovie{,Page}Controller` cũ và view cũ. `d9157c5` + commit sửa test; T-chung xanh (unit 495, feature 471, Admin 561, Security 23, Routing 7, Auth 5).
   - Khác biệt chấp nhận (Codex F1): khi **chỉ** kết nối `App\Core\Database` lỗi, input sai nay trả 400 trước khi service mở kết nối (cũ: 503 ở guard). Hết sau Task 6–9 khi còn một kết nối.
-- [ ] **T3 — Phòng (HTTP).** `Admin/RoomController` (+ trang), `Http/Requests/Admin/Room*`, Blade `admin/rooms/index`, xóa code cũ.
+- [x] **T3 — Phòng (HTTP).** `Admin/RoomController` (+ trang), `Http/Requests/Admin/Room*`, Blade `admin/rooms/index`, xóa code cũ.
+  - Lệch tầng test (writer quyết theo quyền "tự quyết trong phiên"): T3–T5 chỉ đổi route admin giống T2, nên mỗi task chạy nhóm liên quan + ma trận quyền; **một** lượt T-chung gộp sau T5 thay cho ba lượt.
 - [ ] **T4 — Suất: 3 trang + list/detail API.** `Admin/ShowtimePageController`, `ShowtimeController` (đọc), 3 Blade; tách `guardFailure()`.
 - [ ] **T5 — Suất: create/publish/update/cancel API.** Hoàn tất controller, requests; xóa `AdminShowtimeController` cũ. Hết bước (1) của Q-P6-2.
 - [ ] **T6 — `AdminMovieService` trên Laravel** (gồm truy vấn đọc admin của phim), sửa fixture/worker.

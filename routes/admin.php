@@ -6,6 +6,8 @@ declare(strict_types=1);
 
 use App\Http\Controllers\Admin\MovieController;
 use App\Http\Controllers\Admin\MoviePageController;
+use App\Http\Controllers\Admin\RoomController;
+use App\Http\Controllers\Admin\RoomPageController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/admin/movies', [MoviePageController::class, 'index']);
@@ -15,3 +17,12 @@ Route::post('/api/admin/movies', [MovieController::class, 'create']);
 Route::get('/api/admin/movies/detail', [MovieController::class, 'detail']);
 Route::post('/api/admin/movies/update', [MovieController::class, 'update']);
 Route::post('/api/admin/movies/archive', [MovieController::class, 'archive']);
+
+Route::get('/admin/rooms', [RoomPageController::class, 'index']);
+
+Route::get('/api/admin/rooms', [RoomController::class, 'index']);
+Route::post('/api/admin/rooms', [RoomController::class, 'create']);
+Route::get('/api/admin/rooms/detail', [RoomController::class, 'detail']);
+Route::get('/api/admin/rooms/seats', [RoomController::class, 'seatMap']);
+Route::post('/api/admin/rooms/update', [RoomController::class, 'update']);
+Route::post('/api/admin/rooms/seats/update', [RoomController::class, 'updateSeats']);

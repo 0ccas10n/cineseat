@@ -36,11 +36,9 @@ final class AdminGateTest extends TestCase
 
     /** Route trong map `catalog.manage` chưa chuyển sang Laravel; P6 rút dần tới rỗng. */
     private const NOT_YET_MOVED = [
-        'GET /admin/showtimes', 'GET /admin/showtimes/detail', 'GET /admin/showtimes/create', 'GET /admin/rooms',
+        'GET /admin/showtimes', 'GET /admin/showtimes/detail', 'GET /admin/showtimes/create',
         'GET /api/admin/showtimes', 'POST /api/admin/showtimes', 'GET /api/admin/showtimes/detail',
         'POST /api/admin/showtimes/publish', 'POST /api/admin/showtimes/update', 'POST /api/admin/showtimes/cancel',
-        'GET /api/admin/rooms', 'POST /api/admin/rooms', 'GET /api/admin/rooms/detail', 'GET /api/admin/rooms/seats',
-        'POST /api/admin/rooms/update', 'POST /api/admin/rooms/seats/update',
     ];
 
     private bool $identityVerified = false;

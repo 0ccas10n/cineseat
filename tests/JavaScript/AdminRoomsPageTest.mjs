@@ -1,7 +1,7 @@
 /**
  * Trang quản trị phòng: chạy production `public/assets/js/admin-rooms.js` trong jsdom với fetch giả.
  *
- * DOM lấy từ chính view `app/Views/admin/rooms/index.php`: biểu thức escape thay bằng giá trị cố định,
+ * DOM lấy từ chính view `resources/views/admin/rooms/index.blade.php`: biểu thức escape thay bằng giá trị cố định,
  * vòng lặp rạp thay bằng hai option cố định, khối "chưa có rạp" bị bỏ. Kiểm: render bằng textContent
  * (XSS), lỗi/401, payload POST tạo (đúng 5 trường) và sửa (chỉ mã/tên + token), khóa khi đang gửi,
  * stale không tự ghi đè, `commit_outcome_unknown`/mất mạng không tự gửi lại, lỗi theo trường.
@@ -35,20 +35,23 @@ const XSS = '<img src=x onerror="window.__xss=1"><script>window.__xss=2</script>
 const TOKEN = '2031-01-02T03:04:05.654321Z';
 
 function viewHtml() {
-    let source = fs.readFileSync(here('../../app/Views/admin/rooms/index.php'), 'utf8');
-    source = source.replace(/^<\?php[\s\S]*?\?>\s*/, '');
-    source = source.replace(/<\?php foreach \(\$cinemas as \$cinema\) : \?>[\s\S]*?<\?php endforeach; \?>/,
+    const blade = fs.readFileSync(here('../../resources/views/admin/rooms/index.blade.php'), 'utf8');
+    const section = blade.match(/@section\('content'\)\r?\n([\s\S]*)\r?\n@endsection/);
+    if (!section) {
+        throw new Error('View thiếu section content.');
+    }
+    let source = section[1].replace(/@foreach \(\$cinemas as \$cinema\)[\s\S]*?@endforeach/,
         '<option value="3">Rạp A (RA)</option><option value="5">Rạp B (RB)</option>');
-    source = source.replace(/<\?php if \(\$cinemas === \[\]\) : \?>[\s\S]*?<\?php endif; \?>/, '');
+    source = source.replace(/@if \(\$cinemas === \[\]\)[\s\S]*?@endif/, '');
     const values = { page: '1', csrf_token: 'token-1', csrf_header: 'X-CSRF-Token', max_rows: '26', max_cols: '30' };
-    source = source.replace(/<\?= \$this->escape\(\$(\w+)\) \?>/g, (match, name) => {
+    source = source.replace(/\{\{ \$(\w+) \}\}/g, (match, name) => {
         if (!(name in values)) {
             throw new Error(`View có biến chưa biết: ${name}`);
         }
         return values[name];
     });
-    if (source.includes('<?')) {
-        throw new Error('View còn mã PHP chưa thay.');
+    if (source.includes('{{') || /^\s*@/m.test(source)) {
+        throw new Error('View còn cú pháp Blade chưa thay.');
     }
     return source;
 }
