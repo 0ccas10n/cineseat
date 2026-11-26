@@ -4,10 +4,6 @@ declare(strict_types=1);
 
 namespace App\Tests\Feature\Laravel;
 
-use App\Core\AppContext;
-use App\Core\Request as LegacyRequest;
-use App\Core\Response as LegacyResponse;
-use App\Core\Router;
 use App\Http\LegacyBridge;
 use App\Tests\Integration\Auth\AuthFixtureTrait;
 use App\Tests\TestCase;
@@ -48,26 +44,6 @@ final class BridgeHttpTest extends TestCase
             $this->kernelSessionIds = [];
             parent::tearDown();
         }
-    }
-
-    public function test_home_via_laravel_equals_legacy_html(): void
-    {
-        $response = $this->get('/')->assertOk();
-
-        $router = new Router();
-        $context = new AppContext(require base_path('config/cinema/app.php'));
-        $register = require base_path('routes/legacy.php');
-        $register($router, $context);
-        $legacy = $router->dispatch(LegacyRequest::forTest('GET', '/'));
-        $this->assertInstanceOf(LegacyResponse::class, $legacy);
-        $this->assertSame(200, $legacy->getStatus());
-
-        // So HTML đầu ra, bỏ qua riêng giá trị token sinh theo phiên.
-        $csrf = '/((?:name="_token"\s+value|name="csrf-token"\s+content)=")[^"]*(")/i';
-        $this->assertSame(
-            preg_replace($csrf, '$1[csrf]$2', $legacy->getBody()),
-            preg_replace($csrf, '$1[csrf]$2', $response->getContent())
-        );
     }
 
     public function test_health_returns_200_without_session_cookie(): void
@@ -128,7 +104,7 @@ final class BridgeHttpTest extends TestCase
             ->assertHeaderMissing('Access-Control-Allow-Origin');
     }
 
-    public function test_root_path_reaches_legacy_home(): void
+    public function test_root_path_serves_home(): void
     {
         $this->get('/')->assertOk()->assertSee('Chào mừng đến Cinema Booking');
     }

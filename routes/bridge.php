@@ -14,6 +14,7 @@ Route::post('/api/payments/fake/ipn', [LegacyBridge::class, 'handle']);
 Route::middleware('web')->withoutMiddleware(PreventRequestForgery::class)->group(static function (): void {
     // Router::fallback() chỉ nhận GET. Dùng any()->fallback() để nhận mọi phương thức
     // của Laravel và chỉ khớp sau các route Laravel cụ thể.
-    Route::any('/', [LegacyBridge::class, 'handle'])->fallback();
+    // Không dùng any('/'): route nạp sau cùng URI sẽ ghi đè `GET /` của file route Laravel.
+    Route::match(['POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'], '/', [LegacyBridge::class, 'handle'])->fallback();
     Route::any('{any}', [LegacyBridge::class, 'handle'])->where('any', '.*')->fallback();
 });
