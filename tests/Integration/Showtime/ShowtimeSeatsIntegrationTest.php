@@ -4,11 +4,9 @@ declare(strict_types=1);
 
 namespace App\Tests\Integration\Showtime;
 
-use App\Core\AppContext;
-use App\Core\Database;
 use App\Core\Request;
 use App\Core\Response;
-use App\Core\Router;
+use App\Tests\Support\LegacyHttpDispatch;
 use DateTimeImmutable;
 use DateTimeZone;
 use PDO;
@@ -32,6 +30,8 @@ use PHPUnit\Framework\TestCase;
  */
 final class ShowtimeSeatsIntegrationTest extends TestCase
 {
+    use LegacyHttpDispatch;
+
     private const PREFIX = 'seattest-';
 
     private PDO $pdo;
@@ -436,7 +436,8 @@ final class ShowtimeSeatsIntegrationTest extends TestCase
         );
 
         $this->assertSame(200, $response->getStatus());
-        $this->assertSame(1, $this->pdo->sessionQueryCount);
+        // P4: cookie lạ không giải mã được ⇒ phiên Laravel mới, không có visitor nên không đọc user_sessions.
+        $this->assertSame(0, $this->pdo->sessionQueryCount);
         $this->assertSame(0, $this->pdo->sessionNonSelectCount);
         $this->assertArrayNotHasKey('Set-Cookie', $response->getHeaders());
         $this->assertSame($sessionsBefore, $this->countSessions(), 'KHÔNG được tạo row session mới');
@@ -492,38 +493,7 @@ final class ShowtimeSeatsIntegrationTest extends TestCase
      */
     private function dispatch(string $method, string $path, array $query = [], array $cookies = []): Response
     {
-        $context = new AppContext(
-            [
-                'app_env'  => 'development',
-                'timezone' => 'UTC',
-                'session'  => [
-                    'cookie_name'               => 'cinema_session',
-                    'ttl_guest_idle_seconds'    => 86400,
-                    'ttl_auth_idle_seconds'     => 86400,
-                    'ttl_auth_absolute_seconds' => 604800,
-                ],
-                'csrf'      => [
-                    'field_name'  => '_csrf_token',
-                    'header_name' => 'X-CSRF-Token',
-                    'payload_key' => 'csrf',
-                ],
-                'rate_limit' => [
-                    'login'    => ['window_seconds' => 900, 'per_session' => 10, 'per_ip' => 50, 'per_email_ip' => 5],
-                    'register' => ['window_seconds' => 900, 'per_session' => 5, 'per_ip' => 20, 'per_email_ip' => 3],
-                ],
-            ],
-            new Database(null, $this->pdo)
-        );
-
-        $router = new Router();
-        $register = require dirname(__DIR__, 3) . '/routes/legacy.php';
-        $register($router, $context);
-
-        $result = $router->dispatch(Request::forTest($method, $path, $query, [], [], $cookies));
-
-        return $result instanceof Response
-            ? $context->attachSessionCookie($result)
-            : Response::ok(is_string($result) ? $result : '');
+        return $this->dispatchLegacy(Request::forTest($method, $path, $query, [], [], $cookies), $this->pdo);
     }
 
     private function countSessions(): int

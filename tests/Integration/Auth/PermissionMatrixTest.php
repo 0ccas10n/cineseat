@@ -24,6 +24,7 @@ use PHPUnit\Framework\TestCase;
 final class PermissionMatrixTest extends TestCase
 {
     use AuthFixtureTrait;
+    use \App\Tests\Support\LegacyHttpDispatch;
 
     private const PROTECTED_PREFIXES = ['/api/admin', '/admin', '/api/staff', '/staff'];
     private const STAFF_CHECKIN_ROUTES = ['GET /staff/checkin', 'POST /api/staff/checkins'];
@@ -301,15 +302,16 @@ final class PermissionMatrixTest extends TestCase
             )->execute([$userId, $this->getRoleId($code)]);
         }
 
-        $context = new AppContext($this->appConfig, $this->database);
-        $session = $context->sessionManager->createSession($userId, Request::forTest('GET', '/'));
-        $this->trackSessionId($session['id']);
+        $session = $this->loginCookie($userId, $this->authPdo());
+        $this->trackSessionId($session['visitorId']);
+        // Ca gọi Router trực tiếp ngay sau fixture dùng session Laravel của chính cookie này.
+        $this->startLegacySession($session['cookie'], $this->authPdo());
 
         return [
             'userId' => $userId,
-            'sessionId' => $session['id'],
-            'secret' => $session['secret'],
-            'token' => $context->csrf->getOrCreateToken($session['id']),
+            'sessionId' => $session['visitorId'],
+            'secret' => $session['cookie'],
+            'token' => $session['token'],
         ];
     }
 
@@ -338,6 +340,8 @@ final class PermissionMatrixTest extends TestCase
     /** Một AppContext mới mỗi lần — như một request riêng, không cache session/role. */
     private function decide(Request $request): ?string
     {
+        $this->startLegacySession($request->getCookie('cinema_session'), $this->authPdo());
+
         return (new RoleMiddleware(new AppContext($this->appConfig, $this->database)))->authorize($request);
     }
 
@@ -352,6 +356,7 @@ final class PermissionMatrixTest extends TestCase
     private function dispatch(Request $request): mixed
     {
         $before = $this->rowCounts();
+        $this->startLegacySession($request->getCookie('cinema_session'), $this->authPdo());
         $result = $this->router(new AppContext($this->appConfig, $this->database))->dispatch($request);
         $this->assertSame($before, $this->rowCounts());
         return $result;

@@ -10,6 +10,7 @@ use App\Core\Request;
 use App\Core\Response;
 use App\Core\Router;
 use App\Tests\Integration\Auth\AuthFixtureTrait;
+use App\Tests\Support\LegacyHttpDispatch;
 use DateTimeImmutable;
 use DateTimeZone;
 use PDO;
@@ -28,6 +29,10 @@ use Throwable;
 final class AdminShowtimePageTest extends TestCase
 {
     use AuthFixtureTrait;
+    use LegacyHttpDispatch;
+
+    /** @var array<int,string> cookie phiên theo visitor id, để đọc token CSRF của phiên */
+    private array $sessionCookies = [];
 
     private const LIST_PATH = '/admin/showtimes';
     private const DETAIL_PATH = '/admin/showtimes/detail';
@@ -200,9 +205,7 @@ final class AdminShowtimePageTest extends TestCase
         match ($kind) {
             'idle_expired' => $this->authPdo()->prepare('UPDATE user_sessions SET expires_at = ? WHERE id = ?')
                 ->execute([$this->dbNow()->modify('-1 second')->format('Y-m-d H:i:s.u'), $auth['sessionId']]),
-            'revoked' => $this->assertTrue(
-                (new AppContext($this->appConfig, $this->database))->sessionManager->revokeSession($auth['sessionId'])
-            ),
+            'revoked' => $this->assertTrue($this->revokeVisitor($auth['sessionId'])),
             'inactive' => $this->authPdo()->prepare('UPDATE users SET status = ? WHERE id = ?')
                 ->execute(['locked', $auth['userId']]),
         };
@@ -697,12 +700,25 @@ final class AdminShowtimePageTest extends TestCase
         return ['draftMovieTitle' => $draftTitle, 'roomCodes' => $codes];
     }
 
+    /** Thu hồi visitor như revokeSession() cũ: true khi đúng một hàng đổi. */
+    private function revokeVisitor(int $visitorId): bool
+    {
+        $statement = $this->authPdo()->prepare(
+            'UPDATE user_sessions SET revoked_at = UTC_TIMESTAMP(6), updated_at = UTC_TIMESTAMP(6)
+             WHERE id = ? AND revoked_at IS NULL'
+        );
+        $statement->execute([$visitorId]);
+
+        return $statement->rowCount() === 1;
+    }
+
     /** Trang ghi phải mang token CSRF của chính session đang xem và tên header API chấp nhận. */
     private function assertCsrfAttributes(string $body, int $sessionId): void
     {
         $context = new AppContext($this->appConfig, $this->database);
-        $token = $context->csrf->getOrCreateToken($sessionId);
-        $this->assertMatchesRegularExpression('/\A[0-9a-f]{32}\z/', $token);
+        $token = (string) $this->csrfTokenFromCookie($this->sessionCookies[$sessionId]);
+        // Token CSRF là session()->token() của Laravel (Q-P4-3).
+        $this->assertMatchesRegularExpression('/\A[A-Za-z0-9]{40}\z/', $token);
         $this->assertStringContainsString('data-csrf-token="' . $token . '"', $body);
         $this->assertStringContainsString(
             'data-csrf-header="' . htmlspecialchars($context->csrf->headerName(), ENT_QUOTES, 'UTF-8') . '"',
@@ -726,11 +742,11 @@ final class AdminShowtimePageTest extends TestCase
         if ($pdo->commit() !== true) {
             throw new RuntimeException('commit() trả về false khi seed user fixture.');
         }
-        $context = new AppContext($this->appConfig, $this->database);
-        $session = $context->sessionManager->createSession($userId, Request::forTest('GET', self::LIST_PATH));
-        $this->trackSessionId($session['id']);
+        $session = $this->loginCookie($userId, $this->authPdo());
+        $this->trackSessionId($session['visitorId']);
+        $this->sessionCookies[$session['visitorId']] = $session['cookie'];
 
-        return ['userId' => $userId, 'sessionId' => $session['id'], 'secret' => $session['secret']];
+        return ['userId' => $userId, 'sessionId' => $session['visitorId'], 'secret' => $session['cookie']];
     }
 
     /** @param array<string,mixed> $query */
@@ -742,13 +758,9 @@ final class AdminShowtimePageTest extends TestCase
     /** Mỗi request tạo context/router mới, gắn cookie như front controller. */
     private function dispatchRaw(Request $request, ?Database $database = null): mixed
     {
-        $context = new AppContext($this->appConfig, $database ?? $this->database);
-        $router = new Router();
-        $registerRoutes = require dirname(__DIR__, 3) . '/routes/legacy.php';
-        $registerRoutes($router, $context);
-        $result = $router->dispatch($request);
+        $result = $this->dispatchLegacy($request, ($database ?? $this->database)->pdo());
 
-        return $result instanceof Response ? $context->attachSessionCookie($result) : $result;
+        return $this->legacyLastResultWasString ? $result->getBody() : $result;
     }
 
     private function dispatchResponse(Request $request, ?Database $database = null): Response
@@ -973,7 +985,7 @@ final class AdminPageProbePdo extends PDO
         }
         if ($this->mode === self::FAIL_LOAD_SESSION
             && str_starts_with($sql, 'select')
-            && str_contains($sql, 'from user_sessions')
+            && str_contains($sql, 'from `user_sessions`')
         ) {
             $this->loadSessionFailures++;
             throw new PDOException(self::MESSAGE_MARKER);

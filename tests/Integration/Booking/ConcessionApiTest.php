@@ -4,11 +4,9 @@ declare(strict_types=1);
 
 namespace App\Tests\Integration\Booking;
 
-use App\Core\AppContext;
-use App\Core\Database;
 use App\Core\Request;
 use App\Core\Response;
-use App\Core\Router;
+use App\Tests\Support\LegacyHttpDispatch;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -19,6 +17,7 @@ use PHPUnit\Framework\TestCase;
 final class ConcessionApiTest extends TestCase
 {
     use BookingFixtureTrait;
+    use LegacyHttpDispatch;
 
     private const JSON = 'application/json; charset=utf-8';
 
@@ -67,11 +66,6 @@ final class ConcessionApiTest extends TestCase
 
     private function dispatch(Request $request): Response
     {
-        $context = new AppContext($this->appConfig, new Database(null, $this->pdo));
-        $router = new Router();
-        (require dirname(__DIR__, 3) . '/routes/legacy.php')($router, $context);
-        $result = $router->dispatch($request);
-        $this->assertInstanceOf(Response::class, $result);
-        return $context->attachSessionCookie($result);
+        return $this->dispatchLegacy($request, $this->pdo);
     }
 }

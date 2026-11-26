@@ -4,7 +4,10 @@ declare(strict_types=1);
 
 namespace App\Http\Middleware;
 
+use App\Core\ExceptionSummary;
+use App\Http\LegacyBridge;
 use App\Models\UserSession;
+use PDOException;
 use App\Services\VisitorService;
 use Closure;
 use Illuminate\Http\Request;
@@ -33,7 +36,13 @@ final class ValidateVisitorSession
 
         // Đọc theo ID thay vì current() để visitor bị thu hồi hoặc hết hạn cũng kéo theo đăng xuất.
         $visitorId = $session->get(VisitorService::SESSION_KEY);
-        $visitor = is_int($visitorId) ? UserSession::query()->find($visitorId) : null;
+        try {
+            $visitor = is_int($visitorId) ? UserSession::query()->find($visitorId) : null;
+        } catch (PDOException $error) {
+            $this->deferToLegacyRoute($request, $error);
+
+            return $next($request);
+        }
 
         if ($visitor === null || !$this->visitors->isActive($visitor)) {
             $session->forget(VisitorService::SESSION_KEY);
@@ -46,10 +55,32 @@ final class ValidateVisitorSession
             // Bất biến: phiên guest chỉ giữ visitor chưa gắn user; payload guest ghi muộn không được mượn visitor của người khác.
             $session->forget(VisitorService::SESSION_KEY);
         } else {
-            $this->visitors->touch($visitor);
+            try {
+                $this->visitors->touch($visitor);
+            } catch (PDOException $error) {
+                $this->deferToLegacyRoute($request, $error);
+
+                return $next($request);
+            }
+            $this->visitors->remember($visitor);
         }
 
         return $next($request);
+    }
+
+    /**
+     * Route cũ có định dạng 503 riêng (JSON/HTML, header): hoãn lỗi storage tới lúc nó đọc visitor.
+     * Route Laravel thì ném ngay cho handler 503 chung.
+     * shortcut: chỉ cho route bridge, xóa cùng app/Legacy ở P11.
+     */
+    private function deferToLegacyRoute(Request $request, PDOException $error): void
+    {
+        if ($request->route()?->getControllerClass() !== LegacyBridge::class) {
+            throw $error;
+        }
+        // Route cũ có thể không đọc visitor hoặc tự nuốt lỗi (RoleMiddleware): log ngay, đã che (D6).
+        error_log('[visitor] storage failure: ' . ExceptionSummary::of($error));
+        $request->attributes->set(VisitorService::STORAGE_FAILURE, $error);
     }
 
     private function logout(Request $request): void

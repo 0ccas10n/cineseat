@@ -10,6 +10,8 @@ use App\Core\Request;
 use App\Core\Response;
 use App\Core\Router;
 use App\Tests\Integration\Auth\AuthFixtureTrait;
+use App\Services\VisitorService;
+use App\Tests\Support\LegacyHttpDispatch;
 use App\Tests\Support\RoleGuardFailingPdo;
 use DateTimeImmutable;
 use DateTimeZone;
@@ -23,6 +25,7 @@ use PHPUnit\Framework\TestCase;
 final class AdminRouteGuardTest extends TestCase
 {
     use AuthFixtureTrait;
+    use LegacyHttpDispatch;
 
     private const PROBE_PATH = '/api/admin/guard-test-probe';
 
@@ -115,7 +118,7 @@ final class AdminRouteGuardTest extends TestCase
     public function testAdminWithValidCsrfBodyFieldReachesProbe(): void
     {
         $fixture = $this->authenticatedFixture('admin');
-        $response = $this->post($fixture['secret'], ['_csrf_token' => $fixture['token']]);
+        $response = $this->post($fixture['secret'], ['_token' => $fixture['token']]);
         $this->assertProbeResponse($response);
     }
 
@@ -165,7 +168,7 @@ final class AdminRouteGuardTest extends TestCase
             $this->dispatchProbe(Request::forTest(
                 'POST',
                 self::PROBE_PATH,
-                query: ['_csrf_token' => $fixture['token']],
+                query: ['_token' => $fixture['token']],
                 cookies: ['cinema_session' => $fixture['secret']]
             )),
             403,
@@ -175,12 +178,9 @@ final class AdminRouteGuardTest extends TestCase
 
     public function testGuestWithValidSessionIsUnauthenticatedWithoutCreatingAnotherSession(): void
     {
-        $context = new AppContext($this->appConfig, $this->database);
-        $session = $context->sessionManager->createSession(
-            null,
-            Request::forTest('GET', self::PROBE_PATH)
-        );
-        $this->trackSessionId($session['id']);
+        $login = $this->guestCookie($this->authPdo());
+        $this->trackSessionId($login['visitorId']);
+        $session = ['id' => $login['visitorId'], 'secret' => $login['cookie']];
 
         $this->assertBlocked($this->dispatchProbe(Request::forTest(
             'GET',
@@ -202,13 +202,12 @@ final class AdminRouteGuardTest extends TestCase
     public function testAdminWithAbsoluteExpiredSessionIsUnauthenticated(): void
     {
         $fixture = $this->authenticatedFixture('admin');
-        $payload = json_encode([
-            'csrf' => $fixture['token'],
-            'auth_started_at' => $this->dbNow()
+        // P4: mốc bắt đầu phiên đăng nhập nằm trong payload session Laravel (Q-P4-4).
+        $this->putLegacySessionValues($fixture['secret'], [
+            VisitorService::AUTH_STARTED_AT => $this->dbNow()
                 ->modify('-' . ((int) $this->appConfig['session']['ttl_auth_absolute_seconds'] + 1) . ' seconds')
                 ->format('Y-m-d H:i:s.u'),
-        ], JSON_THROW_ON_ERROR);
-        $this->updateSession($fixture['sessionId'], ['payload' => $payload]);
+        ]);
 
         $this->assertBlocked($this->getAs($fixture['secret']), 401, 'unauthenticated');
     }
@@ -216,8 +215,13 @@ final class AdminRouteGuardTest extends TestCase
     public function testAdminWithRevokedSessionIsUnauthenticated(): void
     {
         $fixture = $this->authenticatedFixture('admin');
-        $context = new AppContext($this->appConfig, $this->database);
-        $this->assertTrue($context->sessionManager->revokeSession($fixture['sessionId']));
+        // Thu hồi visitor như revokeSession() cũ: true khi đúng một hàng đổi.
+        $revoke = $this->authPdo()->prepare(
+            'UPDATE user_sessions SET revoked_at = UTC_TIMESTAMP(6), updated_at = UTC_TIMESTAMP(6)
+             WHERE id = ? AND revoked_at IS NULL'
+        );
+        $revoke->execute([$fixture['sessionId']]);
+        $this->assertTrue($revoke->rowCount() === 1);
 
         $this->assertBlocked($this->getAs($fixture['secret']), 401, 'unauthenticated');
     }
@@ -236,18 +240,16 @@ final class AdminRouteGuardTest extends TestCase
         $fixture = $this->authenticatedFixture('admin');
         $dbNow = $this->dbNow();
         $absoluteTtl = (int) $this->appConfig['session']['ttl_auth_absolute_seconds'];
+        $idleTtl = (int) $this->appConfig['session']['ttl_auth_idle_seconds'];
         $absoluteRemainingSeconds = 300;
         $authStartedAt = $dbNow->modify(
             '-' . ($absoluteTtl - $absoluteRemainingSeconds) . ' seconds'
         );
-        $absoluteDeadline = $authStartedAt->modify("+{$absoluteTtl} seconds");
         $originalExpiry = $dbNow->modify('+1 minute');
-        $payload = json_encode([
-            'csrf' => $fixture['token'],
-            'auth_started_at' => $authStartedAt->format('Y-m-d H:i:s.u'),
-        ], JSON_THROW_ON_ERROR);
+        $this->putLegacySessionValues($fixture['secret'], [
+            VisitorService::AUTH_STARTED_AT => $authStartedAt->format('Y-m-d H:i:s.u'),
+        ]);
         $this->updateSession($fixture['sessionId'], [
-            'payload' => $payload,
             'expires_at' => $originalExpiry->format('Y-m-d H:i:s.u'),
         ]);
 
@@ -256,11 +258,19 @@ final class AdminRouteGuardTest extends TestCase
         $clockAfter = $this->dbNow();
         $this->assertProbeResponse($response);
 
+        // R5-1: visitor gia hạn đủ idle TTL; hạn tuyệt đối do middleware ép ở request, không cắt expires_at.
         $refreshed = $this->sessionExpiry($fixture['sessionId']);
         $this->assertGreaterThan($originalExpiry, $refreshed);
-        $this->assertGreaterThan($clockBefore, $refreshed);
-        $this->assertLessThanOrEqual($clockAfter->modify("+{$absoluteRemainingSeconds} seconds"), $refreshed);
-        $this->assertLessThanOrEqual($absoluteDeadline, $refreshed);
+        $this->assertGreaterThanOrEqual($clockBefore->modify("+{$idleTtl} seconds")->modify('-1 second'), $refreshed);
+        $this->assertLessThanOrEqual($clockAfter->modify("+{$idleTtl} seconds")->modify('+1 second'), $refreshed);
+
+        // Quá hạn tuyệt đối thì request kế tiếp vẫn bị đăng xuất dù visitor còn hạn idle.
+        $this->putLegacySessionValues($fixture['secret'], [
+            VisitorService::AUTH_STARTED_AT => $this->dbNow()
+                ->modify('-' . ($absoluteTtl + 1) . ' seconds')
+                ->format('Y-m-d H:i:s.u'),
+        ]);
+        $this->assertBlocked($this->getAs($fixture['secret']), 401, 'unauthenticated');
     }
 
     public function testLoadSessionStorageFailureReturnsSafeServiceUnavailable(): void
@@ -276,6 +286,10 @@ final class AdminRouteGuardTest extends TestCase
     public function testRefreshSessionStorageFailureReturnsSafeServiceUnavailable(): void
     {
         $fixture = $this->authenticatedFixture('admin');
+        // Lần gia hạn trước đã quá 60 giây (R5-1) để request thật sự UPDATE visitor.
+        $this->updateSession($fixture['sessionId'], [
+            'expires_at' => $this->dbNow()->modify('+1 hour')->format('Y-m-d H:i:s.u'),
+        ]);
         $fault = new RoleGuardFailingPdo($this->authPdoDsn(), RoleGuardFailingPdo::REFRESH_SESSION);
 
         $response = $this->dispatchProbe($this->adminGet($fixture['secret']), new Database(null, $fault));
@@ -345,19 +359,14 @@ final class AdminRouteGuardTest extends TestCase
         );
         $this->trackUserId($userId);
 
-        $context = new AppContext($this->appConfig, $this->database);
-        $session = $context->sessionManager->createSession(
-            $userId,
-            Request::forTest('POST', self::PROBE_PATH)
-        );
-        $this->trackSessionId($session['id']);
-        $token = $context->csrf->getOrCreateToken($session['id']);
+        $session = $this->loginCookie($userId, $this->authPdo());
+        $this->trackSessionId($session['visitorId']);
 
         return [
             'userId' => $userId,
-            'sessionId' => $session['id'],
-            'secret' => $session['secret'],
-            'token' => $token,
+            'sessionId' => $session['visitorId'],
+            'secret' => $session['cookie'],
+            'token' => $session['token'],
         ];
     }
 
@@ -434,6 +443,8 @@ final class AdminRouteGuardTest extends TestCase
     {
         $before = $this->rowCounts();
         $this->probeRan = false;
+        // Probe và bảng quyền chỉ có trong test nên gọi Router trực tiếp, trên session Laravel của cookie.
+        $this->startLegacySession($request->getCookie('cinema_session'), ($database ?? $this->database)->pdo());
         $context = new AppContext($this->appConfig, $database ?? $this->database);
         $router = new Router();
         $registerRoutes = require dirname(__DIR__, 3) . '/routes/legacy.php';

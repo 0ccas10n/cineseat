@@ -2,13 +2,15 @@
 
 declare(strict_types=1);
 
-namespace App\Tests\Integration\Auth;
+namespace App\Tests\Feature\Auth;
 
 use App\Core\AppContext;
 use App\Core\Database;
 use App\Core\Request;
 use App\Core\Response;
 use App\Core\Router;
+use App\Tests\Integration\Auth\AuthFixtureTrait;
+use App\Tests\Support\LegacyHttpDispatch;
 use App\Tests\Support\RoleGuardFailingPdo;
 use PHPUnit\Framework\TestCase;
 
@@ -21,6 +23,7 @@ use PHPUnit\Framework\TestCase;
 final class StaffRouteGuardTest extends TestCase
 {
     use AuthFixtureTrait;
+    use LegacyHttpDispatch;
 
     private const API_PROBE = '/api/staff/guard-test-probe';
     private const PAGE_PROBE = '/staff/guard-test-probe';
@@ -236,15 +239,14 @@ final class StaffRouteGuardTest extends TestCase
         );
         $this->trackUserId($userId);
 
-        $context = new AppContext($this->appConfig, $this->database);
-        $session = $context->sessionManager->createSession($userId, Request::forTest('GET', '/'));
-        $this->trackSessionId($session['id']);
+        $session = $this->loginCookie($userId, $this->authPdo());
+        $this->trackSessionId($session['visitorId']);
 
         return [
             'userId' => $userId,
-            'sessionId' => $session['id'],
-            'secret' => $session['secret'],
-            'token' => $context->csrf->getOrCreateToken($session['id']),
+            'sessionId' => $session['visitorId'],
+            'secret' => $session['cookie'],
+            'token' => $session['token'],
         ];
     }
 
@@ -271,6 +273,8 @@ final class StaffRouteGuardTest extends TestCase
         ?Database $database = null
     ): mixed {
         $this->probeRan = false;
+        // Probe và bảng quyền chỉ có trong test nên gọi Router trực tiếp, trên session Laravel của cookie.
+        $this->startLegacySession($request->getCookie('cinema_session'), ($database ?? $this->database)->pdo());
         $context = new AppContext($appConfig ?? $this->appConfig, $database ?? $this->database);
         $router = new Router();
         $registerRoutes = require dirname(__DIR__, 3) . '/routes/legacy.php';

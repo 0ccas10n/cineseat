@@ -40,10 +40,11 @@ final class RoleGuardFailingPdo extends PDO
     {
         $sql = strtolower(preg_replace('/\s+/', ' ', trim($query)) ?? $query);
         $matches = match ($this->fault) {
+            // Mẫu SQL Eloquent của VisitorService (P4): định danh có backtick.
             self::LOAD_SESSION => str_starts_with($sql, 'select')
-                && str_contains($sql, 'from user_sessions'),
-            self::REFRESH_SESSION => str_starts_with($sql, 'update user_sessions')
-                && str_contains($sql, 'set expires_at ='),
+                && str_contains($sql, 'from `user_sessions`'),
+            self::REFRESH_SESSION => str_starts_with($sql, 'update `user_sessions`')
+                && str_contains($sql, 'set `expires_at` ='),
             self::ROLE_LOOKUP => str_starts_with($sql, 'select')
                 && str_contains($sql, 'from roles'),
             default => false,

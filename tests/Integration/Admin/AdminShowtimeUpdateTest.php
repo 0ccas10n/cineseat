@@ -4,12 +4,11 @@ declare(strict_types=1);
 
 namespace App\Tests\Integration\Admin;
 
-use App\Core\AppContext;
 use App\Core\Database;
 use App\Core\Request;
 use App\Core\Response;
-use App\Core\Router;
 use App\Tests\Integration\Auth\AuthFixtureTrait;
+use App\Tests\Support\LegacyHttpDispatch;
 use DateTimeImmutable;
 use DateTimeZone;
 use PDO;
@@ -24,6 +23,7 @@ use Throwable;
 final class AdminShowtimeUpdateTest extends TestCase
 {
     use AuthFixtureTrait;
+    use LegacyHttpDispatch;
 
     private const PATH = '/api/admin/showtimes/update';
     private const DETAIL_PATH = '/api/admin/showtimes/detail';
@@ -766,7 +766,7 @@ final class AdminShowtimeUpdateTest extends TestCase
         return Request::forTest(
             'POST',
             self::PATH,
-            post: $payload + ['_csrf_token' => $auth['token']],
+            post: $payload + ['_token' => $auth['token']],
             cookies: ['cinema_session' => $auth['secret']]
         );
     }
@@ -786,29 +786,18 @@ final class AdminShowtimeUpdateTest extends TestCase
         if ($pdo->commit() !== true) {
             throw new RuntimeException('commit() trả về false khi seed user fixture.');
         }
-        $context = new AppContext($this->appConfig, $this->database);
-        $session = $context->sessionManager->createSession(
-            $userId,
-            Request::forTest('POST', self::PATH)
-        );
-        $this->trackSessionId($session['id']);
+        $session = $this->loginCookie($userId, $this->authPdo());
+        $this->trackSessionId($session['visitorId']);
 
         return [
-            'secret' => $session['secret'],
-            'token' => $context->csrf->getOrCreateToken($session['id']),
+            'secret' => $session['cookie'],
+            'token' => $session['token'],
         ];
     }
 
     private function dispatch(Request $request, ?Database $database = null): Response
     {
-        $context = new AppContext($this->appConfig, $database ?? $this->database);
-        $router = new Router();
-        $registerRoutes = require dirname(__DIR__, 3) . '/routes/legacy.php';
-        $registerRoutes($router, $context);
-        $response = $router->dispatch($request);
-        $this->assertInstanceOf(Response::class, $response);
-
-        return $context->attachSessionCookie($response);
+        return $this->dispatchLegacy($request, ($database ?? $this->database)->pdo());
     }
 
     private function assertJsonResponse(Response $response, int $status, array $expected): void

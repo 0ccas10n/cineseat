@@ -27,6 +27,7 @@ use App\Contracts\Payment\NotificationOutcome;
 use App\Contracts\Payment\GatewayAckResponse;
 use App\Services\Payment\FakeGateway;
 use App\Tests\Support\FaultInjectingPdo;
+use App\Tests\Support\LegacyHttpDispatch;
 use PHPUnit\Framework\Attributes\DataProvider;
 use App\Tests\Integration\Booking\BookingFixtureTrait;
 use PHPUnit\Framework\TestCase;
@@ -35,6 +36,7 @@ use PHPUnit\Framework\TestCase;
 final class PaymentRoutesTest extends TestCase
 {
     use BookingFixtureTrait;
+    use LegacyHttpDispatch;
 
     private Database $database;
     private array $config;
@@ -45,21 +47,18 @@ final class PaymentRoutesTest extends TestCase
         string $path,
         bool $html
     ): void {
-        $context = new AppContext($this->config, $this->database);
-        $session = $context->sessionManager->createSession(null, Request::forTest('GET', '/login'));
-        $this->trackSessionId($session['id']);
+        $session = $this->session();
         $before = $this->databaseState();
         $fault = $this->faultConnection();
-        $fault->failExecute('/FROM user_sessions/', 1, 1205);
-        $context = new AppContext($this->config, new Database(null, $fault));
+        $fault->failExecute('/from `user_sessions`/i', 1, 1205);
         $request = Request::forTest($method, $path, cookies: ['cinema_session' => $session['secret']]);
 
-        $response = $context->attachSessionCookie($this->router($context)->dispatch($request));
+        $response = $this->withLegacyEnv($this->legacyEnv(), fn (): Response => $this->dispatchLegacy($request, $fault));
 
         $this->assertSame(503, $response->getStatus());
         $this->assertSame('no-store', $response->getHeaders()['Cache-Control'] ?? null);
         $this->assertArrayNotHasKey('Set-Cookie', $response->getHeaders());
-        $this->assertSame(1, $fault->executeCount('/FROM user_sessions/'));
+        $this->assertSame(1, $fault->executeCount('/from `user_sessions`/i'));
         if ($html) {
             $this->assertSame('text/html; charset=utf-8', $response->getHeaders()['Content-Type'] ?? null);
             $expected = (new View())->setLayout('')->render('health/unavailable', [
@@ -92,10 +91,7 @@ final class PaymentRoutesTest extends TestCase
     public function testGuestPaymentDemoThroughRouterAndSignedPage(string $result): void
     {
         $fx = $this->makeFixture();
-        $context = new AppContext($this->config, $this->database);
-        $session = $context->sessionManager->createSession(null, Request::forTest('GET', '/login'));
-        $this->trackSessionId($session['id']);
-        $session['csrf'] = $context->csrf->getOrCreateToken($session['id']);
+        $session = $this->session();
         $post = function (string $path, array $fields) use ($session): Response {
             return $this->dispatch(Request::forTest('POST', $path, post: $fields,
                 server: ['HTTP_X_CSRF_TOKEN' => $session['csrf']], cookies: ['cinema_session' => $session['secret']]));
@@ -244,9 +240,10 @@ final class PaymentRoutesTest extends TestCase
         $this->json($this->dispatch($this->get('/api/bookings/payment-status', ['code' => ['bad']], $session)), 422);
         $context = new AppContext($this->config, $this->database);
         $user = $this->makeCustomer();
-        $rotated = $context->sessionManager->rotateSession($session['id'], hash('sha256', $session['secret']), $user['userId'], '{}', Request::forTest('POST', '/login'));
+        // Đăng nhập trên chính visitor của khách (thay rotateSession cũ).
+        $rotated = $this->loginCookie($user['userId'], $this->pdo, $session['id']);
         $this->json($this->dispatch($this->get('/api/bookings/payment-status', ['code' => $booking['code']], $session)), 401);
-        $session['secret'] = $rotated['secret'];
+        $session['secret'] = $rotated['cookie'];
         $this->json($this->dispatch($this->get('/api/bookings/payment-status', ['code' => $booking['code']], $session)), 200);
     }
 
@@ -683,6 +680,7 @@ final class PaymentRoutesTest extends TestCase
     private function controller(Request $request, PaymentGateway $gateway, ?Database $database = null): PaymentController
     {
         $database ??= $this->database;
+        $this->startLegacySession($request->getCookie('cinema_session'), $database->pdo());
         $context = new AppContext($this->config, $database);
         $context->loadSession($request);
         $registry = $this->registry(['fake' => $gateway]);
@@ -745,10 +743,7 @@ final class PaymentRoutesTest extends TestCase
     private function fixture(): array
     {
         $fx = $this->makeFixture();
-        $context = new AppContext($this->config, $this->database);
-        $session = $context->sessionManager->createSession(null, Request::forTest('GET', '/login'));
-        $this->trackSessionId($session['id']);
-        $session['csrf'] = $context->csrf->getOrCreateToken($session['id']);
+        $session = $this->session();
         $hold = $this->holdFor($session['id'], $fx['showtimeId'], [$fx['seats'][0]]);
         $booking = (new BookingService($this->database))->createFromHold($session['id'], null, $hold, ['name' => 'Khách HTTP', 'email' => 'http@example.com']);
         return [$session, $booking];
@@ -764,8 +759,29 @@ final class PaymentRoutesTest extends TestCase
         return PaymentGatewayRegistry::fromConfig($this->config['payment'], $this->config['app_env'], $overrides);
     }
 
+    /** Phiên khách có visitor và token CSRF (thay createSession(null) cũ). */
+    private function session(): array
+    {
+        $login = $this->guestCookie($this->pdo);
+        $this->trackSessionId($login['visitorId']);
+
+        return ['id' => $login['visitorId'], 'secret' => $login['cookie'], 'csrf' => $login['token']];
+    }
+
+    /** Bridge đọc config/cinema/*.php từ env: chuyển cấu hình của ca sang env. */
+    private function legacyEnv(): array
+    {
+        return [
+            'CINEMA_APP_ENV' => (string) $this->config['app_env'],
+            'CINEMA_APP_KEYS' => (string) $this->config['app_keys'],
+            'CINEMA_PAYMENT_PROVIDERS' => implode(',', $this->config['payment']['enabled_providers']),
+            'CINEMA_PAYMENT_FAKE_SECRET' => (string) ($this->config['payment']['fake']['secret'] ?? ''),
+        ];
+    }
+
     private function router(AppContext $context): Router
     {
+        $this->startLegacySession(null, $this->pdo);
         $router = new Router();
         (require dirname(__DIR__, 3) . '/routes/legacy.php')($router, $context);
         return $router;
@@ -773,8 +789,7 @@ final class PaymentRoutesTest extends TestCase
 
     private function dispatch(Request $request): Response
     {
-        $context = new AppContext($this->config, $this->database);
-        return $context->attachSessionCookie($this->router($context)->dispatch($request));
+        return $this->withLegacyEnv($this->legacyEnv(), fn (): Response => $this->dispatchLegacy($request, $this->pdo));
     }
 
     private function get(string $path, array $query = [], ?array $session = null): Request

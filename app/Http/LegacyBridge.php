@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http;
 
 use App\Core\AppContext;
+use App\Core\Database;
 use App\Core\ExceptionSummary;
 use App\Core\Request as LegacyRequest;
 use App\Core\Response as LegacyResponse;
@@ -22,6 +23,8 @@ final class LegacyBridge
         . '<h1>503</h1><p>Dịch vụ tạm thời không sẵn sàng. Vui lòng thử lại sau.</p>'
         . '</body></html>';
 
+    public const LEGACY_RESPONSE_ATTRIBUTE = '_legacy_response';
+
     public function handle(Request $request): Response
     {
         // Handler cũ có thể đặt status qua SAPI. Đặt lại cho mỗi request trong cùng tiến trình.
@@ -30,7 +33,7 @@ final class LegacyBridge
         $legacyRequest = self::toLegacyRequest($request);
         $root = dirname(__DIR__, 2);
         $appConfig = require $root . '/config/cinema/app.php';
-        $context = new AppContext($appConfig);
+        $context = new AppContext($appConfig, app(Database::class));
         $router = new Router();
         $registerRoutes = require $root . '/routes/legacy.php';
 
@@ -52,7 +55,9 @@ final class LegacyBridge
         }
 
         if ($result instanceof LegacyResponse) {
-            $result = $context->attachSessionCookie($result);
+            // Header gốc trước khi Symfony chuẩn hóa (Cache-Control, Date); test chuyển đổi đọc lại.
+            // shortcut: hook chỉ phục vụ tests/Support/LegacyHttpDispatch, xóa cùng bridge ở P11.
+            $request->attributes->set(self::LEGACY_RESPONSE_ATTRIBUTE, $result);
         }
 
         return self::toResponse($result, $legacyStatus);

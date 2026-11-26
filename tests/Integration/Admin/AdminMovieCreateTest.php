@@ -109,7 +109,7 @@ JSON;
                 Request::forTest(
                     'POST',
                     self::PATH,
-                    query: ['_csrf_token' => $admin['token']],
+                    query: ['_token' => $admin['token']],
                     post: $this->payload(),
                     cookies: ['cinema_session' => $admin['secret']]
                 ),

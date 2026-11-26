@@ -45,7 +45,7 @@ final class AdminRoomCreateTest extends TestCase
                 Request::forTest(
                     'POST',
                     self::PATH,
-                    query: ['_csrf_token' => $admin['token']],
+                    query: ['_token' => $admin['token']],
                     post: $this->createPayload($cinemaId),
                     cookies: ['cinema_session' => $admin['secret']]
                 ),

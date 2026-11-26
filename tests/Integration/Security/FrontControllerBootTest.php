@@ -19,6 +19,8 @@ use PHPUnit\Framework\TestCase;
  */
 final class FrontControllerBootTest extends TestCase
 {
+    use \App\Tests\Support\LegacyHttpDispatch;
+
     private const REAP_LIMIT_SEC = 5;
     // 16 byte ⇒ sai độ dài khóa; dùng để kiểm không lộ vật liệu khóa.
     private const B16 = 'QUJDREVGR0hJSktMTU5PUA==';
@@ -295,6 +297,14 @@ final class FrontControllerBootTest extends TestCase
             throw $e;
         } finally {
             $this->cleanupChild($pipes, $proc, $procClosed, $pid, $log, $primary);
+        }
+
+        // Route nhóm web của child ghi một hàng `sessions` (Q-P4-5): ghi nhận ID trước mọi fail để
+        // tearDown dọn cả khi ca đỏ (runner báo ID qua stderr vì CLI không có headers_list()).
+        if (preg_match_all('/^F1C_SESSION_ID=([A-Za-z0-9]+)$/m', $stderr, $ids) > 0) {
+            foreach ($ids[1] as $id) {
+                $this->rememberLegacySession($id);
+            }
         }
 
         $detail = "stdout={$stdout}; stderr={$stderr}";

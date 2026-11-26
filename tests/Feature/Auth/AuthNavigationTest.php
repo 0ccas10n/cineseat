@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace App\Tests\Integration\Auth;
+namespace App\Tests\Feature\Auth;
 
 use App\Core\AppContext;
 use App\Core\Database;
@@ -10,6 +10,7 @@ use App\Core\Request;
 use App\Core\Response;
 use App\Core\Router;
 use App\Tests\Support\FaultInjectingPdo;
+use App\Tests\Support\LegacyHttpDispatch;
 use PDO;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -17,6 +18,8 @@ use PHPUnit\Framework\TestCase;
 /** Kiểm menu và session qua router thật, với fixture rollback trên DB verify. */
 final class AuthNavigationTest extends TestCase
 {
+    use LegacyHttpDispatch;
+
     private const SESSION_SQL = '/\buser_sessions\b/i';
     private const SESSION_SELECT = '/^\s*SELECT\b.*\buser_sessions\b/is';
 
@@ -145,9 +148,12 @@ final class AuthNavigationTest extends TestCase
     {
         $session = $this->session('customer');
         $before = $this->pdo->executeCount(self::SESSION_SQL);
+        $selectsBefore = $this->pdo->executeCount(self::SESSION_SELECT);
         $response = $this->dispatch('/api/concessions', $session['secret']);
         $this->assertSame(200, $response->getStatus());
-        $this->assertSame($before, $this->pdo->executeCount(self::SESSION_SQL));
+        // Từ P4 route API đi qua nhóm web: middleware đọc visitor đúng một lần, không ghi.
+        $this->assertSame(1, $this->pdo->executeCount(self::SESSION_SELECT) - $selectsBefore);
+        $this->assertSame($before + 1, $this->pdo->executeCount(self::SESSION_SQL));
         $this->assertArrayNotHasKey('Set-Cookie', $response->getHeaders());
     }
 
@@ -222,7 +228,7 @@ final class AuthNavigationTest extends TestCase
 
         $form = $this->logoutForm($response);
         $this->assertSame('post', $form->getAttribute('method'));
-        $this->assertSame($this->context()->csrf->getOrCreateToken($session['id']), $this->logoutToken($form));
+        $this->assertSame($this->csrfTokenFromCookie($session['secret']), $this->logoutToken($form));
     }
 
     public function testLogoutFlowRevokesSessionAndClearsCookie(): void
@@ -236,10 +242,9 @@ final class AuthNavigationTest extends TestCase
         ]);
         $this->assertSame(302, $response->getStatus());
         $this->assertSame('/', $response->getHeaders()['Location'] ?? null);
-        $this->assertMatchesRegularExpression(
-            '/^cinema_session=;.*\bMax-Age=0(?:;|$)/',
-            $response->getHeaders()['Set-Cookie'] ?? ''
-        );
+        // Laravel không xóa cookie mà hủy phiên cũ và cấp ID mới: hàng phiên của cookie cũ phải mất.
+        $this->assertNull($this->csrfTokenFromCookie($secret), 'Đăng xuất phải hủy phiên cũ (ID phiên đổi).');
+        $this->assertNull($this->visitorIdFromCookie($secret));
         $this->assertNotNull($this->sessionState($session['id'])['revoked_at']);
 
         $account = $this->dispatch('/account/bookings', $secret);
@@ -253,7 +258,6 @@ final class AuthNavigationTest extends TestCase
     {
         $session = $this->session('customer');
         $csrf = $this->context()->csrf;
-        $csrf->getOrCreateToken($session['id']);
         $post = $token === null ? [] : [$csrf->fieldName() => $token];
         $response = $this->dispatch('/logout', $session['secret'], method: 'POST', post: $post);
         $this->assertSame(403, $response->getStatus());
@@ -302,9 +306,6 @@ final class AuthNavigationTest extends TestCase
         array $post = [],
         ?AppContext $context = null
     ): Response {
-        $context ??= $this->context();
-        $router = new Router();
-        (require dirname(__DIR__, 3) . '/routes/legacy.php')($router, $context);
         $request = Request::forTest(
             $method,
             $path,
@@ -312,12 +313,20 @@ final class AuthNavigationTest extends TestCase
             post: $post,
             cookies: $secret === null ? [] : ['cinema_session' => $secret]
         );
+        if ($context === null) {
+            return $this->dispatchLegacy($request, $this->pdo);
+        }
+
+        // Bảng quyền riêng của ca chỉ áp được khi gọi Router cũ trực tiếp, trên session Laravel của cookie.
+        $this->startLegacySession($secret, $this->pdo);
+        $router = new Router();
+        (require dirname(__DIR__, 3) . '/routes/legacy.php')($router, $context);
         $result = $router->dispatch($request);
         if (is_string($result)) {
             $result = new Response(http_response_code(), [], $result);
         }
         $this->assertInstanceOf(Response::class, $result);
-        return $context->attachSessionCookie($result);
+        return $result;
     }
 
     private function assertGuestMenu(Response $response): void
@@ -358,7 +367,9 @@ final class AuthNavigationTest extends TestCase
             $this->assertSame(1, $statement->rowCount());
         }
 
-        return $this->context()->sessionManager->createSession($userId, Request::forTest('GET', '/'));
+        $login = $userId === null ? $this->guestCookie($this->pdo) : $this->loginCookie($userId, $this->pdo);
+
+        return ['id' => $login['visitorId'], 'secret' => $login['cookie'], 'token' => $login['token']];
     }
 
     private function countSessions(): int

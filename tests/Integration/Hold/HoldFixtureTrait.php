@@ -198,12 +198,10 @@ trait HoldFixtureTrait
         return $id;
     }
 
-    /** Session ứng với secret cookie do route phát ra; ghi nhận để cleanup. */
+    /** Visitor của cookie phiên Laravel do route phát ra (cần LegacyHttpDispatch); ghi nhận để cleanup. */
     private function trackSessionBySecret(string $secret): int
     {
-        $statement = $this->pdo->prepare('SELECT id FROM user_sessions WHERE sid_hash = ?');
-        $statement->execute([hash('sha256', $secret, true)]);
-        $id = (int) $statement->fetchColumn();
+        $id = (int) $this->visitorIdFromCookie($secret);
         $this->assertGreaterThan(0, $id, 'Không thấy session của cookie vừa phát.');
         $this->trackSessionId($id);
         return $id;

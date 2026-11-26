@@ -15,21 +15,53 @@ final class VisitorService
 
     public const AUTH_STARTED_AT = 'auth_started_at';
 
+    /** Request attribute: lỗi storage khi middleware đọc visitor, để route cũ tự trả 503 của nó. */
+    public const STORAGE_FAILURE = 'visitor_storage_failure';
+
     private const TOUCH_INTERVAL_SECONDS = 60;
 
     public function current(): ?UserSession
     {
+        // Middleware đã gặp lỗi storage khi đọc visitor của request này (route cũ): ném lại cho caller.
+        $failure = app()->bound('request') ? app('request')->attributes->get(self::STORAGE_FAILURE) : null;
+        if ($failure instanceof \PDOException) {
+            throw $failure;
+        }
+
         $visitorId = session()->get(self::SESSION_KEY);
         if (!is_int($visitorId)) {
             return null;
         }
 
-        $visitor = UserSession::query()->find($visitorId);
+        // Middleware đã đọc visitor của request này: dùng lại để mỗi request chỉ đọc DB một lần (R5-1).
+        $visitor = $this->remembered();
+        if ($visitor === null || (int) $visitor->id !== $visitorId) {
+            $visitor = UserSession::query()->find($visitorId);
+        }
         if ($visitor === null || !$this->isActive($visitor)) {
             return null;
         }
+        $this->remember($visitor);
 
         return $visitor;
+    }
+
+    /** Ghi nhớ visitor đã đọc cho request hiện tại (theo request, không sống qua request khác). */
+    public function remember(?UserSession $visitor): void
+    {
+        if (app()->bound('request')) {
+            app('request')->attributes->set(self::class, $visitor);
+        }
+    }
+
+    private function remembered(): ?UserSession
+    {
+        if (!app()->bound('request')) {
+            return null;
+        }
+        $visitor = app('request')->attributes->get(self::class);
+
+        return $visitor instanceof UserSession ? $visitor : null;
     }
 
     public function isActive(UserSession $visitor): bool
@@ -53,6 +85,7 @@ final class VisitorService
             'expires_at' => $this->idleExpiry($userId !== null),
         ]);
         session()->put(self::SESSION_KEY, $visitor->id);
+        $this->remember($visitor);
 
         return $visitor;
     }
@@ -111,6 +144,7 @@ final class VisitorService
         }
 
         session()->forget(self::SESSION_KEY);
+        $this->remember(null);
     }
 
     private function idleExpiry(bool $authenticated): CarbonImmutable
