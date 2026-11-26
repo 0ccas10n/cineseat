@@ -836,6 +836,21 @@ private function buttonTagFor(string $html, int $seatId): string
         return (int) $this->pdo->lastInsertId();
     }
 
+    public function test_page_never_renders_hold_or_booking_of_pending_seat(): void
+    {
+        $id = $this->insertBookableShowtime();
+        $this->insertSeat($id, 11, 'A1', 'A', 1, 'Standard', 75000, 'pending_payment');
+        $this->assertNotNull($this->pdo->query(
+            'SELECT booking_id FROM showtime_seats WHERE seat_id = ' . $this->seatIds[11]
+        )->fetchColumn() ?: null, 'Ca phải có cả hold lẫn đơn để bắt rò rỉ hai giá trị.');
+
+        $this->assertOwnershipNeverRendered(
+            fn (): string => $this->page(['showtime_id' => (string) $id])->getBody(),
+            $id,
+            11
+        );
+    }
+
     private function insertMovie(string $status = 'published'): int
     {
         $this->pdo->prepare(
