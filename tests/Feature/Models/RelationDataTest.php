@@ -23,6 +23,7 @@ use App\Models\ShowtimeSeat;
 use App\Models\Ticket;
 use App\Models\User;
 use App\Models\UserSession;
+use Carbon\CarbonImmutable;
 
 // Dùng cùng một chuỗi liên kết thật để kiểm tra truy vấn và JSON trên DB verify.
 final class RelationDataTest extends ModelTestCase
@@ -84,8 +85,24 @@ final class RelationDataTest extends ModelTestCase
         self::assertSame([$showtime->id], $movie->showtimes->modelKeys());
         self::assertSame([$role->id], $user->roles->modelKeys());
         self::assertSame([$genre->id], $movie->genres->modelKeys());
-        self::assertNotNull($user->roles->first()->pivot->created_at);
-        self::assertNotNull($movie->genres->first()->pivot->created_at);
+
+        $userRoleCreatedAt = $this->connection->table('user_roles')
+            ->where('user_id', $user->id)
+            ->where('role_id', $role->id)
+            ->value('created_at');
+        $movieGenreCreatedAt = $this->connection->table('movie_genres')
+            ->where('movie_id', $movie->id)
+            ->where('genre_id', $genre->id)
+            ->value('created_at');
+        self::assertSame('2026-11-25 12:00:00.123456', $userRoleCreatedAt);
+        self::assertSame('2026-11-25 12:00:00.123456', $movieGenreCreatedAt);
+
+        $userRolePivotCreatedAt = $user->roles->first()->pivot->created_at;
+        $movieGenrePivotCreatedAt = $movie->genres->first()->pivot->created_at;
+        self::assertSame('2026-11-25T12:00:00.123456Z', $userRolePivotCreatedAt->toIso8601ZuluString('microsecond'));
+        self::assertSame('2026-11-25T12:00:00.123456Z', $movieGenrePivotCreatedAt->toIso8601ZuluString('microsecond'));
+        self::assertInstanceOf(CarbonImmutable::class, $userRolePivotCreatedAt);
+        self::assertInstanceOf(CarbonImmutable::class, $movieGenrePivotCreatedAt);
 
         self::assertSame($session->id, $hold->refresh()->getRawOriginal('active_session_id'));
         self::assertSame($booking->id, $payment->refresh()->getRawOriginal('active_booking_id'));

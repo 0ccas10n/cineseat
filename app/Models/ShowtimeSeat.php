@@ -14,6 +14,7 @@ use LogicException;
 
 final class ShowtimeSeat extends Model
 {
+    // shortcut: getKey() luôn null nên is()/find()/modelKeys() không phân biệt dòng; cần identity theo khóa kép khi P7 dùng ShowtimeSeat ngoài query builder.
     protected $primaryKey = null;
 
     public $incrementing = false;

@@ -24,6 +24,8 @@ final class User extends Model
 
     public function roles(): BelongsToMany
     {
-        return $this->belongsToMany(Role::class, 'user_roles')->withPivot('created_at');
+        return $this->belongsToMany(Role::class, 'user_roles')
+            ->using(UtcPivot::class)
+            ->withPivot('created_at');
     }
 }
