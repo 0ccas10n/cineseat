@@ -11,6 +11,7 @@ use Illuminate\Contracts\Http\Kernel as HttpKernel;
 use Illuminate\Http\Request;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\HttpFoundation\Request as SymfonyRequest;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -95,12 +96,19 @@ final class AdminApiRoutingTest extends TestCase
         $this->assertTrue($this->lastRequest->attributes->has(LegacyBridge::LEGACY_RESPONSE_ATTRIBUTE));
     }
 
+    /**
+     * Mỗi payload đủ trường nhưng sai ở bước nghiệp vụ (422 hoặc 404) nếu JSON lọt vào parser;
+     * id không tồn tại nên không ca nào ghi được dữ liệu ngoài fixture.
+     */
     public static function jsonWrites(): iterable
     {
-        yield 'movie create' => ['/api/admin/movies', ['title' => 'Phim JSON', 'original_title' => '', 'overview' => '',
-            'duration_minutes' => '90', 'release_date' => '', 'age_rating' => '', 'poster_path' => '', 'status' => 'draft']];
-        yield 'movie update' => ['/api/admin/movies/update', ['movie_id' => '1', 'expected_updated_at' => '']];
-        yield 'movie archive' => ['/api/admin/movies/archive', ['movie_id' => '1', 'expected_updated_at' => '']];
+        $fields = ['title' => 'Phim JSON', 'original_title' => '', 'overview' => '', 'duration_minutes' => '0',
+            'release_date' => '', 'age_rating' => '', 'poster_path' => '', 'status' => 'draft'];
+        $missing = ['movie_id' => (string) PHP_INT_MAX, 'expected_updated_at' => ''];
+
+        yield 'movie create' => ['/api/admin/movies', $fields];
+        yield 'movie update' => ['/api/admin/movies/update', $missing + ['duration_minutes' => '90'] + $fields];
+        yield 'movie archive' => ['/api/admin/movies/archive', $missing];
     }
 
     /** @param array<string,string> $payload */
@@ -128,7 +136,8 @@ final class AdminApiRoutingTest extends TestCase
     private function send(string $method, string $uri, array $server = [], ?string $content = null): Response
     {
         $app = $this->bootLegacyApp($this->authPdo());
-        $request = Request::create(
+        // Dựng như front controller (`Request::capture()`): body JSON được nạp vào bag input của Laravel.
+        $request = Request::createFromBase(SymfonyRequest::create(
             $uri,
             $method,
             [],
@@ -136,7 +145,7 @@ final class AdminApiRoutingTest extends TestCase
             [],
             $server + ['HTTP_X_CSRF_TOKEN' => $this->admin['token']],
             $content
-        );
+        ));
         $this->lastRequest = $request;
         $kernel = $app->make(HttpKernel::class);
         $response = $kernel->handle($request);
