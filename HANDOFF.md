@@ -34,7 +34,11 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 
 ## Công việc hiện tại (snapshot)
 
-**27/11/2026 — P6 (14.6 Admin catalog) ĐANG LÀM trên `feature/laravel-p6-admin` (từ `main` = `58e842b`): T0 ✅, T1 ✅, tiếp T2.**
+**27/11/2026 — P6 (14.6 Admin catalog) ĐANG LÀM trên `feature/laravel-p6-admin` (từ `main` = `58e842b`): T0–T5 ✅, tiếp T6 (viết lại service).**
+- T2–T5: `d9157c5`, `d830d93`, `dc3e281`, `bb6316c`, `902e787`, `dd2d35c`, rồi commit sửa finding T4–T5. **22 route admin chạy trên Laravel**, service và model PDO cũ giữ nguyên. Controller ở `app/Http/Controllers/Admin`, input ở `app/Http/Requests/Admin`, route ở `routes/admin.php`; Router cũ chỉ còn lo 403/405 cho path admin (`$movedRoutes`).
+- T-chung sau T5 (tại `dd2d35c`): unit 495/1204, feature 497/6740, Integration Admin 561/14796, Security 23/533, Routing 7/117, Auth 5/21; 37 bảng trước = sau. Sau đó sửa finding Codex T4–T5, chỉ chạy lại `Feature/Admin` (71/1291). `Integration/Showtime` và full integration chưa chạy lại từ `05ba9cc`. jsdom admin: phim 180/180, phòng 93/93, ngày giờ suất 16/16.
+- Codex: T2, T3, T4–T5 đều `CHANGES_REQUESTED` mức trung bình/thấp, đã xử lý (không bắt buộc re-review); báo cáo ở `storage/logs/codex-p6-*.md`. Quota sau T4–T5: 5h 50%, tuần 71%.
+- **T6–T9 cần nhớ:** plan mục r2 (A3–A7, C1, C4–C7, B1, B4) thắng phần trên; T8, T9 là review chặn.
 - T1: `05ba9cc`, `4732919`, `3bc5fe6`; Codex APPROVED sau 2 vòng sửa. Full suite tại `05ba9cc`: unit 495/1204, feature 458/5925, integration 1500/31949, không ca đỏ; xóa 1 hàng `sessions` thừa (khách, từ lượt RED). Sau sửa chỉ chạy nhóm guard (29, 29, 16).
 - Công cụ phiên: `verify.sh`/`suite.sh` nằm ở scratchpad, không commit.
 - Plan: `docs/plans/2026-11-27-laravel-p6-admin.md` (`e97dbc5`, r2 sau Codex). Người dùng duyệt toàn bộ Q-P6-1…14 và bảng quyền; sau đó duyệt sẵn các bước cần duyệt thông thường **trong phiên này** (push, merge `main`, xóa dữ liệu/nhánh, `reset`/`clean`, `down -v` dev/verify, đọc `.env` vẫn hỏi riêng).

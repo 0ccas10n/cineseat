@@ -158,6 +158,35 @@ final class AdminApiRoutingTest extends TestCase
      * Mỗi payload đủ trường nhưng sai ở bước nghiệp vụ (422 hoặc 404) nếu JSON lọt vào parser;
      * id không tồn tại nên không ca nào ghi được dữ liệu ngoài fixture.
      */
+    public static function writablePages(): iterable
+    {
+        yield 'movies' => ['/admin/movies', '[admin.movies.page] csrf token unavailable'];
+        yield 'rooms' => ['/admin/rooms', '[admin.rooms.page] page unavailable'];
+        yield 'showtime detail' => ['/admin/showtimes/detail?showtime_id=1', '[admin.showtimes.page] csrf token unavailable'];
+        yield 'showtime create' => ['/admin/showtimes/create', '[admin.showtimes.page] create form unavailable'];
+    }
+
+    /** Phiên hỏng (token không phải chuỗi): trang 503 `no-store` như route cũ, không 500. */
+    #[DataProvider('writablePages')]
+    public function test_broken_session_token_makes_writable_page_503(string $uri, string $log): void
+    {
+        $this->putLegacySessionValues($this->admin['cookie'], ['_token' => ['x']]);
+        $file = (string) tempnam(sys_get_temp_dir(), 'admin-page-log-');
+        $previous = ini_set('error_log', $file);
+        try {
+            $response = $this->send('GET', $uri);
+            $logged = (string) file_get_contents($file);
+        } finally {
+            ini_set('error_log', (string) $previous);
+            @unlink($file);
+        }
+
+        $this->assertSame(503, $response->getStatusCode());
+        $this->assertStringContainsString('no-store', (string) $response->headers->get('Cache-Control'));
+        $this->assertStringContainsString('Service Unavailable', (string) $response->getContent());
+        $this->assertStringContainsString($log, $logged);
+    }
+
     public static function jsonWrites(): iterable
     {
         $fields = ['title' => 'Phim JSON', 'original_title' => '', 'overview' => '', 'duration_minutes' => '0',
