@@ -157,7 +157,22 @@ final class AdminGateTest extends TestCase
 
         $this->lockUser($admin['userId']);
 
-        $this->assertSame(302, $this->send('GET', '/admin/movies', $admin)->getStatusCode());
+        $oldId = (string) $this->sessionIdFromCookie($admin['cookie']);
+        $blocked = $this->send('GET', '/admin/movies', $admin);
+        $this->assertSame(302, $blocked->getStatusCode());
+        // Phiên bị hủy: response phát ID mới và hàng phiên cũ không còn.
+        $newCookie = '';
+        foreach ($blocked->headers->getCookies() as $cookie) {
+            if ($cookie->getName() === 'cinema_session') {
+                $newCookie = (string) $cookie->getValue();
+            }
+        }
+        $newId = $this->sessionIdFromCookie($newCookie);
+        $this->assertNotNull($newId);
+        $this->assertNotSame($oldId, $newId);
+        $oldRows = $this->authPdo()->prepare('SELECT COUNT(*) FROM sessions WHERE id = ?');
+        $oldRows->execute([$oldId]);
+        $this->assertSame(0, (int) $oldRows->fetchColumn());
         // Mở khóa lại: cookie cũ vẫn bị từ chối vì phiên đã bị hủy, không chỉ bị chặn theo status.
         $this->authPdo()->prepare('UPDATE users SET status = ? WHERE id = ?')->execute(['active', $admin['userId']]);
         $this->assertSame(302, $this->send('GET', '/admin/movies', $admin)->getStatusCode());
