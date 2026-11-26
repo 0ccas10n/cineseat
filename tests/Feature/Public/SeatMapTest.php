@@ -266,10 +266,12 @@ final class SeatMapTest extends ModelTestCase
             $body,
             'Ghế held còn hạn phải không chọn được'
         );
-        $this->assertStringNotContainsString('hold', strtolower(strip_tags(
-            (string) preg_replace('#<section id="hold-panel".*?</section>|<div class="alert.*?</div>|<link[^>]*>#s', '', $body)
-        )), 'hold_id không được lộ ra HTML');
         $this->assertStringNotContainsString('data-hold-id', $body);
+        $this->assertOwnershipNeverRendered(
+            fn (): string => $this->page(['showtime_id' => (string) $id])->getBody(),
+            $id,
+            11
+        );
     }
 
     public function testSeatsApiReturnsOnlyPublicColumns(): void
@@ -286,6 +288,7 @@ final class SeatMapTest extends ModelTestCase
         );
         $this->assertStringNotContainsString('hold_id', (string) json_encode($payload));
         $this->assertStringNotContainsString('booking_id', (string) json_encode($payload));
+        $this->assertOwnershipNeverRendered(fn (): string => $this->api((string) $id)->getBody(), $id, 11);
     }
 
     public function testSeatsPageEscapesHtmlComingFromSnapshot(): void
@@ -659,9 +662,12 @@ final class SeatMapTest extends ModelTestCase
 
         $body = $this->api((string) $id)->getBody();
 
-        $this->assertStringStartsWith('{"ok":true,"showtime_id":' . $id . ',"seats":[{"seat_id":', $body);
-        $this->assertStringContainsString('"code":"Ghế/1"', $body);
-        $this->assertStringContainsString('"status_label":"Trống","selectable":true}]}', $body);
+        $this->assertSame(
+            '{"ok":true,"showtime_id":' . $id . ',"seats":[{"seat_id":' . $this->seatIds[11]
+                . ',"code":"Ghế/1","row_label":"A","col_index":1,"row_index":null,"seat_type":"Thường",'
+                . '"price_vnd":75000,"status":"available","status_label":"Trống","selectable":true}]}',
+            $body
+        );
     }
 
     public function test_id_beyond_int64_is_rejected_before_any_query(): void
@@ -781,6 +787,55 @@ private function buttonTagFor(string $html, int $seatId): string
         return $decoded;
     }
 
+    /**
+     * Đổi ghế sang một hold (và đơn) khác rồi render lại: body giống hệt từng byte nghĩa là không
+     * giá trị ownership nào đi ra ngoài, dù ở attribute, text hay JSON.
+     *
+     * @param \Closure(): string $render
+     */
+    private function assertOwnershipNeverRendered(\Closure $render, int $showtimeId, int $seatId): void
+    {
+        $before = $render();
+        $owner = $this->pdo->query(
+            'SELECT hold_id, booking_id FROM showtime_seats WHERE seat_id = ' . $this->seatIds[$seatId]
+        )->fetch();
+        $this->assertNotNull($owner['hold_id'], 'Ca phải dùng ghế đang có chủ.');
+
+        $holdId = $this->createHold($showtimeId, '2099-01-01 00:00:00.000000');
+        $bookingId = $owner['booking_id'] === null ? null : $this->createBooking($showtimeId, $holdId);
+        $this->pdo->prepare('UPDATE showtime_seats SET hold_id = ?, booking_id = ? WHERE seat_id = ?')
+            ->execute([$holdId, $bookingId, $this->seatIds[$seatId]]);
+        $after = $render();
+
+        $this->assertNotSame((int) $owner['hold_id'], $holdId);
+        $this->assertSame($before, $after);
+        $this->assertStringNotContainsString('sm-hold-', $after);
+        $this->assertStringNotContainsString('sm-bk-', $after);
+    }
+
+    private function createHold(int $showtimeId, string $expiresAt): int
+    {
+        $this->pdo->prepare(
+            "INSERT INTO seat_holds (public_code, showtime_id, status, expires_at, hard_expires_at,
+                                     created_at, updated_at)
+             VALUES (?, ?, 'active', ?, '2099-01-02 00:00:00.000000', UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))"
+        )->execute(['sm-hold-' . bin2hex(random_bytes(6)), $showtimeId, $expiresAt]);
+
+        return (int) $this->pdo->lastInsertId();
+    }
+
+    private function createBooking(int $showtimeId, ?int $holdId): int
+    {
+        $this->pdo->prepare(
+            "INSERT INTO bookings (public_code, showtime_id, hold_id, customer_name, customer_email,
+                                   subtotal_vnd, total_vnd, status, expires_at, created_at, updated_at)
+             VALUES (?, ?, ?, 'Khách', 'khach@example.com', 75000, 75000, 'pending_payment',
+                     '2099-01-01 00:00:00.000000', UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))"
+        )->execute(['sm-bk-' . bin2hex(random_bytes(6)), $showtimeId, $holdId]);
+
+        return (int) $this->pdo->lastInsertId();
+    }
+
     private function insertMovie(string $status = 'published'): int
     {
         $this->pdo->prepare(
@@ -857,23 +912,12 @@ private function buttonTagFor(string $html, int $seatId): string
         $bookingId = null;
         if (in_array($status, ['held', 'pending_payment'], true)) {
             $expiresAt ??= '2099-01-01 00:00:00.000000';
-            $this->pdo->prepare(
-                "INSERT INTO seat_holds (public_code, showtime_id, status, expires_at, hard_expires_at,
-                                         created_at, updated_at)
-                 VALUES (?, ?, 'active', ?, '2099-01-02 00:00:00.000000', UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))"
-            )->execute(['sm-hold-' . bin2hex(random_bytes(6)), $showtimeId, $expiresAt]);
-            $holdId = (int) $this->pdo->lastInsertId();
+            $holdId = $this->createHold($showtimeId, $expiresAt);
         } else {
             $expiresAt = null;
         }
         if (in_array($status, ['pending_payment', 'sold'], true)) {
-            $this->pdo->prepare(
-                "INSERT INTO bookings (public_code, showtime_id, hold_id, customer_name, customer_email,
-                                       subtotal_vnd, total_vnd, status, expires_at, created_at, updated_at)
-                 VALUES (?, ?, ?, 'Khách', 'khach@example.com', 75000, 75000, 'pending_payment',
-                         '2099-01-01 00:00:00.000000', UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))"
-            )->execute(['sm-bk-' . bin2hex(random_bytes(6)), $showtimeId, $holdId]);
-            $bookingId = (int) $this->pdo->lastInsertId();
+            $bookingId = $this->createBooking($showtimeId, $holdId);
         }
 
         $this->pdo->prepare(
