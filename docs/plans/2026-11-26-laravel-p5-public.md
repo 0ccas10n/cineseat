@@ -1,7 +1,7 @@
 # P5 — Public trên Laravel (home, phim, suất chiếu, sơ đồ ghế, concession): Implementation Plan
 
 > **Cho agent thực thi:** làm theo AGENTS.md mục 6.2 và mục "Cách làm từ P5" trong HANDOFF. Claude Code là **writer duy nhất** (viết code, chạy test, commit trên nhánh phase **trước** review, sửa bằng commit sau). Codex **chỉ đọc**, review gối đầu theo mã commit. Nhánh `feature/laravel-p5-public` (điểm tách: Q-P5-10). Steps dùng checkbox (`- [ ]`).
-> **Trạng thái: r2 (26/11/2026), ĐÃ DUYỆT.** Người dùng duyệt Q-P5-1…Q-P5-16 theo đề xuất (Q-P5-2: API ra ngoài `web`; Q-P5-10: tách từ `main`; Q-P5-15: cho gọi Codex) và mục "Quyền xin duyệt một lần", trong phiên lập plan ngày 26/11. Chưa bắt đầu Task 0. Gọi thử Codex: `codex exec -s read-only --ephemeral` thoát 0 sau 21 giây, model `gpt-6.2-sol`, trả đúng `27f7928 feature/laravel-p4-identity`, `git status` không đổi. Thay thế nháp `2026-11-27-draft-laravel-p5-public.md` (giữ lại, không dùng). r1 đối chiếu nháp với source tại `27f7928` (chỉ đọc, chưa chạy test).
+> **Trạng thái: r3 (26/11/2026).** r3 bổ sung kết quả Codex đầu phase (mục "r3" ngay trước "Ca test bắt buộc"; mục đó **đè** lên Task tương ứng nếu lệch), không đổi quyết định đã duyệt. **r2, ĐÃ DUYỆT:** Người dùng duyệt Q-P5-1…Q-P5-16 theo đề xuất (Q-P5-2: API ra ngoài `web`; Q-P5-10: tách từ `main`; Q-P5-15: cho gọi Codex) và mục "Quyền xin duyệt một lần", trong phiên lập plan ngày 26/11. Chưa bắt đầu Task 0. Gọi thử Codex: `codex exec -s read-only --ephemeral` thoát 0 sau 21 giây, model `gpt-6.2-sol`, trả đúng `27f7928 feature/laravel-p4-identity`, `git status` không đổi. Thay thế nháp `2026-11-27-draft-laravel-p5-public.md` (giữ lại, không dùng). r1 đối chiếu nháp với source tại `27f7928` (chỉ đọc, chưa chạy test).
 
 **Goal:** Chuyển 5 route công khai từ Router cũ sang controller Laravel, FormRequest và Blade, đọc dữ liệu qua Eloquent: `GET /`, `GET /movies`, `GET /showtimes/seats`, `GET /api/showtime-seats`, `GET /api/concessions`. Hợp đồng HTTP giữ nguyên: mã trạng thái, body (HTML và JSON), header, 404/405/503. Markup giữ nguyên để `seat-map.js` chạy không phải sửa. Trang công khai không tạo visitor. API công khai và `/health` không ghi phiên. Ngoại lệ có chủ ý, chờ duyệt: Q-P5-2 (API ra ngoài `web`) và Q-P5-14 (`HEAD`, `/movies/`, cookie `XSRF-TOKEN`).
 
@@ -224,7 +224,7 @@ Báo bảng số A/B vào HANDOFF. Đề xuất ngưỡng đáng đổi: suite f
 - `activeConcessions(): list<array{id:int,sku:string,name:string,priceVnd:int,imagePath:?string}>`: giữ khóa camelCase của model cũ (V8).
 
 - [ ] **Step 1: Viết test fail.** Port 30 ca `MovieModelTest` và ca `findActiveOrdered` của `ConcessionModelTest` (cùng tên ca, cùng assertion, kế thừa `ModelTestCase`). Thêm:
-  - `test_showtime_seats_order_and_columns_match_legacy` (so từng dòng với `ShowtimeSeat::findByShowtime` cũ trên cùng fixture);
+  - `test_showtime_seats_order_and_columns` (giá trị kỳ vọng viết tay, không gọi `findByShowtime` cũ vì Task 7 xóa nó; r3 B2);
   - `test_bookable_showtime_matches_legacy_conditions` (bảng biên: chưa mở bán, đã đóng bán, đã bắt đầu, phim draft);
   - `test_status_other_case_returned_raw` (A2: fixture `'Held'` nếu CHECK nhận; nếu MySQL từ chối thì ghi lại và đổi ca thành kiểm CHECK từ chối).
 - [ ] **Step 2 (PHPUnit): RED.** Dán output.
@@ -317,7 +317,7 @@ Báo bảng số A/B vào HANDOFF. Đề xuất ngưỡng đáng đổi: suite f
   - `test_status_with_other_case_renders_unknown_not_500` (A2);
   - `test_api_json_bytes_unescaped_unicode_and_slashes`;
   - `test_api_outside_web_sets_no_cookie_and_no_sessions_row`;
-  - `test_api_503_when_sessions_table_unavailable_is_still_json` (lỗi chỉ ở bảng `sessions` không ảnh hưởng API vì API ngoài `web`);
+  - `test_api_stays_200_when_sessions_table_unavailable` (API ngoài `web` nên không chạm `sessions`; r3);
   - `test_moved_routes_keep_405_with_allow` mở rộng: `POST /api/showtime-seats` ⇒ JSON 405 `method_not_allowed` kèm `Allow: GET`.
 - [ ] **Step 2 (PHPUnit): RED.**
 - [ ] **Step 3:** làm theo Interfaces.
@@ -381,6 +381,26 @@ Danh sách trên khoảng 11 file. Nếu vượt ngưỡng, tách phần sửa c
 - [ ] **Step 6 (Git):** commit `docs: record P5 public`. Không push, không merge `main`.
 
 ---
+
+## r3 — Bổ sung sau Codex đầu phase
+
+Nguồn: `storage/logs/codex-p5-invariants.md` (gitignore; `gpt-6.2-sol`, effort medium, `service_tier` default, chỉ đọc, tại `24f8333`). Writer đã kiểm B1, B2, `Allow`, ID tràn và cách bắt lỗi trong source: đúng.
+
+| # | Finding | Task | Xử lý |
+|---|---|---|---|
+| B1 | Ca unit `testSeatsPageDoesNotEnableSelectionForNonAvailableStatus` ghi "held hết hạn vẫn khóa", nhưng helper SQLite không lưu `expires_at` | 5 | Port với `expires_at` tương lai, giữ 2 assertion (disabled, không lộ `hold_id`). Ca hết hạn → `available` đã có ở integration. Đây là thay đổi fixture duy nhất được phép |
+| B2 | Task 7 xóa method mà test đối chiếu gọi | 1, 6, 7 | Ghế và byte JSON concession dùng kỳ vọng viết tay. Chỉ so với `findBookableById` cũ (còn tới P7) |
+| C1 | `Allow` của 405 HTML đi qua `header()` của SAPI, không nằm trong response Symfony | 4–6, 8 | Hành vi qua Apache giữ nguyên. Test kernel: HTML kiểm status, body, và bảng method của Router cũ; API kiểm thêm `Allow`, `no-store`. Smoke `curl -i -X POST /` kiểm `Allow` thật. `ApiErrorResponseTest` không đổi |
+| C2 | Sai method phải phủ đủ 5 path; handler 404/405 có hai nhánh (đọc HTML: layout `main`; còn lại: fragment) | 4–6 | Ma trận 5 path (thêm `POST /showtimes/seats`); render inline giữ cả hai nhánh |
+| C3 | Cookie và truy vấn phải đo trên response gốc | 4–6 | 2 API: 0 truy vấn `sessions`/`user_sessions`, không cookie, kể cả khi gửi cookie đăng nhập. HTML: khách mới không có visitor, có `XSRF-TOKEN` |
+| C4 | Trang `web` vẫn gia hạn visitor hiện hữu quá 60 giây (`touch`) | 4 | "Không ghi `user_sessions`" chỉ áp cho khách chưa có visitor; ghim ca visitor cũ vẫn được gia hạn |
+| C5 | Tách lỗi phiên khỏi lỗi catalog; ghim riêng lỗi câu đọc lịch chiếu | 4–6 | Thêm ca lỗi `showtimes` sau khi tìm thấy phim; lỗi phiên trên trang ⇒ 503 chung có `no-store`, `no-referrer` |
+| C6 | `try` chỉ bọc truy vấn như code cũ | 4–6 | Chuẩn hoá và render nằm ngoài `try` |
+| C7 | Biên micro giây | 1, 2 | Presenter: `expires_at == asOf` và `asOf + 1µs` cho `held`, `pending_payment` |
+| C8 | ID 19 chữ số vượt `PHP_INT_MAX`: code cũ bão hòa rồi tra (404 `showtime_unavailable`); Q-P5-6 trả 400 / 404 fragment, không truy vấn | 5 | **Đổi hành vi có chủ ý theo Q-P5-6** (đã duyệt). Ghim `9223372036854775808` (400) và `9223372036854775807` (404) |
+| C9 | Sau khi bỏ parity view ở Task 7 vẫn phải ghim selector JS dùng; ca user bị khóa phải đi qua `web` với phiên thật | 3, 5 | `SeatMapTest` assert các id/`data-*` trong mục Rủi ro; ca locked gửi request thật |
+| m1 | `HEAD` từng route, `/movies/?slug=` | 4–6 | Thêm ca |
+| m2 | V10, Q-P5-9, ghi chú "JS dựng lại lưới" diễn đạt chưa chính xác | — | Ghi nhận; JS chỉ cập nhật nút theo `seat_id`, thứ tự JSON vẫn là hợp đồng |
 
 ## Ca test bắt buộc (tổng hợp)
 
