@@ -6,6 +6,12 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 
 ## Công việc hiện tại (snapshot)
 
+**26/11/2026 — P4 (14.4 Identity): plan r1 ĐÃ DUYỆT, chưa bắt đầu.**
+- Plan: `docs/plans/2026-11-26-laravel-p4-identity.md` (untracked). Q-P4-1 chốt "chuyển hết ngay" (29 file test route cũ qua trait `LegacyHttpDispatch`); Q-P4-2…Q-P4-10 duyệt theo đề xuất.
+- Thực thi subagent-driven: T1–T4 mỗi task một phiên Codex writer, review bởi phiên Codex khác; Opus chạy T0 (precheck, tạo nhánh `feature/laravel-p4-identity` từ `main` = `3e88066`) và T5 (regression, destructive trên disposable, smoke, review toàn nhánh).
+- Q-P4-10: commit T2 được phép đỏ integration chỉ ở các ca gửi `/login|/register|/logout` qua Router cũ; không merge `main` giữa T2 và T3.
+- **Tiếp:** T0 (cần duyệt Git/Docker trong lượt).
+
 **26/11/2026 — P3 (14.3) ĐÓNG ✅: review toàn nhánh vòng 3 `APPROVED`.**
 - Vòng 2 ra `CHANGES_REQUESTED`: `attach()` nhiều ID không nguyên tử khi dùng `UtcPivot`, cùng 2 minor docs. Opus phản biện việc sửa code: không có caller, Laravel có sẵn `attachOrFail()`. Plan ghi quy tắc cho P4+: ghi nhiều liên kết pivot thì dùng `attachOrFail()` hoặc `DB::transaction`. Docs Q-P3-1/Q-P3-2 và roadmap đã sửa.
 - Vòng 3 `APPROVED`, không có finding mới, 11/11 hash khớp.
