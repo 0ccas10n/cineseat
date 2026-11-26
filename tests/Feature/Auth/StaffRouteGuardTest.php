@@ -6,6 +6,7 @@ namespace App\Tests\Feature\Auth;
 
 use App\Core\AppContext;
 use App\Core\Database;
+use App\Core\Permissions;
 use App\Core\Request;
 use App\Core\Response;
 use App\Core\Router;
@@ -275,6 +276,10 @@ final class StaffRouteGuardTest extends TestCase
         $this->probeRan = false;
         // Probe và bảng quyền chỉ có trong test nên gọi Router trực tiếp, trên session Laravel của cookie.
         $this->startLegacySession($request->getCookie('cinema_session'), ($database ?? $this->database)->pdo());
+        if ($appConfig !== null) {
+            // Gate (P4 T4) đọc bảng quyền từ container, không từ AppContext.
+            $this->legacyDirectApp->instance(Permissions::class, new Permissions($appConfig['permissions']));
+        }
         $context = new AppContext($appConfig ?? $this->appConfig, $database ?? $this->database);
         $router = new Router();
         $registerRoutes = require dirname(__DIR__, 3) . '/routes/legacy.php';

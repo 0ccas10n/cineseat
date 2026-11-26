@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace App\Tests\Integration\Auth;
+namespace App\Tests\Feature\Auth;
 
 use App\Core\AppContext;
 use App\Core\Database;
@@ -11,6 +11,9 @@ use App\Core\Request;
 use App\Core\Response;
 use App\Core\Router;
 use App\Middleware\RoleMiddleware;
+use App\Models\User;
+use App\Tests\Integration\Auth\AuthFixtureTrait;
+use Illuminate\Support\Facades\Gate;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -19,6 +22,7 @@ use PHPUnit\Framework\TestCase;
  *
  * - Ma trận gọi thẳng RoleMiddleware::authorize() nên không chạy handler (không side effect).
  * - Ca 405 đi qua Router thật: guard trả null cho path hợp lệ sai method, Router trả 405 + Allow.
+ * - P4 Task 4: quyền đi qua Gate Laravel (mỗi permission là một Gate cùng tên).
  * Chỉ chạy trên verify stack đã chốt; fixture dọn theo id, baseline row-count so trước/sau.
  */
 final class PermissionMatrixTest extends TestCase
@@ -241,18 +245,8 @@ final class PermissionMatrixTest extends TestCase
 
     public function testUnknownDbRoleGrantsNothing(): void
     {
-        $code = 'f1b_superuser_' . bin2hex(random_bytes(4));
-        $this->authPdo()->prepare(
-            'INSERT INTO roles (code, name, created_at, updated_at)
-             VALUES (?, ?, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))'
-        )->execute([$code, 'F1b test role']);
-        $roleId = (int) $this->authPdo()->lastInsertId();
-        $this->roleIds[] = $roleId;
-
         $fixture = $this->fixture(['customer']);
-        $this->authPdo()->prepare(
-            'INSERT INTO user_roles (user_id, role_id, created_at) VALUES (?, ?, UTC_TIMESTAMP(6))'
-        )->execute([$fixture['userId'], $roleId]);
+        $this->attachUnknownRole($fixture['userId']);
 
         foreach (array_keys($this->appConfig['permissions']['routes']) as $key) {
             [$method, $path] = explode(' ', $key, 2);
@@ -280,7 +274,60 @@ final class PermissionMatrixTest extends TestCase
         $this->assertSame(RoleMiddleware::FORBIDDEN, $this->decide($request));
     }
 
+    /**
+     * Gate trực tiếp: mỗi permission là một Gate; role lạ không được gì; role bị thu hồi mất quyền
+     * ngay ở lần hỏi sau (cùng instance User — không cache quan hệ) và ở request mới.
+     */
+    public function test_gate_denies_unknown_role_and_revoked_role_next_request(): void
+    {
+        $permissions = $this->appConfig['permissions']['permissions'];
+        $this->assertNotEmpty($permissions);
+
+        $unknown = $this->fixture(['customer']);
+        $this->attachUnknownRole($unknown['userId']);
+        $this->startLegacySession($unknown['secret'], $this->authPdo());
+        $user = User::query()->findOrFail($unknown['userId']);
+        foreach ($permissions as $permission) {
+            $this->assertTrue(Gate::has($permission), "thiếu Gate: {$permission}");
+            $this->assertFalse(Gate::forUser($user)->allows($permission), $permission);
+        }
+
+        $admin = $this->fixture(['admin']);
+        $user = User::query()->findOrFail($admin['userId']);
+        foreach ($permissions as $permission) {
+            $this->assertTrue(Gate::forUser($user)->allows($permission), $permission);
+        }
+
+        $this->authPdo()->prepare('DELETE FROM user_roles WHERE user_id = ? AND role_id = ?')
+            ->execute([$admin['userId'], $this->getRoleId('admin')]);
+
+        foreach ($permissions as $permission) {
+            $this->assertFalse(Gate::forUser($user)->allows($permission), "cùng instance: {$permission}");
+        }
+        $this->startLegacySession($admin['secret'], $this->authPdo());
+        $user = User::query()->findOrFail($admin['userId']);
+        foreach ($permissions as $permission) {
+            $this->assertFalse(Gate::forUser($user)->allows($permission), "request mới: {$permission}");
+        }
+    }
+
     // ---------------------------------------------------------------- helpers
+
+    /** Gắn cho user một role có trong DB nhưng không khai báo trong config permission. */
+    private function attachUnknownRole(int $userId): void
+    {
+        $code = 'f1b_superuser_' . bin2hex(random_bytes(4));
+        $this->authPdo()->prepare(
+            'INSERT INTO roles (code, name, created_at, updated_at)
+             VALUES (?, ?, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))'
+        )->execute([$code, 'F1b test role']);
+        $roleId = (int) $this->authPdo()->lastInsertId();
+        $this->roleIds[] = $roleId;
+
+        $this->authPdo()->prepare(
+            'INSERT INTO user_roles (user_id, role_id, created_at) VALUES (?, ?, UTC_TIMESTAMP(6))'
+        )->execute([$userId, $roleId]);
+    }
 
     /**
      * User active với đúng các role cho trước + session thật + CSRF token.
