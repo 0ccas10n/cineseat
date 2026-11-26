@@ -2,6 +2,9 @@
 
 declare(strict_types=1);
 
+use App\Http\Middleware\EnforceAuthAbsoluteLifetime;
+use App\Http\Middleware\EnsureVisitor;
+use Illuminate\Contracts\Auth\Middleware\AuthenticatesRequests;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Foundation\Http\Middleware\ConvertEmptyStringsToNull;
@@ -26,6 +29,9 @@ $app = Application::configure(basePath: dirname(__DIR__))
         }
     )
     ->withMiddleware(static function (Middleware $middleware): void {
+        $middleware->alias(['visitor' => EnsureVisitor::class]);
+        $middleware->appendToGroup('web', EnforceAuthAbsoluteLifetime::class);
+        $middleware->prependToPriorityList(AuthenticatesRequests::class, EnforceAuthAbsoluteLifetime::class);
         $middleware->remove([
             TrimStrings::class,
             ConvertEmptyStringsToNull::class,

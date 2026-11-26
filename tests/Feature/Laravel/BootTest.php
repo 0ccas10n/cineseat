@@ -67,10 +67,11 @@ final class BootTest extends TestCase
         $this->assertNotContains(TrustProxies::class, $middleware);
     }
 
-    public function test_session_and_cache_drivers_are_array(): void
+    public function test_session_and_cache_drivers_are_database(): void
     {
-        $this->assertSame('array', config('session.driver'));
-        $this->assertSame('array', config('cache.default'));
+        $this->assertSame('database', config('session.driver'));
+        $this->assertSame('cinema_session', config('session.cookie'));
+        $this->assertSame('database', config('cache.default'));
     }
 
     public function test_domain_config_still_loadable(): void

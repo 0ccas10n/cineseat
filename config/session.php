@@ -2,7 +2,14 @@
 
 declare(strict_types=1);
 
-// shortcut: phiên lưu trong bộ nhớ, đổi sang database ở P2.
 return [
-    'driver' => 'array',
+    'driver' => 'database',
+    'connection' => 'mysql',
+    'table' => 'sessions',
+    'cookie' => 'cinema_session',
+    'lifetime' => 1440,
+    'http_only' => true,
+    'same_site' => 'lax',
+    'path' => '/',
+    'secure' => getenv('CINEMA_APP_ENV') === 'production',
 ];

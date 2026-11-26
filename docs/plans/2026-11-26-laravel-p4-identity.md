@@ -95,7 +95,7 @@
 
 **Files:**
 - Create: `config/auth.php`, `app/Services/VisitorService.php`, `app/Http/Middleware/EnsureVisitor.php`, `app/Http/Middleware/EnforceAuthAbsoluteLifetime.php`, `tests/Feature/Identity/VisitorServiceTest.php`, `tests/Feature/Identity/SessionLifetimeTest.php`
-- Modify: `config/session.php`, `config/cache.php`, `app/Models/User.php`, `bootstrap/app.php` (alias `visitor`, append `EnforceAuthAbsoluteLifetime` vào `web`)
+- Modify: `config/session.php` (`secure` bật khi `CINEMA_APP_ENV=production`), `config/cache.php`, `app/Models/User.php`, `bootstrap/app.php` (alias `visitor`, append `EnforceAuthAbsoluteLifetime` vào `web`), `routes/bridge.php` (`/health` và fake IPN khai báo riêng trước fallback, ngoài nhóm `web`)
 
 **Interfaces — Produces:**
 - `final class App\Services\VisitorService`:
@@ -107,13 +107,13 @@
 - Hằng session key: `VisitorService::SESSION_KEY = 'visitor_id'`, `VisitorService::AUTH_STARTED_AT = 'auth_started_at'`.
 - Middleware alias `visitor` ⇒ `EnsureVisitor` (gọi `ensure()`).
 
-- [ ] **Step 1: Viết test fail.** Hai class kế thừa `ModelTestCase`, khai báo route thử trong `setUp()` qua `Route::middleware(['web'])`:
+- [x] **Step 1: Viết test fail.** Hai class kế thừa `ModelTestCase`, khai báo route thử trong `setUp()` qua `Route::middleware(['web'])`:
   - `VisitorServiceTest`: `test_ensure_creates_visitor_once_per_session` (2 request cùng cookie ⇒ cùng id, `sid_hash` dài 32 byte); `test_current_is_null_when_revoked_or_expired` (2 ca); `test_revoke_sets_revoked_at_and_forgets_key`; `test_public_route_without_visitor_middleware_creates_no_visitor` (đếm `user_sessions` trước = sau).
   - `SessionLifetimeTest`: `test_session_cookie_flags` (Review Focus 5; production thì dùng `config(['session.secure' => true])` theo cách `config/session.php` đọc env); `test_auth_absolute_lifetime_logs_out` (Review Focus 4); `test_auth_within_absolute_lifetime_stays_logged_in`; `test_health_route_writes_no_session_row` (đếm `sessions`).
-- [ ] **Step 2 (duyệt PHPUnit): RED** sau Cổng D8. Dán output.
-- [ ] **Step 3:** Làm theo Interfaces và Q-P4-2/Q-P4-4/Q-P4-5. Route `/health` và `POST /api/payments/fake/ipn` khai báo trong `routes/bridge.php` **trước** fallback, không qua nhóm `web`.
-- [ ] **Step 4 (duyệt PHPUnit): GREEN.** `tests/Feature/Identity` xanh; unit, feature và `tests/Integration/Security` không đổi so với baseline (bridge chưa vào `web` ở task này).
-- [ ] **Step 5 (duyệt Git):** commit `feat(identity): laravel database session, visitor service and lifetime`.
+- [x] **Step 2 (duyệt PHPUnit): RED** sau Cổng D8. Dán output.
+- [x] **Step 3:** Làm theo Interfaces và Q-P4-2/Q-P4-4/Q-P4-5. Route `/health` và `POST /api/payments/fake/ipn` khai báo trong `routes/bridge.php` **trước** fallback, không qua nhóm `web`.
+- [x] **Step 4 (duyệt PHPUnit): GREEN.** `tests/Feature/Identity` xanh; unit, feature và `tests/Integration/Security` không đổi so với baseline (bridge chưa vào `web` ở task này).
+- [x] **Step 5 (duyệt Git):** commit `feat(identity): laravel database session, visitor service and lifetime`.
 
 ### Task 2: Đăng nhập, đăng ký, đăng xuất trên Laravel
 
