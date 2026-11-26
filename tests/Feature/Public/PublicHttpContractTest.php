@@ -7,6 +7,7 @@ namespace App\Tests\Feature\Public;
 use App\Core\AppContext;
 use App\Core\Router;
 use App\Http\Controllers\Public\HomeController;
+use App\Http\Controllers\Public\ShowtimeSeatController;
 use App\Tests\Feature\Models\ModelTestCase;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -19,6 +20,7 @@ final class PublicHttpContractTest extends ModelTestCase
     {
         yield 'home' => ['/', HomeController::class];
         yield 'movie' => ['/movies', HomeController::class];
+        yield 'seat page' => ['/showtimes/seats', ShowtimeSeatController::class];
     }
 
     #[DataProvider('movedPages')]
@@ -37,6 +39,32 @@ final class PublicHttpContractTest extends ModelTestCase
     public function test_head_movie_page_returns_200(): void
     {
         $this->call('HEAD', '/movies?slug=' . $this->createMovie())->assertOk();
+    }
+
+    public function test_seat_routes_accept_head_and_api_is_served_by_laravel(): void
+    {
+        $route = app('router')->getRoutes()->match(Request::create('/api/showtime-seats', 'GET'));
+
+        $this->assertSame(ShowtimeSeatController::class, $route->getControllerClass());
+        // Id không tồn tại: HEAD đi tới controller Laravel và nhận đúng mã của handler.
+        $this->call('HEAD', '/showtimes/seats?showtime_id=9223372036854775807')->assertNotFound();
+        $this->call('HEAD', '/api/showtime-seats?showtime_id=9223372036854775807')->assertNotFound();
+    }
+
+    public static function movedApis(): iterable
+    {
+        yield 'seat api' => ['/api/showtime-seats'];
+    }
+
+    #[DataProvider('movedApis')]
+    public function test_moved_api_routes_keep_json_405_with_allow(string $path): void
+    {
+        $response = $this->post($path)->assertStatus(405)
+            ->assertHeader('Content-Type', 'application/json; charset=utf-8')
+            ->assertHeader('Allow', 'GET');
+
+        $this->assertSame('{"ok":false,"error":"method_not_allowed"}', $response->getContent());
+        $this->assertStringContainsString('no-store', (string) $response->headers->get('Cache-Control'));
     }
 
     public function test_trailing_slash_reaches_movie_page(): void

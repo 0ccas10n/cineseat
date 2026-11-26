@@ -42,8 +42,10 @@ final class PublicPagesTest extends ModelTestCase
         $slug = $this->createMovie();
         $this->statements = [];
 
-        foreach (['/', '/movies?slug=' . $slug] as $uri) {
-            $response = $this->get($uri)->assertOk()->assertSessionMissing(VisitorService::SESSION_KEY);
+        foreach (['/', '/movies?slug=' . $slug, '/showtimes/seats?showtime_id=1'] as $uri) {
+            $response = $this->get($uri)->assertSessionMissing(VisitorService::SESSION_KEY);
+            // Suất mẫu có thể đã hết hạn bán: trang ghế trả 404 vẫn phải giữ hợp đồng phiên.
+            $this->assertContains($response->getStatusCode(), str_starts_with($uri, '/showtimes') ? [200, 404] : [200], $uri);
 
             // Khách mới: cookie phiên và XSRF-TOKEN của Laravel (Q-P5-14), không có visitor.
             $names = array_map(static fn (Cookie $cookie): string => $cookie->getName(), $response->headers->getCookies());
@@ -53,6 +55,35 @@ final class PublicPagesTest extends ModelTestCase
 
         $this->assertSame($visitors, UserSession::query()->count());
         $this->assertSame([], $this->writes('user_sessions'));
+    }
+
+    public static function publicApis(): iterable
+    {
+        yield 'seat api' => ['/api/showtime-seats?showtime_id=9223372036854775807', 404];
+    }
+
+    /** API ngoài nhóm `web` (Q-P5-2): kể cả khi gửi cookie phiên đăng nhập thật. */
+    #[DataProvider('publicApis')]
+    public function test_api_outside_web_sets_no_cookie_and_no_sessions_row(string $uri, int $status): void
+    {
+        $user = User::query()->create([
+            'email' => 'p5-' . bin2hex(random_bytes(8)) . '@example.com',
+            'password_hash' => 'x', 'full_name' => 'P5 Api', 'status' => 'active',
+        ]);
+        $sessionId = $this->saveSession((int) $user->id);
+        $before = (array) DB::table('sessions')->where('id', $sessionId)->first();
+        $count = DB::table('sessions')->count();
+
+        foreach ([[], ['cinema_session' => $sessionId]] as $cookies) {
+            $this->statements = [];
+            $response = $this->withCookies($cookies)->get($uri)->assertStatus($status);
+
+            $this->assertSame([], $response->headers->getCookies(), $uri);
+            $this->assertSame([], array_values(preg_grep('/`(user_)?sessions`/', $this->statements)), $uri);
+        }
+
+        $this->assertSame($count, DB::table('sessions')->count());
+        $this->assertSame($before, (array) DB::table('sessions')->where('id', $sessionId)->first());
     }
 
     public function test_existing_visitor_is_still_extended(): void
