@@ -17,6 +17,8 @@ use PHPUnit\Framework\Attributes\DataProvider;
 /** Mã trạng thái, 404/405 và header của các route công khai đã chuyển sang Laravel. */
 final class PublicHttpContractTest extends ModelTestCase
 {
+    private const HOST = 'http://localhost';
+
     public static function movedPages(): iterable
     {
         yield 'home' => ['/', HomeController::class];
@@ -69,6 +71,28 @@ final class PublicHttpContractTest extends ModelTestCase
         $this->assertStringContainsString('no-store', (string) $response->headers->get('Cache-Control'));
     }
 
+    /** Chỉ `/movies/` được duyệt đổi hành vi (Q-P5-14); ba path còn lại vẫn 404 như Router cũ. */
+    public function test_trailing_slash_on_other_moved_paths_stays_404(): void
+    {
+        // Test client cắt `/` cuối path của URL tương đối: phải dùng URL tuyệt đối kèm query.
+        foreach ([self::HOST . '/api/concessions/?v=1', self::HOST . '/api/showtime-seats/?showtime_id=1'] as $uri) {
+            $response = $this->get($uri)->assertNotFound();
+            $this->assertSame('{"ok":false,"error":"not_found"}', $response->getContent(), $uri);
+            $this->assertStringContainsString('no-store', (string) $response->headers->get('Cache-Control'), $uri);
+        }
+
+        $page = (string) $this->get(self::HOST . '/showtimes/seats/?showtime_id=1')->assertNotFound()->getContent();
+        $this->assertStringContainsString('<nav class="navbar', $page);
+        $this->assertStringContainsString('<h2>Không tìm thấy trang</h2>', $page);
+    }
+
+    public function test_delete_concessions_is_json_405_through_kernel(): void
+    {
+        $response = $this->delete('/api/concessions')->assertStatus(405)->assertHeader('Allow', 'GET');
+
+        $this->assertSame('{"ok":false,"error":"method_not_allowed"}', $response->getContent());
+    }
+
     /** Kỳ vọng viết tay theo controller cũ: giữ Unicode nhưng vẫn escape `/` (khác API ghế). */
     public function test_concession_json_bytes_match_legacy(): void
     {
@@ -100,7 +124,8 @@ final class PublicHttpContractTest extends ModelTestCase
     {
         $slug = $this->createMovie();
 
-        $this->get('/movies/?slug=' . $slug)->assertOk()->assertSee('P5 Contract');
+        $this->get(self::HOST . '/movies/?slug=' . $slug)->assertOk()->assertSee('P5 Contract');
+        $this->assertSame('/movies/', $this->app['request']->getPathInfo(), 'Request phải còn `/` cuối.');
     }
 
     /**
