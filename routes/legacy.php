@@ -3,7 +3,6 @@
 declare(strict_types=1);
 
 use App\Controllers\AccountBookingController;
-use App\Controllers\AdminShowtimeController;
 use App\Controllers\GuardFailurePage;
 use App\Controllers\BookingController;
 use App\Controllers\CheckoutController;
@@ -29,10 +28,6 @@ use App\Services\Payment\PaymentGatewayRegistry;
 use App\Services\Payment\PaymentReadService;
 use App\Services\Payment\PaymentService;
 use App\Services\Crypto\TokenVault;
-use App\Services\ShowtimeCanceller;
-use App\Services\ShowtimeCreator;
-use App\Services\ShowtimePublisher;
-use App\Services\ShowtimeUpdater;
 use App\Services\Ticket\BookingTicketReadService;
 use App\Services\Ticket\TicketCheckinService;
 use App\Services\Ticket\TicketQrRenderer;
@@ -76,13 +71,6 @@ $database = $context->database();
     $healthControllerFactory = static fn(): HealthController => new HealthController(
         $view,
         new HealthModel($database)
-    );
-    $adminShowtimeControllerFactory = static fn(): AdminShowtimeController => new AdminShowtimeController(
-        new ShowtimeCreator($database),
-        new ShowtimePublisher($database),
-        new Showtime($database),
-        new ShowtimeCanceller($database),
-        new ShowtimeUpdater($database)
     );
     $holdControllerFactory = static fn(): HoldController => new HoldController(
         $context,
@@ -343,8 +331,11 @@ $database = $context->database();
         '/admin/showtimes' => ['get'],
         '/admin/showtimes/detail' => ['get'],
         '/admin/showtimes/create' => ['get'],
-        '/api/admin/showtimes' => ['get'],
+        '/api/admin/showtimes' => ['get', 'post'],
         '/api/admin/showtimes/detail' => ['get'],
+        '/api/admin/showtimes/publish' => ['post'],
+        '/api/admin/showtimes/update' => ['post'],
+        '/api/admin/showtimes/cancel' => ['post'],
     ];
     foreach ($movedRoutes as $movedPath => $methods) {
         foreach ($methods as $method) {
@@ -371,30 +362,6 @@ $database = $context->database();
     $router->get('/health', static function (Request $request) use ($healthControllerFactory): Response {
         return $healthControllerFactory()->check($request);
     });
-
-    // Tạo draft; guard `/api/admin/` đã xác thực admin + CSRF trước handler.
-    $router->post(
-        '/api/admin/showtimes',
-        static fn(Request $request): Response => $adminShowtimeControllerFactory()->create($request)
-    );
-
-    // Publish draft; dùng cùng admin/CSRF guard, Publisher tự quản lý transaction.
-    $router->post(
-        '/api/admin/showtimes/publish',
-        static fn(Request $request): Response => $adminShowtimeControllerFactory()->publish($request)
-    );
-
-    // Sửa lịch suất draft; dùng cùng admin/CSRF guard, Updater tự quản lý transaction.
-    $router->post(
-        '/api/admin/showtimes/update',
-        static fn(Request $request): Response => $adminShowtimeControllerFactory()->update($request)
-    );
-
-    // Hủy suất; dùng cùng admin/CSRF guard như publish.
-    $router->post(
-        '/api/admin/showtimes/cancel',
-        static fn(Request $request): Response => $adminShowtimeControllerFactory()->cancel($request)
-    );
 
     $notFoundFragment = static fn (): string => $view->setLayout('')->render('errors/404', [
         'page_title' => '404 — Không tìm thấy trang',

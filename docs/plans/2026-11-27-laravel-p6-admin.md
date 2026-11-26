@@ -122,8 +122,8 @@ Mỗi task: RED → code → GREEN theo tầng → commit → review (Codex gố
   - Khác biệt chấp nhận (Codex F1): khi **chỉ** kết nối `App\Core\Database` lỗi, input sai nay trả 400 trước khi service mở kết nối (cũ: 503 ở guard). Hết sau Task 6–9 khi còn một kết nối.
 - [x] **T3 — Phòng (HTTP).** `Admin/RoomController` (+ trang), `Http/Requests/Admin/Room*`, Blade `admin/rooms/index`, xóa code cũ.
   - Lệch tầng test (writer quyết theo quyền "tự quyết trong phiên"): T3–T5 chỉ đổi route admin giống T2, nên mỗi task chạy nhóm liên quan + ma trận quyền; **một** lượt T-chung gộp sau T5 thay cho ba lượt.
-- [ ] **T4 — Suất: 3 trang + list/detail API.** `Admin/ShowtimePageController`, `ShowtimeController` (đọc), 3 Blade; tách `guardFailure()`.
-- [ ] **T5 — Suất: create/publish/update/cancel API.** Hoàn tất controller, requests; xóa `AdminShowtimeController` cũ. Hết bước (1) của Q-P6-2.
+- [x] **T4 — Suất: 3 trang + list/detail API.** `Admin/ShowtimePageController`, `ShowtimeController` (đọc), 3 Blade; tách `guardFailure()` thành `App\Controllers\GuardFailurePage`.
+- [x] **T5 — Suất: create/publish/update/cancel API.** Hoàn tất controller, requests; xóa `AdminShowtimeController` cũ. Hết bước (1) của Q-P6-2: 22 route admin chạy trên Laravel, service cũ giữ nguyên.
 - [ ] **T6 — `AdminMovieService` trên Laravel** (gồm truy vấn đọc admin của phim), sửa fixture/worker.
 - [ ] **T7 — `AdminRoomService` trên Laravel** (gồm đọc phòng, ghế).
 - [ ] **T8 — `ShowtimeCreator`, `ShowtimeUpdater` (chặn).** Worker `showtime_create_worker`.

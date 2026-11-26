@@ -34,12 +34,6 @@ final class AdminGateTest extends TestCase
 
     private const PROBE_PATH = '/api/admin/gate-test-probe';
 
-    /** Route trong map `catalog.manage` chưa chuyển sang Laravel; P6 rút dần tới rỗng. */
-    private const NOT_YET_MOVED = [
-        'POST /api/admin/showtimes',
-        'POST /api/admin/showtimes/publish', 'POST /api/admin/showtimes/update', 'POST /api/admin/showtimes/cancel',
-    ];
-
     private bool $identityVerified = false;
     private int $probeRuns = 0;
 
@@ -83,10 +77,11 @@ final class AdminGateTest extends TestCase
                 $catalog[] = $key;
             }
         }
-        $covered = array_merge(array_keys($moved), self::NOT_YET_MOVED);
+        $covered = array_keys($moved);
         sort($catalog);
         sort($covered);
-        $this->assertSame($catalog, $covered, 'Map catalog.manage = route đã chuyển + route chưa chuyển.');
+        $this->assertCount(22, $catalog);
+        $this->assertSame($catalog, $covered, 'Mọi route catalog.manage chạy trên Laravel, đúng tập map.');
 
         foreach ($moved as $key => $middleware) {
             $this->assertContains(AdminGate::class, $middleware['gathered'], $key);
