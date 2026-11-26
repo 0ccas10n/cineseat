@@ -34,7 +34,7 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 
 ## Công việc hiện tại (snapshot)
 
-**27/11/2026 — P5 (14.5 Public) ĐÓNG ✅ trên `feature/laravel-p5-public` (từ `main` = `27f7928`), chưa merge, chưa push.**
+**27/11/2026 — P5 (14.5 Public) ĐÓNG ✅ trên `feature/laravel-p5-public` (từ `main` = `27f7928`), đã fast-forward vào `main` theo yêu cầu người dùng ngày 27/11, chưa push.**
 - 5 route công khai (`/`, `/movies`, `/showtimes/seats`, `/api/showtime-seats`, `/api/concessions`) chạy trên Laravel; 2 API ngoài nhóm `web` (`routes/public.php`). Commit, review, số test, smoke, ánh xạ test: mục "Kết quả thực thi" của plan `docs/plans/2026-11-26-laravel-p5-public.md`.
 - **Baseline cho P6 (tại `55fe2ff`):** unit 495/1204, feature 432/5515, integration 1500/31944, destructive 17/2388, jsdom 9/9; 37 bảng DB test sạch.
 - **Chưa đạt hẳn:** integration lượt cuối có 2 ca `runner timeout 15s` ở `FrontControllerBootTest` (chạy riêng class `OK (10, 83)`). Smoke dev đủ (kể cả giữ ghế bằng script và trình duyệt); suất thử id 5 còn trên dev, tự hết hạn bán 27/11 12:00 UTC (xóa cần người dùng duyệt).
@@ -43,7 +43,7 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 - **Đo tốc độ (một lượt mỗi chế độ; B = opcache CLI + file cache tạm trong `/tmp` container):** boot `artisan --version` A 10,2s, B 10,4s; feature A 342,6s, B 276,5s (nhanh hơn 19%, dưới ngưỡng 30%). Không đổi Dockerfile; WSL2 chưa đo.
 - **Codex:** luôn tắt fast `-c service_tier=default --disable fast_mode --disable ultrafast_mode`, không `resume` phiên fast; kiểm `service_tier` trong `~/.codex/sessions/`. Người dùng được báo có thể cập nhật CLI (kiểm lại cờ sau cập nhật).
 - **Stack:** verify `cbcancelapiverify20261030a` (`--profile mail`) và dev `cinema_booking` đang chạy; disposable P5 đã gỡ. Sau khi tắt máy: `docker compose ... start`, không `up`, không `down -v`.
-- **Tiếp:** người dùng quyết fast-forward `main`; P6 mở phiên mới.
+- **Tiếp:** P6 mở phiên mới, tách nhánh từ `main`.
 
 **26/11/2026 — P4 (14.4 Identity) ĐÓNG ✅ trên nhánh `feature/laravel-p4-identity` (đã fast-forward `main` tới `27f7928` theo yêu cầu người dùng, chưa push).**
 - Commit: T1 `89f5337`, T2 `35b1f6e`, T3 `e3af03d`, T4 `3f34d92`, sửa sau review toàn nhánh `fd9a8d6`, docs (commit chứa mục này).
