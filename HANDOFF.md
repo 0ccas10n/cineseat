@@ -6,13 +6,44 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 
 ## Công việc hiện tại (snapshot)
 
-**26/11/2026 — P3 (14.3): Task 1–4 Step 1b–3 ✅, chờ commit docs và Codex review toàn nhánh.** Nhánh `feature/laravel-p3-models`: `04d1931` (Task 1) → `d4f8b51` (Task 2) → `a50ff4b` (Task 3), chưa push.
+**26/11/2026 — P3 (14.3) ĐÓNG ✅: review toàn nhánh vòng 3 `APPROVED`.**
+- Vòng 2 ra `CHANGES_REQUESTED`: `attach()` nhiều ID không nguyên tử khi dùng `UtcPivot`, cùng 2 minor docs. Opus phản biện việc sửa code: không có caller, Laravel có sẵn `attachOrFail()`. Plan ghi quy tắc cho P4+: ghi nhiều liên kết pivot thì dùng `attachOrFail()` hoặc `DB::transaction`. Docs Q-P3-1/Q-P3-2 và roadmap đã sửa.
+- Vòng 3 `APPROVED`, không có finding mới, 11/11 hash khớp.
+- **Baseline cho P4:**
+  - unit 625/1549, feature 69/539, integration 1694/33615 (tại `a50ff4b`), destructive 17/2388 (disposable, tại `a50ff4b`), jsdom 9/9.
+  - Bản sửa `UtcPivot` chưa chạy lại integration và destructive.
+- **Rủi ro cần nhớ ở P4+** (chi tiết ở plan P3, mục "Rủi ro đã ghi nhận"):
+  - Ghi nhiều liên kết pivot thì dùng `attachOrFail()` hoặc transaction.
+  - Pivot hay lớp mới phải dùng `UsesUtcDatetimes`.
+  - Kiểm `BINARY` cho các cột cast enum trước khi port module.
+  - Không gọi `increment()` trên instance chưa lưu.
+  - Không thêm cast `date`.
+  - `$guarded = []`: chỉ nhận `validated()`.
+- **Tiếp:**
+  - Commit code `fix(models): utc pivot for many-to-many timestamps` (7 file).
+  - Commit docs `docs: close P3 after branch review` (plan, roadmap, TASKS, HANDOFF).
+  - Người dùng quyết có fast-forward `main` không.
+  - Sau đó lập plan P4 (14.4 Identity).
+
+**26/11/2026 — P3 (14.3): sửa sau review toàn nhánh (lịch sử).**
+- Review `3f0c593..ad1bc03`: `CHANGES_REQUESTED`.
+  - F1 major: pivot đọc UTC sai và mất micro giây. Người dùng duyệt đổi Q-P3-1 thành `UtcPivot` cộng trait `UsesUtcDatetimes`.
+  - F2–F4 minor (docs, rủi ro collation) và nit `shortcut:`.
+- Working tree chưa commit:
+  - 5 file đã sửa: `Model`, `Movie`, `User`, `ShowtimeSeat`, `RelationDataTest`.
+  - 2 file mới: `Concerns/UsesUtcDatetimes.php`, `UtcPivot.php`.
+  - Docs: plan, roadmap, TASKS, HANDOFF.
+- RED trên `Movie`/`User` của `ad1bc03` (mutant lấy bằng `git show`, đã xóa): ISO ra `05:00:00.000000Z`.
+- GREEN: Models `OK (33 tests, 419 assertions)`, feature `OK (69 tests, 539 assertions)`, unit `OK (625 tests, 1549 assertions)`. Số dòng 22 bảng không đổi.
+- Integration không chạy lại; người dùng đồng ý, vì code legacy không dùng model Eloquent.
+
+**26/11/2026 — P3 (14.3): Task 1–4 Step 1b–3 ✅, commit docs `ad1bc03`.** Nhánh `feature/laravel-p3-models`: `04d1931` (Task 1) → `d4f8b51` (Task 2) → `a50ff4b` (Task 3) → `ad1bc03` (docs), chưa push.
 - **Baseline cho P4:** unit 625/1549, feature 69/535, integration 1694/33615, destructive 17/2388 (chạy trên disposable mới mỗi lần), jsdom 9/9.
 - **Stack:** verify dùng chung `cbcancelapiverify20261030a` (`app`/`db`/`mailpit` chạy, không có `scheduler`, theo D8). Dev `cinema_booking` đã khôi phục ở Task 1 Step 6. Disposable `cbp3disposable20261125` đã gỡ.
 - **Graphify:** `graphify update .` đã chạy được trên host (5867 node, 18535 edge).
-- **Tiếp:**
-  - Step 4: commit `docs: record P3 eloquent models` (plan, HANDOFF, TASKS; cần duyệt Git).
-  - Step 5: Codex review toàn nhánh `3f0c593..HEAD`, do một phiên không phải writer thực hiện, prompt dùng manifest hash đầy đủ.
+- **Đã làm sau mốc này:**
+  - Step 4 ✅ commit `ad1bc03`.
+  - Step 5: review toàn nhánh vòng 1 ra `CHANGES_REQUESTED`. Xem đoạn 26/11 ở trên.
   - Sau đó đóng 14.3, rồi lập plan P4.
 
 **25/11/2026 — P3 (14.3) ĐANG LÀM.** Plan `docs/plans/2026-11-25-laravel-p3-eloquent-models.md` r6 đã duyệt (Q-P3-1…8, subagent-driven). Nhánh `feature/laravel-p3-models` từ `3f0c593`. Task 0 ✅ (verify `ac980b57-…`, 37 bảng, `migrations` 4 dòng, không có container scheduler). Task 1 Step 0 ✅: dev `app`/`scheduler`/`worker` đã dừng (`scheduler`/`worker` thoát mã 137, tức bị SIGKILL sau thời gian chờ, không thoát sạch bằng SIGTERM). Task 1 Step 1–3 ✅ (Codex writer; 24 model sang `App\Legacy\Models`, 82 caller; Opus kiểm byte độc lập). Step 4 ✅ (autoload 6047 class, `php -l` 106 file 0 lỗi). Step 5 ✅ trên verify `ac980b57-…`: unit 625/1549, feature 36/120, integration 1694/33615, số dòng 37 bảng không đổi. Step 6 ✅: dev `app` running, `scheduler`/`worker` healthy, `/` và `/health` 200. Codex review Task 1 `APPROVED` (0 finding, phiên reviewer khác writer). Step 7 ✅ commit `04d1931`. **Task 1 ✅.** Tiếp: Task 2 (base model UTC, `UtcMySqlConnection`, 6 enum, guard test).
