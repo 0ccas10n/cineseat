@@ -14,7 +14,7 @@ use InvalidArgumentException;
  * Vì sao đọc layout hiện tại ở đây được: đây CHÍNH LÀ thời điểm inventory
  * được tạo, nên `seats` là sự thật tại lúc đó (`seed_runner.php` chụp
  * `row_index` y hệt vậy). Consumer đọc sơ đồ KHÔNG được quay lại bảng này —
- * xem `ShowtimeSeat::findByShowtime()`.
+ * xem `PublicCatalogService::showtimeSeats()`.
  *
  * Quy tắc:
  * - `findByRoom()` trả **toàn bộ** ghế của phòng, gồm cả `is_active = 0`.

@@ -14,7 +14,7 @@ use PDO;
  * Showtime — truy vấn suất chiếu.
  *
  * Quy tắc cho `findBookableById()` (Task 4.3 phần consumer):
- * - Điều kiện khớp `Movie::findBookableShowtimes()` (Task 4.2) để suất hiện
+ * - Điều kiện khớp `PublicCatalogService::bookableShowtimesOfMovie()` (Task 4.2) để suất hiện
  *   ở lịch chiếu thì mở được sơ đồ: `status = 'open'`,
      `sales_open_at <= $asOf < sales_close_at`, `starts_at > $asOf`.
  * - Mốc sales NULL KHÔNG đủ điều kiện — không xác định được mốc mở/đóng bán

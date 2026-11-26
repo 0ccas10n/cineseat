@@ -32,19 +32,6 @@ final class ConcessionModelTest extends TestCase
         $this->tearDownHoldFixture('ConcessionModelTest');
     }
 
-    public function testFindActiveOrderedExcludesInactiveAndSortsByName(): void
-    {
-        $this->seedConcession(['name' => 'Bắp phô mai', 'is_active' => 1]);
-        $this->seedConcession(['name' => 'Ắp caramel', 'is_active' => 1]);
-        $this->seedConcession(['name' => 'Ngừng bán', 'is_active' => 0]);
-
-        $rows = $this->concessions->findActiveOrdered();
-
-        $this->assertCount(2, $rows);
-        $this->assertSame('Ắp caramel', $rows[0]['name']);
-        $this->assertSame('Bắp phô mai', $rows[1]['name']);
-    }
-
     public function testLockByIdsReturnsRowsRegardlessOfActiveStatus(): void
     {
         $activeId = $this->seedConcession(['is_active' => 1]);

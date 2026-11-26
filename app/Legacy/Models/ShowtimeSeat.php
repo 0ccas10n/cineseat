@@ -15,33 +15,12 @@ use App\Core\Model;
  *   đổi sau lúc publish, mà sơ đồ bán phải theo đúng snapshot đó.
  *   Cùng lý do: `row_index_snapshot` đã chụp sẵn lúc tạo inventory, nên
  *   consumer không cần — và không được — tra lại layout hiện tại.
- * - KHÔNG trả `hold_id` / `booking_id` (ownership) cho phía client; các method
- *   khóa/ghi cho HoldService ở cuối file chỉ dùng nội bộ service.
- * - `ORDER BY` ở đây chỉ đảm bảo **tất định** (tie-break bằng `seat_id`), KHÔNG
- *   phải thứ tự hiển thị. So sánh chuỗi của SQL xếp `10` trước `11` trước `2`,
- *   nên consumer (`ShowtimeController`) sắp lại bằng thứ tự tự nhiên.
+ * - Các method khóa/ghi chỉ dùng nội bộ service; đọc sơ đồ ghế công khai (không trả
+ *   `hold_id`/`booking_id`) nằm ở `PublicCatalogService::showtimeSeats()`.
  * - Danh sách cột tường minh, KHÔNG `SELECT *`.
  */
 final class ShowtimeSeat extends Model
 {
-    /**
-     * Toàn bộ ghế của suất, tất định theo (hàng, cột, `seat_id`).
-     *
-     * @return list<array<string,mixed>>
-     */
-    public function findByShowtime(int $showtimeId): array
-    {
-        return $this->fetchAll(
-            'SELECT seat_id, seat_code_snapshot, row_label_snapshot,
-                    col_index_snapshot, seat_type_snapshot, price_vnd, status,
-                    row_index_snapshot, expires_at
-             FROM showtime_seats
-             WHERE showtime_id = ?
-             ORDER BY row_label_snapshot ASC, col_index_snapshot ASC, seat_id ASC',
-            [$showtimeId]
-        );
-    }
-
     /**
      * Ghi snapshot inventory cho cả phòng — MỘT INSERT nhiều VALUES.
      *
