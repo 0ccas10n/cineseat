@@ -402,6 +402,18 @@ Nguồn: `storage/logs/codex-p5-invariants.md` (gitignore; `gpt-6.2-sol`, effort
 | m1 | `HEAD` từng route, `/movies/?slug=` | 4–6 | Thêm ca |
 | m2 | V10, Q-P5-9, ghi chú "JS dựng lại lưới" diễn đạt chưa chính xác | — | Ghi nhận; JS chỉ cập nhật nút theo `seat_id`, thứ tự JSON vẫn là hợp đồng |
 
+## r4 — Lệch plan khi thực thi
+
+| Việc | Lý do |
+|---|---|
+| `public/index.php` thêm guard `PaymentGatewayRegistry::fromConfig` | `FrontControllerBootTest::testBootFailsWhenProductionConfigListsFake` đỏ sau Task 4: `/` rời bridge nên không còn 503 khi production liệt kê cổng giả. Guard ở front controller giữ hành vi fail-closed cho mọi route |
+| View 404 đặt tên `errors/not-found.blade.php` | Tên `errors/404` bị Laravel dùng làm trang lỗi cho mọi `HttpException` 404 |
+| Response dùng chung ở `app/Http/Responses/PublicResponses.php` | Controller và FormRequest cùng dùng |
+| `test_storage_failure_returns_route_specific_503` và ca lỗi phiên nằm ở `PublicStorageFaultTest` | `FaultInjectingPdo` cần PDO riêng, `ModelTestCase` cấm đổi PDO |
+| Ca nav bị khóa nằm ở `PublicPagesTest::test_nav_follows_account_status_and_matches_legacy` | Cần phiên lưu thật và so với layout cũ (C9) |
+| Fixture `Held` ở Task 1 giữ `Blocked` | Cùng chứng minh giá trị thô; `Held` quá hạn đã có ở `SeatMapPresenterTest` |
+| Task 3 và Task 4 chưa chạy lại feature đầy đủ ngay sau task 3 | Chạy gộp ở T-chung của Task 4 |
+
 ## Ca test bắt buộc (tổng hợp)
 
 | Ca | Task | Bảo vệ |

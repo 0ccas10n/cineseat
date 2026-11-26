@@ -32,7 +32,10 @@ final class PublicPagesTest extends ModelTestCase
     public function test_public_pages_no_session_write(): void
     {
         $sessions = DB::table('sessions')->count();
+        $this->statements = [];
         $this->get('/health')->assertOk()->assertHeaderMissing('Set-Cookie');
+        // Không đọc cũng không ghi bảng phiên, kể cả cập nhật hàng có sẵn.
+        $this->assertSame([], array_values(preg_grep('/`(user_)?sessions`/', $this->statements)));
         $this->assertSame($sessions, DB::table('sessions')->count());
 
         $visitors = UserSession::query()->count();
@@ -67,8 +70,9 @@ final class PublicPagesTest extends ModelTestCase
         yield 'bị khóa giữa phiên' => ['locked', '/login', '/logout'];
     }
 
+    /** Cùng một kiểu phiên đã lưu, menu của route Laravel và route cũ (404 có layout) phải giống nhau. */
     #[DataProvider('userStatuses')]
-    public function test_nav_follows_account_status_through_web(string $status, string $shown, string $hidden): void
+    public function test_nav_follows_account_status_and_matches_legacy(string $status, string $shown, string $hidden): void
     {
         $user = User::query()->create([
             'email' => 'p5-' . bin2hex(random_bytes(8)) . '@example.com',
@@ -76,16 +80,49 @@ final class PublicPagesTest extends ModelTestCase
             'full_name' => 'P5 Nav',
             'status' => $status,
         ]);
-        $visitor = $this->createVisitor((int) $user->id, CarbonImmutable::now('UTC')->addHour());
 
-        $body = (string) $this->withSession([
-            Auth::guard()->getName() => $user->id,
+        $laravel = $this->navOf('/', $this->saveSession((int) $user->id), 200);
+        $legacy = $this->navOf('/khong-co', $this->saveSession((int) $user->id), 404);
+
+        $this->assertSame($legacy, $laravel);
+        $this->assertStringContainsString('href="' . $shown . '"', $laravel);
+        $this->assertStringNotContainsString('href="' . $hidden . '"', $laravel);
+    }
+
+    /** Ghi phiên đã đăng nhập xuống bảng `sessions` và trả ID cho cookie, như request trước để lại. */
+    private function saveSession(int $userId): string
+    {
+        $visitor = $this->createVisitor($userId, CarbonImmutable::now('UTC')->addHour());
+        $store = $this->app['session']->driver();
+        $store->flush();
+        $store->setId(null);
+        // Handler của request trước còn cờ `exists` nên sẽ UPDATE (0 hàng) thay vì INSERT.
+        $store->getHandler()->setExists(false);
+        $store->start();
+        $store->put([
+            Auth::guard()->getName() => $userId,
             VisitorService::SESSION_KEY => $visitor->id,
             VisitorService::AUTH_STARTED_AT => CarbonImmutable::now('UTC')->format('Y-m-d H:i:s.u'),
-        ])->get('/')->assertOk()->getContent();
+        ]);
+        $store->save();
+        $id = $store->getId();
+        $this->assertTrue(DB::table('sessions')->where('id', $id)->exists());
+        // Request kế tiếp phải đọc phiên từ DB, không dùng dữ liệu còn trong bộ nhớ test.
+        $store->flush();
+        Auth::forgetGuards();
 
-        $this->assertStringContainsString('href="' . $shown . '"', $body);
-        $this->assertStringNotContainsString('href="' . $hidden . '"', $body);
+        return $id;
+    }
+
+    private function navOf(string $path, string $sessionId, int $status): string
+    {
+        $body = (string) $this->withCookie('cinema_session', $sessionId)->get($path)
+            ->assertStatus($status)->getContent();
+        Auth::forgetGuards();
+        $this->app['session']->driver()->flush();
+        $this->assertSame(1, preg_match('#<nav class="navbar.*?</nav>#s', $body, $match), $path);
+
+        return trim((string) preg_replace(['/\s+/', '/> </'], [' ', '><'], $match[0]));
     }
 
     /** @return list<string> câu ghi lên `$table` kể từ lần xóa danh sách gần nhất */

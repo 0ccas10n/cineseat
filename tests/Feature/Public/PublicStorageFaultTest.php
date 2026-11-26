@@ -1,0 +1,117 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Tests\Feature\Public;
+
+use App\Core\Request;
+use App\Core\Response;
+use App\Tests\Support\FaultInjectingPdo;
+use App\Tests\Support\LegacyHttpDispatch;
+use PDO;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\TestCase;
+
+/** Lỗi `execute()` thật của PDO trên từng truy vấn: 503 đúng của route, log không lộ SQL. */
+final class PublicStorageFaultTest extends TestCase
+{
+    use LegacyHttpDispatch;
+
+    private FaultInjectingPdo $pdo;
+
+    protected function setUp(): void
+    {
+        $this->assertSame('1', getenv('CINEMA_VERIFY_STACK'));
+        $this->assertSame('test', getenv('CINEMA_APP_ENV'));
+        $config = require dirname(__DIR__, 3) . '/config/cinema/database.php';
+        $this->assertSame('cinema_booking_test', $config['name']);
+        $uuid = getenv('CINEMA_VERIFY_SERVER_UUID');
+        $this->assertMatchesRegularExpression('/\A[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\z/', (string) $uuid);
+        $this->pdo = new FaultInjectingPdo(
+            'mysql:host=' . $config['host'] . ';port=' . $config['port'] . ';dbname=' . $config['name']
+                . ';charset=utf8mb4',
+            $config['user'],
+            $config['password']
+        );
+        $this->assertSame(
+            ['cinema_booking_test', $uuid],
+            $this->pdo->query('SELECT DATABASE(), @@server_uuid')->fetch(PDO::FETCH_NUM)
+        );
+        $this->assertTrue($this->pdo->beginTransaction());
+    }
+
+    protected function tearDown(): void
+    {
+        if (isset($this->pdo) && $this->pdo->inTransaction()) {
+            $this->assertTrue($this->pdo->rollBack());
+        }
+    }
+
+    public static function failingQueries(): iterable
+    {
+        yield 'danh sách phim' => ['/', '/from `movies`/', '[home] DB failure: '];
+        yield 'tra phim' => ['/movies', '/from `movies`/', '[movies.detail] DB failure: '];
+        // Phim đã tìm thấy, lỗi ở câu đọc lịch chiếu.
+        yield 'lịch chiếu' => ['/movies', '/from `showtimes`/', '[movies.detail] DB failure: '];
+    }
+
+    #[DataProvider('failingQueries')]
+    public function test_storage_failure_returns_route_specific_503(string $path, string $query, string $prefix): void
+    {
+        $params = $path === '/movies' ? ['slug' => $this->createMovie()] : [];
+        $this->pdo->failExecute($query, 1, 2006);
+
+        [$response, $log] = $this->dispatchWithLog($path, $params);
+
+        $this->assertSame(1, $this->pdo->executeCount($query), 'Lỗi phải đúng ở truy vấn định tiêm.');
+        $this->assertSame(503, $response->getStatus());
+        $this->assertSame('text/html; charset=utf-8', $response->getHeaders()['Content-Type'] ?? null);
+        $this->assertStringContainsString('<h2>Service Unavailable</h2>', $response->getBody());
+        $this->assertStringNotContainsString('injected', $response->getBody());
+        $this->assertStringContainsString($prefix, $log);
+        $this->assertStringNotContainsString('injected', $log);
+        $this->assertStringNotContainsString('select', $log);
+    }
+
+    public function test_session_failure_on_html_page_uses_global_503(): void
+    {
+        $this->pdo->failExecute('/from `sessions`/', 1, 2006);
+
+        [$response] = $this->dispatchWithLog('/');
+
+        $this->assertSame(503, $response->getStatus());
+        $this->assertSame('no-referrer', $response->getHeaders()['Referrer-Policy'] ?? null);
+        $this->assertStringContainsString('no-store', $response->getHeaders()['Cache-Control'] ?? '');
+        $this->assertStringContainsString('Dịch vụ tạm thời không sẵn sàng', $response->getBody());
+    }
+
+    /**
+     * @param array<string,string> $query
+     * @return array{0:Response,1:string}
+     */
+    private function dispatchWithLog(string $path, array $query = []): array
+    {
+        $log = (string) tempnam(sys_get_temp_dir(), 'p5-log-');
+        $previous = ini_set('error_log', $log);
+        try {
+            $response = $this->dispatchLegacy(Request::forTest('GET', $path, $query), $this->pdo);
+        } finally {
+            ini_set('error_log', (string) $previous);
+            $content = (string) file_get_contents($log);
+            unlink($log);
+        }
+
+        return [$response, $content];
+    }
+
+    private function createMovie(): string
+    {
+        $slug = 'p5-fault-' . bin2hex(random_bytes(4));
+        $this->pdo->prepare(
+            "INSERT INTO movies (slug, title, duration_minutes, status, created_at, updated_at)
+             VALUES (?, 'P5 Fault', 100, 'published', UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))"
+        )->execute([$slug]);
+
+        return $slug;
+    }
+}
