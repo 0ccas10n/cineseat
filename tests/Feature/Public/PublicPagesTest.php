@@ -60,6 +60,7 @@ final class PublicPagesTest extends ModelTestCase
     public static function publicApis(): iterable
     {
         yield 'seat api' => ['/api/showtime-seats?showtime_id=9223372036854775807', 404];
+        yield 'concessions' => ['/api/concessions', 200];
     }
 
     /** API ngoài nhóm `web` (Q-P5-2): kể cả khi gửi cookie phiên đăng nhập thật. */

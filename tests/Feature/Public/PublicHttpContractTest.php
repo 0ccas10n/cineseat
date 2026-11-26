@@ -6,6 +6,7 @@ namespace App\Tests\Feature\Public;
 
 use App\Core\AppContext;
 use App\Core\Router;
+use App\Http\Controllers\Public\ConcessionController;
 use App\Http\Controllers\Public\HomeController;
 use App\Http\Controllers\Public\ShowtimeSeatController;
 use App\Tests\Feature\Models\ModelTestCase;
@@ -54,6 +55,7 @@ final class PublicHttpContractTest extends ModelTestCase
     public static function movedApis(): iterable
     {
         yield 'seat api' => ['/api/showtime-seats'];
+        yield 'concessions' => ['/api/concessions'];
     }
 
     #[DataProvider('movedApis')]
@@ -65,6 +67,33 @@ final class PublicHttpContractTest extends ModelTestCase
 
         $this->assertSame('{"ok":false,"error":"method_not_allowed"}', $response->getContent());
         $this->assertStringContainsString('no-store', (string) $response->headers->get('Cache-Control'));
+    }
+
+    /** Kỳ vọng viết tay theo controller cũ: giữ Unicode nhưng vẫn escape `/` (khác API ghế). */
+    public function test_concession_json_bytes_match_legacy(): void
+    {
+        $route = app('router')->getRoutes()->match(Request::create('/api/concessions', 'GET'));
+        $this->assertSame(ConcessionController::class, $route->getControllerClass());
+
+        $sku = 'p5-' . bin2hex(random_bytes(4));
+        DB::table('concessions')->insert([
+            ['sku' => $sku . '-b', 'name' => 'Bắp phô mai', 'price_vnd' => 45000, 'is_active' => 1,
+                'image_path' => '/assets/img/bap.png'],
+            ['sku' => $sku . '-a', 'name' => 'Ắp caramel', 'price_vnd' => 0, 'is_active' => 1, 'image_path' => null],
+            ['sku' => $sku . '-c', 'name' => 'Ngừng bán', 'price_vnd' => 1, 'is_active' => 0, 'image_path' => null],
+        ]);
+        $ids = DB::table('concessions')->where('sku', 'like', $sku . '%')->pluck('id', 'sku');
+
+        $response = $this->get('/api/concessions')->assertOk()
+            ->assertHeader('Content-Type', 'application/json; charset=utf-8');
+
+        $this->assertSame(
+            '{"ok":true,"concessions":[{"id":' . $ids[$sku . '-a'] . ',"sku":"' . $sku . '-a","name":"Ắp caramel",'
+                . '"price_vnd":0,"image_path":null},{"id":' . $ids[$sku . '-b'] . ',"sku":"' . $sku . '-b",'
+                . '"name":"Bắp phô mai","price_vnd":45000,"image_path":"\\/assets\\/img\\/bap.png"}]}',
+            $response->getContent()
+        );
+        $this->call('HEAD', '/api/concessions')->assertOk();
     }
 
     public function test_trailing_slash_reaches_movie_page(): void
