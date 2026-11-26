@@ -4,15 +4,14 @@ declare(strict_types=1);
 
 namespace App\Tests\Integration\Account;
 
-use App\Core\AppContext;
 use App\Core\Database;
 use App\Core\Request;
 use App\Core\Response;
-use App\Core\Router;
 use App\Core\View;
 use App\Services\BookingService;
 use App\Tests\Integration\Outbox\OutboxFixtureTrait;
 use App\Tests\Support\FaultInjectingPdo;
+use App\Tests\Support\LegacyHttpDispatch;
 use PDO;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -21,6 +20,7 @@ use PHPUnit\Framework\TestCase;
 final class AccountBookingRoutesTest extends TestCase
 {
     use OutboxFixtureTrait;
+    use LegacyHttpDispatch;
 
     private const LIST_PATH = '/account/bookings';
     private const SHOW_PATH = '/account/bookings/show';
@@ -77,12 +77,12 @@ final class AccountBookingRoutesTest extends TestCase
     {
         $session = $this->session(null);
         $fault = $this->faultConnection();
-        $fault->failExecute('/FROM user_sessions/', 1, 1205);
+        $fault->failExecute('/from `user_sessions`/i', 1, 1205);
 
         $response = $this->get(self::LIST_PATH, [], $session, $fault);
 
         $this->assertUnavailable($response);
-        $this->assertSame(1, $fault->executeCount('/FROM user_sessions/'));
+        $this->assertSame(1, $fault->executeCount('/from `user_sessions`/i'));
     }
 
     public function testIndexListsOnlyOwnBookingsNewestFirst(): void
@@ -187,13 +187,10 @@ final class AccountBookingRoutesTest extends TestCase
     {
         $fixture = $this->confirmedBooking();
         $booking = $fixture['booking'];
-        $request = Request::forTest('GET', '/login');
-        $manager = (new AppContext($this->appConfig(), new Database(null, $this->pdo)))->sessionManager;
-        $secret = bin2hex(random_bytes(32));
         $id = (int) $booking['session_id'];
-        $hash = hash('sha256', $secret);
-        $this->pdo->prepare('UPDATE user_sessions SET sid_hash = UNHEX(?) WHERE id = ?')->execute([$hash, $id]);
-        $session = $manager->rotateSession($id, $hash, $this->makeCustomer()['userId'], '{}', $request);
+        // Đăng nhập trên chính visitor của khách đã đặt vé (thay rotateSession cũ).
+        $login = $this->loginCookie($this->makeCustomer()['userId'], $this->pdo, $id);
+        $session = ['id' => $login['visitorId'], 'secret' => $login['cookie']];
 
         $this->assertSame($id, $session['id']);
         $missing = $this->get(self::SHOW_PATH, ['code' => bin2hex(random_bytes(24))], $session);
@@ -239,6 +236,9 @@ final class AccountBookingRoutesTest extends TestCase
     {
         $booking = $this->confirmedBooking(guest: false, seatCount: 2, withConcession: true)['booking'];
         $session = $this->session((int) $booking['user_id']);
+        // Lần gia hạn trước đã quá 60 giây (R5-1) để request đầu thật sự touch visitor.
+        $this->pdo->prepare('UPDATE user_sessions SET expires_at = UTC_TIMESTAMP(6) + INTERVAL 1 HOUR WHERE id = ?')
+            ->execute([$session['id']]);
         $before = $this->accountTableSnapshot();
         $fault = $this->faultConnection();
 
@@ -246,8 +246,13 @@ final class AccountBookingRoutesTest extends TestCase
         $this->assertSuccessfulPage($this->get(self::SHOW_PATH, ['code' => $booking['public_code']], $session, $fault));
 
         $this->assertSame($before, $this->accountTableSnapshot());
-        $this->assertSame(2, $fault->executeCount('/UPDATE user_sessions/i'));
-        $this->assertSame(0, $fault->executeCount('/\A\s*(?:INSERT|UPDATE|DELETE|REPLACE)\s+(?!user_sessions\b)/i'));
+        // Request đầu gia hạn; request thứ hai trong 60 giây không ghi lại (R5-1).
+        $this->assertSame(1, $fault->executeCount('/\A\s*update `user_sessions`/i'));
+        // Chỉ miễn `sessions` (session Laravel) và UPDATE gia hạn ở trên; không tạo/xóa visitor.
+        $this->assertSame(0, $fault->executeCount(
+            '/\A\s*(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM|REPLACE\s+INTO)\s+(?!`?(?:user_sessions|sessions)`?[\s(])/i'
+        ));
+        $this->assertSame(0, $fault->executeCount('/\A\s*(?:insert\s+into|delete\s+from|replace\s+into)\s+`?user_sessions`?/i'));
     }
 
     public function testLayoutHasMyTicketsLinkForAuthenticatedUser(): void
@@ -272,10 +277,9 @@ final class AccountBookingRoutesTest extends TestCase
 
     private function session(?int $userId): array
     {
-        $context = new AppContext($this->appConfig(), new Database(null, $this->pdo));
-        $session = $context->sessionManager->createSession($userId, Request::forTest('GET', '/login'));
-        $this->trackSessionId($session['id']);
-        return $session + ['userId' => $userId];
+        $login = $userId === null ? $this->guestCookie($this->pdo) : $this->loginCookie($userId, $this->pdo);
+        $this->trackSessionId($login['visitorId']);
+        return ['id' => $login['visitorId'], 'secret' => $login['cookie'], 'userId' => $userId];
     }
 
     private function pendingBooking(array $session): array
@@ -288,27 +292,18 @@ final class AccountBookingRoutesTest extends TestCase
 
     private function get(string $path, array $query = [], ?array $session = null, ?PDO $pdo = null, ?string $keySpec = null): Response
     {
-        $context = new AppContext($this->appConfig($keySpec), new Database(null, $pdo ?? $this->pdo));
-        $router = new Router();
-        (require dirname(__DIR__, 3) . '/routes/legacy.php')($router, $context);
         $request = Request::forTest(
             'GET',
             $path,
             query: $query,
             cookies: $session === null ? [] : ['cinema_session' => $session['secret']]
         );
-        $response = $router->dispatch($request);
-        $this->assertInstanceOf(Response::class, $response);
-        return $context->attachSessionCookie($response);
+        return $this->withLegacyEnv(
+            ['CINEMA_APP_KEYS' => $keySpec ?? $this->tokenKeySpec],
+            fn (): Response => $this->dispatchLegacy($request, $pdo ?? $this->pdo)
+        );
     }
 
-    private function appConfig(?string $keySpec = null): array
-    {
-        $config = require dirname(__DIR__, 3) . '/config/cinema/app.php';
-        $config['app_env'] = 'test';
-        $config['app_keys'] = $keySpec ?? $this->tokenKeySpec;
-        return $config;
-    }
 
     private function faultConnection(): FaultInjectingPdo
     {

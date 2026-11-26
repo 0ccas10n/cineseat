@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Audit;
 
 use App\Core\Request;
-use App\Services\RateLimitService;
+use App\Services\AttemptLimiter;
 use InvalidArgumentException;
 
 /**
@@ -57,7 +57,7 @@ final class AuditActor
     /** IPv4 → /24, IPv6 → /48, v4-mapped → như IPv4; không hợp lệ/null → null. Không tin forwarded header. */
     public static function truncateIp(?string $rawIp): ?string
     {
-        $ip = RateLimitService::canonicalizeIp($rawIp);
+        $ip = AttemptLimiter::canonicalizeIp($rawIp);
         if ($ip === null) {
             return null;
         }

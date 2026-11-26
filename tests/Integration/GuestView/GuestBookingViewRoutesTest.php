@@ -4,11 +4,9 @@ declare(strict_types=1);
 
 namespace App\Tests\Integration\GuestView;
 
-use App\Core\AppContext;
 use App\Core\Database;
 use App\Core\Request;
 use App\Core\Response;
-use App\Core\Router;
 use App\Core\View;
 use App\Legacy\Models\BookingAccessToken;
 use App\Services\BookingService;
@@ -17,6 +15,7 @@ use App\Services\Crypto\TokenVaultException;
 use App\Services\Ticket\TicketQrRenderer;
 use App\Tests\Integration\Outbox\OutboxFixtureTrait;
 use App\Tests\Support\FaultInjectingPdo;
+use App\Tests\Support\LegacyHttpDispatch;
 use DOMDocument;
 use DOMXPath;
 use PDO;
@@ -26,6 +25,7 @@ use PHPUnit\Framework\TestCase;
 final class GuestBookingViewRoutesTest extends TestCase
 {
     use OutboxFixtureTrait;
+    use LegacyHttpDispatch;
 
     private const PAGE = '/bookings/view';
     private const API = '/api/bookings/view';
@@ -260,6 +260,9 @@ final class GuestBookingViewRoutesTest extends TestCase
     {
         $fixture = $this->confirmedBooking();
         $session = $this->session();
+        // Lần gia hạn trước đã quá 60 giây (R5-1) để request đầu thật sự touch visitor.
+        $this->pdo->prepare('UPDATE user_sessions SET expires_at = UTC_TIMESTAMP(6) + INTERVAL 1 HOUR WHERE id = ?')
+            ->execute([$session['id']]);
         $fault = $this->faultConnection();
         $before = $this->viewTableSnapshot();
         $valid = $this->dispatch('POST', self::API, $session, ['token' => $fixture['payload']['accessToken']], pdo: $fault);
@@ -268,15 +271,20 @@ final class GuestBookingViewRoutesTest extends TestCase
         $this->assertSame(200, $valid->getStatus());
         $this->assertNotFound($unknown);
         $this->assertSame($before, $this->viewTableSnapshot());
-        $this->assertSame(2, $fault->executeCount('/^\s*UPDATE user_sessions\b/i'));
-        $this->assertSame(0, $fault->executeCount('/^\s*(?:INSERT|DELETE|REPLACE|UPDATE(?!\s+user_sessions\b))/i'));
+        // Request đầu gia hạn; request thứ hai trong 60 giây không ghi lại (R5-1).
+        $this->assertSame(1, $fault->executeCount('/^\s*update `user_sessions`/i'));
+        // Chỉ miễn `sessions` (session Laravel) và UPDATE gia hạn ở trên; không tạo/xóa visitor.
+        $this->assertSame(0, $fault->executeCount(
+            '/^\s*(?:INSERT\s+INTO|DELETE\s+FROM|REPLACE\s+INTO|UPDATE)\s+(?!`?(?:user_sessions|sessions)`?[\s(])/i'
+        ));
+        $this->assertSame(0, $fault->executeCount('/^\s*(?:insert\s+into|delete\s+from|replace\s+into)\s+`?user_sessions`?/i'));
     }
 
     public function testPageSessionStorageFailureIs503Html(): void
     {
         $session = $this->session();
         $fault = $this->faultConnection();
-        $fault->failExecute('/FROM user_sessions/', 1, 1205);
+        $fault->failExecute('/from `user_sessions`/i', 1, 1205);
 
         $response = $this->dispatch('GET', self::PAGE, $session, pdo: $fault);
         $this->assertSame(503, $response->getStatus());
@@ -397,9 +405,6 @@ final class GuestBookingViewRoutesTest extends TestCase
         ?PDO $pdo = null,
         ?string $keySpec = null
     ): Response {
-        $context = $this->context($pdo, $keySpec);
-        $router = new Router();
-        (require dirname(__DIR__, 3) . '/routes/legacy.php')($router, $context);
         $request = Request::forTest(
             $method,
             $path,
@@ -408,28 +413,17 @@ final class GuestBookingViewRoutesTest extends TestCase
             server: isset($session['csrf']) ? ['HTTP_X_CSRF_TOKEN' => $session['csrf']] : [],
             cookies: $session === null ? [] : ['cinema_session' => $session['secret']]
         );
-        $response = $router->dispatch($request);
-        // Router trả HTML dạng chuỗi cho 404 công khai và tự đặt status.
-        if (is_string($response)) {
-            $response = new Response(http_response_code(), [], $response);
-        }
-        return $context->attachSessionCookie($response);
-    }
-
-    private function context(?PDO $pdo = null, ?string $keySpec = null): AppContext
-    {
-        $config = require dirname(__DIR__, 3) . '/config/cinema/app.php';
-        $config['app_env'] = 'test';
-        $config['app_keys'] = $keySpec ?? $this->tokenKeySpec;
-        return new AppContext($config, new Database(null, $pdo ?? $this->pdo));
+        return $this->withLegacyEnv(
+            ['CINEMA_APP_KEYS' => $keySpec ?? $this->tokenKeySpec],
+            fn (): Response => $this->dispatchLegacy($request, $pdo ?? $this->pdo)
+        );
     }
 
     private function session(?int $userId = null): array
     {
-        $context = $this->context();
-        $session = $context->sessionManager->createSession($userId, Request::forTest('GET', self::PAGE));
-        $this->trackSessionId($session['id']);
-        return $session + ['csrf' => $context->csrf->getOrCreateToken($session['id'])];
+        $session = $userId === null ? $this->guestCookie($this->pdo) : $this->loginCookie($userId, $this->pdo);
+        $this->trackSessionId($session['visitorId']);
+        return ['secret' => $session['cookie'], 'id' => $session['visitorId'], 'csrf' => $session['token']];
     }
 
     private function trackPageSession(Response $page): array
@@ -437,8 +431,8 @@ final class GuestBookingViewRoutesTest extends TestCase
         $cookie = $page->getHeaders()['Set-Cookie'] ?? '';
         $this->assertTrue(preg_match('/^cinema_session=([^;]+)/', $cookie, $matches) === 1);
         $secret = rawurldecode($matches[1]);
-        $id = $this->trackSessionBySecret($secret);
-        return ['secret' => $secret, 'csrf' => $this->context()->csrf->getOrCreateToken($id)];
+        $this->trackSessionBySecret($secret);
+        return ['secret' => $secret, 'csrf' => $this->csrfTokenFromCookie($secret)];
     }
 
     private function pageCsrf(Response $page): string

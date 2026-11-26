@@ -90,12 +90,13 @@ $app = Application::configure(basePath: dirname(__DIR__))
         $exceptions->report(static function (PDOException|ServiceUnavailableException $error): void {
             error_log('[http] storage failure: ' . ExceptionSummary::of($error));
         })->stop();
-        $exceptions->render(static function (PDOException|ServiceUnavailableException $error, Request $request) use (
-            $isLaravelRoute
-        ) {
-            if ($isLaravelRoute($request)) {
-                return response(LegacyBridge::UNAVAILABLE_HTML, 503, ['Content-Type' => 'text/html; charset=utf-8']);
-            }
+        // Bridge tự bắt lỗi storage khi dispatch; lỗi tới đây là của middleware (StartSession, visitor) ở mọi route.
+        $exceptions->render(static function (PDOException|ServiceUnavailableException $error) {
+            return response(LegacyBridge::UNAVAILABLE_HTML, 503, [
+                'Content-Type' => 'text/html; charset=utf-8',
+                'Cache-Control' => 'no-store',
+                'Referrer-Policy' => 'no-referrer',
+            ]);
         });
 
         $exceptions->render(static function (AuthException $error, Request $request) {

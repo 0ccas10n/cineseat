@@ -26,6 +26,30 @@ final class BridgeHttpTest extends TestCase
         . '<h1>503</h1><p>Dịch vụ tạm thời không sẵn sàng. Vui lòng thử lại sau.</p>'
         . '</body></html>';
 
+    /** @var array<string,true> ID phiên do request kernel trong ca ghi (fallback nằm trong nhóm `web`). */
+    private array $kernelSessionIds = [];
+
+    public function call($method, $uri, $parameters = [], $cookies = [], $files = [], $server = [], $content = null)
+    {
+        try {
+            return parent::call($method, $uri, $parameters, $cookies, $files, $server, $content);
+        } finally {
+            $this->kernelSessionIds[$this->app['session']->driver()->getId()] = true;
+        }
+    }
+
+    protected function tearDown(): void
+    {
+        try {
+            foreach (array_keys($this->kernelSessionIds) as $id) {
+                $this->authPdo()->prepare('DELETE FROM sessions WHERE id = ?')->execute([$id]);
+            }
+        } finally {
+            $this->kernelSessionIds = [];
+            parent::tearDown();
+        }
+    }
+
     public function test_home_via_laravel_equals_legacy_html(): void
     {
         $response = $this->get('/')->assertOk();
@@ -346,6 +370,21 @@ final class BridgeHttpTest extends TestCase
             return $response;
         } finally {
             unlink($log);
+            $this->forgetChildSessions($process->getErrorOutput());
+        }
+    }
+
+    /**
+     * Fallback bridge nằm trong nhóm `web` (P4) nên tiến trình con ghi một hàng `sessions`;
+     * xóa đúng hàng theo ID runner báo qua stderr (CLI không có headers_list() nên không đọc cookie được).
+     */
+    private function forgetChildSessions(string $stderr): void
+    {
+        if (preg_match_all('/^F1C_SESSION_ID=([A-Za-z0-9]+)$/m', $stderr, $ids) < 1) {
+            return;
+        }
+        foreach ($ids[1] as $id) {
+            $this->authPdo()->prepare('DELETE FROM sessions WHERE id = ?')->execute([$id]);
         }
     }
 }

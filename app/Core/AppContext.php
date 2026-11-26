@@ -4,62 +4,49 @@ declare(strict_types=1);
 
 namespace App\Core;
 
+use App\Legacy\LegacyCsrf;
 use App\Middleware\RateLimitMiddleware;
-use App\Legacy\Models\UserSession;
-use App\Services\CsrfService;
-use App\Services\RateLimitService;
-use PDO;
+use App\Models\UserSession;
+use App\Services\AttemptLimiter;
+use App\Services\VisitorService;
+use Illuminate\Support\Facades\Auth;
 use PDOException;
 
 /**
- * AppContext — dependency dùng chung cho một request + quản lý vòng đời session.
+ * AppContext — dependency dùng chung cho một request của route cũ.
  *
- * Ba trách nhiệm tách bạch:
- *  1. Dựng dependency (Database, SessionManager, CsrfService,
- *     RateLimitMiddleware) một lần, dùng lại cho hook + controller.
- *  2. `loadSession()` — CHỈ ĐỌC (SELECT). `refreshSession()` — BƯỚC GHI
- *     (UPDATE expires_at). Hai bước tách tên và tách hàm để không ai đọc
- *     "load session" là hiểu cả luồng là read-only.
- *  3. Cookie phát ra đúng một lần ở entrypoint, qua 3 trạng thái tường minh.
+ * Từ P4, route cũ chạy trong nhóm `web` của Laravel: phiên là session Laravel, chủ sở hữu
+ * hold/booking là visitor (`user_sessions`) do `VisitorService` quản lý, user lấy từ `Auth`.
+ * Chữ ký public giữ nguyên để controller cũ không phải sửa.
  *
- * Quy tắc session (đã chốt wave5b + wave5c):
- * - Cookie không resolve (revoked / idle hết / absolute hết) → `null`.
- *   KHÔNG tự cấp guest mới ở đây — caller quyết định.
- * - Lỗi storage (PDOException) → nổi lên entrypoint → 503. Lỗi DB ≠
- *   "chưa có session"; cấp guest khi DB lỗi sẽ giấu sự cố và sinh rác.
- * - Chỉ GET form mới được tạo guest (để có token CSRF). POST thiếu session
- *   hợp lệ → 403, không tạo guest.
+ * - `loadSession()` chỉ đọc visitor hiện tại; `refreshSession()` gia hạn visitor.
+ * - Lỗi storage (PDOException) nổi lên bridge → 503. Không có visitor khác với lỗi.
+ * - Chỉ những chỗ cần token CSRF mới tạo visitor (`createGuestSession()`, Q-P4-5).
  */
 final class AppContext
 {
-    /** Không có cập nhật cookie → không gắn header. */
+    /** Giữ hằng cũ cho caller; Laravel tự phát cookie nên không còn trạng thái cookie. */
     public const COOKIE_NONE = 'none';
-
-    /** Có secret mới → gắn cookie chứa secret. */
     public const COOKIE_SET = 'set';
-
-    /** Logout thành công → gắn cookie để xoá. Thắng mọi COOKIE_SET trước đó. */
     public const COOKIE_CLEAR = 'clear';
 
     private readonly Database $database;
-    public readonly SessionManager $sessionManager;
-    public readonly CsrfService $csrf;
+    public readonly LegacyCsrf $csrf;
     public readonly RateLimitMiddleware $rateLimit;
 
     /** Bảng tra RBAC (F1b); thiếu config ⇒ rỗng ⇒ mọi path trong vùng bảo vệ bị 403. */
     public readonly Permissions $permissions;
 
-    /** @var array<string,mixed>|null session đã lookup + refresh thành công */
+    /** @var array{id:int, user_id:?int}|null */
     private ?array $currentSession = null;
 
-    /** Đã lookup lần nào chưa — bảo đảm 1 request chỉ SELECT 1 lần. */
+    private ?UserSession $visitor = null;
+
+    /** Đã lookup lần nào chưa — bảo đảm 1 request chỉ đọc visitor 1 lần. */
     private bool $sessionResolved = false;
 
     /** Id request do server sinh, lười, một lần mỗi instance (audit F1b); không nhận từ client. */
     private ?string $requestId = null;
-
-    private string $cookieState = self::COOKIE_NONE;
-    private ?string $cookieSecret = null;
 
     /**
      * @param array<string,mixed> $appConfig nội dung config/cinema/app.php
@@ -68,18 +55,8 @@ final class AppContext
     public function __construct(private readonly array $appConfig, ?Database $database = null)
     {
         $this->database = $database ?? new Database();
-
-        $sessionConfig = $appConfig['session'] ?? [];
-        $sessionConfig['app_env'] = $appConfig['app_env'] ?? 'development';
-
-        $this->sessionManager = new SessionManager($this->database, $sessionConfig);
-        $this->csrf = new CsrfService(
-            new UserSession($this->database),
-            $appConfig['csrf'] ?? []
-        );
-        $this->rateLimit = new RateLimitMiddleware(
-            new RateLimitService($this->database, $appConfig['rate_limit'] ?? [])
-        );
+        $this->csrf = new LegacyCsrf();
+        $this->rateLimit = new RateLimitMiddleware(new AttemptLimiter());
         $this->permissions = new Permissions($appConfig['permissions'] ?? []);
     }
 
@@ -113,18 +90,11 @@ final class AppContext
         return $this->requestId ??= bin2hex(random_bytes(16));
     }
 
-    // -----------------------------------------------------------------
-    // Session — bước 1: load (chỉ đọc)
-    // -----------------------------------------------------------------
-
     /**
-     * Lookup session theo cookie. CHỈ SELECT, không ghi.
+     * Visitor hiện tại của session Laravel. CHỈ ĐỌC; gọi nhiều lần chỉ đọc một lần.
      *
-     * Gọi nhiều lần trong một request chỉ SELECT một lần — cùng kết quả cho
-     * hook (CSRF, rate limit) và controller.
-     *
-     * @return array<string,mixed>|null null = không có cookie / không resolve
-     * @throws PDOException lỗi storage — caller (entrypoint) trả 503
+     * @return array{id:int, user_id:?int}|null null = session chưa có visitor còn hiệu lực
+     * @throws PDOException lỗi storage — bridge trả 503
      */
     public function loadSession(Request $request): ?array
     {
@@ -133,122 +103,67 @@ final class AppContext
         }
         $this->sessionResolved = true;
 
-        $secret = $this->sessionManager->getSessionSecret($request);
-        if ($secret === null || $secret === '') {
-            return null;
-        }
+        $this->visitor = app(VisitorService::class)->current();
+        $this->currentSession = $this->visitor === null ? null : $this->row($this->visitor);
 
-        $row = $this->sessionManager->lookup(hash('sha256', $secret));
-        if ($row !== null) {
-            $this->currentSession = $row;
-        }
-        return $row;
+        return $this->currentSession;
     }
 
-    /**
-     * Bước 2: kéo idle expiry. UPDATE — khác hẳn `loadSession()`.
-     *
-     * Truyền `expectedSidHash` lấy từ chính row vừa resolve (CAS giữ nguyên ở
-     * SessionManager). Không bỏ qua để tránh stale writer.
-     *
-     * `false` = session không còn đủ điều kiện (đã revoke, idle hết, absolute
-     * hết, hoặc stale writer). Khi đó bỏ row khỏi context: KHÔNG dùng tiếp
-     * row cũ, caller phải coi như không có session.
-     */
+    /** Gia hạn visitor; `false` = không còn visitor hợp lệ, caller coi như không có session. */
     public function refreshSession(): bool
     {
-        if ($this->currentSession === null) {
+        if ($this->currentSession === null || $this->visitor === null) {
             return false;
         }
 
-        $ok = $this->sessionManager->refreshActive(
-            (int) $this->currentSession['id'],
-            $this->sidHashFromRow($this->currentSession),
-            $this->currentSession['user_id'] !== null
-        );
-
-        if (!$ok) {
+        $visitors = app(VisitorService::class);
+        if (!$visitors->isActive($this->visitor)) {
             $this->currentSession = null;
+            $this->visitor = null;
+            return false;
         }
-        return $ok;
+        $visitors->touch($this->visitor);
+
+        return true;
     }
 
-    /**
-     * Row session hiện tại (đã load + refresh thành công), hoặc null.
-     * Dùng chung cho CSRF, rate limit scope `session`, và controller.
-     *
-     * @return array<string,mixed>|null
-     */
+    /** @return array{id:int, user_id:?int}|null */
     public function currentSessionRow(): ?array
     {
         return $this->currentSession;
     }
 
     /**
-     * Tạo guest session mới — CHỈ dùng cho GET form cần token CSRF.
-     * Đồng thời đăng ký phát cookie.
+     * Visitor cho trang/API cần token CSRF (Q-P4-5): dùng visitor hiện có hoặc tạo mới.
      *
-     * @return array{secret:string, sidHash:string, id:int}
+     * @return array{id:int}
      */
     public function createGuestSession(Request $request): array
     {
-        $result = $this->sessionManager->createSession(null, $request);
-        $this->emitSessionCookie($result['secret']);
-        return $result;
+        return ['id' => (int) app(VisitorService::class)->ensure()->id];
     }
 
-    // -----------------------------------------------------------------
-    // Cookie — 3 trạng thái tường minh, gắn đúng 1 lần
-    // -----------------------------------------------------------------
-
-    /** Có secret mới cần phát cookie (đăng nhập thành công / tạo guest). */
+    /** Không còn tác dụng: Laravel tự phát cookie session. */
     public function emitSessionCookie(string $secret): void
     {
-        $this->cookieState = self::COOKIE_SET;
-        $this->cookieSecret = $secret;
     }
 
-    /**
-     * Logout thành công → xoá cookie. Ghi sau mọi COOKIE_SET nên luôn thắng:
-     * không bao giờ gửi lại secret vừa bị revoke.
-     */
+    /** Không còn tác dụng: đăng xuất do route Laravel xử lý. */
     public function emitClearedSessionCookie(): void
     {
-        $this->cookieState = self::COOKIE_CLEAR;
-        $this->cookieSecret = null;
     }
 
-    /**
-     * Gắn `Set-Cookie` vào response cuối. Gọi đúng một chỗ, ở entrypoint,
-     * sau `dispatch()` — kể cả khi response đến từ `before` hook.
-     */
+    /** Không còn tác dụng: trả nguyên response. */
     public function attachSessionCookie(Response $response): Response
     {
-        if ($this->cookieState === self::COOKIE_CLEAR) {
-            return $response->withHeader(
-                'Set-Cookie',
-                $this->sessionManager->buildCookieStringForEnv(null, 0)
-            );
-        }
-        if ($this->cookieState === self::COOKIE_SET && $this->cookieSecret !== null) {
-            return $response->withHeader(
-                'Set-Cookie',
-                $this->sessionManager->buildCookieStringForEnv($this->cookieSecret, null)
-            );
-        }
         return $response;
     }
 
-    /**
-     * `sid_hash` hex 64 từ row. Cột là BINARY(32) trên MySQL nên phải
-     * `bin2hex`; SQLite giữ VARCHAR(64) nên dùng thẳng.
-     */
-    private function sidHashFromRow(array $row): string
+    /** @return array{id:int, user_id:?int} */
+    private function row(UserSession $visitor): array
     {
-        $raw = (string) $row['sid_hash'];
-        if ($this->database->pdo()->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql') {
-            return strtolower(bin2hex($raw));
-        }
-        return strtolower($raw);
+        $userId = Auth::id();
+
+        return ['id' => (int) $visitor->id, 'user_id' => $userId === null ? null : (int) $userId];
     }
 }

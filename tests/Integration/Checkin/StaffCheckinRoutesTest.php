@@ -4,13 +4,12 @@ declare(strict_types=1);
 
 namespace App\Tests\Integration\Checkin;
 
-use App\Core\AppContext;
 use App\Core\Database;
 use App\Core\Request;
 use App\Core\Response;
-use App\Core\Router;
 use App\Tests\Integration\Outbox\OutboxFixtureTrait;
 use App\Tests\Support\FaultInjectingPdo;
+use App\Tests\Support\LegacyHttpDispatch;
 use PDO;
 use PHPUnit\Framework\TestCase;
 
@@ -18,6 +17,7 @@ use PHPUnit\Framework\TestCase;
 final class StaffCheckinRoutesTest extends TestCase
 {
     use OutboxFixtureTrait;
+    use LegacyHttpDispatch;
 
     private const PAGE = '/staff/checkin';
     private const API = '/api/staff/checkins';
@@ -182,11 +182,10 @@ final class StaffCheckinRoutesTest extends TestCase
     {
         $id = $this->seedUserFixture('m5c-route-' . bin2hex(random_bytes(8)) . '@example.com', roleCode: $role);
         $this->trackUserId($id);
-        $context = $this->context(new Database(null, $this->pdo));
-        $session = $context->sessionManager->createSession($id, Request::forTest('GET', '/'));
-        $this->trackSessionId($session['id']);
+        $session = $this->loginCookie($id, $this->pdo);
+        $this->trackSessionId($session['visitorId']);
 
-        return ['secret' => $session['secret'], 'token' => $context->csrf->getOrCreateToken($session['id'])];
+        return ['secret' => $session['cookie'], 'token' => $session['token']];
     }
 
     private function request(
@@ -206,20 +205,10 @@ final class StaffCheckinRoutesTest extends TestCase
         );
     }
 
-    private function context(Database $database): AppContext
-    {
-        return new AppContext(require dirname(__DIR__, 3) . '/config/cinema/app.php', $database);
-    }
 
     private function dispatch(Request $request, ?Database $database = null): Response
     {
-        $router = new Router();
-        $register = require dirname(__DIR__, 3) . '/routes/legacy.php';
-        $register($router, $this->context($database ?? new Database(null, $this->pdo)));
-        $response = $router->dispatch($request);
-        $this->assertInstanceOf(Response::class, $response);
-
-        return $response;
+        return $this->dispatchLegacy($request, ($database ?? new Database(null, $this->pdo))->pdo());
     }
 
     private function openWindow(int $id): void

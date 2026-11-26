@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\Integration\Security;
 
 use App\Tests\Integration\Hold\HoldFixtureTrait;
+use App\Tests\Support\LegacyHttpDispatch;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -24,12 +25,16 @@ use PHPUnit\Framework\TestCase;
 final class LogLeakTest extends TestCase
 {
     use HoldFixtureTrait;
+    use LegacyHttpDispatch;
 
     private const ACCESS_LOG = '/var/log/apache2/cinema-capture-access.log';
     private const ERROR_LOG = '/var/log/apache2/cinema-capture-error.log';
 
     /** @var array<string, int> */
     private array $offsets = [];
+
+    /** @var array<string, true> Giá trị bí mật của phiên do Apache phát trong ca. */
+    private array $sessionSecrets = [];
 
     #[DataProvider('paymentTargets')]
     public function testPaymentRoutesDoNotLogPaymentUrlSignatureRefOrSecret(string $method, string $path, int $status): void
@@ -181,7 +186,7 @@ final class LogLeakTest extends TestCase
             $window = substr($access, $from, $to - $from);
             $this->assertSame(1, substr_count($window, '"GET /bookings/view HTTP/1.1" 200 '));
             $this->assertSame(1, substr_count($window, '"POST /api/bookings/view HTTP/1.1" 404 '));
-            $this->assertSentinelAbsentFromLogs($token);
+            $this->assertSentinelAbsentFromLogs($token, html_entity_decode($csrf[1], ENT_QUOTES, 'UTF-8'));
         } finally {
             $this->tearDownHoldFixture('LogLeakTest guest view');
         }
@@ -232,7 +237,11 @@ final class LogLeakTest extends TestCase
 
     private function trackCheckinSessionCookie(string $headers): void
     {
-        if (preg_match('/^Set-Cookie:\s*cinema_session=([^;\r\n]+)/mi', $headers, $cookie) === 1) {
+        // Hàng `sessions` và visitor (nếu có) đã được sendRequest() ghi nhận để dọn; ở đây chỉ còn
+        // giữ việc ghi nhận visitor cho baseline của HoldFixtureTrait.
+        if (preg_match('/^Set-Cookie:\s*cinema_session=([^;\r\n]+)/mi', $headers, $cookie) === 1
+            && $this->visitorIdFromCookie(rawurldecode($cookie[1])) !== null
+        ) {
             $this->trackSessionBySecret(rawurldecode($cookie[1]));
         }
     }
@@ -340,11 +349,48 @@ final class LogLeakTest extends TestCase
         $this->assertIsString($response, 'curl lỗi: ' . curl_error($ch));
         $headerSize = (int) curl_getinfo($ch, CURLINFO_HEADER_SIZE);
 
+        $headers = substr($response, 0, $headerSize);
+        $this->trackApacheSessions($headers);
+
         return [
             'status' => (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE),
-            'headers' => substr($response, 0, $headerSize),
+            'headers' => $headers,
             'body' => substr($response, $headerSize),
         ];
+    }
+
+    /**
+     * Mọi request nhóm web qua Apache ghi một hàng `sessions` (Q-P4-5): ghi nhận để dọn theo id
+     * kể cả khi ca đỏ; visitor (nếu có) giao cho cleanup theo id của AuthFixtureTrait.
+     */
+    private function trackApacheSessions(string $headers): void
+    {
+        if (preg_match_all('/^Set-Cookie:\s*cinema_session=([^;\r\n]+)/mi', $headers, $matches) < 1) {
+            return;
+        }
+        foreach ($matches[1] as $raw) {
+            $cookie = rawurldecode($raw);
+            $sessionId = $this->sessionIdFromCookie($cookie);
+            $this->assertNotNull($sessionId, 'Không giải mã được cookie của Apache: APP_KEY test và verify phải trùng.');
+            // Cookie, ID phiên và token CSRF của phiên cũng là bí mật không được vào log.
+            $secrets = [$raw, $cookie, $sessionId, $this->csrfTokenFromCookie($cookie)];
+            foreach (array_filter($secrets, static fn (?string $s): bool => $s !== null && $s !== '') as $secret) {
+                $this->sessionSecrets[$secret] = true;
+            }
+            $visitorId = $this->visitorIdFromCookie($cookie);
+            if ($visitorId !== null) {
+                $this->trackSessionId($visitorId);
+            }
+        }
+        $this->rememberSessionsFromHeaders($headers);
+    }
+
+    protected function tearDown(): void
+    {
+        // Ca có fixture hold đã dọn trong tearDownHoldFixture(); ca còn lại chỉ có thể có visitor lỡ tạo.
+        if (!$this->lockHeld) {
+            $this->cleanupTracked();
+        }
     }
 
     private function waitForMarkedLine(string $marker, int $status, int $timeoutMs = 2000): string
@@ -402,9 +448,11 @@ final class LogLeakTest extends TestCase
 
     /**
      * Luôn chạy errorLogBarrier() trước để không đọc error log khi piped logger chưa ghi xong.
+     * Kèm mọi cookie `cinema_session` (và ID phiên, token CSRF) mà ca đã nhận qua sendRequest().
      */
     private function assertSentinelAbsentFromLogs(string ...$sentinels): void
     {
+        $sentinels = [...$sentinels, ...array_map('strval', array_keys($this->sessionSecrets))];
         $this->errorLogBarrier();
         foreach ([self::ACCESS_LOG, self::ERROR_LOG] as $file) {
             $bytes = $this->newLogBytes($file);
@@ -426,7 +474,16 @@ final class LogLeakTest extends TestCase
      */
     private function assertNoCookie(array $res): void
     {
-        $this->assertStringNotContainsStringIgnoringCase('set-cookie:', $res['headers']);
+        // P4 (Q-P4-5): nhóm web luôn phát cookie phiên Laravel; điều phải giữ là không tạo visitor
+        // và không có cookie nào khác.
+        $this->assertSame(
+            0,
+            preg_match('/^Set-Cookie:(?!\s*cinema_session=)/mi', $res['headers']),
+            'Không được phát cookie nào ngoài cookie phiên.'
+        );
+        if (preg_match('/^Set-Cookie:\s*cinema_session=([^;\r\n]+)/mi', $res['headers'], $cookie) === 1) {
+            $this->assertNull($this->visitorIdFromCookie(rawurldecode($cookie[1])), 'Request không được tạo visitor.');
+        }
     }
 
     private function newLogBytes(string $file): string

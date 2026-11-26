@@ -10,6 +10,7 @@ use App\Core\Request;
 use App\Core\Response;
 use App\Core\Router;
 use App\Tests\Integration\Auth\AuthFixtureTrait;
+use App\Tests\Support\LegacyHttpDispatch;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -17,6 +18,7 @@ use PHPUnit\Framework\TestCase;
 final class ApiErrorResponseTest extends TestCase
 {
     use AuthFixtureTrait;
+    use LegacyHttpDispatch;
 
     #[DataProvider('unknownApiPaths')]
     public function testUnknownApiPathIsJson404(string $method, string $path): void
@@ -90,7 +92,9 @@ final class ApiErrorResponseTest extends TestCase
         $pdo->beginTransaction();
         try {
             $userId = $this->seedUserFixture('f6-routing-' . bin2hex(random_bytes(10)) . '@example.com');
-            $session = $context->sessionManager->createSession($userId, Request::forTest('GET', '/'));
+            $login = $this->loginCookie($userId, $pdo);
+            $this->startLegacySession($login['cookie'], $pdo);
+            $session = ['secret' => $login['cookie']];
             $request = Request::forTest(
                 'GET',
                 '/account/khong-co',
@@ -116,6 +120,7 @@ final class ApiErrorResponseTest extends TestCase
         $this->assertVerifyDatabaseIdentity();
 
         $config = require dirname(__DIR__, 3) . '/config/cinema/app.php';
+        $this->startLegacySession(null, $this->authPdo());
         return new AppContext($config, new Database(null, $this->authPdo()));
     }
 

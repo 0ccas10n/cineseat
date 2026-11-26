@@ -42,4 +42,32 @@ final class AttemptLimiter
             throw new ServiceUnavailableException(previous: $e);
         }
     }
+
+    /**
+     * Canonicalize IP từ REMOTE_ADDR, không tin forwarded header (chuyển nguyên từ RateLimitService cũ).
+     * IPv4 giữ nguyên; IPv6 hợp lệ giữ nguyên; `::ffff:a.b.c.d` → IPv4. Thiếu/rỗng/sai → null.
+     */
+    public static function canonicalizeIp(?string $raw): ?string
+    {
+        if ($raw === null) {
+            return null;
+        }
+        $ip = trim($raw);
+        if ($ip === '') {
+            return null;
+        }
+        if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) !== false) {
+            return $ip;
+        }
+        $packed = @inet_pton($ip);
+        if ($packed === false || strlen($packed) !== 16) {
+            return null;
+        }
+        // ::ffff:a.b.c.d — 10 byte 0 + 2 byte FF rồi tới 4 byte IPv4.
+        if (substr($packed, 0, 12) === str_repeat("\0", 10) . "\xff\xff") {
+            $v4 = inet_ntop(substr($packed, 12));
+            return $v4 === false ? null : $v4;
+        }
+        return $ip;
+    }
 }

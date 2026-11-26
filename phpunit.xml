@@ -31,5 +31,7 @@
     <php>
         <!-- Khóa cố định chỉ dùng cho PHPUnit và các tiến trình con. -->
         <env name="APP_KEY" value="base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=" force="true"/>
+        <!-- Laravel đọc $_SERVER trước: container có APP_KEY thật thì khóa test phải đè cả ở đây. -->
+        <server name="APP_KEY" value="base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="/>
     </php>
 </phpunit>

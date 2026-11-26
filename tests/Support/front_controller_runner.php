@@ -32,6 +32,17 @@ if ($mode === 'sleep') {
 
 $body = '';
 if ($mode === 'front') {
+    // CLI không giữ header() nên headers_list() rỗng: báo ID phiên Laravel qua stderr để test dọn
+    // hàng `sessions`; shutdown vẫn chạy khi runner lỗi giữa chừng.
+    register_shutdown_function(static function (): void {
+        if (!class_exists(\Illuminate\Container\Container::class, false)) {
+            return;
+        }
+        $app = \Illuminate\Container\Container::getInstance();
+        if ($app->resolved('session')) {
+            fwrite(STDERR, 'F1C_SESSION_ID=' . $app['session']->driver()->getId() . "\n");
+        }
+    });
     ini_set('error_log', $errorLogFile);
     $_SERVER['REQUEST_METHOD'] = 'GET';
     $_SERVER['REQUEST_URI'] = $requestUri;

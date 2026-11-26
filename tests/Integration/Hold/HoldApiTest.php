@@ -4,12 +4,11 @@ declare(strict_types=1);
 
 namespace App\Tests\Integration\Hold;
 
-use App\Core\AppContext;
 use App\Core\Database;
 use App\Core\Request;
 use App\Core\Response;
-use App\Core\Router;
 use App\Services\HoldService;
+use App\Tests\Support\LegacyHttpDispatch;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -21,6 +20,7 @@ use PHPUnit\Framework\TestCase;
 final class HoldApiTest extends TestCase
 {
     use HoldFixtureTrait;
+    use LegacyHttpDispatch;
 
     private const JSON = 'application/json; charset=utf-8';
     private const RFC3339 = '/\A\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z\z/';
@@ -70,7 +70,8 @@ final class HoldApiTest extends TestCase
         [$secret, $token] = $this->startGuest($fx['showtimeId']);
 
         $this->assertNotSame('', $secret);
-        $this->assertMatchesRegularExpression('/\A[0-9a-f]{32}\z/', $token);
+        // Token CSRF là session()->token() của Laravel (Q-P4-3).
+        $this->assertMatchesRegularExpression('/\A[A-Za-z0-9]{40}\z/', $token);
         // Gọi lại với cookie: cùng session, không tạo thêm.
         $before = $this->countSessions();
         $again = $this->json($this->dispatch($this->get('/api/holds/current', ['showtime_id' => (string) $fx['showtimeId']], $secret)), 200);
@@ -224,7 +225,7 @@ final class HoldApiTest extends TestCase
         $login = $this->dispatch(Request::forTest('POST', '/login', post: [
             'email' => $email,
             'password' => 'Passw0rd!hold',
-            '_csrf_token' => $token,
+            '_token' => $token,
         ], cookies: ['cinema_session' => $guestSecret]));
         $this->assertSame(302, $login->getStatus(), $login->getBody());
         $userSecret = $this->cookieSecret($login);
@@ -289,12 +290,7 @@ final class HoldApiTest extends TestCase
 
     private function dispatch(Request $request): Response
     {
-        $context = new AppContext($this->appConfig, new Database(null, $this->pdo));
-        $router = new Router();
-        (require dirname(__DIR__, 3) . '/routes/legacy.php')($router, $context);
-        $result = $router->dispatch($request);
-        $this->assertInstanceOf(Response::class, $result);
-        return $context->attachSessionCookie($result);
+        return $this->dispatchLegacy($request, $this->pdo);
     }
 
     /** @return array<string,mixed> */

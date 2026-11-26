@@ -50,6 +50,7 @@
   - `public/index.php`: guard `APP_KEY` cạnh guard `CINEMA_APP_KEYS`. Production thiếu hoặc sai định dạng ⇒ 503 với body chuẩn trước khi boot, log chỉ ghi lý do đã che. Môi trường khác: thiếu key ⇒ `error_log` cảnh báo (không lộ giá trị); request `web` vẫn lỗi như Laravel.
   - Test: `phpunit.xml` đặt `APP_KEY` test cố định (giá trị chỉ dùng cho test, được commit). Test chạy front controller con (`runFront`) nhận key qua env của tiến trình con. Test Feature không cần tự đặt `app.key` nữa (giữ nguyên các file đã có là được).
   - Sau khi người dùng đặt `APP_KEY` trong `.env`, container `app` của dev và verify phải tạo lại bằng `up -d --no-deps app` (duyệt riêng) để nhận env mới; T5 smoke qua Apache cần bước này.
+- **r6 (26/11, GREEN T3) — khóa của stack verify.** Thay phần r4 nói verify nhận `APP_KEY` từ `.env`: `compose.verify.yaml` đặt cố định khóa test trùng `phpunit.xml` (cả `<env force>` và `<server>`, vì Laravel đọc `$_SERVER` trước). Lý do: khóa thật trong container đè khóa test, cookie không giải mã được, hàng trăm ca đỏ. `.env` chỉ còn dành cho dev/production.
 - Cookie: `HttpOnly`, `SameSite=Lax`, `Path=/`, `Secure` chỉ khi `CINEMA_APP_ENV=production`.
 - Bridge giữ nguyên các bảo đảm của P1 (body POST không bị sửa, không override method, 503 khi lỗi storage).
 - **Cổng D8** trước mọi lượt PHPUnit trên verify dùng chung: `docker compose -f compose.verify.yaml -p cbcancelapiverify20261030a --profile scheduler ps -a scheduler` ⇒ không `running`/`restarting`.
@@ -169,12 +170,12 @@
   - `visitorIdFromCookie(string $cookie): ?int` và `forgetSessionCookie(string $cookie): void` (xóa hàng `sessions` tương ứng), dùng cho dọn dữ liệu thay `trackSessionBySecret()`.
   - `loginCookie(int $userId): array{cookie:string, token:string, visitorId:int}` thay cho fixture tạo phiên auth bằng `SessionManager`.
 
-- [ ] **Step 1: Viết test fail.** `LegacyAuthBridgeTest` (kế thừa Laravel `TestCase`, không transaction, dọn theo id): `test_legacy_routes_see_laravel_auth_user` (đăng nhập qua `POST /login` Laravel ⇒ `GET /account/bookings` 200 và nav hiện "đăng xuất"); `test_hold_created_as_guest_belongs_to_user_after_login`; `test_legacy_post_without_token_is_403_invalid_csrf`; `test_locked_after_login_is_unauthenticated_on_next_request` (Review Focus 3).
-- [ ] **Step 2 (duyệt PHPUnit): RED.**
-- [ ] **Step 3:** Làm adapter, bridge trong `web` (bỏ `PreventRequestForgery`), trait. Đổi 29 file: chỉ đổi thân `dispatch()`, các helper tạo phiên/đăng nhập, khóa field `_csrf_token` → `_token` trong input, và cách dọn dữ liệu. Ca dùng PDO giả: được đổi **mẫu SQL kích hoạt lỗi** cho khớp SQL của Eloquent, không đổi assertion. Ca nào không thể giữ assertion thì dừng, báo người dùng kèm lý do.
-- [ ] **Step 4 (duyệt PHPUnit): GREEN.** Unit, feature, integration đầy đủ; jsdom 9/9. Ghi số mới: baseline cũ trừ số ca bị xóa theo Q-P4-7, cộng ca mới. Đối chiếu từng file trong 29 file: số ca trước = sau. Số dòng 37 bảng trước = sau.
-- [ ] **Step 5:** `grep -rn "SessionManager\|CsrfService\|cinema_session'\s*=>\s*\$secret" app routes tests` không còn tham chiếu code đã xóa.
-- [ ] **Step 6 (duyệt Git):** commit `feat(identity): legacy routes on laravel session and csrf`.
+- [x] **Step 1: Viết test fail.** `LegacyAuthBridgeTest` (kế thừa Laravel `TestCase`, không transaction, dọn theo id): `test_legacy_routes_see_laravel_auth_user` (đăng nhập qua `POST /login` Laravel ⇒ `GET /account/bookings` 200 và nav hiện "đăng xuất"); `test_hold_created_as_guest_belongs_to_user_after_login`; `test_legacy_post_without_token_is_403_invalid_csrf`; `test_locked_after_login_is_unauthenticated_on_next_request` (Review Focus 3).
+- [x] **Step 2 (duyệt PHPUnit): RED.**
+- [x] **Step 3:** Làm adapter, bridge trong `web` (bỏ `PreventRequestForgery`), trait. Đổi 29 file: chỉ đổi thân `dispatch()`, các helper tạo phiên/đăng nhập, khóa field `_csrf_token` → `_token` trong input, và cách dọn dữ liệu. Ca dùng PDO giả: được đổi **mẫu SQL kích hoạt lỗi** cho khớp SQL của Eloquent, không đổi assertion. Ca nào không thể giữ assertion thì dừng, báo người dùng kèm lý do.
+- [x] **Step 4 (duyệt PHPUnit): GREEN.** Unit, feature, integration đầy đủ; jsdom 9/9. Ghi số mới: baseline cũ trừ số ca bị xóa theo Q-P4-7, cộng ca mới. Đối chiếu từng file trong 29 file: số ca trước = sau. Số dòng 37 bảng trước = sau.
+- [x] **Step 5:** `grep -rn "SessionManager\|CsrfService\|cinema_session'\s*=>\s*\$secret" app routes tests` không còn tham chiếu code đã xóa.
+- [x] **Step 6 (duyệt Git):** commit `feat(identity): legacy routes on laravel session and csrf`.
 
 ### Task 4: RBAC qua Gate
 

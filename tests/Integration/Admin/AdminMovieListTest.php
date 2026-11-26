@@ -4,12 +4,11 @@ declare(strict_types=1);
 
 namespace App\Tests\Integration\Admin;
 
-use App\Core\AppContext;
 use App\Core\Database;
 use App\Core\Request;
 use App\Core\Response;
-use App\Core\Router;
 use App\Tests\Integration\Auth\AuthFixtureTrait;
+use App\Tests\Support\LegacyHttpDispatch;
 use PDO;
 use PDOException;
 use PDOStatement;
@@ -26,6 +25,7 @@ use PHPUnit\Framework\TestCase;
 final class AdminMovieListTest extends TestCase
 {
     use AuthFixtureTrait;
+    use LegacyHttpDispatch;
 
     private const PATH = '/api/admin/movies';
     private const ITEM_KEYS = [
@@ -351,26 +351,15 @@ final class AdminMovieListTest extends TestCase
             roleCode: $roleCode
         );
         $this->trackUserId($userId);
-        $context = new AppContext($this->appConfig, $this->database);
-        $session = $context->sessionManager->createSession(
-            $userId,
-            Request::forTest('GET', self::PATH)
-        );
-        $this->trackSessionId($session['id']);
+        $session = $this->loginCookie($userId, $this->authPdo());
+        $this->trackSessionId($session['visitorId']);
 
-        return ['secret' => $session['secret']];
+        return ['secret' => $session['cookie']];
     }
 
     private function dispatch(Request $request, ?Database $database = null): Response
     {
-        $context = new AppContext($this->appConfig, $database ?? $this->database);
-        $router = new Router();
-        $registerRoutes = require dirname(__DIR__, 3) . '/routes/legacy.php';
-        $registerRoutes($router, $context);
-        $response = $router->dispatch($request);
-        $this->assertInstanceOf(Response::class, $response);
-
-        return $context->attachSessionCookie($response);
+        return $this->dispatchLegacy($request, ($database ?? $this->database)->pdo());
     }
 
     private function assertJsonResponse(Response $response, int $status, array $expected): void

@@ -4,15 +4,14 @@ declare(strict_types=1);
 
 namespace App\Tests\Integration\Hold;
 
-use App\Core\AppContext;
 use App\Core\Database;
 use App\Core\Request;
 use App\Core\Response;
-use App\Core\Router;
 use App\Services\HoldService;
 use App\Services\IdempotencyClaim;
 use App\Services\IdempotencyService;
 use App\Tests\Support\FaultInjectingPdo;
+use App\Tests\Support\LegacyHttpDispatch;
 use PDO;
 use PHPUnit\Framework\TestCase;
 
@@ -26,6 +25,7 @@ use PHPUnit\Framework\TestCase;
 final class HoldIdempotencyApiTest extends TestCase
 {
     use HoldFixtureTrait;
+    use LegacyHttpDispatch;
 
     private const JSON = 'application/json; charset=utf-8';
     private const ROUTE = 'POST /api/holds';
@@ -427,12 +427,7 @@ final class HoldIdempotencyApiTest extends TestCase
     /** Dispatch qua routes thật với AppContext dựng trên `$pdo` (dùng cho FaultInjectingPdo). */
     private function dispatchOn(PDO $pdo, Request $request): Response
     {
-        $context = new AppContext($this->appConfig, new Database(null, $pdo));
-        $router = new Router();
-        (require dirname(__DIR__, 3) . '/routes/legacy.php')($router, $context);
-        $result = $router->dispatch($request);
-        $this->assertInstanceOf(Response::class, $result);
-        return $context->attachSessionCookie($result);
+        return $this->dispatchLegacy($request, $pdo);
     }
 
     private function faultPdo(): FaultInjectingPdo
