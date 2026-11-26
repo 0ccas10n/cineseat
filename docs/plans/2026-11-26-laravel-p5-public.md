@@ -368,7 +368,7 @@ Danh sách trên khoảng 11 file. Nếu vượt ngưỡng, tách phần sửa c
 - [x] **Step 1:** Codex review toàn nhánh `main..HEAD` (chỉ đọc). Writer kiểm từng finding (`receiving-code-review`), sửa bằng commit sau, chạy T-nhóm cho phần sửa.
 - [x] **Step 2 (PHPUnit): T-cuối** trên verify sau Cổng D8: unit, feature, integration, jsdom. Ghi số: baseline trừ ca đã xóa, cộng ca mới, kèm bảng ánh xạ. 37 bảng trước bằng sau.
 - [x] **Step 3 (Docker + PHPUnit):** destructive trên disposable mới `cbp5disposable<ngày>`. Kỳ vọng `OK (17 tests, 2388 assertions)`. Gỡ bằng `down -v` chính project đó.
-- [ ] **Step 4 (Docker), smoke dev `localhost:8080`:**
+- [x] **Step 4 (Docker), smoke dev `localhost:8080`:**
   - `GET /` 200 có danh sách phim;
   - `GET /movies?slug=<slug thật>` 200; slug sai ⇒ 404 fragment;
   - `GET /showtimes/seats?showtime_id=<id>` 200;
@@ -426,7 +426,7 @@ Nguồn: `storage/logs/codex-p5-invariants.md` (gitignore; `gpt-6.2-sol`, effort
 | destructive | `OK (17, 2388)` trên `cbp5disposable20261127` (UUID `814409e7-…`), đã `down -v` |
 | jsdom | 9/9 |
 | Dữ liệu DB test | Số dòng 37 bảng trước bằng sau |
-| Smoke dev | Đạt: `/` 200, `/movies` 200 và 404, 404 trang ghế, API ghế 404/400, concessions 200, `/` cuối (404 và `/movies/` 200), 405 kèm `Allow: GET` cho 5 path, `HEAD /` 200, `/health`, `/login`, API GET không cookie. **Chưa kiểm:** trang ghế 200 và giữ ghế vì dev không có suất đang bán; kiểm bằng trình duyệt |
+| Smoke dev | Đạt: `/` 200, `/movies` 200 và 404, 404 trang ghế, API ghế 404/400, concessions 200, `/` cuối (404 và `/movies/` 200), 405 kèm `Allow: GET` cho 5 path, `HEAD /` 200, `/health`, `/login`, API GET không cookie. Bổ sung cùng ngày (người dùng duyệt tạo suất thử): trang ghế và giữ ghế 11/11 bước đạt trên suất 5; trong trình duyệt của app, trang ghế tải trạng thái, giữ 1 ghế, đếm ngược, bỏ giữ, không có lỗi console. Dữ liệu thử còn lại trên dev: suất 5 (80 ghế, tự hết hạn bán 27/11 12:00 UTC; app chỉ cho hủy suất nháp nên không hủy được), 2 hold đã `released`, 2 hàng `user_sessions`, phiên `sessions` |
 
 Bổ sung r4 sau review toàn nhánh: middleware `LegacyTrailingSlash` giữ 404 cho `/showtimes/seats/`, `/api/showtime-seats/`, `/api/concessions/` (chỉ `/movies/` đổi theo Q-P5-14); fragment 404 so từng byte. Task 7 gộp sửa comment vào một commit 18 file (lệch giới hạn 10 file, không viết lại lịch sử).
 
