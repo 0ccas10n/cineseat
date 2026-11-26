@@ -45,8 +45,9 @@ final class RoleGuardFailingPdo extends PDO
                 && str_contains($sql, 'from `user_sessions`'),
             self::REFRESH_SESSION => str_starts_with($sql, 'update `user_sessions`')
                 && str_contains($sql, 'set `expires_at` ='),
+            // Gate (P4 T4) tra role qua Eloquent: `from `roles``; giữ mẫu cũ cho SQL tay.
             self::ROLE_LOOKUP => str_starts_with($sql, 'select')
-                && str_contains($sql, 'from roles'),
+                && (str_contains($sql, 'from roles') || str_contains($sql, 'from `roles`')),
             default => false,
         };
 

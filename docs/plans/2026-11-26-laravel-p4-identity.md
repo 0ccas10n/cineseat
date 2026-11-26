@@ -188,11 +188,11 @@
 - Mỗi permission trong `config('cinema.permissions.permissions')` là một Gate cùng tên (`catalog.manage`, …). Gate trả true khi một role code của user (`$user->roles()->pluck('code')`, không cache) có permission đó. Config sai ⇒ `App\Core\Permissions` ném lỗi khi boot, như cũ.
 - `RoleMiddleware` dùng `Gate::forUser($user)->allows($permission)`; logic path/method (405 + `Allow` cho người có quyền với path) giữ nguyên. Middleware `can:catalog.manage` dùng được cho route Laravel ở P6.
 
-- [ ] **Step 1: Viết test fail:** `PermissionMatrixTest` giữ 9 ca; thêm `test_gate_denies_unknown_role_and_revoked_role_next_request`.
-- [ ] **Step 2 (duyệt PHPUnit): RED.**
-- [ ] **Step 3:** Làm theo Interfaces.
-- [ ] **Step 4 (duyệt PHPUnit): GREEN.** `tests/Feature/Auth`, `tests/Integration/Admin`, `tests/Integration/Checkin` xanh; `tests/Unit/Core/PermissionsTest.php` không đổi.
-- [ ] **Step 5 (duyệt Git):** commit `feat(auth): gate based rbac from permission matrix`.
+- [x] **Step 1: Viết test fail:** `PermissionMatrixTest` giữ 9 ca; thêm `test_gate_denies_unknown_role_and_revoked_role_next_request`.
+- [x] **Step 2 (duyệt PHPUnit): RED.**
+- [x] **Step 3:** Làm theo Interfaces.
+- [x] **Step 4 (duyệt PHPUnit): GREEN.** `tests/Feature/Auth`, `tests/Integration/Admin`, `tests/Integration/Checkin` xanh; `tests/Unit/Core/PermissionsTest.php` không đổi.
+- [x] **Step 5 (duyệt Git):** commit `feat(auth): gate based rbac from permission matrix`.
 
 ### Task 5: Regression, smoke, docs, review
 

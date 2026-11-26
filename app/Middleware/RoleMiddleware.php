@@ -8,12 +8,14 @@ use App\Core\AppContext;
 use App\Core\Request;
 use App\Core\Response;
 use App\Legacy\Models\User;
+use App\Models\User as AuthUser;
 use App\Services\Auth\ServiceUnavailableException;
+use Illuminate\Support\Facades\Gate;
 use PDOException;
 
 /**
  * Bảo vệ khu quản trị và staff: load session → refresh → user → permission theo route → CSRF.
- * Permission tra từ App\Core\Permissions (config/cinema/permissions.php) theo mã role của user:
+ * Permission tra qua Gate (App\Providers\AuthServiceProvider, config/cinema/permissions.php) theo mã role của user:
  * path chưa map ⇒ forbidden; path đã map nhưng sai method ⇒ chỉ cần quyền với path, rồi để
  * Router trả 405 + Allow (người không có quyền với path không thăm dò được method).
  * Không tạo guest session hoặc lookup lại session qua AuthService.
@@ -113,10 +115,13 @@ final class RoleMiddleware
         return null;
     }
 
+    // shortcut: bảng route đọc từ AppContext->permissions, quyền của role đọc qua Gate (singleton Permissions),
+    // hai nguồn cùng một file config; P11 gộp lại khi bỏ AppContext và lần đọc users thừa.
     /**
      * Path chưa map ⇒ false. Đúng method ⇒ cần permission của method đó. Sai method trên path
      * hợp lệ ⇒ có ít nhất một permission của path là đủ để Router trả 405 + Allow.
-     * Role tra mỗi request theo mã, không cache: thu hồi role có hiệu lực ngay request sau.
+     * Quyết định qua Gate (AuthServiceProvider); Gate tra role mỗi lần hỏi, không cache:
+     * thu hồi role có hiệu lực ngay request sau.
      */
     private function hasRoutePermission(Request $request, int $userId): bool
     {
@@ -126,11 +131,15 @@ final class RoleMiddleware
             return false;
         }
 
-        $roleCodes = (new User($this->context->database()))->getRoleCodes($userId);
+        $user = AuthUser::query()->find($userId);
+        if ($user === null) {
+            return false;
+        }
+        $gate = Gate::forUser($user);
         $required = $byMethod[$request->getMethod()] ?? null;
         $candidates = $required !== null ? [$required] : array_unique(array_values($byMethod));
         foreach ($candidates as $permission) {
-            if ($permissions->allows($roleCodes, $permission)) {
+            if ($gate->allows($permission)) {
                 return true;
             }
         }

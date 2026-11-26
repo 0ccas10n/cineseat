@@ -980,7 +980,7 @@ final class AdminPageProbePdo extends PDO
     public function prepare(string $query, array $options = []): PDOStatement|false
     {
         $sql = strtolower(preg_replace('/\s+/', ' ', trim($query)) ?? $query);
-        if (str_starts_with($sql, 'select') && str_contains($sql, 'from roles')) {
+        if (str_starts_with($sql, 'select') && str_contains(str_replace('`', '', $sql), 'from roles')) {
             $this->roleLookups++;
         }
         if ($this->mode === self::FAIL_LOAD_SESSION
