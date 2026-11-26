@@ -45,16 +45,14 @@ final class RoomPageController
             return AdminResponses::unavailablePage();
         }
 
-        return AdminResponses::page('admin.rooms.index', [
+        return AdminResponses::writablePage($request, 'admin.rooms.index', [
             'page_title' => 'Quản trị phòng',
             'admin_nav' => true,
             'page' => $page,
             'cinemas' => $cinemas,
             'max_rows' => AdminRoomService::MAX_ROWS,
             'max_cols' => AdminRoomService::MAX_COLS,
-            'csrf_token' => $request->session()->token(),
-            'csrf_header' => 'X-CSRF-Token',
-        ]);
+        ], '[admin.rooms.page] page unavailable');
     }
 
     private function canonicalPage(mixed $value): ?string

@@ -28,13 +28,11 @@ final class MoviePageController
             return AdminResponses::notFound();
         }
 
-        return AdminResponses::page('admin.movies.index', [
+        return AdminResponses::writablePage($request, 'admin.movies.index', [
             'page_title' => 'Quản trị phim',
             'admin_nav' => true,
             'page' => $page,
-            'csrf_token' => $request->session()->token(),
-            'csrf_header' => 'X-CSRF-Token',
-        ]);
+        ], '[admin.movies.page] csrf token unavailable');
     }
 
     private function canonicalPage(mixed $value): ?string

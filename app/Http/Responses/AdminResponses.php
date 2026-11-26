@@ -6,6 +6,7 @@ declare(strict_types=1);
 
 namespace App\Http\Responses;
 
+use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 
 final class AdminResponses
@@ -17,6 +18,24 @@ final class AdminResponses
             'Content-Type' => 'text/html; charset=utf-8',
             'Cache-Control' => 'no-store',
         ]);
+    }
+
+    /**
+     * Trang có thao tác ghi: nhúng token CSRF của phiên để JS gửi qua header.
+     * Phiên hỏng (token sai kiểu) ⇒ trang 503 như route cũ, log bằng `$failureLog`.
+     *
+     * @param array<string,mixed> $data
+     */
+    public static function writablePage(Request $request, string $view, array $data, string $failureLog): Response
+    {
+        $token = $request->session()->token();
+        if (!is_string($token)) {
+            error_log($failureLog);
+
+            return self::unavailablePage();
+        }
+
+        return self::page($view, $data + ['csrf_token' => $token, 'csrf_header' => 'X-CSRF-Token']);
     }
 
     /** Fragment 404 không layout cho tham số trang sai. */

@@ -34,6 +34,32 @@ final class AdminGateTest extends TestCase
 
     private const PROBE_PATH = '/api/admin/gate-test-probe';
 
+    /** Phản hồi của handler khi admin gọi không kèm input: [status, mã lỗi JSON hoặc null]. */
+    private const ADMIN_EMPTY_INPUT = [
+        'GET /admin/movies' => [200, null],
+        'GET /admin/rooms' => [200, null],
+        'GET /admin/showtimes' => [200, null],
+        'GET /admin/showtimes/detail' => [404, null],
+        'GET /admin/showtimes/create' => [200, null],
+        'GET /api/admin/movies' => [200, null],
+        'POST /api/admin/movies' => [400, 'invalid_request'],
+        'GET /api/admin/movies/detail' => [400, 'invalid_request'],
+        'POST /api/admin/movies/update' => [400, 'invalid_request'],
+        'POST /api/admin/movies/archive' => [400, 'invalid_request'],
+        'GET /api/admin/rooms' => [200, null],
+        'POST /api/admin/rooms' => [400, 'invalid_request'],
+        'GET /api/admin/rooms/detail' => [400, 'invalid_request'],
+        'GET /api/admin/rooms/seats' => [400, 'invalid_request'],
+        'POST /api/admin/rooms/update' => [400, 'invalid_request'],
+        'POST /api/admin/rooms/seats/update' => [400, 'invalid_request'],
+        'GET /api/admin/showtimes' => [200, null],
+        'POST /api/admin/showtimes' => [422, 'invalid_request'],
+        'GET /api/admin/showtimes/detail' => [400, 'invalid_request'],
+        'POST /api/admin/showtimes/publish' => [422, 'invalid_request'],
+        'POST /api/admin/showtimes/update' => [422, 'invalid_request'],
+        'POST /api/admin/showtimes/cancel' => [422, 'invalid_request'],
+    ];
+
     private bool $identityVerified = false;
     private int $probeRuns = 0;
 
@@ -106,10 +132,16 @@ final class AdminGateTest extends TestCase
             foreach (['customer' => $customer, 'staff' => $staff] as $name => $who) {
                 $this->assertSame(403, $this->send($method, $path, $who)->getStatusCode(), "{$name} {$key}");
             }
-            // Admin đi qua guard: input rỗng có thể bị handler từ chối nhưng không phải guard chặn.
-            $status = $this->send($method, $path, $admin)->getStatusCode();
-            $this->assertNotContains($status, [302, 401, 403, 500, 503], "admin {$key}");
+            // Admin đi qua guard và tới đúng handler: status và mã lỗi với input rỗng được viết cứng.
+            [$status, $error] = self::ADMIN_EMPTY_INPUT[$key];
+            $response = $this->send($method, $path, $admin);
+            $this->assertSame($status, $response->getStatusCode(), "admin {$key}");
+            if ($error !== null) {
+                $this->assertSame('{"ok":false,"error":"' . $error . '"}', $response->getContent(), "admin {$key}");
+            }
         }
+        $this->assertSame(array_keys($moved), array_values(array_intersect(array_keys($moved), array_keys(self::ADMIN_EMPTY_INPUT))));
+        $this->assertCount(count($moved), self::ADMIN_EMPTY_INPUT);
     }
 
     public function test_admin_routes_served_by_laravel_not_bridge(): void

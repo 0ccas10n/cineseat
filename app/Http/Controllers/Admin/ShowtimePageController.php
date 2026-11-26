@@ -52,12 +52,12 @@ final class ShowtimePageController
             return AdminResponses::notFound();
         }
 
-        return AdminResponses::page('admin.showtimes.detail', [
+        return AdminResponses::writablePage($request, 'admin.showtimes.detail', [
             'page_title' => 'Chi tiết suất chiếu',
             'admin_nav' => true,
             'showtime_id' => $showtimeId,
             'display_timezone' => $this->displayTimezone(),
-        ] + $this->csrf($request));
+        ], '[admin.showtimes.page] csrf token unavailable');
     }
 
     public function create(Request $request): Response
@@ -71,25 +71,19 @@ final class ShowtimePageController
             return AdminResponses::unavailablePage();
         }
 
-        return AdminResponses::page('admin.showtimes.create', [
+        return AdminResponses::writablePage($request, 'admin.showtimes.create', [
             'page_title' => 'Tạo suất chiếu',
             'admin_nav' => true,
             'movies' => $movies,
             'rooms' => $rooms,
             'display_timezone' => $this->displayTimezone(),
-        ] + $this->csrf($request));
+        ], '[admin.showtimes.page] create form unavailable');
     }
 
     /** Múi giờ hiển thị lấy thẳng từ config miền, không phụ thuộc `date_default_timezone_set()`. */
     private function displayTimezone(): string
     {
         return (string) config('cinema.app.timezone', 'UTC');
-    }
-
-    /** @return array{csrf_token:string,csrf_header:string} */
-    private function csrf(Request $request): array
-    {
-        return ['csrf_token' => (string) $request->session()->token(), 'csrf_header' => 'X-CSRF-Token'];
     }
 
     /** Chuỗi số nguyên dương canonical không vượt $max, hoặc null. */
