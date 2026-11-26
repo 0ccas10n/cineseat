@@ -261,7 +261,8 @@ final class LegacyAuthBridgeTest extends TestCase
         $previous = ini_set('error_log', $log);
 
         try {
-            $response = $this->browse($cookie)->get('/api/concessions');
+            // Route cũ không tự đọc visitor nên vẫn trả lời; lỗi của middleware chỉ được log.
+            $response = $this->browse($cookie)->get('/api/khong-ton-tai');
         } finally {
             ini_set('error_log', (string) $previous);
             $content = (string) file_get_contents($log);
@@ -269,7 +270,7 @@ final class LegacyAuthBridgeTest extends TestCase
         }
 
         self::assertTrue($fired, 'Ca phải đi qua câu đọc visitor của middleware.');
-        $response->assertOk();
+        $response->assertNotFound();
         self::assertStringContainsString('[visitor] storage failure', $content);
         self::assertStringNotContainsString('simulated visitor read failure', $content);
         self::assertStringNotContainsString('user_sessions', $content);

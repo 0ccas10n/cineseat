@@ -151,9 +151,9 @@ final class AuthNavigationTest extends TestCase
         $selectsBefore = $this->pdo->executeCount(self::SESSION_SELECT);
         $response = $this->dispatch('/api/concessions', $session['secret']);
         $this->assertSame(200, $response->getStatus());
-        // Từ P4 route API đi qua nhóm web: middleware đọc visitor đúng một lần, không ghi.
-        $this->assertSame(1, $this->pdo->executeCount(self::SESSION_SELECT) - $selectsBefore);
-        $this->assertSame($before + 1, $this->pdo->executeCount(self::SESSION_SQL));
+        // Từ P5 API công khai nằm ngoài nhóm web (Q-P5-2): không đọc, không ghi visitor.
+        $this->assertSame(0, $this->pdo->executeCount(self::SESSION_SELECT) - $selectsBefore);
+        $this->assertSame($before, $this->pdo->executeCount(self::SESSION_SQL));
         $this->assertArrayNotHasKey('Set-Cookie', $response->getHeaders());
     }
 

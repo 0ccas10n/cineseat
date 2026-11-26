@@ -11,7 +11,6 @@ use App\Controllers\AdminShowtimeController;
 use App\Controllers\AdminShowtimePageController;
 use App\Controllers\BookingController;
 use App\Controllers\CheckoutController;
-use App\Controllers\ConcessionController;
 use App\Controllers\GuestBookingController;
 use App\Controllers\HealthController;
 use App\Controllers\HoldController;
@@ -26,7 +25,6 @@ use App\Middleware\RoleMiddleware;
 use App\Legacy\Models\Booking;
 use App\Legacy\Models\BookingAccessToken;
 use App\Legacy\Models\HealthModel;
-use App\Legacy\Models\Concession;
 use App\Legacy\Models\Movie;
 use App\Legacy\Models\Room;
 use App\Legacy\Models\Seat;
@@ -122,9 +120,6 @@ $database = $context->database();
         $context,
         new BookingService($database),
         new IdempotencyService($database)
-    );
-    $concessionControllerFactory = static fn(): ConcessionController => new ConcessionController(
-        new Concession($database)
     );
     $checkoutControllerFactory = static fn(): CheckoutController => new CheckoutController(
         $view,
@@ -360,7 +355,7 @@ $database = $context->database();
     $movedToLaravel = static function (): never {
         throw new LogicException('Route đã chuyển sang Laravel.');
     };
-    foreach (['/', '/movies', '/showtimes/seats', '/api/showtime-seats'] as $movedPath) {
+    foreach (['/', '/movies', '/showtimes/seats', '/api/showtime-seats', '/api/concessions'] as $movedPath) {
         $router->get($movedPath, $movedToLaravel);
     }
 
@@ -377,9 +372,6 @@ $database = $context->database();
     $router->get('/api/bookings/current', static fn(Request $request): Response => $bookingControllerFactory()->current($request));
     $router->post('/api/bookings', static fn(Request $request): Response => $bookingControllerFactory()->create($request));
     $router->post('/api/bookings/cancel', static fn(Request $request): Response => $bookingControllerFactory()->cancel($request));
-
-    // GET /api/concessions — danh mục đồ ăn công khai (M1b); không rơi vào nhánh before-hook `/api/bookings`.
-    $router->get('/api/concessions', static fn(Request $request): Response => $concessionControllerFactory()->list($request));
 
     // GET /health: Router → HealthController → HealthModel → View.
     // Model thực hiện SELECT NOW(); controller và view không truy vấn DB.

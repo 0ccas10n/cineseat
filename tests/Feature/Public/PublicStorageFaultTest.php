@@ -91,6 +91,20 @@ final class PublicStorageFaultTest extends TestCase
         $this->assertStringNotContainsString('injected', $log);
     }
 
+    public function test_concession_503_body_and_log(): void
+    {
+        $this->pdo->failExecute('/from `concessions`/', 1, 2006);
+
+        [$response, $log] = $this->dispatchWithLog('/api/concessions');
+
+        $this->assertSame(503, $response->getStatus());
+        $this->assertSame('application/json; charset=utf-8', $response->getHeaders()['Content-Type'] ?? null);
+        $this->assertSame('{"ok":false,"error":"service_unavailable"}', $response->getBody());
+        $this->assertStringContainsString('[concessions.list] unavailable: ', $log);
+        $this->assertStringNotContainsString('injected', $log);
+        $this->assertStringNotContainsString('select', $log);
+    }
+
     /** API ngoài `web` không chạm bảng `sessions`, nên bảng này hỏng thì API vẫn trả lời bình thường. */
     public function test_api_stays_200_when_sessions_table_unavailable(): void
     {
