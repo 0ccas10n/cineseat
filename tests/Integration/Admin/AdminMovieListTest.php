@@ -359,7 +359,12 @@ final class AdminMovieListTest extends TestCase
 
     private function dispatch(Request $request, ?Database $database = null): Response
     {
-        return $this->dispatchLegacy($request, ($database ?? $this->database)->pdo());
+        $response = $this->dispatchLegacy($request, ($database ?? $this->database)->pdo());
+
+        // Giữ assertion cũ: Router cũ trả chuỗi (404/405 công khai) nghĩa là route không khớp.
+        $this->assertFalse($this->legacyLastResultWasString, 'Router cũ trả chuỗi thay vì Response.');
+
+        return $response;
     }
 
     private function assertJsonResponse(Response $response, int $status, array $expected): void

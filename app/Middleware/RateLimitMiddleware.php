@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Middleware;
 
+use App\Core\ExceptionSummary;
 use App\Core\Request;
 use App\Core\Response;
 use App\Services\AttemptLimiter;
@@ -48,6 +49,9 @@ final class RateLimitMiddleware
                 $e->retryAfter
             );
         } catch (ServiceUnavailableException $e) {
+            // Trả 503 trực tiếp nên handler không report: ghi log đã che như route Laravel (A-03).
+            error_log('[rate_limit] storage failure: ' . ExceptionSummary::of($e));
+
             return Response::serviceUnavailable(
                 json_encode([
                     'error' => 'service_unavailable',

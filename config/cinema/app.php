@@ -23,11 +23,6 @@ return [
         // TTL absolute (chỉ auth): 7 ngày từ auth_started_at trong payload.
         'ttl_auth_absolute_seconds' => 604800,
     ],
-    'csrf'       => [
-        'field_name'    => '_csrf_token',
-        'header_name'   => 'X-CSRF-Token',
-        'payload_key'   => 'csrf',
-    ],
 
     // Rate limit config (batch rate limit nền)
     'rate_limit' => [

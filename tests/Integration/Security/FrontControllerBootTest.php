@@ -191,7 +191,12 @@ final class FrontControllerBootTest extends TestCase
      */
     private function productionEnv(string $spec): array
     {
-        return ['CINEMA_APP_ENV' => 'production', 'CINEMA_APP_KEYS' => $spec];
+        // APP_KEY kế thừa từ phpunit.xml là khóa toàn 0, production từ chối (A-04): dùng khóa ngẫu nhiên.
+        return [
+            'CINEMA_APP_ENV' => 'production',
+            'CINEMA_APP_KEYS' => $spec,
+            'APP_KEY' => 'base64:' . base64_encode(random_bytes(32)),
+        ];
     }
 
     private function validSpec(): string

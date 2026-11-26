@@ -49,6 +49,9 @@ if ($bootError === null) {
             : false;
         if ($keyBytes === false || strlen($keyBytes) !== 32) {
             $bootError = 'APP_KEY must contain 32 bytes encoded as base64 with the base64: prefix';
+        } elseif ($keyBytes === str_repeat("\0", 32)) {
+            // Khóa toàn 0 là khóa test công khai (phpunit.xml, compose.verify.yaml), không được dùng ở production.
+            $bootError = 'APP_KEY must not be the all-zero test key';
         }
     }
 }

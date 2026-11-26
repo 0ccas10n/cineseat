@@ -22,15 +22,8 @@ final class AuthRateLimit
     {
         // Chỉ đọc ID trong phiên đã qua CSRF, để request thất bại không tạo visitor.
         $visitorId = $request->session()->get(VisitorService::SESSION_KEY);
-        $ip = $request->ip();
-        if ($ip !== null && filter_var($ip, FILTER_VALIDATE_IP) !== false) {
-            $ip = (string) inet_ntop(inet_pton($ip));
-            if (str_starts_with($ip, '::ffff:')) {
-                $ip = substr($ip, 7);
-            }
-        } else {
-            $ip = '';
-        }
+        // Chuẩn hóa chung với route cũ để một IP luôn rơi vào cùng bucket.
+        $ip = AttemptLimiter::canonicalizeIp($request->ip()) ?? '';
         $email = $request->post('email');
 
         try {

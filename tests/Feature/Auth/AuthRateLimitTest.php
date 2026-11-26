@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Feature\Auth;
 
+use App\Services\AttemptLimiter;
 use App\Services\Auth\ServiceUnavailableException;
 use Illuminate\Database\QueryException;
 use Illuminate\Testing\TestResponse;
@@ -155,6 +156,53 @@ final class AuthRateLimitTest extends AuthTestCase
         $this->attempt('login', $guest, strtoupper($email))->assertUnprocessable();
         $this->assertThrottled($this->attempt('login', $guest, $email));
         $this->attempt('login', $guest, $this->email())->assertUnprocessable();
+    }
+
+    /** A-02: route Laravel và route cũ chuẩn hóa IP chung một chỗ, IPv6 viết đủ hay rút gọn cùng một bucket. */
+    public function test_ipv6_spellings_share_ip_bucket(): void
+    {
+        $long = '2001:0db8:0000:0000:0000:0000:0000:0001';
+        self::assertSame('2001:db8::1', AttemptLimiter::canonicalizeIp($long));
+
+        config(['cinema.app.rate_limit.login.per_ip' => 1]);
+        $this->attempt('login', $this->guest(), $this->email(), '2001:db8::1')->assertUnprocessable();
+        $this->assertThrottled($this->attempt('login', $this->guest(), $this->email(), $long));
+    }
+
+    #[DataProvider('crossSessionBuckets')]
+    public function test_ipv4_mapped_ipv6_shares_ip_buckets_with_ipv4(string $scope): void
+    {
+        config(["cinema.app.rate_limit.login.$scope" => 1]);
+        // per_ip: mỗi lần một email mới; per_email_ip: giữ một email để chỉ bucket email/IP chặn.
+        $email = $this->email();
+        $next = fn (): string => $scope === 'per_ip' ? $this->email() : $email;
+
+        $this->attempt('login', $this->guest(), $next(), '::ffff:192.0.2.30')->assertUnprocessable();
+        $this->assertThrottled($this->attempt('login', $this->guest(), $next(), '192.0.2.30'));
+        $this->attempt('login', $this->guest(), $next(), '192.0.2.31')->assertUnprocessable();
+    }
+
+    #[DataProvider('unusableRemoteAddrs')]
+    public function test_unusable_remote_addr_skips_ip_buckets_but_keeps_session_bucket(string $remoteAddr): void
+    {
+        config([
+            'cinema.app.rate_limit.login.per_session' => 1,
+            'cinema.app.rate_limit.login.per_ip' => 1,
+            'cinema.app.rate_limit.login.per_email_ip' => 1,
+        ]);
+        $guest = $this->guest();
+        $email = $this->email();
+
+        $this->attempt('login', $guest, $email, $remoteAddr)->assertUnprocessable();
+        // Phiên khác, cùng email và REMOTE_ADDR vẫn qua: không có key ip/email_ip nào được ghi.
+        $this->attempt('login', $this->guest(), $email, $remoteAddr)->assertUnprocessable();
+        $this->assertThrottled($this->attempt('login', $guest, $email, $remoteAddr));
+    }
+
+    public static function unusableRemoteAddrs(): array
+    {
+        // newBrowser() luôn đặt REMOTE_ADDR, nên chuỗi rỗng đại diện cho ca thiếu.
+        return ['rác' => ['garbage'], 'rỗng' => [''], 'kèm port' => ['192.0.2.30:8080']];
     }
 
     public function test_csrf_rejection_does_not_consume_quota(): void
