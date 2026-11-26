@@ -1,0 +1,137 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Tests\Unit\Services\Catalog;
+
+use App\Services\Catalog\MoviePresenter;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\TestCase;
+
+/** Logic chuẩn hoá phim và suất chiếu, port từ phần thuần của `HomeControllerTest`. */
+final class MoviePresenterTest extends TestCase
+{
+    private string $previousTimezone;
+    private MoviePresenter $presenter;
+
+    protected function setUp(): void
+    {
+        $this->previousTimezone = date_default_timezone_get();
+        date_default_timezone_set('Asia/Ho_Chi_Minh');
+        $this->presenter = new MoviePresenter();
+    }
+
+    protected function tearDown(): void
+    {
+        date_default_timezone_set($this->previousTimezone);
+    }
+
+    public static function posterProvider(): iterable
+    {
+        yield 'thiếu' => [null, null];
+        yield 'rỗng' => ['   ', null];
+        yield 'không phải chuỗi' => [12, null];
+        yield 'javascript' => ['javascript:alert(1)', null];
+        yield 'data' => ['data:text/html,x', null];
+        yield 'protocol-relative' => ['//evil.com/a.jpg', null];
+        yield 'backslash' => ['/\evil.com/x.jpg', null];
+        yield 'ký tự điều khiển' => ["/a\nb.jpg", null];
+        yield 'http' => ['http://cdn.example.com/a.jpg', null];
+        yield 'https có khoảng trắng' => ['https://cdn.example.com/a b.jpg', null];
+        yield 'https có nháy' => ['https://cdn.example.com/a".jpg', null];
+        yield 'https' => ['https://cdn.example.com/a.jpg', 'https://cdn.example.com/a.jpg'];
+        yield 'nội bộ' => ['/assets/posters/b.jpg', '/assets/posters/b.jpg'];
+        yield 'nội bộ được cắt khoảng trắng' => ['  /a.jpg  ', '/a.jpg'];
+        // Đường dẫn nội bộ giữ nguyên ký tự nháy; view chịu trách nhiệm escape.
+        yield 'nội bộ có nháy' => ['/poster.jpg" onerror="alert(1)', '/poster.jpg" onerror="alert(1)'];
+    }
+
+    #[DataProvider('posterProvider')]
+    public function testSafePosterUrl(mixed $input, ?string $expected): void
+    {
+        $this->assertSame($expected, $this->presenter->safePosterUrl($input));
+    }
+
+    public static function slugProvider(): iterable
+    {
+        yield 'hợp lệ' => ['phim-1', 'phim-1'];
+        yield 'dài 200' => [str_repeat('a', 200), str_repeat('a', 200)];
+        yield 'dài 201' => [str_repeat('a', 201), null];
+        yield 'rỗng' => ['', null];
+        yield 'bắt đầu gạch nối' => ['-a', null];
+        yield 'chữ hoa và khoảng trắng' => ['Slug Không Hợp Lệ', null];
+        yield 'đường dẫn' => ['../x', null];
+        yield 'mảng' => [['a'], null];
+        yield 'null' => [null, null];
+    }
+
+    #[DataProvider('slugProvider')]
+    public function testSafeSlug(mixed $input, ?string $expected): void
+    {
+        $this->assertSame($expected, $this->presenter->safeSlug($input));
+    }
+
+    public function testCardKeepsOnlyDisplayedFields(): void
+    {
+        $card = $this->presenter->card([
+            'id' => 5, 'title' => 'Phim A', 'duration_minutes' => '100', 'age_rating' => '  ',
+            'poster_path' => 'javascript:alert(1)', 'slug' => 'phim-a', 'price_vnd' => 1,
+        ]);
+
+        $this->assertSame([
+            'title' => 'Phim A', 'duration_minutes' => 100, 'age_rating' => null,
+            'poster_url' => null, 'slug' => 'phim-a',
+        ], $card);
+        $this->assertSame('T13', $this->presenter->card(['age_rating' => ' T13 '])['age_rating']);
+    }
+
+    public function testDetailNullsBlankOptionalFields(): void
+    {
+        $detail = $this->presenter->detail([
+            'slug' => 'Rác', 'title' => 'Phim A', 'original_title' => ' ', 'overview' => '',
+            'duration_minutes' => 90, 'release_date' => '2026-01-15', 'age_rating' => null,
+            'poster_path' => '/a.jpg',
+        ]);
+
+        $this->assertSame([
+            'slug' => null, 'title' => 'Phim A', 'original_title' => null, 'overview' => null,
+            'duration_minutes' => 90, 'release_date' => '2026-01-15', 'age_rating' => null,
+            'poster_url' => '/a.jpg',
+        ], $detail);
+        // Giá trị không rỗng giữ nguyên, kể cả khoảng trắng hai đầu.
+        $this->assertSame(' T13 ', $this->presenter->detail(['age_rating' => ' T13 '])['age_rating']);
+    }
+
+    public function testShowtimeDaysUseDisplayTimezoneForBothDateAndTime(): void
+    {
+        $days = $this->presenter->showtimeDays([
+            // 16:30 UTC = 23:30 cùng ngày; 18:30 UTC = 01:30 ngày kế tiếp ở Việt Nam.
+            ['id' => '7', 'starts_at' => '2026-06-01 16:30:00.000000', 'cinema_name' => 'Rạp', 'room_code' => 'R1',
+                'format' => '2D', 'language' => 'vi'],
+            ['id' => 8, 'starts_at' => '2026-06-01 17:00:00.000000'],
+            ['id' => 9, 'starts_at' => '2026-06-01 18:30:00.000000'],
+            ['id' => 10, 'starts_at' => 'không phải giờ'],
+        ]);
+
+        $this->assertSame(['01/06/2026', '02/06/2026'], array_column($days, 'date'));
+        $this->assertSame([
+            'id' => 7, 'time' => '23:30', 'cinema_name' => 'Rạp', 'room_code' => 'R1', 'format' => '2D', 'language' => 'vi',
+        ], $days[0]['showtimes'][0]);
+        $this->assertSame(['00:00', '01:30'], array_column($days[1]['showtimes'], 'time'));
+        $this->assertSame([], $this->presenter->showtimeDays([]));
+    }
+
+    public function testDetailTitleAndDescription(): void
+    {
+        $this->assertSame('Phim A — Cinema Booking', $this->presenter->detailTitle(['title' => ' Phim A ']));
+        $this->assertSame('Chi tiết phim — Cinema Booking', $this->presenter->detailTitle(['title' => ' ']));
+        $this->assertSame(
+            'Thông tin phim và lịch chiếu tại Cinema Booking.',
+            $this->presenter->detailDescription(['overview' => null])
+        );
+        $this->assertSame('Ngắn', $this->presenter->detailDescription(['overview' => ' Ngắn ']));
+
+        $long = $this->presenter->detailDescription(['overview' => str_repeat('ạ', 200)]);
+        $this->assertSame(str_repeat('ạ', 159) . '…', $long);
+    }
+}
