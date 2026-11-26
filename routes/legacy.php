@@ -16,7 +16,6 @@ use App\Controllers\GuestBookingController;
 use App\Controllers\HealthController;
 use App\Controllers\HoldController;
 use App\Controllers\PaymentController;
-use App\Controllers\ShowtimeController;
 use App\Controllers\StaffCheckinController;
 use App\Core\AppContext;
 use App\Core\Request;
@@ -32,7 +31,6 @@ use App\Legacy\Models\Movie;
 use App\Legacy\Models\Room;
 use App\Legacy\Models\Seat;
 use App\Legacy\Models\Showtime;
-use App\Legacy\Models\ShowtimeSeat;
 use App\Services\AdminMovieService;
 use App\Services\AdminRoomService;
 use App\Services\BookingService;
@@ -89,11 +87,6 @@ $database = $context->database();
     $healthControllerFactory = static fn(): HealthController => new HealthController(
         $view,
         new HealthModel($database)
-    );
-    $showtimeControllerFactory = static fn(): ShowtimeController => new ShowtimeController(
-        $view,
-        new Showtime($database),
-        new ShowtimeSeat($database)
     );
     $adminShowtimeControllerFactory = static fn(): AdminShowtimeController => new AdminShowtimeController(
         new ShowtimeCreator($database),
@@ -367,17 +360,9 @@ $database = $context->database();
     $movedToLaravel = static function (): never {
         throw new LogicException('Route đã chuyển sang Laravel.');
     };
-    foreach (['/', '/movies'] as $movedPath) {
+    foreach (['/', '/movies', '/showtimes/seats', '/api/showtime-seats'] as $movedPath) {
         $router->get($movedPath, $movedToLaravel);
     }
-
-    // GET /showtimes/seats?showtime_id=N — sơ đồ ghế (Task 4.3 phần consumer).
-    // Exact-match + query string; route public chỉ đọc session cho menu.
-    $router->get('/showtimes/seats', static fn(Request $request): Response => $showtimeControllerFactory()->seatsPage($request));
-
-    // GET /api/showtime-seats?showtime_id=N — trạng thái ghế JSON cho AJAX.
-    // Cùng bộ kiểm như trang: id sai → JSON 400, suất không bán → 404.
-    $router->get('/api/showtime-seats', static fn(Request $request): Response => $showtimeControllerFactory()->seatsApi($request));
 
     // GET /checkout?showtime_id=N — khung trang thanh toán (Task 8.3).
     // Route public chỉ đọc session cho menu; checkout.js tải dữ liệu động qua API.

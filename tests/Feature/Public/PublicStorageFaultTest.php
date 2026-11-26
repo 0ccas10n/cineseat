@@ -53,12 +53,17 @@ final class PublicStorageFaultTest extends TestCase
         yield 'tra phim' => ['/movies', '/from `movies`/', '[movies.detail] DB failure: '];
         // Phim đã tìm thấy, lỗi ở câu đọc lịch chiếu.
         yield 'lịch chiếu' => ['/movies', '/from `showtimes`/', '[movies.detail] DB failure: '];
+        yield 'trang ghế, tra suất' => ['/showtimes/seats', '/from `showtimes`/', '[showtime.seats] DB failure: '];
     }
 
     #[DataProvider('failingQueries')]
     public function test_storage_failure_returns_route_specific_503(string $path, string $query, string $prefix): void
     {
-        $params = $path === '/movies' ? ['slug' => $this->createMovie()] : [];
+        $params = match ($path) {
+            '/movies' => ['slug' => $this->createMovie()],
+            '/showtimes/seats' => ['showtime_id' => '1'],
+            default => [],
+        };
         $this->pdo->failExecute($query, 1, 2006);
 
         [$response, $log] = $this->dispatchWithLog($path, $params);
@@ -71,6 +76,31 @@ final class PublicStorageFaultTest extends TestCase
         $this->assertStringContainsString($prefix, $log);
         $this->assertStringNotContainsString('injected', $log);
         $this->assertStringNotContainsString('select', $log);
+    }
+
+    public function test_seat_api_storage_failure_is_json_503_with_log(): void
+    {
+        $this->pdo->failExecute('/from `showtimes`/', 1, 2006);
+
+        [$response, $log] = $this->dispatchWithLog('/api/showtime-seats', ['showtime_id' => '1']);
+
+        $this->assertSame(503, $response->getStatus());
+        $this->assertSame('application/json; charset=utf-8', $response->getHeaders()['Content-Type'] ?? null);
+        $this->assertSame('{"ok":false,"error":"service_unavailable"}', $response->getBody());
+        $this->assertStringContainsString('[showtime.seats.api] DB failure: ', $log);
+        $this->assertStringNotContainsString('injected', $log);
+    }
+
+    /** API ngoài `web` không chạm bảng `sessions`, nên bảng này hỏng thì API vẫn trả lời bình thường. */
+    public function test_api_stays_200_when_sessions_table_unavailable(): void
+    {
+        $this->pdo->failExecute('/`sessions`/', 99, 2006);
+
+        [$response] = $this->dispatchWithLog('/api/showtime-seats', ['showtime_id' => '9223372036854775807']);
+
+        $this->assertSame(404, $response->getStatus());
+        $this->assertSame('{"ok":false,"error":"showtime_unavailable"}', $response->getBody());
+        $this->assertSame(0, $this->pdo->executeCount('/`sessions`/'));
     }
 
     public function test_session_failure_on_html_page_uses_global_503(): void
