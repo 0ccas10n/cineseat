@@ -8,6 +8,8 @@ use App\Http\Controllers\Admin\MovieController;
 use App\Http\Controllers\Admin\MoviePageController;
 use App\Http\Controllers\Admin\RoomController;
 use App\Http\Controllers\Admin\RoomPageController;
+use App\Http\Controllers\Admin\ShowtimeController;
+use App\Http\Controllers\Admin\ShowtimePageController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/admin/movies', [MoviePageController::class, 'index']);
@@ -26,3 +28,10 @@ Route::get('/api/admin/rooms/detail', [RoomController::class, 'detail']);
 Route::get('/api/admin/rooms/seats', [RoomController::class, 'seatMap']);
 Route::post('/api/admin/rooms/update', [RoomController::class, 'update']);
 Route::post('/api/admin/rooms/seats/update', [RoomController::class, 'updateSeats']);
+
+Route::get('/admin/showtimes', [ShowtimePageController::class, 'index']);
+Route::get('/admin/showtimes/detail', [ShowtimePageController::class, 'detail']);
+Route::get('/admin/showtimes/create', [ShowtimePageController::class, 'create']);
+
+Route::get('/api/admin/showtimes', [ShowtimeController::class, 'index']);
+Route::get('/api/admin/showtimes/detail', [ShowtimeController::class, 'detail']);

@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 use App\Controllers\AccountBookingController;
 use App\Controllers\AdminShowtimeController;
-use App\Controllers\AdminShowtimePageController;
+use App\Controllers\GuardFailurePage;
 use App\Controllers\BookingController;
 use App\Controllers\CheckoutController;
 use App\Controllers\GuestBookingController;
@@ -21,8 +21,6 @@ use App\Middleware\RoleMiddleware;
 use App\Legacy\Models\Booking;
 use App\Legacy\Models\BookingAccessToken;
 use App\Legacy\Models\HealthModel;
-use App\Legacy\Models\Movie;
-use App\Legacy\Models\Room;
 use App\Legacy\Models\Showtime;
 use App\Services\BookingService;
 use App\Services\HoldService;
@@ -156,13 +154,7 @@ $database = $context->database();
         '/api/staff/checkins',
         static fn (Request $request): Response => $staffCheckinControllerFactory()->checkIn($request)
     );
-    $adminShowtimePageControllerFactory = static fn(): AdminShowtimePageController => new AdminShowtimePageController(
-        $view,
-        $displayTimezone,
-        $context,
-        new Movie($database),
-        new Room($database)
-    );
+    $guardFailurePage = new GuardFailurePage($view);
 
     $assignNav = static function () use ($context, $view): void {
         $row = $context->currentSessionRow();
@@ -180,7 +172,7 @@ $database = $context->database();
         $isAccountPath,
         $accountBookingControllerFactory,
         $guestBookingControllerFactory,
-        $adminShowtimePageControllerFactory,
+        $guardFailurePage,
         $holdControllerFactory,
         $bookingControllerFactory
     ): ?Response {
@@ -204,7 +196,7 @@ $database = $context->database();
             if ($code === RoleMiddleware::FORBIDDEN && $isHtmlRead($request)) {
                 $assignNav();
             }
-            return $adminShowtimePageControllerFactory()->guardFailure($code);
+            return $guardFailurePage->response($code);
         }
 
         // Vùng staff (F1b): cùng chuỗi kiểm tra permission; `/staffing`, `/api/staff-x` không khớp.
@@ -221,7 +213,7 @@ $database = $context->database();
                 // shortcut: ngoài vùng /staff thì staff vào bằng bookmark, thêm menu staff toàn cục khi có thêm trang staff.
                 $view->assign('staff_nav', true);
             }
-            return $code === null ? null : $adminShowtimePageControllerFactory()->guardFailure($code);
+            return $code === null ? null : $guardFailurePage->response($code);
         }
 
         // API giữ ghế: load → refresh session; POST cần session (401) + CSRF (403) và chỉ
@@ -348,6 +340,11 @@ $database = $context->database();
         '/api/admin/rooms/seats' => ['get'],
         '/api/admin/rooms/update' => ['post'],
         '/api/admin/rooms/seats/update' => ['post'],
+        '/admin/showtimes' => ['get'],
+        '/admin/showtimes/detail' => ['get'],
+        '/admin/showtimes/create' => ['get'],
+        '/api/admin/showtimes' => ['get'],
+        '/api/admin/showtimes/detail' => ['get'],
     ];
     foreach ($movedRoutes as $movedPath => $methods) {
         foreach ($methods as $method) {
@@ -374,32 +371,6 @@ $database = $context->database();
     $router->get('/health', static function (Request $request) use ($healthControllerFactory): Response {
         return $healthControllerFactory()->check($request);
     });
-
-    // Trang quản trị suất chiếu; guard `/admin` đã kiểm admin trước handler. Mọi thao tác ghi đi qua API JSON.
-    $router->get(
-        '/admin/showtimes',
-        static fn(Request $request): Response => $adminShowtimePageControllerFactory()->index($request)
-    );
-    $router->get(
-        '/admin/showtimes/detail',
-        static fn(Request $request): Response => $adminShowtimePageControllerFactory()->detail($request)
-    );
-    $router->get(
-        '/admin/showtimes/create',
-        static fn(Request $request): Response => $adminShowtimePageControllerFactory()->create($request)
-    );
-
-    // Danh sách quản trị; GET chỉ cần admin guard, không yêu cầu CSRF.
-    $router->get(
-        '/api/admin/showtimes',
-        static fn(Request $request): Response => $adminShowtimeControllerFactory()->index($request)
-    );
-
-    // Chi tiết quản trị; GET chỉ cần admin guard, không yêu cầu CSRF.
-    $router->get(
-        '/api/admin/showtimes/detail',
-        static fn(Request $request): Response => $adminShowtimeControllerFactory()->detail($request)
-    );
 
     // Tạo draft; guard `/api/admin/` đã xác thực admin + CSRF trước handler.
     $router->post(
