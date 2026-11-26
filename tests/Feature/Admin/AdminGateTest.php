@@ -14,6 +14,7 @@ use App\Tests\Support\RoleGuardFailingPdo;
 use Closure;
 use Illuminate\Contracts\Http\Kernel as HttpKernel;
 use Illuminate\Foundation\Application;
+use Illuminate\Foundation\Bootstrap\LoadConfiguration;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Http\Request;
 use InvalidArgumentException;
@@ -46,6 +47,11 @@ final class AdminGateTest extends TestCase
 
     private bool $identityVerified = false;
     private int $probeRuns = 0;
+
+    /** @var list<string> method của handler probe đã chạy */
+    private array $probeMethods = [];
+
+    private ?Request $lastRequest = null;
 
     /** @var array<string,int> */
     private array $baseline = [];
@@ -152,6 +158,9 @@ final class AdminGateTest extends TestCase
         $this->lockUser($admin['userId']);
 
         $this->assertSame(302, $this->send('GET', '/admin/movies', $admin)->getStatusCode());
+        // Mở khóa lại: cookie cũ vẫn bị từ chối vì phiên đã bị hủy, không chỉ bị chặn theo status.
+        $this->authPdo()->prepare('UPDATE users SET status = ? WHERE id = ?')->execute(['active', $admin['userId']]);
+        $this->assertSame(302, $this->send('GET', '/admin/movies', $admin)->getStatusCode());
         $this->assertJsonBlocked($this->sendProbe('GET', $admin), 401, 'unauthenticated');
     }
 
@@ -191,11 +200,34 @@ final class AdminGateTest extends TestCase
         });
         $this->assertSame(403, $response->getStatusCode());
 
-        // Tham chiếu permission không khai báo: dựng bảng quyền ném lỗi, không thành "cho qua".
+        // Role admin không có trong config.
+        $config = $this->permissionConfig();
+        unset($config['roles']['admin']);
+        $response = $this->send('GET', '/admin/movies', $admin, configure: static function (Application $app) use ($config): void {
+            $app->instance(Permissions::class, new Permissions($config));
+        });
+        $this->assertSame(403, $response->getStatusCode());
+    }
+
+    /** Permission không khai báo trong config: app dừng ngay lúc boot provider, không thành "cho qua". */
+    public function test_undeclared_permission_stops_application_boot(): void
+    {
         $config = $this->permissionConfig();
         $config['routes']['GET /admin/movies'] = 'catalog.unknown';
-        $this->expectException(InvalidArgumentException::class);
-        new Permissions($config);
+        /** @var Application $app */
+        $app = require dirname(__DIR__, 3) . '/bootstrap/app.php';
+        $app->afterBootstrapping(LoadConfiguration::class, static function (Application $app) use ($config): void {
+            $app['config']->set('cinema.permissions', $config);
+        });
+
+        try {
+            $app->make(HttpKernel::class)->bootstrap();
+            $this->fail('Boot phải ném lỗi cấu hình quyền.');
+        } catch (InvalidArgumentException $error) {
+            $this->assertSame('unknown permission', $error->getMessage());
+        } finally {
+            $this->releaseLegacyApp($app);
+        }
     }
 
     public function test_forbidden_checked_before_csrf(): void
@@ -238,6 +270,19 @@ final class AdminGateTest extends TestCase
         $response = $this->sendProbe('POST', $admin, body: ['_token' => $bodyToken]);
 
         $this->assertJsonBlocked($response, 403, 'invalid_csrf');
+    }
+
+    public function test_empty_session_token_never_passes(): void
+    {
+        $admin = $this->authenticatedFixture('admin');
+        $this->putLegacySessionValues($admin['cookie'], ['_token' => '']);
+
+        $this->assertJsonBlocked(
+            $this->sendProbe('POST', $admin, token: false, body: ['_token' => '']),
+            403,
+            'invalid_csrf'
+        );
+        $this->assertSame(0, $this->probeRuns);
     }
 
     public function test_valid_header_or_body_token_passes(): void
@@ -318,48 +363,72 @@ final class AdminGateTest extends TestCase
         $this->assertStringNotContainsString(RoleGuardFailingPdo::MESSAGE_MARKER, (string) $response->getContent() . $log);
     }
 
+    /** Lỗi lúc lưu phiên xảy ra sau handler: vẫn trang 503 chung, không lộ chi tiết. */
+    public function test_session_save_failure_returns_generic_html_503(): void
+    {
+        $admin = $this->authenticatedFixture('admin');
+        $fault = new RoleGuardFailingPdo($this->dsn(), RoleGuardFailingPdo::SESSION_SAVE);
+
+        [$response, $log] = $this->captureLog(fn (): Response => $this->sendProbe('POST', $admin, pdo: $fault));
+
+        $this->assertGreaterThanOrEqual(1, $fault->triggerCount);
+        $this->assertSame(1, $this->probeRuns);
+        $this->assertSame(503, $response->getStatusCode());
+        $this->assertSame('text/html; charset=utf-8', $response->headers->get('Content-Type'));
+        $this->assertStringNotContainsString(RoleGuardFailingPdo::MESSAGE_MARKER, (string) $response->getContent() . $log);
+    }
+
     public static function pathVariants(): iterable
     {
-        yield 'chuẩn' => ['GET', '/admin/movies', [], 200, null];
-        yield 'HEAD' => ['HEAD', '/admin/movies', [], 200, null];
-        yield 'dấu / cuối' => ['GET', 'http://localhost/admin/movies/?v=1', [], 403, null];
-        yield 'percent-encoded' => ['GET', '/admin/%6Dovies', [], 403, null];
-        yield 'PUT' => ['PUT', '/admin/movies', [], 405, 'GET'];
-        yield 'POST giả GET bằng header' => ['POST', '/admin/movies', ['HTTP_X_HTTP_METHOD_OVERRIDE' => 'GET'], 405, 'GET'];
+        yield 'chuẩn' => ['GET', '/admin/movies', 200, false];
+        yield 'HEAD' => ['HEAD', '/admin/movies', 200, false];
+        yield 'dấu / cuối' => ['GET', 'http://localhost/admin/movies/?v=1', 403, true];
+        yield 'percent-encoded' => ['GET', '/admin/%6Dovies', 403, true];
     }
 
-    /** @param array<string,string> $server */
     #[DataProvider('pathVariants')]
-    public function test_only_exact_path_and_method_reach_laravel(
-        string $method,
-        string $uri,
-        array $server,
-        int $status,
-        ?string $allow
-    ): void {
-        $admin = $this->authenticatedFixture('admin');
-
-        if ($allow !== null) {
-            // Router cũ gửi `Allow` qua header() của SAPI: kiểm status và bảng method viết cứng trong body.
-            $response = $this->send($method, $uri, $admin, server: $server);
-            $this->assertSame($status, $response->getStatusCode());
-            $this->assertStringContainsString('<code>' . $allow . '</code>', (string) $response->getContent());
-
-            return;
-        }
-
-        $this->assertSame($status, $this->send($method, $uri, $admin, server: $server)->getStatusCode());
-        // Guest vẫn bị chặn ở mọi biến thể.
-        $this->assertSame(302, $this->send($method, $uri, null, server: $server)->getStatusCode());
-    }
-
-    public function test_post_method_override_parameter_is_ignored(): void
+    public function test_only_exact_path_is_handled_by_laravel(string $method, string $uri, int $status, bool $bridged): void
     {
         $admin = $this->authenticatedFixture('admin');
 
-        $response = $this->send('POST', '/admin/movies', $admin, body: ['_method' => 'GET']);
+        $this->assertSame($status, $this->send($method, $uri, $admin)->getStatusCode());
+        $this->assertSame($bridged, $this->lastRequest->attributes->has(LegacyBridge::LEGACY_RESPONSE_ATTRIBUTE));
+        // Guest vẫn bị chặn ở mọi biến thể.
+        $this->assertSame(302, $this->send($method, $uri, null)->getStatusCode());
+    }
 
+    public function test_wrong_method_is_guarded_then_405(): void
+    {
+        $this->assertSame(302, $this->send('PUT', '/admin/movies', null)->getStatusCode());
+        $customer = $this->authenticatedFixture('customer');
+        $this->assertSame(403, $this->send('PUT', '/admin/movies', $customer)->getStatusCode());
+
+        $response = $this->send('PUT', '/admin/movies', $this->authenticatedFixture('admin'));
+
+        // Router cũ gửi `Allow` qua header() của SAPI: kiểm status và bảng method viết cứng trong body.
         $this->assertSame(405, $response->getStatusCode());
+        $this->assertStringContainsString('<code>GET</code>', (string) $response->getContent());
+    }
+
+    public static function overrideAttempts(): iterable
+    {
+        yield 'header' => [['HTTP_X_HTTP_METHOD_OVERRIDE' => 'PUT'], []];
+        yield 'tham số _method' => [[], ['_method' => 'PUT']];
+    }
+
+    /**
+     * @param array<string,string> $server
+     * @param array<string,string> $body
+     */
+    #[DataProvider('overrideAttempts')]
+    public function test_method_override_cannot_switch_handler(array $server, array $body): void
+    {
+        $admin = $this->authenticatedFixture('admin');
+
+        $response = $this->sendProbe('POST', $admin, body: $body, server: $server, alsoRegister: ['PUT']);
+
+        $this->assertSame(200, $response->getStatusCode());
+        $this->assertSame(['POST'], $this->probeMethods);
     }
 
     /**
@@ -400,10 +469,14 @@ final class AdminGateTest extends TestCase
         array $server = [],
         ?string $content = null,
         string $query = '',
-        ?PDO $pdo = null
+        ?PDO $pdo = null,
+        array $alsoRegister = []
     ): Response {
+        $methods = [$method, ...$alsoRegister];
         $config = $this->permissionConfig();
-        $config['routes'][$method . ' ' . self::PROBE_PATH] = 'catalog.manage';
+        foreach ($methods as $registered) {
+            $config['routes'][$registered . ' ' . self::PROBE_PATH] = 'catalog.manage';
+        }
 
         return $this->send(
             $method,
@@ -413,15 +486,18 @@ final class AdminGateTest extends TestCase
             $body,
             $server,
             $content,
-            function (Application $app) use ($config, $method): void {
+            function (Application $app) use ($config, $methods): void {
                 $app->instance(Permissions::class, new Permissions($config));
-                $app['router']->middleware(['web', AdminExactPath::class, AdminGate::class])
-                    ->withoutMiddleware(PreventRequestForgery::class)
-                    ->match([$method], self::PROBE_PATH, function () {
-                        $this->probeRuns++;
+                foreach ($methods as $registered) {
+                    $app['router']->middleware(['web', AdminExactPath::class, AdminGate::class])
+                        ->withoutMiddleware(PreventRequestForgery::class)
+                        ->match([$registered], self::PROBE_PATH, function () use ($registered) {
+                            $this->probeRuns++;
+                            $this->probeMethods[] = $registered;
 
-                        return response('{"ok":true}', 200, ['Content-Type' => 'application/json; charset=utf-8']);
-                    });
+                            return response('{"ok":true}', 200, ['Content-Type' => 'application/json; charset=utf-8']);
+                        });
+                }
             },
             $pdo
         );
@@ -459,6 +535,7 @@ final class AdminGateTest extends TestCase
             $server,
             $content
         );
+        $this->lastRequest = $request;
         $kernel = $app->make(HttpKernel::class);
         $response = $kernel->handle($request);
         $kernel->terminate($request, $response);

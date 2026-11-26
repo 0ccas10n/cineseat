@@ -19,6 +19,7 @@ final class RoleGuardFailingPdo extends PDO
     public const REFRESH_SESSION = 'refresh_session';
     public const ROLE_LOOKUP = 'role_lookup';
     public const SESSION_STORE = 'session_store';
+    public const SESSION_SAVE = 'session_save';
     public const MESSAGE_MARKER = 'role-guard simulated storage fault';
 
     public int $triggerCount = 0;
@@ -50,6 +51,7 @@ final class RoleGuardFailingPdo extends PDO
             self::ROLE_LOOKUP => str_starts_with($sql, 'select')
                 && (str_contains($sql, 'from roles') || str_contains($sql, 'from `roles`')),
             self::SESSION_STORE => str_starts_with($sql, 'select') && str_contains($sql, 'from `sessions`'),
+            self::SESSION_SAVE => str_starts_with($sql, 'update `sessions`'),
             default => false,
         };
 
