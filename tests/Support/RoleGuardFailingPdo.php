@@ -18,6 +18,7 @@ final class RoleGuardFailingPdo extends PDO
     public const LOAD_SESSION = 'load_session';
     public const REFRESH_SESSION = 'refresh_session';
     public const ROLE_LOOKUP = 'role_lookup';
+    public const SESSION_STORE = 'session_store';
     public const MESSAGE_MARKER = 'role-guard simulated storage fault';
 
     public int $triggerCount = 0;
@@ -48,6 +49,7 @@ final class RoleGuardFailingPdo extends PDO
             // Gate (P4 T4) tra role qua Eloquent: `from `roles``; giữ mẫu cũ cho SQL tay.
             self::ROLE_LOOKUP => str_starts_with($sql, 'select')
                 && (str_contains($sql, 'from roles') || str_contains($sql, 'from `roles`')),
+            self::SESSION_STORE => str_starts_with($sql, 'select') && str_contains($sql, 'from `sessions`'),
             default => false,
         };
 

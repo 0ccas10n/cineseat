@@ -77,12 +77,15 @@ final class ValidateVisitorSession
 
     /**
      * Route cũ có định dạng 503 riêng (JSON/HTML, header): hoãn lỗi storage tới lúc nó đọc visitor.
-     * Route Laravel thì ném ngay cho handler 503 chung.
-     * shortcut: chỉ cho route bridge, xóa cùng app/Legacy ở P11.
+     * Route quản trị Laravel cũng vậy (AdminGate trả JSON cho API, trang 503 cho HTML).
+     * Route Laravel khác thì ném ngay cho handler 503 chung.
+     * shortcut: nhánh bridge xóa cùng app/Legacy ở P11.
      */
     private function deferToLegacyRoute(Request $request, PDOException $error): void
     {
-        if ($request->route()?->getControllerClass() !== LegacyBridge::class) {
+        if ($request->route()?->getControllerClass() !== LegacyBridge::class
+            && !$request->is('admin', 'admin/*', 'api/admin', 'api/admin/*')
+        ) {
             throw $error;
         }
         // Route cũ có thể không đọc visitor hoặc tự nuốt lỗi (RoleMiddleware): log ngay, đã che (D6).

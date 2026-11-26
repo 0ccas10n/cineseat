@@ -1,7 +1,7 @@
 /**
  * Trang quản trị phim: chạy production `public/assets/js/admin-movies.js` trong jsdom với fetch giả.
  *
- * DOM lấy từ chính view `app/Views/admin/movies/index.php` (thay ba biểu thức escape bằng giá trị
+ * DOM lấy từ chính view `resources/views/admin/movies/index.blade.php` (thay ba biểu thức `{{ }}` bằng giá trị
  * cố định), nên id/data-* luôn khớp production. Kiểm: render bằng textContent (XSS), trạng thái
  * rỗng/lỗi/401, poster chỉ nhận `/…` hoặc http(s), payload POST tạo/sửa/lưu trữ, khóa khi đang gửi,
  * stale không tự ghi đè, `commit_outcome_unknown`/mất mạng không tự gửi lại, lỗi theo trường,
@@ -37,17 +37,20 @@ const TOKEN = '2031-01-02T03:04:05.654321Z';
 const FORM_FIELDS = ['title', 'original_title', 'overview', 'duration_minutes', 'release_date', 'age_rating', 'poster_path', 'status'];
 
 function viewHtml() {
-    let source = fs.readFileSync(here('../../app/Views/admin/movies/index.php'), 'utf8');
-    source = source.replace(/^<\?php[\s\S]*?\?>\s*/, '');
+    const blade = fs.readFileSync(here('../../resources/views/admin/movies/index.blade.php'), 'utf8');
+    const section = blade.match(/@section\('content'\)\r?\n([\s\S]*)\r?\n@endsection/);
+    if (!section) {
+        throw new Error('View thiếu section content.');
+    }
     const values = { page: '1', csrf_token: 'token-1', csrf_header: 'X-CSRF-Token' };
-    source = source.replace(/<\?= \$this->escape\(\$(\w+)\) \?>/g, (match, name) => {
+    const source = section[1].replace(/\{\{ \$(\w+) \}\}/g, (match, name) => {
         if (!(name in values)) {
             throw new Error(`View có biến chưa biết: ${name}`);
         }
         return values[name];
     });
-    if (source.includes('<?')) {
-        throw new Error('View còn mã PHP chưa thay.');
+    if (source.includes('{{') || /^\s*@/m.test(source)) {
+        throw new Error('View còn cú pháp Blade chưa thay.');
     }
     return source;
 }

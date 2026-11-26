@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 use App\Controllers\AccountBookingController;
 use App\Controllers\AdminMovieController;
-use App\Controllers\AdminMoviePageController;
 use App\Controllers\AdminRoomController;
 use App\Controllers\AdminRoomPageController;
 use App\Controllers\AdminShowtimeController;
@@ -96,10 +95,6 @@ $database = $context->database();
     $adminMovieControllerFactory = static fn(): AdminMovieController => new AdminMovieController(
         new Movie($database),
         new AdminMovieService($database)
-    );
-    $adminMoviePageControllerFactory = static fn(): AdminMoviePageController => new AdminMoviePageController(
-        $view,
-        $context
     );
     $adminRoomControllerFactory = static fn(): AdminRoomController => new AdminRoomController(
         new Room($database),
@@ -355,8 +350,19 @@ $database = $context->database();
     $movedToLaravel = static function (): never {
         throw new LogicException('Route đã chuyển sang Laravel.');
     };
-    foreach (['/', '/movies', '/showtimes/seats', '/api/showtime-seats', '/api/concessions'] as $movedPath) {
-        $router->get($movedPath, $movedToLaravel);
+    // Mỗi path liệt kê đủ method, GET trước POST, để `Allow` đúng thứ tự cũ.
+    $movedRoutes = [
+        '/' => ['get'],
+        '/movies' => ['get'],
+        '/showtimes/seats' => ['get'],
+        '/api/showtime-seats' => ['get'],
+        '/api/concessions' => ['get'],
+        '/admin/movies' => ['get'],
+    ];
+    foreach ($movedRoutes as $movedPath => $methods) {
+        foreach ($methods as $method) {
+            $router->{$method}($movedPath, $movedToLaravel);
+        }
     }
 
     // GET /checkout?showtime_id=N — khung trang thanh toán (Task 8.3).
@@ -453,12 +459,6 @@ $database = $context->database();
     $router->post(
         '/api/admin/movies/archive',
         static fn(Request $request): Response => $adminMovieControllerFactory()->archive($request)
-    );
-
-    // Trang quản trị phim; mọi dữ liệu và thao tác ghi đi qua API JSON ở trên.
-    $router->get(
-        '/admin/movies',
-        static fn(Request $request): Response => $adminMoviePageControllerFactory()->index($request)
     );
 
     // Danh sách / chi tiết phòng quản trị (mọi trạng thái); GET chỉ cần admin guard.

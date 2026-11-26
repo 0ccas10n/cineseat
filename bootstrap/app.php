@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 use App\Core\ExceptionSummary;
 use App\Http\LegacyBridge;
+use App\Http\Middleware\AdminExactPath;
+use App\Http\Middleware\AdminGate;
 use App\Http\Middleware\AuthRateLimit;
 use App\Http\Middleware\EnforceAuthAbsoluteLifetime;
 use App\Http\Middleware\EnsureVisitor;
@@ -42,6 +44,11 @@ $app = Application::configure(basePath: dirname(__DIR__))
         then: static function (): void {
             // API công khai không thuộc nhóm `web`.
             Route::middleware([])->group(base_path('routes/public.php'));
+
+            // Quản trị: CSRF do AdminGate kiểm theo thứ tự cũ (đăng nhập → quyền → token).
+            Route::middleware(['web', AdminExactPath::class, AdminGate::class])
+                ->withoutMiddleware(PreventRequestForgery::class)
+                ->group(base_path('routes/admin.php'));
 
             $bridge = base_path('routes/bridge.php');
             if (is_file($bridge)) {
