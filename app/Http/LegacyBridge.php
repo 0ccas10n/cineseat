@@ -16,7 +16,8 @@ use Throwable;
 
 final class LegacyBridge
 {
-    private const UNAVAILABLE_HTML = '<!DOCTYPE html><html lang="vi"><head><meta charset="utf-8">'
+    // Body 503 chung cho bridge, handler Laravel và guard của public/index.php.
+    public const UNAVAILABLE_HTML = '<!DOCTYPE html><html lang="vi"><head><meta charset="utf-8">'
         . '<title>503 — Service Unavailable</title></head><body>'
         . '<h1>503</h1><p>Dịch vụ tạm thời không sẵn sàng. Vui lòng thử lại sau.</p>'
         . '</body></html>';

@@ -29,8 +29,13 @@ final class SessionLifetimeTest extends ModelTestCase
                 return response()->json(['session_id' => $request->session()->getId()]);
             });
 
-            Route::post('/__p4/identity/auth-start/{userId}', static function (Request $request, int $userId) {
+            Route::post('/__p4/identity/auth-start/{userId}', static function (
+                Request $request,
+                VisitorService $visitors,
+                int $userId,
+            ) {
                 Auth::login(User::query()->findOrFail($userId));
+                $visitors->ensure();
                 $request->session()->put(VisitorService::AUTH_STARTED_AT, $request->input('started_at'));
 
                 return response()->noContent();

@@ -5,10 +5,7 @@ declare(strict_types=1);
 namespace App\Core;
 
 use App\Middleware\RateLimitMiddleware;
-use App\Legacy\Models\Role;
-use App\Legacy\Models\User;
 use App\Legacy\Models\UserSession;
-use App\Services\AuthService;
 use App\Services\CsrfService;
 use App\Services\RateLimitService;
 use PDO;
@@ -18,7 +15,7 @@ use PDOException;
  * AppContext — dependency dùng chung cho một request + quản lý vòng đời session.
  *
  * Ba trách nhiệm tách bạch:
- *  1. Dựng dependency (Database, SessionManager, CsrfService, AuthService,
+ *  1. Dựng dependency (Database, SessionManager, CsrfService,
  *     RateLimitMiddleware) một lần, dùng lại cho hook + controller.
  *  2. `loadSession()` — CHỈ ĐỌC (SELECT). `refreshSession()` — BƯỚC GHI
  *     (UPDATE expires_at). Hai bước tách tên và tách hàm để không ai đọc
@@ -47,7 +44,6 @@ final class AppContext
     private readonly Database $database;
     public readonly SessionManager $sessionManager;
     public readonly CsrfService $csrf;
-    public readonly AuthService $auth;
     public readonly RateLimitMiddleware $rateLimit;
 
     /** Bảng tra RBAC (F1b); thiếu config ⇒ rỗng ⇒ mọi path trong vùng bảo vệ bị 403. */
@@ -80,13 +76,6 @@ final class AppContext
         $this->csrf = new CsrfService(
             new UserSession($this->database),
             $appConfig['csrf'] ?? []
-        );
-        $this->auth = new AuthService(
-            $this->database,
-            $this->sessionManager,
-            new User($this->database),
-            new UserSession($this->database),
-            new Role($this->database)
         );
         $this->rateLimit = new RateLimitMiddleware(
             new RateLimitService($this->database, $appConfig['rate_limit'] ?? [])
@@ -252,8 +241,7 @@ final class AppContext
 
     /**
      * `sid_hash` hex 64 từ row. Cột là BINARY(32) trên MySQL nên phải
-     * `bin2hex`; SQLite giữ VARCHAR(64) nên dùng thẳng (khớh cách
-     * `AuthService::sidHashFromRow` đọc cùng cột).
+     * `bin2hex`; SQLite giữ VARCHAR(64) nên dùng thẳng.
      */
     private function sidHashFromRow(array $row): string
     {

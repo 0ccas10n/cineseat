@@ -50,6 +50,12 @@ final class EnforceAuthAbsoluteLifetime
 
         $now = CarbonImmutable::now('UTC');
 
-        return $startedAt <= $now->subSeconds($ttl) || $startedAt > $now;
+        // Mốc ở tương lai là payload bị sửa hoặc lệch đồng hồ, không được kéo dài phiên.
+        if ($startedAt > $now) {
+            return true;
+        }
+
+        // Đủ đúng TTL đã tính là hết hạn.
+        return $startedAt <= $now->subSeconds($ttl);
     }
 }

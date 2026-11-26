@@ -28,4 +28,8 @@
             <directory>app</directory>
         </include>
     </source>
+    <php>
+        <!-- Khóa cố định chỉ dùng cho PHPUnit và các tiến trình con. -->
+        <env name="APP_KEY" value="base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=" force="true"/>
+    </php>
 </phpunit>

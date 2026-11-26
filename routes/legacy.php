@@ -9,7 +9,6 @@ use App\Controllers\AdminRoomController;
 use App\Controllers\AdminRoomPageController;
 use App\Controllers\AdminShowtimeController;
 use App\Controllers\AdminShowtimePageController;
-use App\Controllers\AuthController;
 use App\Controllers\BookingController;
 use App\Controllers\CheckoutController;
 use App\Controllers\ConcessionController;
@@ -96,7 +95,6 @@ $database = $context->database();
         $view,
         new HealthModel($database)
     );
-    $authControllerFactory = static fn(): AuthController => new AuthController($context, $view);
     $showtimeControllerFactory = static fn(): ShowtimeController => new ShowtimeController(
         $view,
         new Showtime($database),
@@ -208,13 +206,6 @@ $database = $context->database();
         new Room($database)
     );
 
-    /**
-     * Route Identity — giữ nguyên session chain cho các form public.
-     *
-     * @var list<string> $identityPaths
-     */
-    $identityPaths = ['/login', '/register', '/logout'];
-
     $assignNav = static function () use ($context, $view): void {
         $row = $context->currentSessionRow();
         $view->assign('nav_authenticated', $row !== null && $row['user_id'] !== null);
@@ -228,7 +219,6 @@ $database = $context->database();
         $view,
         $assignNav,
         $isHtmlRead,
-        $identityPaths,
         $isAccountPath,
         $accountBookingControllerFactory,
         $guestBookingControllerFactory,
@@ -368,57 +358,9 @@ $database = $context->database();
             };
         }
 
-        if (!in_array($path, $identityPaths, true)) {
-            if ($isHtmlRead($request)) {
-                $context->loadSession($request);
-                $assignNav();
-            }
-            return null;
-        }
-
-        // ① Load session (CHỈ SELECT). Lỗi storage nổi lên entrypoint → 503.
-        $session = $context->loadSession($request);
-
-        // ② Refresh idle expiry (UPDATE). Chỉ route Identity mới tới đây.
-        if ($session !== null && !$context->refreshSession()) {
-            // Session vừa mất đủ điều kiện (revoke / idle hết / absolute hết /
-            // stale writer). Bỏ row khỏi context, KHÔNG dùng tiếp row cũ.
-            $session = null;
-        }
-
-        if ($request->getMethod() !== 'POST') {
-            // GET: controller tự tạo guest khi cần token CSRF.
-            if ($isHtmlRead($request)) {
-                $assignNav();
-            }
-            return null;
-        }
-
-        // ③ CSRF — POST không có session hợp lệ → 403. KHÔNG tạo guest:
-        // attacker gửi POST không cookie sẽ tự tạo session vô hạn, và token
-        // vừa cấp sẽ thuộc session do chính attacker quyết.
-        if ($session === null) {
-            return Response::forbidden('CSRF token không hợp lệ.');
-        }
-
-        $token = $request->getInput($context->csrf->fieldName())
-            ?? $request->getHeader($context->csrf->headerName());
-        if (!$context->csrf->validateToken(
-            (int) $session['id'],
-            is_scalar($token) ? (string) $token : null
-        )) {
-            return Response::forbidden('CSRF token không hợp lệ.');
-        }
-
-        // ④ Rate limit — chỉ login/register. Chạy SAU CSRF (rẻ hơn, và
-        // request forged không được tiêu quota của người khác).
-        $action = match ($request->getPath()) {
-            '/login' => 'login',
-            '/register' => 'register',
-            default => null,
-        };
-        if ($action !== null) {
-            return $context->rateLimit->handle($request, $action, $context->currentSessionRow());
+        if ($isHtmlRead($request)) {
+            $context->loadSession($request);
+            $assignNav();
         }
 
         return null;
@@ -461,13 +403,6 @@ $database = $context->database();
     $router->get('/health', static function (Request $request) use ($healthControllerFactory): Response {
         return $healthControllerFactory()->check($request);
     });
-
-    $router->get('/login', static fn(Request $request): Response => $authControllerFactory()->loginForm($request));
-    $router->post('/login', static fn(Request $request): Response => $authControllerFactory()->loginSubmit($request));
-    $router->get('/register', static fn(Request $request): Response => $authControllerFactory()->registerForm($request));
-    $router->post('/register', static fn(Request $request): Response => $authControllerFactory()->registerSubmit($request));
-    $router->get('/logout', static fn(Request $request): Response => $authControllerFactory()->logoutForm($request));
-    $router->post('/logout', static fn(Request $request): Response => $authControllerFactory()->logoutSubmit($request));
 
     // Trang quản trị suất chiếu; guard `/admin` đã kiểm admin trước handler. Mọi thao tác ghi đi qua API JSON.
     $router->get(

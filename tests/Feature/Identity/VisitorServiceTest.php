@@ -100,6 +100,20 @@ final class VisitorServiceTest extends ModelTestCase
         self::assertNotNull($revokedAt);
     }
 
+    public function test_revoke_marks_a_just_expired_visitor_as_revoked(): void
+    {
+        $visitorId = $this->insertVisitor(expired: true);
+        $this->withSession([VisitorService::SESSION_KEY => $visitorId]);
+        $visitors = $this->app->make(VisitorService::class);
+        self::assertNull($visitors->current());
+
+        // Gọi service trực tiếp để middleware web không xóa ID hết hạn trước revoke().
+        $visitors->revoke();
+
+        self::assertNotNull($this->connection->table('user_sessions')->where('id', $visitorId)->value('revoked_at'));
+        self::assertFalse($this->app['session']->has(VisitorService::SESSION_KEY));
+    }
+
     public function test_public_route_without_visitor_middleware_creates_no_visitor(): void
     {
         $before = $this->connection->table('user_sessions')->count();
@@ -116,7 +130,7 @@ final class VisitorServiceTest extends ModelTestCase
     private function insertVisitor(bool $revoked = false, bool $expired = false): int
     {
         $now = CarbonImmutable::now('UTC');
-        $expiresAt = $expired ? $now->subDay() : $now->addDay();
+        $expiresAt = $expired ? $now->subSecond() : $now->addDay();
 
         return $this->connection->table('user_sessions')->insertGetId([
             'sid_hash' => random_bytes(32),
