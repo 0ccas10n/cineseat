@@ -5,9 +5,13 @@ declare(strict_types=1);
 use App\Http\Controllers\Auth\LoginController;
 use App\Http\Controllers\Auth\LogoutController;
 use App\Http\Controllers\Auth\RegisterController;
+use App\Http\Controllers\Public\HomeController;
 use Illuminate\Support\Facades\Route;
 
 // Application::withRouting() nạp file này trong nhóm web.
+Route::get('/', [HomeController::class, 'index']);
+Route::get('/movies', [HomeController::class, 'movie']);
+
 Route::get('/login', [LoginController::class, 'show'])->name('login');
 Route::post('/login', [LoginController::class, 'store'])
     ->middleware('auth.throttle:login')->name('identity.login.submit');

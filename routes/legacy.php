@@ -15,7 +15,6 @@ use App\Controllers\ConcessionController;
 use App\Controllers\GuestBookingController;
 use App\Controllers\HealthController;
 use App\Controllers\HoldController;
-use App\Controllers\HomeController;
 use App\Controllers\PaymentController;
 use App\Controllers\ShowtimeController;
 use App\Controllers\StaffCheckinController;
@@ -87,10 +86,6 @@ $database = $context->database();
         $router->post('/api/payments/fake/ipn', static fn(Request $r): Response => $paymentControllerFactory()->fakeIpn($r));
     }
 
-    $homeControllerFactory = static fn(): HomeController => new HomeController(
-        $view,
-        new Movie($database)
-    );
     $healthControllerFactory = static fn(): HealthController => new HealthController(
         $view,
         new HealthModel($database)
@@ -366,12 +361,15 @@ $database = $context->database();
         return null;
     });
 
-    $router->get('/', static fn(Request $request): Response => $homeControllerFactory()->index($request));
-
-    // GET /movies?slug=... — trang chi tiết phim + lịch chiếu (Task 4.2).
-    // Exact-match: `/movies` KHÔNG phải prefix của route khác, nên slug đi qua
-    // query string. Route public chỉ đọc session cho menu.
-    $router->get('/movies', static fn(Request $request): Response => $homeControllerFactory()->detail($request));
+    // Path đã chuyển sang Laravel vẫn đăng ký để method khác ra 405 kèm `Allow` như cũ; route Laravel
+    // luôn khớp trước fallback nên handler này không chạy qua HTTP.
+    // shortcut: bảng path đã chuyển, xóa cùng Router ở P11.
+    $movedToLaravel = static function (): never {
+        throw new LogicException('Route đã chuyển sang Laravel.');
+    };
+    foreach (['/', '/movies'] as $movedPath) {
+        $router->get($movedPath, $movedToLaravel);
+    }
 
     // GET /showtimes/seats?showtime_id=N — sơ đồ ghế (Task 4.3 phần consumer).
     // Exact-match + query string; route public chỉ đọc session cho menu.
@@ -522,6 +520,16 @@ $database = $context->database();
         static fn(Request $request): Response => $adminRoomPageControllerFactory()->index($request)
     );
 
+    $notFoundFragment = static fn (): string => $view->setLayout('')->render('errors/404', [
+        'page_title' => '404 — Không tìm thấy trang',
+    ]);
+    $methodNotAllowedFragment = static fn (Request $request, array $allowed): string => $view->setLayout('')
+        ->render('errors/405', [
+            'page_title' => '405 — Phương thức không được phép',
+            'method' => $request->getMethod(),
+            'path' => $request->getPath(),
+            'allow' => $allowed,
+        ]);
     $isApiPath = static fn (string $path): bool => $path === '/api' || str_starts_with($path, '/api/');
     $apiError = static function (int $status, string $error, array $headers = []): Response {
         return new Response(
@@ -540,7 +548,7 @@ $database = $context->database();
             $accountBookingControllerFactory,
             $isApiPath,
             $apiError,
-            $homeControllerFactory,
+            $notFoundFragment,
             $isHtmlRead,
             $view
         ): Response|string {
@@ -556,7 +564,7 @@ $database = $context->database();
                     'page_title' => '404 — Không tìm thấy trang',
                 ]);
             }
-            return $homeControllerFactory()->notFound($request);
+            return $notFoundFragment();
         }
     );
 
@@ -565,13 +573,13 @@ $database = $context->database();
             $isAccountPath,
             $isApiPath,
             $apiError,
-            $homeControllerFactory,
+            $methodNotAllowedFragment,
             $isHtmlRead,
             $view
         ): Response|string {
             if ($isAccountPath($request->getPath())) {
                 return Response::methodNotAllowed(
-                    $homeControllerFactory()->methodNotAllowed($request, $allowed),
+                    $methodNotAllowedFragment($request, $allowed),
                     $allowed,
                     ['Content-Type' => 'text/html; charset=utf-8', 'Cache-Control' => 'no-store']
                 );
@@ -589,7 +597,7 @@ $database = $context->database();
                     'allow' => $allowed,
                 ]);
             }
-            return $homeControllerFactory()->methodNotAllowed($request, $allowed);
+            return $methodNotAllowedFragment($request, $allowed);
         }
     );
 };

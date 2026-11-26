@@ -16,6 +16,7 @@ require_once dirname(__DIR__) . '/vendor/autoload.php';
 use App\Http\LegacyBridge;
 use App\Services\Crypto\TokenVault;
 use App\Services\Crypto\TokenVaultException;
+use App\Services\Payment\PaymentGatewayRegistry;
 use Illuminate\Http\Request;
 
 /** @var array<string, mixed> $appConfig */
@@ -53,6 +54,17 @@ if ($bootError === null) {
             // Khóa toàn 0 là khóa test công khai (phpunit.xml, compose.verify.yaml), không được dùng ở production.
             $bootError = 'APP_KEY must not be the all-zero test key';
         }
+    }
+}
+
+// Route Laravel không đi qua bridge nên guard cấu hình cổng thanh toán phải nằm ở đây, nếu không trang
+// công khai vẫn phục vụ khi production liệt kê cổng giả lập.
+if ($bootError === null) {
+    try {
+        PaymentGatewayRegistry::fromConfig($appConfig['payment'] ?? [], (string) $appConfig['app_env']);
+    } catch (Throwable $e) {
+        // Ngoại lệ cấu hình có thể chứa bí mật, chỉ ghi tên class.
+        $bootError = 'payment configuration invalid: ' . get_class($e);
     }
 }
 
