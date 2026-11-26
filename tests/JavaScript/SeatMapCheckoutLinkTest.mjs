@@ -2,7 +2,7 @@
  * Link "Tiếp tục thanh toán" trong `#hold-panel` (Task 8.3 — D3) — chạy production
  * `public/assets/js/seat-map.js` thật trong jsdom với fetch giả.
  *
- * Khác `CheckoutPageTest.mjs`: view `app/Views/showtimes/seats.php` có `<?php if/foreach ?>`
+ * Khác `CheckoutPageTest.mjs`: view `resources/views/showtimes/seats.blade.php` có `@if`/`@foreach`
  * (format/ngôn ngữ, lặp ghế) nên KHÔNG thể đọc bằng regex thay escape đơn giản như view
  * `booking/checkout.php`. Dùng khung HTML tĩnh tối thiểu (đúng id/data-* mà `seat-map.js`
  * đọc, khuôn `storage/logs/jsdom/harness.mjs` — gitignored, không tracked) — chỉ kiểm hành

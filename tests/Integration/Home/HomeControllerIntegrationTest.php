@@ -19,7 +19,7 @@ use PHPUnit\Framework\TestCase;
  * @group integration
  *
  * Seam: `Router::dispatch()` với đúng closure của production
- * (`routes/legacy.php`) → HomeController → Movie → View → Response.
+ * (`routes/legacy.php`) → kernel Laravel → `Public\HomeController` → Blade → Response.
  * Quan sát qua HTML trả về + header, KHÔNG assert SQL nội bộ.
  *
  * Quy tắc:

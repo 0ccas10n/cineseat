@@ -309,7 +309,7 @@ final class ShowtimePublisher
      * `sales_open_at < sales_close_at <= starts_at`.
      *
      * Cột sales NULL không đủ điều kiện — không xác định được cửa sổ bán thì
-     * không mở bán (cùng tiêu chí `Movie::findBookableShowtimes()`).
+     * không mở bán (cùng tiêu chí `PublicCatalogService::bookableShowtimesOfMovie()`).
      *
      * @param array<string,mixed> $showtime
      * @param array<string,mixed> $room
@@ -662,7 +662,7 @@ final class ShowtimePublisher
     /**
      * Ánh xạ `row_label` ⇄ `row_index` phải nhất quán trên TOÀN BỘ tập ghế,
      * kể cả ghế inactive — đúng ba điều kiện consumer đã có
-     * (`ShowtimeController::useSnapshotRowIndex()`):
+     * (`SeatMapPresenter::useSnapshotRowIndex()`):
      *   1. mọi ghế có `row_index` trong miền cột (> 0);
      *   2. mỗi nhóm hàng (theo nhãn) chỉ có MỘT `row_index`;
      *   3. một `row_index` không đại diện cho NHIỀU nhóm hàng khác nhau.

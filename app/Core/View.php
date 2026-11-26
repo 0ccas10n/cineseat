@@ -10,7 +10,7 @@ use RuntimeException;
  * View — render template với layout dùng chung + escape HTML.
  *
  * Quy tắc:
- * - Template nằm trong app/Views/, ví dụ "home/index" => app/Views/home/index.php.
+ * - Template nằm trong app/Views/, ví dụ "errors/404" => app/Views/errors/404.php.
  * - Layout nằm trong app/Views/layouts/, ví dụ "main" => app/Views/layouts/main.php.
  * - Layout nhận biến $content (output của view con) và các biến từ assign().
  * - View gọi $this->escape($value) để escape HTML (helper e() cũng có).

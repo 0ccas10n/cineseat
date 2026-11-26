@@ -40,9 +40,9 @@ final class ViewTest extends TestCase
     {
         $view = new View();
         $view->setLayout(''); // bỏ layout
-        $html = $view->render('home/index');
+        $html = $view->render('errors/404');
         $this->assertIsString($html);
-        $this->assertStringContainsString('Chào mừng đến Cinema Booking', $html);
+        $this->assertStringContainsString('Không tìm thấy trang', $html);
     }
 
     public function testRenderThrowsWhenTemplateMissing(): void

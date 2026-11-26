@@ -25,7 +25,7 @@ use Throwable;
  * KHÔNG đọc `ShowtimeSeat`/`SeatHold`/`Booking`.
  *
  * Validate id và phân loại lỗi (404 input sai/suất không bán được, 503 lỗi DB)
- * giống hệt `ShowtimeController::seatsPage()` — cùng khuôn, cùng hằng số.
+ * giống hệt `ShowtimeSeatController::page()` — cùng khuôn, cùng hằng số.
  */
 final class CheckoutController
 {
@@ -74,7 +74,7 @@ final class CheckoutController
 
     /**
      * Chỉ nhận `showtime_id` là chuỗi số nguyên dương trong đúng miền int64,
-     * kiểm TRƯỚC khi ép kiểu (khuôn `ShowtimeController::parseShowtimeId`).
+     * kiểm TRƯỚC khi ép kiểu (khuôn `ShowtimeIdRequest`).
      */
     private function parseShowtimeId(Request $request): ?int
     {
@@ -116,7 +116,7 @@ final class CheckoutController
 
     /**
      * `starts_at` trong DB là UTC; parse tường minh dưới UTC rồi mới chuyển sang
-     * timezone hiển thị (khuôn `ShowtimeController::displayTime`).
+     * timezone hiển thị (khuôn `SeatMapPresenter::displayTime`).
      */
     private function displayTime(string $value): string
     {

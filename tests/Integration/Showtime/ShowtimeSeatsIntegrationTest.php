@@ -18,7 +18,7 @@ use PHPUnit\Framework\TestCase;
  * @group integration
  *
  * Seam: `Router::dispatch()` với đúng closure của production (`routes/legacy.php`)
- * → ShowtimeController → Showtime/ShowtimeSeat → View → Response. Quan sát qua
+ * → kernel Laravel → controller ghế → Blade → Response. Quan sát qua
  * HTTP-ish contract (status + body + header), KHÔNG assert SQL nội bộ.
  *
  * Quy tắc:
