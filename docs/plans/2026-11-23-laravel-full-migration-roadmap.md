@@ -119,17 +119,17 @@ Sau P11, làm tiếp M3 → M4 → M6 → M7 → M8 → M9 trên Laravel theo ro
 ## P3 — Eloquent models
 
 **Files:**
-- Create `app/Models/Model.php` (base: `$dateFormat`, `$guarded = []` chỉ dùng nội bộ) và 29 model Eloquent. Model mới **thay** model PDO cùng tên; model PDO cũ chuyển sang `app/Legacy/Models/` cho tới khi module của nó được port.
+- Create `app/Models/Model.php` (base: `$dateFormat`, `$guarded = []` chỉ dùng nội bộ) và **25 model** Eloquent, cùng `app/Models/UtcPivot.php` và trait `app/Models/Concerns/UsesUtcDatetimes.php`. Plan P3 Q-P3-1: 2 pivot đi qua `UtcPivot`; `auth_rate_limits`/`outbox_messages` không có model. Model mới **thay** model PDO cùng tên; model PDO cũ chuyển sang `app/Legacy/Models/` cho tới khi module của nó được port.
 - Modify `app/Legacy/**` (namespace `App\Legacy\…`) và caller của chúng.
 - Test: `tests/Feature/Models/*`.
 
-**Interfaces — Produces:** quan hệ theo FK của schema, ví dụ `Showtime::seats(): HasMany<ShowtimeSeat>`, `Booking::items()`, `Booking::tickets()`, `SeatHold::showtimeSeat()`, `User::roles(): BelongsToMany<Role>` (pivot `user_roles`). Enum trạng thái là PHP backed enum trong `app/Enums/` (BookingStatus, HoldStatus, PaymentStatus, ShowtimeStatus, TicketStatus), lấy giá trị từ các `CHECK` trong schema.
+**Interfaces — Produces:** quan hệ theo FK của schema, ví dụ `Showtime::seats(): HasMany<ShowtimeSeat>`, `Booking::items()`, `Booking::tickets()`, `SeatHold::showtimeSeats()` (số nhiều, vì một hold giữ nhiều ghế), `User::roles(): BelongsToMany<Role>` (pivot `user_roles`). Enum trạng thái là PHP backed enum trong `app/Enums/`, **6 enum** (BookingStatus, HoldStatus, PaymentStatus, ShowtimeStatus, TicketStatus, cộng ShowtimeSeatStatus theo Q-P3-2), lấy giá trị từ các `CHECK` trong schema. Danh sách quan hệ đầy đủ ở plan P3 Task 3.
 
-- [ ] Test fail:
+- [x] Test fail:
   - `ModelDatetimeTest::test_datetime6_round_trip_keeps_microseconds`
   - `EnumCheckConstraintTest::test_enum_cases_equal_check_constraint_values` (đọc `information_schema.CHECK_CONSTRAINTS`)
-  - mỗi model có `test_relations_resolve`
-- [ ] Làm, test PASS, full suite = baseline. Commit `feat(models): eloquent models for full schema`.
+  - Thay cho "mỗi model có `test_relations_resolve`" (Q-P3-7): `SchemaCoverageTest` kiểm **ánh xạ** cho cả 25 model (bảng, FK↔`BelongsTo`, cast, hidden, guarded, timestamps). `RelationDataTest` chạy **truy vấn thật** trên một chuỗi fixture, phủ các quan hệ mà chuỗi đó chạm tới. Các quan hệ còn lại chỉ kiểm ánh xạ; module P4–P9 sẽ có test truy vấn riêng.
+- [x] Làm, test PASS. Commit theo task: `04d1931`, `d4f8b51`, `a50ff4b`, docs `ad1bc03`. **Full suite tại `a50ff4b`:** unit 625/1549, feature 69/535, integration 1694/33615, destructive 17/2388 (disposable), jsdom 9/9. **Bản sửa sau review toàn nhánh (`UtcPivot`)** chỉ chạy Models 33/419, feature 69/539, unit 625/1549; không chạy lại integration và destructive. Chi tiết ở plan `docs/plans/2026-11-25-laravel-p3-eloquent-models.md`.
 
 ## P4 — Identity
 

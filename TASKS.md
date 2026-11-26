@@ -288,7 +288,7 @@ Giai đoạn này **không được làm và không được tính là hoàn th�
 | 14.0 | P0 — chốt E1–E10, sửa `requirements.md` (Q19, Q8, Q10), `AGENTS.md`, `architecture.md`, `TASKS.md`, `HANDOFF.md` | ✅ | Phiên 76 (23/11/2026): chỉ docs. Không sửa code, không chạy Docker/test. Chưa commit. |
 | 14.1 | P1 — cài Laravel + `LegacyBridge` (`Route::fallback` → `routes/legacy.php`); chuyển config cũ sang `config/cinema/` |✅ | Đo baseline full suite **trước** khi đổi; xác minh extension và quy ước múi giờ. Plan batch `docs/plans/2026-11-23-laravel-p1-install-bridge.md` (r2). Task 0 (baseline + múi giờ UTC) ✅; Task 1 (`config/cinema/`, `routes/legacy.php`) ✅ `4724144`; Task 2 (Laravel 13.43.0 + bootstrap, Q-P1-3 không nạp `.env`) ✅ `6391770`; Task 3 (`LegacyBridge`, mọi request đi qua Laravel) ✅ `8f3b372`. Code P1 xong; review Codex: CHANGES_REQUESTED (F1 blocker route storage) → batch sửa ✅ `a815924`; chờ reviewer kiểm lại. |
 | 14.2 | P2 — baseline `schema:dump` + bảng framework + seeder Laravel | ✅ | Plan batch `docs/plans/2026-11-24-laravel-p2-schema-baseline.md` r1, Q-P2-1…5 đã duyệt, subagent-driven. Task 0 ✅. Task 1 ✅ `709189e`. Task 2 ✅ `8d00583` (3 migration framework, option SSL, `mysql-schema.sql`, dump qua file tạm, preflight config cache/dotenv; review + 3 re-review, sửa cuối không re-review lần 4 theo lựa chọn b). Task 3 ✅ `37f5b32` (seeder Laravel và `SeedGuard`; review `CHANGES_REQUESTED`, batch sửa F1/F2a, re-review `APPROVED`; unit 614, destructive 15). Task 4 ✅: đã gỡ disposable; verify dùng chung và dev đều mark baseline rồi migrate (37 bảng, `migrations` 4 dòng, số dòng bảng cũ không đổi); dev có backup `storage/backup/cinema_booking-20261125.sql`; regression unit 614, feature 35, integration 1694/33615, destructive 15/15 bị guard chặn, jsdom 9/9. Review toàn branch `04c27e7..f085463` ra `CHANGES_REQUESTED` (2 blocker); batch sửa B1/B2/M4/m6 ✅ `6d6570d`; M3/M5 ghi rủi ro. Re-review `CHANGES_REQUESTED` (B2 còn thiếu dotenv) → batch sửa 2 ✅ `8984fa1` (unit 625, feature 36, destructive 17; integration 1694/33615 lấy từ batch 1). Re-review lần 2 **APPROVED** ⇒ 14.2 ✅. Nợ test và rủi ro xem mục "Rủi ro đã ghi nhận" của plan. |
-| 14.3 | P3 — 29 Eloquent model + enum trạng thái; model PDO cũ chuyển sang `app/Legacy/Models` | ⬜ (chờ review toàn nhánh) | Plan `docs/plans/2026-11-25-laravel-p3-eloquent-models.md` r6, Q-P3-1…8. Task 1 ✅ `04d1931` (24 model PDO sang `App\Legacy\Models`, 82 caller). Task 2 ✅ `d4f8b51`: base model UTC, `UtcMySqlConnection`, 6 enum, guard test. Review sửa F1 (tháng 13), F2 (epoch), F4 (comment); bác F3. Task 3 ✅ `a50ff4b`: 25 model, `ShowtimeSeat` khóa kép. Review sửa F1/F2 (chặn increment/decrement), F3 (regex). Task 4: unit 625, feature 69, integration 1694/33615, jsdom 9/9, destructive 17/2388 trên disposable đã gỡ. Bảng 25 model + 2 pivot + 3 retired + 7 framework = 37. Rủi ro xem mục "Rủi ro đã ghi nhận" của plan. |
+| 14.3 | P3 — 25 Eloquent model + `UtcPivot` + 6 enum trạng thái; model PDO cũ chuyển sang `app/Legacy/Models` | ✅ | Plan `docs/plans/2026-11-25-laravel-p3-eloquent-models.md` r6, Q-P3-1…8. Task 1 ✅ `04d1931` (24 model PDO sang `App\Legacy\Models`, 82 caller). Task 2 ✅ `d4f8b51`: base model UTC, `UtcMySqlConnection`, 6 enum, guard test. Review sửa F1 (tháng 13), F2 (epoch), F4 (comment); bác F3. Task 3 ✅ `a50ff4b`: 25 model, `ShowtimeSeat` khóa kép. Review sửa F1/F2 (chặn increment/decrement), F3 (regex). Task 4: unit 625, feature 69, integration 1694/33615, jsdom 9/9, destructive 17/2388 trên disposable đã gỡ. Bảng 25 model + 2 pivot + 3 retired + 7 framework = 37. Review toàn nhánh qua 3 vòng, kết thúc `APPROVED`: thêm `UtcPivot` và trait `UsesUtcDatetimes` (Q-P3-1 đổi); quy tắc `attachOrFail()` cho P4+. Rủi ro xem mục "Rủi ro đã ghi nhận" của plan. |
 | 14.4 | P4 — Identity: Laravel Auth, visitor session (E1), CSRF (E2), Gate (E4), RateLimiter (E5), layout Blade | ⬜ | Test bắt buộc: đăng nhập giữ quyền với hold/booking của guest. |
 | 14.5 | P5 — public catalog (home, phim, suất, sơ đồ ghế, concession) | ⬜ | |
 | 14.6 | P6 — admin catalog (phim, phòng/ghế, suất: tạo/sửa/publish/hủy) | ⬜ | Port race cancel–publish. |
@@ -302,7 +302,18 @@ Giai đoạn này **không được làm và không được tính là hoàn th�
 
 ## Ghi chú tiến độ
 
-- **26/11/2026 — 14.3 Task 1–4 xong, chờ Codex review toàn nhánh `3f0c593..HEAD`.**
+- **26/11/2026 — 14.3 đóng.**
+  - Re-review vòng 2 ra `CHANGES_REQUESTED`: `attach()` nhiều ID không nguyên tử khi dùng custom pivot, cùng 2 minor docs. Opus phản biện việc sửa code (không có caller, Laravel có `attachOrFail()`), ghi quy tắc cho P4+, sửa docs.
+  - Vòng 3 **`APPROVED`**, không có finding mới.
+  - Chưa push, chưa merge `main`.
+- **26/11/2026 — 14.3, sửa sau review toàn nhánh.**
+  - Review `3f0c593..ad1bc03` ra `CHANGES_REQUESTED`. F1 major: pivot đọc `created_at` theo giờ app và mất micro giây. Còn 3 minor (roadmap lệch, docs chưa ghi `ad1bc03`, rủi ro collation enum) và 1 nit (`shortcut:` cho `ShowtimeSeat`).
+  - Người dùng duyệt đổi Q-P3-1: thêm `UtcPivot` và trait `UsesUtcDatetimes`.
+  - RED trên `Movie`/`User` của `ad1bc03`: `2026-11-25T05:00:00.000000Z` thay vì `12:00:00.123456Z`.
+  - GREEN: Models 33/419, feature 69/539, unit 625/1549.
+  - Docs: roadmap P3 đồng bộ (25 model, 6 enum, `showtimeSeats()`, Q-P3-7). Plan có thêm 2 rủi ro.
+  - Chờ re-review.
+- **26/11/2026 — 14.3 Task 1–4 Step 1b–3 xong; commit docs `ad1bc03`; Step 5 (review toàn nhánh) còn mở.**
   - Ba commit code: `04d1931`, `d4f8b51`, `a50ff4b`. Mỗi task được review riêng và đều `APPROVED` sau vòng sửa.
   - Baseline mới cho P4: unit 625/1549, feature 69/535, integration 1694/33615, destructive 17/2388, jsdom 9/9.
   - `graphify update .` đã chạy được: 5867 node, 18535 edge.
