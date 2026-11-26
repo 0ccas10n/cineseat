@@ -73,6 +73,9 @@ final class AdminApiRoutingTest extends TestCase
         yield 'seat update' => ['GET', '/api/admin/rooms/seats/update', 'POST'];
         yield 'showtimes' => ['PUT', '/api/admin/showtimes', 'GET, POST'];
         yield 'showtime detail' => ['POST', '/api/admin/showtimes/detail', 'GET'];
+        yield 'publish' => ['GET', '/api/admin/showtimes/publish', 'POST'];
+        yield 'showtime update' => ['DELETE', '/api/admin/showtimes/update', 'POST'];
+        yield 'cancel' => ['GET', '/api/admin/showtimes/cancel', 'POST'];
     }
 
     #[DataProvider('wrongMethods')]
@@ -170,11 +173,22 @@ final class AdminApiRoutingTest extends TestCase
             'row_count' => '0', 'col_count' => '1']];
         yield 'room update' => ['/api/admin/rooms/update', $room + ['code' => 'PJ', 'name' => 'Phòng JSON']];
         yield 'seat update' => ['/api/admin/rooms/seats/update', $room + ['action' => 'activate', 'seat_ids' => ['1']]];
+
+        // POST suất chiếu báo lỗi parse bằng 422.
+        $schedule = ['starts_at' => '2031-01-01T10:00:00Z', 'sales_open_at' => '2030-12-01T10:00:00Z',
+            'sales_close_at' => '2031-01-01T09:00:00Z', 'format' => '2D', 'language' => 'vi', 'cleanup_minutes' => '15'];
+        $target = ['showtime_id' => (string) PHP_INT_MAX];
+        yield 'showtime create' => ['/api/admin/showtimes',
+            ['movie_id' => (string) PHP_INT_MAX, 'room_id' => (string) PHP_INT_MAX] + $schedule, 422];
+        yield 'showtime update' => ['/api/admin/showtimes/update',
+            $target + ['expected_updated_at' => '2030-01-01T00:00:00.000000Z'] + $schedule, 422];
+        yield 'publish' => ['/api/admin/showtimes/publish', $target, 422];
+        yield 'cancel' => ['/api/admin/showtimes/cancel', $target, 422];
     }
 
     /** @param array<string,mixed> $payload */
     #[DataProvider('jsonWrites')]
-    public function test_json_body_is_ignored_like_legacy(string $path, array $payload): void
+    public function test_json_body_is_ignored_like_legacy(string $path, array $payload, int $status = 400): void
     {
         $response = $this->send(
             'POST',
@@ -183,7 +197,7 @@ final class AdminApiRoutingTest extends TestCase
             content: json_encode($payload, JSON_THROW_ON_ERROR)
         );
 
-        $this->assertSame(400, $response->getStatusCode());
+        $this->assertSame($status, $response->getStatusCode());
         $this->assertSame('{"ok":false,"error":"invalid_request"}', $response->getContent());
         $this->assertSame('application/json; charset=utf-8', $response->headers->get('Content-Type'));
         $this->assertFalse($this->lastRequest->attributes->has(LegacyBridge::LEGACY_RESPONSE_ATTRIBUTE));

@@ -7,9 +7,21 @@ namespace App\Http\Controllers\Admin;
 use App\Core\Database;
 use App\Core\ExceptionSummary;
 use App\Http\Requests\Admin\PaginationRequest;
+use App\Http\Requests\Admin\ShowtimeCreateRequest;
 use App\Http\Requests\Admin\ShowtimeDetailRequest;
+use App\Http\Requests\Admin\ShowtimeTargetRequest;
+use App\Http\Requests\Admin\ShowtimeUpdateRequest;
 use App\Http\Responses\AdminResponses;
 use App\Legacy\Models\Showtime;
+use App\Services\CancelShowtimeException;
+use App\Services\CreateShowtimeException;
+use App\Services\Pricing\IndeterminatePriceException;
+use App\Services\PublishException;
+use App\Services\ShowtimeCanceller;
+use App\Services\ShowtimeCreator;
+use App\Services\ShowtimePublisher;
+use App\Services\ShowtimeUpdater;
+use App\Services\UpdateShowtimeException;
 use Illuminate\Http\Response;
 use InvalidArgumentException;
 use PDOException;
@@ -19,7 +31,7 @@ use Throwable;
 /**
  * JSON quản trị suất chiếu. Quyền và CSRF do AdminGate kiểm; input do FormRequest parse; nghiệp vụ
  * nằm ở service. Mã lỗi công khai cố định, log chỉ ghi tóm tắt đã che.
- * shortcut: còn dùng model PDO trên `Database`, viết lại ở Task 9 của P6.
+ * shortcut: còn dùng model PDO và service trên `Database`, viết lại ở Task 8–9 của P6.
  */
 final class ShowtimeController
 {
@@ -68,6 +80,212 @@ final class ShowtimeController
         }
 
         return AdminResponses::json(200, ['ok' => true, 'showtime' => $showtime]);
+    }
+
+    public function create(ShowtimeCreateRequest $request): Response
+    {
+        try {
+            $showtimeId = (new ShowtimeCreator($this->database))->createDraft(
+                $request->movieId(),
+                $request->roomId(),
+                $request->startsAt(),
+                $request->salesOpenAt(),
+                $request->salesCloseAt(),
+                $request->screeningFormat(),
+                $request->screeningLanguage(),
+                $request->cleanupMinutes()
+            );
+        } catch (InvalidArgumentException) {
+            return AdminResponses::jsonError(422, 'invalid_request');
+        } catch (CreateShowtimeException $e) {
+            return $this->creatorError($e);
+        } catch (Throwable $e) {
+            return $this->unexpected('create', $e);
+        }
+
+        return AdminResponses::json(201, ['ok' => true, 'showtime_id' => $showtimeId, 'status' => 'draft']);
+    }
+
+    public function publish(ShowtimeTargetRequest $request): Response
+    {
+        try {
+            $result = (new ShowtimePublisher($this->database))->publish($request->showtimeId());
+        } catch (InvalidArgumentException) {
+            return AdminResponses::jsonError(422, 'invalid_request');
+        } catch (PublishException $e) {
+            return $this->publisherError($e);
+        } catch (IndeterminatePriceException $e) {
+            return $this->pricingError($e);
+        } catch (Throwable $e) {
+            return $this->unexpected('publish', $e);
+        }
+
+        return AdminResponses::json(200, [
+            'ok' => true,
+            'outcome' => $result['outcome'],
+            'showtime_id' => $result['showtimeId'],
+            'status' => 'open',
+            'total_seats' => $result['totalSeats'],
+        ]);
+    }
+
+    public function cancel(ShowtimeTargetRequest $request): Response
+    {
+        $showtimeId = $request->showtimeId();
+        try {
+            $result = (new ShowtimeCanceller($this->database))->cancel($showtimeId);
+        } catch (InvalidArgumentException) {
+            return AdminResponses::jsonError(422, 'invalid_request');
+        } catch (CancelShowtimeException $e) {
+            return $this->cancellerError($e, $showtimeId);
+        } catch (Throwable $e) {
+            return $this->unexpected('cancel', $e);
+        }
+
+        return AdminResponses::json(200, [
+            'ok' => true,
+            'outcome' => $result['outcome'],
+            'showtime_id' => $result['showtimeId'],
+            'status' => 'cancelled',
+        ]);
+    }
+
+    public function update(ShowtimeUpdateRequest $request): Response
+    {
+        $showtimeId = $request->showtimeId();
+        try {
+            $result = (new ShowtimeUpdater($this->database))->updateDraft(
+                $showtimeId,
+                $request->token(),
+                $request->startsAt(),
+                $request->salesOpenAt(),
+                $request->salesCloseAt(),
+                $request->screeningFormat(),
+                $request->screeningLanguage(),
+                $request->cleanupMinutes()
+            );
+            $updatedAt = $this->utcDateTime($result['updatedAt']);
+        } catch (InvalidArgumentException) {
+            return AdminResponses::jsonError(422, 'invalid_request');
+        } catch (UpdateShowtimeException $e) {
+            return $this->updaterError($e, $showtimeId);
+        } catch (Throwable $e) {
+            return $this->unexpected('update', $e);
+        }
+
+        return AdminResponses::json(200, [
+            'ok' => true,
+            'outcome' => $result['outcome'],
+            'showtime_id' => $result['showtimeId'],
+            'status' => 'draft',
+            'updated_at' => $updatedAt,
+        ]);
+    }
+
+    private function updaterError(UpdateShowtimeException $e, int $showtimeId): Response
+    {
+        return match ($e->reason()) {
+            UpdateShowtimeException::INVALID_INPUT,
+            UpdateShowtimeException::INVALID_TIME_WINDOW,
+            UpdateShowtimeException::STARTS_IN_PAST,
+            UpdateShowtimeException::MOVIE_NOT_FOUND,
+            UpdateShowtimeException::MOVIE_NOT_PUBLISHED,
+            UpdateShowtimeException::ROOM_INACTIVE,
+            UpdateShowtimeException::CINEMA_INACTIVE => AdminResponses::jsonError(422, 'invalid_showtime'),
+            UpdateShowtimeException::NOT_FOUND => AdminResponses::jsonError(404, 'showtime_not_found'),
+            UpdateShowtimeException::NOT_EDITABLE => AdminResponses::jsonError(409, 'showtime_not_editable'),
+            UpdateShowtimeException::STALE => AdminResponses::jsonError(409, 'stale_showtime'),
+            UpdateShowtimeException::ROOM_CHANGED => AdminResponses::jsonError(409, 'room_changed'),
+            UpdateShowtimeException::ROOM_BUSY => AdminResponses::jsonError(409, 'room_busy'),
+            UpdateShowtimeException::INCONSISTENT_STATE => AdminResponses::jsonError(409, 'inconsistent_showtime_state'),
+            UpdateShowtimeException::COMMIT_OUTCOME_UNKNOWN => $this->commitOutcomeUnknown('update', $e, $showtimeId),
+            // CALLER_TRANSACTION, TRANSACTION_BEGIN_FAILED, TRANSACTION_CLOSE_FAILED, ROLLBACK_FAILED và lý do lạ.
+            default => $this->serviceUnavailable('update', 'updater', $e),
+        };
+    }
+
+    private function creatorError(CreateShowtimeException $e): Response
+    {
+        return match ($e->reason()) {
+            CreateShowtimeException::ROOM_BUSY => AdminResponses::jsonError(409, 'room_busy'),
+            CreateShowtimeException::COMMIT_OUTCOME_UNKNOWN => $this->commitOutcomeUnknown(
+                'create',
+                $e,
+                $e->context()['showtime_id'] ?? null
+            ),
+            CreateShowtimeException::CALLER_TRANSACTION => $this->serviceUnavailable('create', 'creator', $e),
+            default => AdminResponses::jsonError(422, 'invalid_showtime'),
+        };
+    }
+
+    private function publisherError(PublishException $e): Response
+    {
+        return match ($e->reason()) {
+            PublishException::NOT_FOUND => AdminResponses::jsonError(404, 'showtime_not_found'),
+            PublishException::INCONSISTENT_STATE => AdminResponses::jsonError(409, 'inconsistent_showtime_state'),
+            PublishException::ROOM_CHANGED => AdminResponses::jsonError(409, 'room_changed'),
+            PublishException::ROOM_BUSY => AdminResponses::jsonError(409, 'room_busy'),
+            PublishException::MOVIE_NOT_PUBLISHED => AdminResponses::jsonError(409, 'movie_not_published'),
+            PublishException::CINEMA_INACTIVE => AdminResponses::jsonError(409, 'cinema_inactive'),
+            PublishException::ROOM_INACTIVE => AdminResponses::jsonError(409, 'room_inactive'),
+            PublishException::STARTS_IN_PAST => AdminResponses::jsonError(409, 'starts_in_past'),
+            PublishException::INVALID_TIME_WINDOW => AdminResponses::jsonError(409, 'invalid_time_window'),
+            PublishException::NO_SEATS => AdminResponses::jsonError(409, 'no_seats'),
+            PublishException::NO_ACTIVE_SEAT => AdminResponses::jsonError(409, 'no_active_seat'),
+            PublishException::INVALID_ROW_MAPPING => AdminResponses::jsonError(409, 'invalid_row_mapping'),
+            PublishException::SEAT_TYPE_INACTIVE => AdminResponses::jsonError(409, 'seat_type_inactive'),
+            PublishException::COMMIT_OUTCOME_UNKNOWN => $this->commitOutcomeUnknown(
+                'publish',
+                $e,
+                $e->context()['showtime_id'] ?? null
+            ),
+            PublishException::CALLER_TRANSACTION => $this->serviceUnavailable('publish', 'publisher', $e),
+            default => AdminResponses::jsonError(409, 'showtime_not_publishable'),
+        };
+    }
+
+    private function pricingError(IndeterminatePriceException $e): Response
+    {
+        $error = match ($e->reason()) {
+            IndeterminatePriceException::MISSING => 'price_missing',
+            IndeterminatePriceException::TIE => 'price_conflict',
+            IndeterminatePriceException::BROKEN_RULE => 'invalid_price_rule',
+            default => 'pricing_indeterminate',
+        };
+
+        return AdminResponses::jsonError(409, $error);
+    }
+
+    private function cancellerError(CancelShowtimeException $e, int $showtimeId): Response
+    {
+        return match ($e->reason()) {
+            CancelShowtimeException::NOT_FOUND => AdminResponses::jsonError(404, 'showtime_not_found'),
+            CancelShowtimeException::ROOM_CHANGED => AdminResponses::jsonError(409, 'room_changed'),
+            CancelShowtimeException::NOT_CANCELLABLE => AdminResponses::jsonError(409, 'showtime_not_cancellable'),
+            CancelShowtimeException::INCONSISTENT_STATE => AdminResponses::jsonError(409, 'inconsistent_showtime_state'),
+            CancelShowtimeException::COMMIT_OUTCOME_UNKNOWN => $this->commitOutcomeUnknown('cancel', $e, $showtimeId),
+            // CALLER_TRANSACTION, TRANSACTION_CLOSE_FAILED, ROLLBACK_FAILED và lý do lạ.
+            default => $this->serviceUnavailable('cancel', 'canceller', $e),
+        };
+    }
+
+    /** Chưa biết đã ghi hay chưa: trả id ứng viên (nếu có) để đối chiếu, không tự retry. */
+    private function commitOutcomeUnknown(string $action, Throwable $e, mixed $showtimeId): Response
+    {
+        error_log("[admin.showtimes.{$action}] commit outcome unknown: " . ExceptionSummary::of($e));
+        $payload = ['ok' => false, 'error' => 'commit_outcome_unknown'];
+        if (is_int($showtimeId) && $showtimeId > 0) {
+            $payload['showtime_id'] = $showtimeId;
+        }
+
+        return AdminResponses::json(503, $payload);
+    }
+
+    private function serviceUnavailable(string $action, string $service, Throwable $e): Response
+    {
+        error_log("[admin.showtimes.{$action}] {$service} unavailable: " . ExceptionSummary::of($e));
+
+        return AdminResponses::jsonError(503, 'service_unavailable');
     }
 
     private function unexpected(string $action, Throwable $e): Response
