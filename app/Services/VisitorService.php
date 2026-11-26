@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Models\UserSession;
+use App\Services\Auth\AlreadyAuthenticatedException;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Auth;
 
@@ -14,6 +15,8 @@ final class VisitorService
 
     public const AUTH_STARTED_AT = 'auth_started_at';
 
+    private const TOUCH_INTERVAL_SECONDS = 60;
+
     public function current(): ?UserSession
     {
         $visitorId = session()->get(self::SESSION_KEY);
@@ -22,11 +25,16 @@ final class VisitorService
         }
 
         $visitor = UserSession::query()->find($visitorId);
-        if ($visitor === null || $visitor->revoked_at !== null || $visitor->expires_at <= CarbonImmutable::now('UTC')) {
+        if ($visitor === null || !$this->isActive($visitor)) {
             return null;
         }
 
         return $visitor;
+    }
+
+    public function isActive(UserSession $visitor): bool
+    {
+        return $visitor->revoked_at === null && $visitor->expires_at > CarbonImmutable::now('UTC');
     }
 
     public function ensure(): UserSession
@@ -51,22 +59,55 @@ final class VisitorService
 
     public function touch(UserSession $visitor): void
     {
-        $visitor->expires_at = $this->idleExpiry($visitor->user_id !== null);
+        $expiresAt = $this->idleExpiry($visitor->user_id !== null);
+        // shortcut: mốc gia hạn gần nhất suy từ expires_at trừ TTL hiện tại nên lệch khi TTL guest/auth khác nhau hoặc đổi cấu hình, thêm cột last_seen_at khi cần mốc chính xác.
+        if ($expiresAt <= $visitor->expires_at->addSeconds(self::TOUCH_INTERVAL_SECONDS)) {
+            return;
+        }
+
+        $visitor->expires_at = $expiresAt;
         $visitor->save();
     }
 
     public function attachUser(UserSession $visitor, int $userId): void
     {
+        // Điều kiện nằm trong câu UPDATE để hai lần đăng nhập đồng thời không cùng nhận một visitor.
+        $updated = UserSession::query()
+            ->whereKey($visitor->id)
+            ->whereNull('revoked_at')
+            ->where(static function ($query) use ($userId): void {
+                $query->whereNull('user_id')->orWhere('user_id', $userId);
+            })
+            ->update(['user_id' => $userId, 'updated_at' => $visitor->freshTimestampString()]);
+        if ($updated === 0) {
+            throw new AlreadyAuthenticatedException();
+        }
+
         $visitor->user_id = $userId;
-        $visitor->save();
+        $visitor->syncOriginalAttribute('user_id');
+    }
+
+    public function detachUser(UserSession $visitor, int $userId): void
+    {
+        UserSession::query()
+            ->whereKey($visitor->id)
+            ->where('user_id', $userId)
+            ->update(['user_id' => null, 'updated_at' => $visitor->freshTimestampString()]);
+
+        $visitor->user_id = null;
+        $visitor->syncOriginalAttribute('user_id');
     }
 
     public function revoke(): void
     {
-        $visitor = $this->current();
-        if ($visitor !== null) {
-            $visitor->revoked_at = CarbonImmutable::now('UTC');
-            $visitor->save();
+        // Thu hồi theo ID thay vì current() để visitor vừa hết hạn cũng không dùng lại được.
+        $visitorId = session()->get(self::SESSION_KEY);
+        if (is_int($visitorId)) {
+            $now = (new UserSession())->freshTimestampString();
+            UserSession::query()
+                ->whereKey($visitorId)
+                ->whereNull('revoked_at')
+                ->update(['revoked_at' => $now, 'updated_at' => $now]);
         }
 
         session()->forget(self::SESSION_KEY);

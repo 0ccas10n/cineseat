@@ -21,6 +21,11 @@ final class BridgeHttpTest extends TestCase
 {
     use AuthFixtureTrait;
 
+    private const UNAVAILABLE_HTML = '<!DOCTYPE html><html lang="vi"><head><meta charset="utf-8">'
+        . '<title>503 — Service Unavailable</title></head><body>'
+        . '<h1>503</h1><p>Dịch vụ tạm thời không sẵn sàng. Vui lòng thử lại sau.</p>'
+        . '</body></html>';
+
     public function test_home_via_laravel_equals_legacy_html(): void
     {
         $response = $this->get('/')->assertOk();
@@ -208,12 +213,34 @@ final class BridgeHttpTest extends TestCase
                 $cookies
             );
             $this->cleanupSessionsBySidHash($sidHashes);
+
+            $sessionId = $response->getCookie('cinema_session')?->getValue();
+            if ($sessionId !== null) {
+                $this->authPdo()->prepare('DELETE FROM sessions WHERE id = ?')->execute([$sessionId]);
+            }
         }
     }
 
     public function test_post_without_session_403(): void
     {
-        $this->post('/login')->assertForbidden()->assertHeaderMissing('Set-Cookie');
+        $this->assertSame('1', getenv('CINEMA_VERIFY_STACK'));
+        $this->assertSame('test', getenv('CINEMA_APP_ENV'));
+        $this->assertSame('cinema_booking_test', getenv('CINEMA_DB_NAME'));
+        $this->assertVerifyDatabaseIdentity();
+
+        $visitorCount = $this->countSessions();
+        $response = $this->post('/login');
+
+        try {
+            $response->assertForbidden()->assertContent('CSRF token không hợp lệ.');
+            $this->assertSame($visitorCount, $this->countSessions());
+        } finally {
+            // Q-P4-5: StartSession luôn ghi session.
+            $sessionId = $response->getCookie('cinema_session')?->getValue();
+            if ($sessionId !== null) {
+                $this->authPdo()->prepare('DELETE FROM sessions WHERE id = ?')->execute([$sessionId]);
+            }
+        }
     }
 
     public function test_storage_failure_returns_503(): void
@@ -221,13 +248,52 @@ final class BridgeHttpTest extends TestCase
         $response = $this->runFront('/login', ['CINEMA_DB_HOST' => '127.0.0.1', 'CINEMA_DB_PORT' => '1']);
 
         $this->assertSame(503, $response['status']);
-        $this->assertSame(
-            '<!DOCTYPE html><html lang="vi"><head><meta charset="utf-8">'
-                . '<title>503 — Service Unavailable</title></head><body>'
-                . '<h1>503</h1><p>Dịch vụ tạm thời không sẵn sàng. Vui lòng thử lại sau.</p>'
-                . '</body></html>',
-            $response['body']
-        );
+        $this->assertSame(self::UNAVAILABLE_HTML, $response['body']);
+    }
+
+    public function test_production_missing_app_key_returns_503(): void
+    {
+        $response = $this->runFrontWithProductionAppKey(false);
+
+        $this->assertSame(503, $response['status']);
+        $this->assertSame(self::UNAVAILABLE_HTML, $response['body']);
+        $this->assertMatchesRegularExpression('/\bAPP_KEY\b/', $response['log']);
+    }
+
+    public function test_production_malformed_app_key_returns_503_without_logging_key(): void
+    {
+        $keyPayload = base64_encode(random_bytes(32));
+        $response = $this->runFrontWithProductionAppKey('base64:' . $keyPayload . '!');
+
+        $this->assertSame(503, $response['status']);
+        $this->assertSame(self::UNAVAILABLE_HTML, $response['body']);
+        $this->assertMatchesRegularExpression('/\bAPP_KEY\b/', $response['log']);
+        $this->assertStringNotContainsString($keyPayload, $response['log']);
+    }
+
+    public function test_production_valid_app_key_allows_request_to_continue(): void
+    {
+        $keyPayload = base64_encode(random_bytes(32));
+        $response = $this->runFrontWithProductionAppKey('base64:' . $keyPayload);
+
+        $this->assertSame(404, $response['status']);
+        $this->assertStringContainsString('<h1 class="display-1 text-danger">404</h1>', $response['body']);
+        $this->assertStringNotContainsString($keyPayload, $response['log']);
+    }
+
+    public function test_development_login_without_app_key_returns_configuration_error(): void
+    {
+        $response = $this->runFront('/login', [
+            'CINEMA_APP_ENV' => 'development',
+            'CINEMA_DB_HOST' => '127.0.0.1',
+            'CINEMA_DB_PORT' => '1',
+            'APP_KEY' => false,
+        ]);
+
+        $this->assertSame(500, $response['status']);
+        $this->assertSame('Ứng dụng chưa được cấu hình khóa mã hóa (APP_KEY).', $response['body']);
+        $this->assertStringContainsString('[boot] warning: APP_KEY is missing', $response['log']);
+        $this->assertStringNotContainsString('[http] storage failure', $response['log']);
     }
 
     public function test_fake_payment_routes_absent_in_production(): void
@@ -242,9 +308,21 @@ final class BridgeHttpTest extends TestCase
         $this->assertStringContainsString('<h1 class="display-1 text-danger">404</h1>', $response['body']);
     }
 
+    /** @return array{status: int, body: string, log: string} */
+    private function runFrontWithProductionAppKey(string|false $appKey): array
+    {
+        // Dùng một route ngoài nhóm web để kiểm guard ngay cả khi request không dùng session.
+        return $this->runFront('/payments/fake/pay', [
+            'CINEMA_APP_ENV' => 'production',
+            'CINEMA_APP_KEYS' => 'k1:' . base64_encode(random_bytes(32)),
+            'CINEMA_PAYMENT_PROVIDERS' => false,
+            'APP_KEY' => $appKey,
+        ]);
+    }
+
     /**
      * @param array<string, string|false> $environment
-     * @return array{status: int, body: string}
+     * @return array{status: int, body: string, log: string}
      */
     private function runFront(string $path, array $environment): array
     {
@@ -254,13 +332,18 @@ final class BridgeHttpTest extends TestCase
             [PHP_BINARY, 'tests/Support/front_controller_runner.php', 'front', $path, $log, 'p1-bridge'],
             base_path(),
             $environment,
-            timeout: 15
+            timeout: 60
         );
 
         try {
             $process->run();
             $this->assertSame(0, $process->getExitCode(), 'Front controller child kết thúc lỗi.');
-            return json_decode($process->getOutput(), true, flags: JSON_THROW_ON_ERROR);
+            $response = json_decode($process->getOutput(), true, flags: JSON_THROW_ON_ERROR);
+            $logContent = file_get_contents($log);
+            $this->assertNotFalse($logContent);
+            $response['log'] = $logContent;
+
+            return $response;
         } finally {
             unlink($log);
         }

@@ -13,6 +13,7 @@ ini_set('zend.exception_ignore_args', '1');
 
 require_once dirname(__DIR__) . '/vendor/autoload.php';
 
+use App\Http\LegacyBridge;
 use App\Services\Crypto\TokenVault;
 use App\Services\Crypto\TokenVaultException;
 use Illuminate\Http\Request;
@@ -24,19 +25,40 @@ date_default_timezone_set((string) ($appConfig['timezone'] ?? 'UTC'));
 
 // Guard CINEMA_APP_KEYS (F1c D4): production thiếu/sai khóa ⇒ 503 trước khi dựng
 // AppContext/Router/DB; môi trường khác chỉ cảnh báo. Log chỉ dùng safeReason().
+$bootError = null;
 try {
     $bootWarning = TokenVault::checkBoot((string) $appConfig['app_env'], (string) ($appConfig['app_keys'] ?? ''));
     if ($bootWarning !== null) {
         error_log('[boot] warning: ' . $bootWarning);
     }
 } catch (TokenVaultException $e) {
-    error_log('[boot] app keys invalid: ' . $e->safeReason());
+    $bootError = 'app keys invalid: ' . $e->safeReason();
+}
+
+if ($bootError === null) {
+    $appKey = env('APP_KEY');
+    if (empty($appKey)) {
+        if ($appConfig['app_env'] === 'production') {
+            $bootError = 'APP_KEY is missing';
+        } else {
+            error_log('[boot] warning: APP_KEY is missing');
+        }
+    } elseif ($appConfig['app_env'] === 'production') {
+        $keyBytes = is_string($appKey) && str_starts_with($appKey, 'base64:')
+            ? base64_decode(substr($appKey, 7), true)
+            : false;
+        if ($keyBytes === false || strlen($keyBytes) !== 32) {
+            $bootError = 'APP_KEY must contain 32 bytes encoded as base64 with the base64: prefix';
+        }
+    }
+}
+
+if ($bootError !== null) {
+    error_log('[boot] ' . $bootError);
     http_response_code(503);
     header('Content-Type: text/html; charset=utf-8');
-    echo '<!DOCTYPE html><html lang="vi"><head><meta charset="utf-8">'
-        . '<title>503 — Service Unavailable</title></head><body>'
-        . '<h1>503</h1><p>Dịch vụ tạm thời không sẵn sàng. Vui lòng thử lại sau.</p>'
-        . '</body></html>';
+    // Autoloader đã nạp ở đầu file nên đọc được hằng mà không cần boot Laravel.
+    echo LegacyBridge::UNAVAILABLE_HTML;
     return;
 }
 

@@ -2,16 +2,34 @@
 
 declare(strict_types=1);
 
+use App\Core\ExceptionSummary;
+use App\Http\LegacyBridge;
+use App\Http\Middleware\AuthRateLimit;
 use App\Http\Middleware\EnforceAuthAbsoluteLifetime;
 use App\Http\Middleware\EnsureVisitor;
+use App\Http\Middleware\ValidateVisitorSession;
+use App\Services\Auth\AccountLockedException;
+use App\Services\Auth\AlreadyAuthenticatedException;
+use App\Services\Auth\AuthException;
+use App\Services\Auth\EmailTakenException;
+use App\Services\Auth\InvalidCredentialsException;
+use App\Services\Auth\ServiceUnavailableException;
+use App\Services\Auth\ValidationException;
 use Illuminate\Contracts\Auth\Middleware\AuthenticatesRequests;
+use Illuminate\Encryption\MissingAppKeyException;
 use Illuminate\Foundation\Application;
+use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Foundation\Http\Middleware\ConvertEmptyStringsToNull;
+use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Foundation\Http\Middleware\TrimStrings;
 use Illuminate\Http\Middleware\HandleCors;
 use Illuminate\Http\Middleware\TrustProxies;
+use Illuminate\Http\Request;
+use Illuminate\Routing\Middleware\SubstituteBindings;
+use Illuminate\Session\TokenMismatchException;
 use Illuminate\Support\Facades\Route;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 
 $app = Application::configure(basePath: dirname(__DIR__))
     // Giữ provider của repo khi Laravel chọn thư mục bootstrap thay thế.
@@ -29,9 +47,13 @@ $app = Application::configure(basePath: dirname(__DIR__))
         }
     )
     ->withMiddleware(static function (Middleware $middleware): void {
-        $middleware->alias(['visitor' => EnsureVisitor::class]);
-        $middleware->appendToGroup('web', EnforceAuthAbsoluteLifetime::class);
+        $middleware->alias(['visitor' => EnsureVisitor::class, 'auth.throttle' => AuthRateLimit::class]);
+        $middleware->appendToGroup('web', [EnforceAuthAbsoluteLifetime::class, ValidateVisitorSession::class]);
         $middleware->prependToPriorityList(AuthenticatesRequests::class, EnforceAuthAbsoluteLifetime::class);
+        $middleware->prependToPriorityList(EnforceAuthAbsoluteLifetime::class, PreventRequestForgery::class);
+        // Đăng ký sau hai dòng trên nên nằm ngay trước Authenticate: hết hạn tuyệt đối được xử lý trước visitor.
+        $middleware->prependToPriorityList(AuthenticatesRequests::class, ValidateVisitorSession::class);
+        $middleware->appendToPriorityList(SubstituteBindings::class, AuthRateLimit::class);
         $middleware->remove([
             TrimStrings::class,
             ConvertEmptyStringsToNull::class,
@@ -39,7 +61,70 @@ $app = Application::configure(basePath: dirname(__DIR__))
             TrustProxies::class,
         ]);
     })
-    ->withExceptions()
+    ->withExceptions(static function (Exceptions $exceptions): void {
+        $exceptions->dontReport(MissingAppKeyException::class);
+        $exceptions->render(static function (MissingAppKeyException $error, Request $request) {
+            // Kernel::terminate() dựng lại middleware của route đã lỗi, kể cả EncryptCookies.
+            $request->setRouteResolver(static fn () => null);
+
+            $message = config('app.env') === 'production'
+                ? 'Lỗi cấu hình ứng dụng.'
+                : 'Ứng dụng chưa được cấu hình khóa mã hóa (APP_KEY).';
+
+            return response($message, 500, ['Content-Type' => 'text/plain; charset=utf-8']);
+        });
+
+        $isLaravelRoute = static fn (Request $request): bool => $request->route() !== null
+            && $request->route()->getControllerClass() !== LegacyBridge::class;
+
+        $exceptions->render(static function (HttpException $error, Request $request) use ($isLaravelRoute) {
+            // Handler bọc TokenMismatchException vào HttpException trước khi gọi renderer.
+            if ($error->getStatusCode() === 419 && $error->getPrevious() instanceof TokenMismatchException
+                && $isLaravelRoute($request)
+            ) {
+                return response('CSRF token không hợp lệ.', 403);
+            }
+        });
+
+        // QueryException kế thừa PDOException và có thể chứa SQL lẫn giá trị bind.
+        $exceptions->report(static function (PDOException|ServiceUnavailableException $error): void {
+            error_log('[http] storage failure: ' . ExceptionSummary::of($error));
+        })->stop();
+        $exceptions->render(static function (PDOException|ServiceUnavailableException $error, Request $request) use (
+            $isLaravelRoute
+        ) {
+            if ($isLaravelRoute($request)) {
+                return response(LegacyBridge::UNAVAILABLE_HTML, 503, ['Content-Type' => 'text/html; charset=utf-8']);
+            }
+        });
+
+        $exceptions->render(static function (AuthException $error, Request $request) {
+            $view = match ($request->route()?->getName()) {
+                'identity.login.submit' => 'auth.login',
+                'identity.register.submit' => 'auth.register',
+                default => null,
+            };
+            $message = match (true) {
+                $error instanceof ValidationException => $error->getMessage(),
+                $error instanceof EmailTakenException => 'Email đã được sử dụng.',
+                $error instanceof InvalidCredentialsException => 'Email hoặc mật khẩu không đúng.',
+                $error instanceof AccountLockedException => 'Tài khoản đã bị khoá.',
+                $error instanceof AlreadyAuthenticatedException => 'Bạn đã đăng nhập.',
+                default => null,
+            };
+            if ($view === null || $message === null) {
+                return null;
+            }
+
+            $data = ['error' => $message];
+            foreach (['email', 'full_name', 'phone'] as $field) {
+                $value = $request->post($field);
+                $data[$field] = is_scalar($value) ? (string) $value : '';
+            }
+
+            return response()->view($view, $data, $error->statusCode());
+        });
+    })
     ->create();
 
 // shortcut: tắt _method/X-HTTP-Method-Override cho bridge, xem lại ở P4 nếu Blade dùng @method.

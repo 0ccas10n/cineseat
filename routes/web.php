@@ -2,4 +2,17 @@
 
 declare(strict_types=1);
 
-// Các route web hiện do front controller cũ xử lý.
+use App\Http\Controllers\Auth\LoginController;
+use App\Http\Controllers\Auth\LogoutController;
+use App\Http\Controllers\Auth\RegisterController;
+use Illuminate\Support\Facades\Route;
+
+// Application::withRouting() nạp file này trong nhóm web.
+Route::get('/login', [LoginController::class, 'show'])->name('login');
+Route::post('/login', [LoginController::class, 'store'])
+    ->middleware('auth.throttle:login')->name('identity.login.submit');
+Route::get('/register', [RegisterController::class, 'show'])->name('register');
+Route::post('/register', [RegisterController::class, 'store'])
+    ->middleware('auth.throttle:register')->name('identity.register.submit');
+Route::get('/logout', [LogoutController::class, 'show'])->name('logout');
+Route::post('/logout', [LogoutController::class, 'destroy']);

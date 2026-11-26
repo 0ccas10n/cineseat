@@ -14,9 +14,11 @@ namespace App\Services\Auth;
  */
 final class ServiceUnavailableException extends AuthException
 {
-    public function __construct(string $message = 'Service temporarily unavailable')
-    {
-        parent::__construct($message);
+    public function __construct(
+        string $message = 'Service temporarily unavailable',
+        ?\Throwable $previous = null,
+    ) {
+        parent::__construct($message, 0, $previous);
     }
 
     public function statusCode(): int
