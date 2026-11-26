@@ -39,8 +39,6 @@ final class AdminGateTest extends TestCase
         'GET /admin/showtimes', 'GET /admin/showtimes/detail', 'GET /admin/showtimes/create', 'GET /admin/rooms',
         'GET /api/admin/showtimes', 'POST /api/admin/showtimes', 'GET /api/admin/showtimes/detail',
         'POST /api/admin/showtimes/publish', 'POST /api/admin/showtimes/update', 'POST /api/admin/showtimes/cancel',
-        'GET /api/admin/movies', 'POST /api/admin/movies', 'GET /api/admin/movies/detail',
-        'POST /api/admin/movies/update', 'POST /api/admin/movies/archive',
         'GET /api/admin/rooms', 'POST /api/admin/rooms', 'GET /api/admin/rooms/detail', 'GET /api/admin/rooms/seats',
         'POST /api/admin/rooms/update', 'POST /api/admin/rooms/seats/update',
     ];

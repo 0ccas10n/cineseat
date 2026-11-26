@@ -34,7 +34,9 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 
 ## Công việc hiện tại (snapshot)
 
-**27/11/2026 — P6 (14.6 Admin catalog) ĐANG LÀM trên `feature/laravel-p6-admin` (từ `main` = `58e842b`): T0 ✅, tiếp T1.**
+**27/11/2026 — P6 (14.6 Admin catalog) ĐANG LÀM trên `feature/laravel-p6-admin` (từ `main` = `58e842b`): T0 ✅, T1 ✅, tiếp T2.**
+- T1: `05ba9cc`, `4732919`, `3bc5fe6`; Codex APPROVED sau 2 vòng sửa. Full suite tại `05ba9cc`: unit 495/1204, feature 458/5925, integration 1500/31949, không ca đỏ; xóa 1 hàng `sessions` thừa (khách, từ lượt RED). Sau sửa chỉ chạy nhóm guard (29, 29, 16).
+- Công cụ phiên: `verify.sh`/`suite.sh` nằm ở scratchpad, không commit.
 - Plan: `docs/plans/2026-11-27-laravel-p6-admin.md` (`e97dbc5`, r2 sau Codex). Người dùng duyệt toàn bộ Q-P6-1…14 và bảng quyền; sau đó duyệt sẵn các bước cần duyệt thông thường **trong phiên này** (push, merge `main`, xóa dữ liệu/nhánh, `reset`/`clean`, `down -v` dev/verify, đọc `.env` vẫn hỏi riêng).
 - Precheck: verify `cbcancelapiverify20261030a` đúng UUID `ac980b57-…`, D8 đạt, 37 bảng; trạng thái lệch hoa thường ở `showtimes`, `movies` = 0 trên cả verify và dev.
 - Codex đầu phase: `storage/logs/codex-p6-invariants.md`, `service_tier` default, `codex-cli 0.172.0` (bỏ `--ephemeral` để kiểm được phiên). Quota sau lượt: 5h dùng 76% (reset 27/11 03:18), tuần 61%.

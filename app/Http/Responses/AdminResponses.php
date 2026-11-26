@@ -30,6 +30,21 @@ final class AdminResponses
         return self::page('health.unavailable', ['page_title' => '503 — Service Unavailable'], 503);
     }
 
+    /** @param array<string,mixed> $payload */
+    public static function json(int $status, array $payload): Response
+    {
+        return new Response(
+            json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR),
+            $status,
+            ['Content-Type' => 'application/json; charset=utf-8']
+        );
+    }
+
+    public static function jsonError(int $status, string $code): Response
+    {
+        return self::json($status, ['ok' => false, 'error' => $code]);
+    }
+
     /** Guard chặn API: chỉ công khai mã lỗi cố định. */
     public static function guardJson(int $status, string $code): Response
     {

@@ -116,8 +116,8 @@ Baseline (tại `55fe2ff`, không chạy lại đầu phase): unit 495/1204, fea
 
 Mỗi task: RED → code → GREEN theo tầng → commit → review (Codex gối đầu).
 
-- [ ] **T0 — Precheck.** `git status` sạch ngoài untracked đã biết; tạo nhánh; commit `docs: plan P6 admin`. Stack verify, UUID, D8. Query chỉ đọc đếm `status` lệch hoa thường ở `movies`, `showtimes`. Codex liệt kê bất biến và ca thiếu; bổ sung plan (r2).
-- [ ] **T1 — Guard + trang phim (chặn).** `app/Http/Middleware/AdminGate.php`, `routes/admin.php` (nhóm `web` trừ `PreventRequestForgery`, `LegacyTrailingSlash`, `AdminGate`), `bootstrap/app.php`, `ValidateVisitorSession`, `Admin/MoviePageController`, Blade `admin/movies/index` + `errors/403`, `routes/legacy.php`, `AdminGateTest`. Sau đó T-đủ. Commit `feat(admin): laravel admin gate and movie page`.
+- [x] **T0 — Precheck.** `git status` sạch ngoài untracked đã biết; tạo nhánh; commit `docs: plan P6 admin`. Stack verify, UUID, D8. Query chỉ đọc đếm `status` lệch hoa thường ở `movies`, `showtimes`. Codex liệt kê bất biến và ca thiếu; bổ sung plan (r2).
+- [x] **T1 — Guard + trang phim (chặn).** `05ba9cc`, `4732919`, `3bc5fe6`; Codex APPROVED (7 finding đã đóng). `app/Http/Middleware/AdminGate.php`, `routes/admin.php` (nhóm `web` trừ `PreventRequestForgery`, `LegacyTrailingSlash`, `AdminGate`), `bootstrap/app.php`, `ValidateVisitorSession`, `Admin/MoviePageController`, Blade `admin/movies/index` + `errors/403`, `routes/legacy.php`, `AdminGateTest`. Sau đó T-đủ. Commit `feat(admin): laravel admin gate and movie page`.
 - [ ] **T2 — API phim (HTTP).** `Admin/MovieController`, `Http/Requests/Admin/Movie*`, response JSON chung, bỏ `AdminMovie{,Page}Controller` cũ và view cũ.
 - [ ] **T3 — Phòng (HTTP).** `Admin/RoomController` (+ trang), `Http/Requests/Admin/Room*`, Blade `admin/rooms/index`, xóa code cũ.
 - [ ] **T4 — Suất: 3 trang + list/detail API.** `Admin/ShowtimePageController`, `ShowtimeController` (đọc), 3 Blade; tách `guardFailure()`.
