@@ -7,11 +7,26 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use Illuminate\Auth\Authenticatable;
+use Illuminate\Contracts\Auth\Authenticatable as AuthenticatableContract;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 
-final class User extends Model
+final class User extends Model implements AuthenticatableContract
 {
+    use Authenticatable;
+
     protected $hidden = ['password_hash'];
+
+    public function getAuthPasswordName(): string
+    {
+        return 'password_hash';
+    }
+
+    public function getRememberTokenName(): ?string
+    {
+        // Bảng users không có cột remember_token.
+        return null;
+    }
 
     protected function casts(): array
     {

@@ -7,10 +7,22 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 ## Công việc hiện tại (snapshot)
 
 **26/11/2026 — P4 (14.4 Identity): plan r1 ĐÃ DUYỆT, chưa bắt đầu.**
-- Plan: `docs/plans/2026-11-26-laravel-p4-identity.md` (untracked). Q-P4-1 chốt "chuyển hết ngay" (29 file test route cũ qua trait `LegacyHttpDispatch`); Q-P4-2…Q-P4-10 duyệt theo đề xuất.
+- Plan: `docs/plans/2026-11-26-laravel-p4-identity.md` (commit `0cb53c7`). Q-P4-1 chốt "chuyển hết ngay" (29 file test route cũ qua trait `LegacyHttpDispatch`); Q-P4-2…Q-P4-10 duyệt theo đề xuất.
 - Thực thi subagent-driven: T1–T4 mỗi task một phiên Codex writer, review bởi phiên Codex khác; Opus chạy T0 (precheck, tạo nhánh `feature/laravel-p4-identity` từ `main` = `3e88066`) và T5 (regression, destructive trên disposable, smoke, review toàn nhánh).
 - Q-P4-10: commit T2 được phép đỏ integration chỉ ở các ca gửi `/login|/register|/logout` qua Router cũ; không merge `main` giữa T2 và T3.
-- **Tiếp:** T0 (cần duyệt Git/Docker trong lượt).
+- **T0 ✅ (26/11):** nhánh `feature/laravel-p4-identity` từ `3e88066`; commit docs `0cb53c7 docs: plan P4 identity`. Verify `cbcancelapiverify20261030a` bật lại bằng `--profile mail start` (app/db/mailpit running); env `1/test/cinema_booking_test`; `@@server_uuid` = `ac980b57-d44b-11f1-bed6-eea7761b6d84`; Cổng D8 đạt (không có container `scheduler`); 37 bảng; `migrations` 4 dòng.
+- **T1 Step 1–2 ✅ (26/11):** Codex writer tạo `tests/Feature/Identity/{VisitorServiceTest,SessionLifetimeTest}.php` (sha256 `2a62cb95…8012`, `e0a010ac…bebde`). RED tại `0cb53c7`: `Tests: 9, Assertions: 7, Errors: 6, Failures: 3`, đúng 9/9 lỗi dự đoán (thiếu `VisitorService`/alias `visitor`, `User` chưa `Authenticatable`, chưa có cookie `cinema_session`, session driver `array`). Số dòng 37 bảng trước = sau. Plan bổ sung `routes/bridge.php` và `session.secure` vào danh sách Modify của Task 1.
+- **T1 Step 3–4 ✅ (26/11):** Codex writer tạo `config/auth.php`, `VisitorService`, `EnsureVisitor`, `EnforceAuthAbsoluteLifetime`; sửa `config/session.php`, `config/cache.php`, `User`, `bootstrap/app.php`, `routes/bridge.php`. Opus sửa `BootTest::test_session_and_cache_drivers_are_array` thành `…_are_database`. GREEN sau Cổng D8: Identity `OK (9 tests, 53 assertions)`, feature `OK (78 tests, 597 assertions)`, unit `OK (625 tests, 1549 assertions)`, `Integration/Security` `OK (23 tests, 339 assertions)`. Số dòng 37 bảng trước = sau.
+- **Review T1 vòng 1: `CHANGES_REQUESTED`** (`SOURCE_INSPECTION`, 14/14 hash khớp). Opus kiểm lại và chấp nhận cả 4:
+  - SPEC-01 major: `EnforceAuthAbsoluteLifetime` nằm ngoài priority list nên chạy sau `Authenticate` khi route dùng `web,auth`.
+  - SPEC-02 minor: phiên đúng 7 ngày (`<`) và mốc tương lai vẫn được chấp nhận.
+  - STD-01 minor: race tạo visitor chưa có `shortcut:`.
+  - STD-02 nit: HANDOFF ghi plan untracked (đã sửa).
+  - Số assertion feature 597 reviewer giải thích đủ: `539 + 53 + 1 + 4`.
+- **RED cho SPEC-01/02 ✅:** writer thêm 3 ca vào `SessionLifetimeTest` (sha256 `5493a4d4…b0d6`). Kết quả `Tests: 12, Assertions: 70, Failures: 3`, đúng 3 ca mới đỏ ở assertion dự đoán (handler chạy; `user_id` khác null ở mốc đúng 7 ngày và mốc tương lai). Số dòng 37 bảng trước = sau.
+- **Sửa SPEC-01/02 + STD-01 ✅:** `prependToPriorityList(AuthenticatesRequests, EnforceAuthAbsoluteLifetime)`; hết hạn khi `startedAt <= now - ttl || startedAt > now`; comment `shortcut:` ở `ensure()`. GREEN sau Cổng D8: Identity `OK (12 tests, 71 assertions)`, feature `OK (81 tests, 615 assertions)`, unit `OK (625 tests, 1549 assertions)`, `Integration/Security` `OK (23 tests, 339 assertions)`. Số dòng 37 bảng trước = sau.
+- **Re-review T1 vòng 2: `APPROVED`** (`SOURCE_INSPECTION`, 14/14 hash khớp, 4/4 finding `resolved`, không có finding mới; thứ tự `web,auth` xác nhận `… PreventRequestForgery → EnforceAuthAbsoluteLifetime → Authenticate → SubstituteBindings`).
+- **Tiếp:** commit T1 `feat(identity): laravel database session, visitor service and lifetime`.
 
 **26/11/2026 — P3 (14.3) ĐÓNG ✅: review toàn nhánh vòng 3 `APPROVED`.**
 - Vòng 2 ra `CHANGES_REQUESTED`: `attach()` nhiều ID không nguyên tử khi dùng `UtcPivot`, cùng 2 minor docs. Opus phản biện việc sửa code: không có caller, Laravel có sẵn `attachOrFail()`. Plan ghi quy tắc cho P4+: ghi nhiều liên kết pivot thì dùng `attachOrFail()` hoặc `DB::transaction`. Docs Q-P3-1/Q-P3-2 và roadmap đã sửa.
