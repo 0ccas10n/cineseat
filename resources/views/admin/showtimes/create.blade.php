@@ -1,24 +1,9 @@
-<?php
+{{-- Form tạo suất nháp: chỉ nhúng danh mục phim đã công bố, phòng đang hoạt động và token CSRF; ghi qua API. --}}
+@extends('layouts.main')
 
-declare(strict_types=1);
+@section('title', $page_title)
 
-/**
- * Form tạo suất chiếu nháp — `GET /admin/showtimes/create`.
- *
- * Quy tắc:
- * - Chỉ liệt kê phim `published` và phòng active thuộc rạp active (controller đã lọc);
- *   Creator vẫn kiểm lại khi ghi, dropdown không phải nguồn quyết định.
- * - `admin-showtimes.js` đổi giờ nhập (giờ `$display_timezone`) sang UTC rồi POST qua
- *   API tạo kèm header CSRF; form không tự submit kiểu HTML.
- * - Mọi giá trị từ DB đều escape.
- *
- * @var list<array<string,mixed>> $movies
- * @var list<array<string,mixed>> $rooms
- * @var string $display_timezone
- * @var string $csrf_token
- * @var string $csrf_header
- */
-?>
+@section('content')
 <nav aria-label="breadcrumb">
     <ol class="breadcrumb">
         <li class="breadcrumb-item">Quản trị</li>
@@ -29,44 +14,44 @@ declare(strict_types=1);
 
 <h1 class="h3 mb-1">Tạo suất chiếu</h1>
 <p class="text-muted small">
-    Suất mới ở trạng thái nháp. Nhập giờ theo <?= $this->escape($display_timezone) ?>.
+    Suất mới ở trạng thái nháp. Nhập giờ theo {{ $display_timezone }}.
 </p>
 
 <div id="admin-showtimes"
      data-view="create"
      data-create-api="/api/admin/showtimes"
      data-detail-path="/admin/showtimes/detail"
-     data-csrf-token="<?= $this->escape($csrf_token) ?>"
-     data-csrf-header="<?= $this->escape($csrf_header) ?>"
-     data-display-timezone="<?= $this->escape($display_timezone) ?>">
+     data-csrf-token="{{ $csrf_token }}"
+     data-csrf-header="{{ $csrf_header }}"
+     data-display-timezone="{{ $display_timezone }}">
     <div id="admin-showtimes-message" class="mb-3" tabindex="-1"></div>
 
-    <?php if ($movies === [] || $rooms === []) : ?>
+    @if ($movies === [] || $rooms === [])
         <div class="alert alert-warning" role="note">
             Cần ít nhất một phim đã công bố và một phòng đang hoạt động để tạo suất chiếu.
         </div>
-    <?php else : ?>
+    @else
         <form id="admin-showtime-form" class="row g-3" novalidate>
             <div class="col-md-6">
                 <label for="st-movie" class="form-label">Phim</label>
                 <select class="form-select" id="st-movie" name="movie_id" required>
                     <option value="">— Chọn phim —</option>
-                    <?php foreach ($movies as $movie) : ?>
-                        <option value="<?= $this->escape($movie['id']) ?>">
-                            <?= $this->escape($movie['title']) ?> (<?= $this->escape($movie['duration_minutes']) ?> phút)
+                    @foreach ($movies as $movie)
+                        <option value="{{ $movie['id'] }}">
+                            {{ $movie['title'] }} ({{ $movie['duration_minutes'] }} phút)
                         </option>
-                    <?php endforeach; ?>
+                    @endforeach
                 </select>
             </div>
             <div class="col-md-6">
                 <label for="st-room" class="form-label">Phòng</label>
                 <select class="form-select" id="st-room" name="room_id" required>
                     <option value="">— Chọn phòng —</option>
-                    <?php foreach ($rooms as $room) : ?>
-                        <option value="<?= $this->escape($room['id']) ?>">
-                            <?= $this->escape($room['cinema_name']) ?> · <?= $this->escape($room['code']) ?>
+                    @foreach ($rooms as $room)
+                        <option value="{{ $room['id'] }}">
+                            {{ $room['cinema_name'] }} · {{ $room['code'] }}
                         </option>
-                    <?php endforeach; ?>
+                    @endforeach
                 </select>
             </div>
             <div class="col-md-4">
@@ -98,7 +83,7 @@ declare(strict_types=1);
                 <a href="/admin/showtimes" class="btn btn-outline-secondary">Hủy bỏ</a>
             </div>
         </form>
-    <?php endif; ?>
+    @endif
 </div>
 
 <noscript>
@@ -106,3 +91,4 @@ declare(strict_types=1);
 </noscript>
 
 <script src="/assets/js/admin-showtimes.js" defer></script>
+@endsection

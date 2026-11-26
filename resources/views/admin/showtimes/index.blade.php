@@ -1,21 +1,9 @@
-<?php
+{{-- Trang quản trị suất chiếu: khung danh sách; `admin-showtimes.js` tải dữ liệu qua API, view không chứa suất chiếu. --}}
+@extends('layouts.main')
 
-declare(strict_types=1);
+@section('title', $page_title)
 
-/**
- * Khung trang danh sách suất chiếu quản trị — `GET /admin/showtimes?page=N`.
- *
- * Quy tắc:
- * - View KHÔNG chứa dữ liệu suất chiếu: `admin-showtimes.js` tải qua API list
- *   và ghi DOM bằng `textContent`/`createElement`.
- * - Chỉ nhúng hằng số và giá trị controller đã kiểm (`$page` canonical, timezone
- *   từ config), luôn escape theo ngữ cảnh attribute.
- * - Trang danh sách không ghi gì; tạo mới ở `/admin/showtimes/create`, sửa/publish/hủy ở trang chi tiết.
- *
- * @var string $page
- * @var string $display_timezone
- */
-?>
+@section('content')
 <nav aria-label="breadcrumb">
     <ol class="breadcrumb">
         <li class="breadcrumb-item">Quản trị</li>
@@ -28,15 +16,15 @@ declare(strict_types=1);
     <a href="/admin/showtimes/create" class="btn btn-primary btn-sm">Tạo suất chiếu</a>
 </div>
 <p class="text-muted small">
-    Thời gian hiển thị theo giờ <?= $this->escape($display_timezone) ?>; dữ liệu gốc lưu theo UTC.
+    Thời gian hiển thị theo giờ {{ $display_timezone }}; dữ liệu gốc lưu theo UTC.
 </p>
 
 <div id="admin-showtimes"
      data-view="list"
-     data-page="<?= $this->escape($page) ?>"
+     data-page="{{ $page }}"
      data-list-api="/api/admin/showtimes"
      data-detail-path="/admin/showtimes/detail"
-     data-display-timezone="<?= $this->escape($display_timezone) ?>">
+     data-display-timezone="{{ $display_timezone }}">
     <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
         <span class="text-muted small" id="admin-showtimes-status" role="status" aria-live="polite">Đang tải danh sách…</span>
         <button type="button" class="btn btn-outline-primary btn-sm" id="admin-showtimes-retry" hidden>Thử lại</button>
@@ -79,3 +67,4 @@ declare(strict_types=1);
 </noscript>
 
 <script src="/assets/js/admin-showtimes.js" defer></script>
+@endsection

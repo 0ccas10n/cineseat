@@ -1,24 +1,9 @@
-<?php
+{{-- Trang chi tiết suất chiếu: khung cho xem, sửa lịch, publish và hủy qua API; chỉ nhúng id đã kiểm và token CSRF. --}}
+@extends('layouts.main')
 
-declare(strict_types=1);
+@section('title', $page_title)
 
-/**
- * Trang chi tiết suất chiếu quản trị — `GET /admin/showtimes/detail?showtime_id=N`.
- *
- * Quy tắc:
- * - View KHÔNG chứa dữ liệu suất chiếu: `admin-showtimes.js` tải qua API detail.
- * - `$showtime_id` là chuỗi số nguyên canonical controller đã kiểm; giữ dạng chuỗi
- *   để BIGINT không bị làm tròn khi JS đọc, và luôn escape.
- * - Không kiểm tồn tại ở đây: API trả 404 và JS báo "không tìm thấy".
- * - Khu thao tác (sửa/publish/hủy) chỉ hiện khi API báo suất `draft`; service vẫn
- *   là nơi quyết định, nút ẩn/hiện chỉ để tránh thao tác chắc chắn bị từ chối.
- *
- * @var string $showtime_id
- * @var string $display_timezone
- * @var string $csrf_token
- * @var string $csrf_header
- */
-?>
+@section('content')
 <nav aria-label="breadcrumb">
     <ol class="breadcrumb">
         <li class="breadcrumb-item">Quản trị</li>
@@ -27,22 +12,22 @@ declare(strict_types=1);
     </ol>
 </nav>
 
-<h1 class="h3 mb-1">Suất chiếu #<?= $this->escape($showtime_id) ?></h1>
+<h1 class="h3 mb-1">Suất chiếu #{{ $showtime_id }}</h1>
 <p class="text-muted small">
-    Thời gian hiển thị theo giờ <?= $this->escape($display_timezone) ?>; giá trị UTC gốc nằm trong thuộc tính <code>datetime</code>.
+    Thời gian hiển thị theo giờ {{ $display_timezone }}; giá trị UTC gốc nằm trong thuộc tính <code>datetime</code>.
 </p>
 
 <div id="admin-showtimes"
      data-view="detail"
-     data-showtime-id="<?= $this->escape($showtime_id) ?>"
+     data-showtime-id="{{ $showtime_id }}"
      data-detail-api="/api/admin/showtimes/detail"
      data-update-api="/api/admin/showtimes/update"
      data-publish-api="/api/admin/showtimes/publish"
      data-cancel-api="/api/admin/showtimes/cancel"
      data-list-path="/admin/showtimes"
-     data-csrf-token="<?= $this->escape($csrf_token) ?>"
-     data-csrf-header="<?= $this->escape($csrf_header) ?>"
-     data-display-timezone="<?= $this->escape($display_timezone) ?>">
+     data-csrf-token="{{ $csrf_token }}"
+     data-csrf-header="{{ $csrf_header }}"
+     data-display-timezone="{{ $display_timezone }}">
     <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
         <span class="text-muted small" id="admin-showtimes-status" role="status" aria-live="polite">Đang tải chi tiết…</span>
         <button type="button" class="btn btn-outline-primary btn-sm" id="admin-showtimes-retry" hidden>Thử lại</button>
@@ -54,7 +39,7 @@ declare(strict_types=1);
         <h2 class="h5" id="admin-showtimes-caption" tabindex="-1">Thông tin suất chiếu</h2>
         <dl class="row" id="admin-showtime-detail"></dl>
 
-        <?php /* `hidden` nằm ở khung ngoài: `d-flex` có `!important` sẽ đè `[hidden]` nếu đặt chung. */ ?>
+        {{-- `hidden` nằm ở khung ngoài: `d-flex` có `!important` sẽ đè `[hidden]` nếu đặt chung. --}}
         <div id="admin-showtime-actions" hidden>
             <div class="d-flex flex-wrap gap-2 mb-3">
                 <button type="button" class="btn btn-outline-primary btn-sm" id="admin-showtime-edit"
@@ -105,3 +90,4 @@ declare(strict_types=1);
 </noscript>
 
 <script src="/assets/js/admin-showtimes.js" defer></script>
+@endsection

@@ -71,6 +71,8 @@ final class AdminApiRoutingTest extends TestCase
         yield 'seat map' => ['POST', '/api/admin/rooms/seats', 'GET'];
         yield 'room update' => ['GET', '/api/admin/rooms/update', 'POST'];
         yield 'seat update' => ['GET', '/api/admin/rooms/seats/update', 'POST'];
+        yield 'showtimes' => ['PUT', '/api/admin/showtimes', 'GET, POST'];
+        yield 'showtime detail' => ['POST', '/api/admin/showtimes/detail', 'GET'];
     }
 
     #[DataProvider('wrongMethods')]
