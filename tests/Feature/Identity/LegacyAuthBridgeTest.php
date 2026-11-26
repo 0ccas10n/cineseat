@@ -28,6 +28,25 @@ final class LegacyAuthBridgeTest extends TestCase
 {
     use HoldFixtureTrait;
 
+    /** Q-P4-3 r3: nhánh Sec-Fetch-Site same-origin chỉ dành cho route Laravel; route cũ vẫn đòi token. */
+    public function test_legacy_post_same_origin_without_token_is_403_invalid_csrf(): void
+    {
+        $fx = $this->makeFixture();
+        $cookie = $this->login($this->createUser(), $this->guestCookie());
+
+        $response = $this->browse($cookie)
+            ->withHeader('Sec-Fetch-Site', 'same-origin')
+            ->post('/api/holds', [
+                'showtime_id' => (string) $fx['showtimeId'],
+                'seat_ids' => [(string) $fx['seats'][0]],
+            ]);
+
+        $response->assertForbidden();
+        $response->assertHeader('Content-Type', 'application/json; charset=utf-8');
+        $response->assertJsonPath('error', 'invalid_csrf');
+        self::assertSame(0, $this->holdCount($fx['showtimeId']));
+    }
+
     private const PASSWORD = 'Test1234?';
     private const COOKIE = 'cinema_session';
     private const LOGOUT_LINK = '<a class="nav-link" href="/logout">Đăng xuất</a>';
@@ -154,9 +173,77 @@ final class LegacyAuthBridgeTest extends TestCase
         $page = $this->browse($cookie)->get('/account/bookings');
         $page->assertStatus(302);
         self::assertSame('/login', $page->headers->get('Location'));
+        // Request vừa rồi đăng xuất và xoay phiên (A-01): đi tiếp bằng cookie mới để tearDown dọn đúng hàng `sessions`.
+        $cookie = $this->latestCookie($page, $cookie);
         $this->browse($cookie)->get('/api/admin/showtimes')
             ->assertUnauthorized()
             ->assertJsonPath('error', 'unauthenticated');
+    }
+
+    /** A-01: user bị khóa giữa phiên cũng bị đăng xuất trên route Laravel (Blade, guest, Gate), không chỉ route cũ. */
+    public function test_locked_after_login_is_logged_out_on_laravel_route(): void
+    {
+        $user = $this->createUser();
+        $cookie = $this->login($user, $this->guestCookie());
+        // Đối chứng: trước khi khóa, GET /login của user đã đăng nhập redirect về trang chủ.
+        $before = $this->browse($cookie)->get('/login');
+        $before->assertStatus(302);
+        self::assertSame('/', $before->headers->get('Location'));
+        $cookie = $this->latestCookie($before, $cookie);
+
+        $this->pdo->prepare("UPDATE users SET status = 'locked' WHERE id = ?")->execute([$user->id]);
+
+        $page = $this->browse($cookie)->get('/login');
+        $page->assertOk();
+        $page->assertDontSee(self::LOGOUT_LINK, false);
+        $cookie = $this->latestCookie($page, $cookie);
+        self::assertArrayNotHasKey(
+            Auth::guard()->getName(),
+            $this->sessionDataFor($cookie),
+            'Phiên sau request không được giữ user đã bị khóa.',
+        );
+    }
+
+    /** A-03: lỗi storage của rate limit trên route cũ vẫn trả 503 nhưng phải có log đã che, như route Laravel. */
+    public function test_legacy_rate_limit_storage_failure_is_logged(): void
+    {
+        $fx = $this->makeFixture();
+        $cookie = $this->guestCookie();
+        $started = $this->browse($cookie)->get('/api/holds/current?showtime_id=' . $fx['showtimeId'] . '&start=1');
+        $started->assertOk();
+        $cookie = $this->latestCookie($started, $cookie);
+        $token = $this->csrfFor($cookie);
+
+        $privateDetail = 'p4-rl-private-' . bin2hex(random_bytes(8));
+        $fired = false;
+        // Chỉ giả lỗi một lần ở bảng `cache` (không chạm `cache_locks`, `sessions`).
+        DB::connection('mysql')->beforeExecuting(static function (string $sql, array $bindings) use (&$fired, $privateDetail): void {
+            if (!$fired && preg_match('/\b(?:from|into|update)\s+[\x60"]?cache[\x60"]?(?=\s|$)/i', $sql) === 1) {
+                $fired = true;
+                throw new QueryException('mysql', $sql, $bindings, new PDOException($privateDetail));
+            }
+        });
+        $log = (string) tempnam(sys_get_temp_dir(), 'p4-rl-log-');
+        $previous = ini_set('error_log', $log);
+
+        try {
+            $response = $this->browse($cookie)->post(
+                '/api/holds',
+                ['showtime_id' => (string) $fx['showtimeId'], 'seat_ids' => [(string) $fx['seats'][0]]],
+                ['X-CSRF-Token' => $token],
+            );
+        } finally {
+            ini_set('error_log', (string) $previous);
+            $content = (string) file_get_contents($log);
+            unlink($log);
+        }
+
+        self::assertTrue($fired, 'Ca phải đi qua câu đọc cache của rate limit.');
+        $response->assertServiceUnavailable();
+        $response->assertJsonPath('error', 'service_unavailable');
+        self::assertSame(0, $this->holdCount($fx['showtimeId']));
+        self::assertStringContainsString('[rate_limit] storage failure:', $content);
+        self::assertStringNotContainsString($privateDetail, $content);
     }
 
     /** F1 (review T3): lỗi storage hoãn cho route cũ vẫn phải có log đã che (D6), kể cả route không đọc visitor. */

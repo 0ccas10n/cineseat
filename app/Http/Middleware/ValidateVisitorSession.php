@@ -49,7 +49,14 @@ final class ValidateVisitorSession
             if (Auth::check()) {
                 $this->logout($request);
             }
-        } elseif (Auth::check() && ($visitor->user_id === null || (int) $visitor->user_id !== (int) Auth::id())) {
+        } elseif (
+            Auth::check()
+            && ($visitor->user_id === null
+                || (int) $visitor->user_id !== (int) Auth::id()
+                // User bị khóa giữa phiên: route Laravel (Blade, guest, Gate) phải coi là đăng xuất như route cũ.
+                // Auth::check() đã nạp hàng users nên không thêm query.
+                || Auth::user()->status !== 'active')
+        ) {
             $this->logout($request);
         } elseif (!Auth::check() && $visitor->user_id !== null) {
             // Bất biến: phiên guest chỉ giữ visitor chưa gắn user; payload guest ghi muộn không được mượn visitor của người khác.

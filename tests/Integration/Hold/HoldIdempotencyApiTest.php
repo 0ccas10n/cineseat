@@ -427,7 +427,12 @@ final class HoldIdempotencyApiTest extends TestCase
     /** Dispatch qua routes thật với AppContext dựng trên `$pdo` (dùng cho FaultInjectingPdo). */
     private function dispatchOn(PDO $pdo, Request $request): Response
     {
-        return $this->dispatchLegacy($request, $pdo);
+        $response = $this->dispatchLegacy($request, $pdo);
+
+        // Giữ assertion cũ: Router cũ trả chuỗi (404/405 công khai) nghĩa là route không khớp.
+        $this->assertFalse($this->legacyLastResultWasString, 'Router cũ trả chuỗi thay vì Response.');
+
+        return $response;
     }
 
     private function faultPdo(): FaultInjectingPdo

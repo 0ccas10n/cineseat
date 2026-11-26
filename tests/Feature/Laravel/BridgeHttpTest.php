@@ -63,7 +63,7 @@ final class BridgeHttpTest extends TestCase
         $this->assertSame(200, $legacy->getStatus());
 
         // So HTML đầu ra, bỏ qua riêng giá trị token sinh theo phiên.
-        $csrf = '/((?:name="_csrf_token"\s+value|name="csrf-token"\s+content)=")[^"]*(")/i';
+        $csrf = '/((?:name="_token"\s+value|name="csrf-token"\s+content)=")[^"]*(")/i';
         $this->assertSame(
             preg_replace($csrf, '$1[csrf]$2', $legacy->getBody()),
             preg_replace($csrf, '$1[csrf]$2', $response->getContent())
@@ -305,6 +305,16 @@ final class BridgeHttpTest extends TestCase
         $this->assertStringNotContainsString($keyPayload, $response['log']);
     }
 
+    /** A-04: khóa toàn 0 (khóa test công khai của phpunit.xml/compose.verify.yaml) bị production từ chối. */
+    public function test_production_all_zero_app_key_returns_503(): void
+    {
+        $response = $this->runFrontWithProductionAppKey('base64:' . base64_encode(str_repeat("\0", 32)));
+
+        $this->assertSame(503, $response['status']);
+        $this->assertSame(self::UNAVAILABLE_HTML, $response['body']);
+        $this->assertMatchesRegularExpression('/\bAPP_KEY\b/', $response['log']);
+    }
+
     public function test_development_login_without_app_key_returns_configuration_error(): void
     {
         $response = $this->runFront('/login', [
@@ -326,6 +336,8 @@ final class BridgeHttpTest extends TestCase
             'CINEMA_APP_ENV' => 'production',
             'CINEMA_APP_KEYS' => 'k1:' . base64_encode(random_bytes(32)),
             'CINEMA_PAYMENT_PROVIDERS' => false,
+            // APP_KEY kế thừa từ phpunit.xml là khóa toàn 0, production từ chối (A-04).
+            'APP_KEY' => 'base64:' . base64_encode(random_bytes(32)),
         ]);
 
         $this->assertSame(404, $response['status']);

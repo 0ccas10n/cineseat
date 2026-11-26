@@ -108,6 +108,24 @@ final class LoginTest extends AuthTestCase
             ->assertContent('CSRF token không hợp lệ.');
     }
 
+    public function test_same_origin_fetch_site_is_accepted_without_token(): void
+    {
+        // Q-P4-3 r3 chấp nhận Sec-Fetch-Site same-origin thay token cho route Laravel; cross-site vẫn 403.
+        $user = $this->createUser();
+        $guest = $this->guest();
+        $form = ['email' => $user->email, 'password' => self::PASSWORD];
+
+        $this->newBrowser($this->cookie($guest))
+            ->withHeader('Sec-Fetch-Site', 'cross-site')
+            ->post('/login', $form)
+            ->assertForbidden()
+            ->assertContent('CSRF token không hợp lệ.');
+        $this->assertRedirectLocation(
+            $this->newBrowser($this->cookie($guest))->withHeader('Sec-Fetch-Site', 'same-origin')->post('/login', $form),
+            '/',
+        );
+    }
+
     public function test_locked_account_cannot_login(): void
     {
         $user = $this->createUser('locked');

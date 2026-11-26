@@ -45,7 +45,7 @@ final class AttemptLimiter
 
     /**
      * Canonicalize IP từ REMOTE_ADDR, không tin forwarded header (chuyển nguyên từ RateLimitService cũ).
-     * IPv4 giữ nguyên; IPv6 hợp lệ giữ nguyên; `::ffff:a.b.c.d` → IPv4. Thiếu/rỗng/sai → null.
+     * IPv4 giữ nguyên; IPv6 hợp lệ → dạng rút gọn của inet_ntop; `::ffff:a.b.c.d` → IPv4. Thiếu/rỗng/sai → null.
      */
     public static function canonicalizeIp(?string $raw): ?string
     {
@@ -68,6 +68,8 @@ final class AttemptLimiter
             $v4 = inet_ntop(substr($packed, 12));
             return $v4 === false ? null : $v4;
         }
-        return $ip;
+        // Rút gọn để các cách viết khác nhau của cùng một IPv6 chung một bucket.
+        $compact = inet_ntop($packed);
+        return $compact === false ? null : $compact;
     }
 }

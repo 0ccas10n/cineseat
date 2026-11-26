@@ -482,7 +482,10 @@ final class LogLeakTest extends TestCase
             'Không được phát cookie nào ngoài cookie phiên.'
         );
         if (preg_match('/^Set-Cookie:\s*cinema_session=([^;\r\n]+)/mi', $res['headers'], $cookie) === 1) {
-            $this->assertNull($this->visitorIdFromCookie(rawurldecode($cookie[1])), 'Request không được tạo visitor.');
+            $value = rawurldecode($cookie[1]);
+            // Không thấy hàng sessions thì payload rỗng và assertNull bên dưới luôn qua.
+            $this->assertNotNull($this->csrfTokenFromCookie($value), 'Cookie phải trỏ tới hàng sessions có _token.');
+            $this->assertNull($this->visitorIdFromCookie($value), 'Request không được tạo visitor.');
         }
     }
 
