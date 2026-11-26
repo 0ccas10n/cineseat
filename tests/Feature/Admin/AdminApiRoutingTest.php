@@ -91,6 +91,54 @@ final class AdminApiRoutingTest extends TestCase
         yield 'movies dấu / cuối' => ['GET', 'http://localhost/api/admin/movies/?page=1'];
         yield 'movies percent-encoded' => ['GET', '/api/admin/%6Dovies'];
         yield 'create dấu / cuối' => ['POST', 'http://localhost/api/admin/movies/?v=1'];
+        yield 'rooms dấu / cuối' => ['GET', 'http://localhost/api/admin/rooms/?page=1'];
+        yield 'seat map percent-encoded' => ['GET', '/api/admin/rooms/%73eats?room_id=1'];
+        yield 'seat update dấu / cuối' => ['POST', 'http://localhost/api/admin/rooms/seats/update/?v=1'];
+        yield 'showtimes percent-encoded' => ['GET', '/api/admin/%73howtimes'];
+    }
+
+    public static function inexactPages(): iterable
+    {
+        yield 'rooms dấu / cuối' => ['http://localhost/admin/rooms/?page=1'];
+        yield 'rooms percent-encoded' => ['/admin/%72ooms'];
+        yield 'showtime create dấu / cuối' => ['http://localhost/admin/showtimes/create/?v=1'];
+        yield 'showtime detail percent-encoded' => ['/admin/showtimes/%64etail?showtime_id=1'];
+    }
+
+    #[DataProvider('inexactPages')]
+    public function test_inexact_page_path_stays_forbidden_through_legacy_router(string $uri): void
+    {
+        $response = $this->send('GET', $uri);
+
+        $this->assertSame(403, $response->getStatusCode());
+        $this->assertStringContainsString('<h2>Không có quyền truy cập</h2>', (string) $response->getContent());
+        $this->assertTrue($this->lastRequest->attributes->has(LegacyBridge::LEGACY_RESPONSE_ATTRIBUTE));
+    }
+
+    /** Dữ liệu rạp chỉ đổi trong transaction của PDO dùng chung và được rollback, không lộ ra ngoài ca. */
+    public function test_room_page_renders_cinema_labels_and_empty_notice(): void
+    {
+        $pdo = $this->authPdo();
+        $pdo->beginTransaction();
+        try {
+            $pdo->exec('UPDATE cinemas SET is_active = 0');
+            $empty = (string) $this->send('GET', '/admin/rooms')->getContent();
+
+            $code = 'P6-' . bin2hex(random_bytes(4));
+            $pdo->prepare('INSERT INTO cinemas (code, name, address, is_active) VALUES (?, ?, ?, 1)')
+                ->execute([$code, 'Rạp <b>&', 'Địa chỉ thử']);
+            $id = (int) $pdo->lastInsertId();
+            $listed = (string) $this->send('GET', '/admin/rooms')->getContent();
+        } finally {
+            $pdo->rollBack();
+        }
+
+        $this->assertStringContainsString('id="admin-room-no-cinema">Chưa có rạp nào đang hoạt động nên chưa tạo được phòng.', $empty);
+        $this->assertStringNotContainsString('admin-room-no-cinema', $listed);
+        $this->assertStringContainsString(
+            '<option value="' . $id . '">Rạp &lt;b&gt;&amp; (' . $code . ')</option>',
+            $listed
+        );
     }
 
     #[DataProvider('inexactPaths')]
