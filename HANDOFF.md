@@ -34,6 +34,11 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 
 ## Công việc hiện tại (snapshot)
 
+**27/11/2026 — P6 (14.6 Admin catalog) ĐANG LÀM trên `feature/laravel-p6-admin` (từ `main` = `58e842b`): T0 ✅, tiếp T1.**
+- Plan: `docs/plans/2026-11-27-laravel-p6-admin.md` (`e97dbc5`, r2 sau Codex). Người dùng duyệt toàn bộ Q-P6-1…14 và bảng quyền; sau đó duyệt sẵn các bước cần duyệt thông thường **trong phiên này** (push, merge `main`, xóa dữ liệu/nhánh, `reset`/`clean`, `down -v` dev/verify, đọc `.env` vẫn hỏi riêng).
+- Precheck: verify `cbcancelapiverify20261030a` đúng UUID `ac980b57-…`, D8 đạt, 37 bảng; trạng thái lệch hoa thường ở `showtimes`, `movies` = 0 trên cả verify và dev.
+- Codex đầu phase: `storage/logs/codex-p6-invariants.md`, `service_tier` default, `codex-cli 0.172.0` (bỏ `--ephemeral` để kiểm được phiên). Quota sau lượt: 5h dùng 76% (reset 27/11 03:18), tuần 61%.
+
 **27/11/2026 — P5 (14.5 Public) ĐÓNG ✅ trên `feature/laravel-p5-public` (từ `main` = `27f7928`), đã fast-forward vào `main` theo yêu cầu người dùng ngày 27/11, chưa push.**
 - 5 route công khai (`/`, `/movies`, `/showtimes/seats`, `/api/showtime-seats`, `/api/concessions`) chạy trên Laravel; 2 API ngoài nhóm `web` (`routes/public.php`). Commit, review, số test, smoke, ánh xạ test: mục "Kết quả thực thi" của plan `docs/plans/2026-11-26-laravel-p5-public.md`.
 - **Baseline cho P6 (tại `55fe2ff`):** unit 495/1204, feature 432/5515, integration 1500/31944, destructive 17/2388, jsdom 9/9; 37 bảng DB test sạch.

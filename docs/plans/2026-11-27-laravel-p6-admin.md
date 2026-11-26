@@ -140,6 +140,39 @@ Mỗi task: RED → code → GREEN theo tầng → commit → review (Codex gố
 | `resources/views/{admin/**,errors/403}.blade.php` | Markup chép từ view cũ |
 | `tests/Feature/Admin/*` | Ca mới |
 
+## r2 — Bổ sung sau Codex đầu phase (27/11/2026)
+
+Nguồn: `storage/logs/codex-p6-invariants.md` (gitignore; `codex-cli 0.172.0`, `service_tier` default, chỉ đọc, tại `e97dbc5`). Writer đã kiểm trong source: A2, A4–A8, C2, C4–C8 đúng; A1 đúng phần path, phần method override **không xảy ra** vì `bootstrap/app.php` đã `setAllowedHttpMethodOverride([])` (vẫn ghim bằng test). Mục r2 **thắng** phần trên khi khác nhau.
+
+| Mã | Task | Xử lý |
+|---|---|---|
+| A1 | 1–5 | Thay `LegacyTrailingSlash` (Q-P6-8) bằng middleware chỉ cho route Laravel xử lý khi path thô trong `REQUEST_URI` đúng bằng `/` + URI của route; mọi dạng khác (`/` cuối, percent-encoded) giao bridge. `AdminGate` tra quyền theo path thô đó |
+| A2 | 1 | Token: `_token` của body form nếu **có** (kể cả rỗng hoặc mảng ⇒ 403), chỉ khi vắng mới lấy header |
+| A8, A9 | 1, 3, 4 | Guest ở trang: 302 `Location: /login` tương đối, body rỗng, `no-store`; `admin_nav` chỉ bật sau khi qua guard; 403 giữ menu người đăng nhập |
+| C2 | 1–5 | `$movedToLaravel` đổi thành cặp method–path, đăng ký GET trước POST ở URI chung để `Allow` đúng thứ tự |
+| C3 | 1 | `AdminGate` đọc marker lỗi visitor **trước** khi cho qua. Lỗi tải user trong `Auth::check()` và lỗi `StartSession` giữ HTML 503 chung (hành vi hiện nay) |
+| C8 | 2, 3, 5 | Lỗi parse ⇒ `400 invalid_request` (suất POST: 422); lỗi nghiệp vụ `INVALID_INPUT` ⇒ 422 `invalid_movie`/`invalid_room` kèm `field`. `failedValidation` chỉ lo lỗi parse |
+| A3, C1 | 6–9 | Đầu vào: từ chối khi `transactionLevel() > 0` **hoặc** `PDO::inTransaction()`. Mọi đường lỗi kết thúc với level 0: rollback được thì rollback, DB đã tự rollback hoặc PDO lệch sau BEGIN thì `disconnect()` trước DML và trước khi session lưu. Truy vấn trong service chỉ đi qua connection được tiêm (`$connection->table()`), **không** dùng `Model::query()` (thu hẹp Q-P6-5). Mẫu tham khảo: `tests/Support/GuardedTransaction.php` |
+| A4 | 8, 9 | Đọc `room_id` trước transaction → khóa phòng → khóa suất → kiểm lại `room_id`, lệch ⇒ `room_changed` trước DML (publish, update, cancel) |
+| A5 | 7 | Tạo phòng: khóa chia sẻ rạp active rồi loại ghế mặc định active trước khi ghi. Sửa ghế: từ chối id trùng trước khi lấy connection, chỉ khóa loại ghế khi `set_type`, chỉ ghi ghế thực sự đổi, no-op không đổi token |
+| A6 | 6–8 | Token mới tăng ít nhất 1 µs (`GREATEST/COALESCE` như cũ), đọc lại trong transaction; phim/phòng so `updated_at <=> ?` và nhận token `NULL` |
+| A7 | 9 | Publish: `open` + có inventory ⇒ `already_open` trước mọi kiểm lịch/nguồn/giá; hai trạng thái lệch inventory bị từ chối; giá đọc theo lô, snapshot và đổi trạng thái cùng transaction |
+| C4 | 6–9 | Mã lỗi khi commit/rollback hỏng khác nhau theo service: Creator, Publisher: cả commit và rollback ⇒ `COMMIT_OUTCOME_UNKNOWN`; Movie, Room, Updater, Canceller: commit có ghi ⇒ `COMMIT_OUTCOME_UNKNOWN`, không ghi ⇒ `TRANSACTION_CLOSE_FAILED`, rollback ⇒ `ROLLBACK_FAILED`. Không gộp mapping |
+| C5 | 7 | Chèn lưới ghế dùng `affectingStatement()` (builder `insert()` chỉ trả bool); giữ cả kiểm số chèn và đếm lại |
+| C6 | 6, 8, 9 | `movie_archive_worker` đổi từng constructor theo đúng task của service đó |
+| C7 | 9 | Dựng `PriceRuleService` mặc định theo từng lần publish, trên PDO đã xác nhận sau BEGIN; giữ điểm tiêm `?PriceRuleService` |
+
+Ca test thêm:
+
+| Ca | Task | Nguồn |
+|---|---|---|
+| Qua kernel: URI chuẩn, percent-encoded, `/` cuối, POST kèm `_method` và `X-HTTP-Method-Override`; `Allow` so với danh sách verb cố định | 1–5 | B2 |
+| Qua kernel: tiêm lỗi riêng đọc/gia hạn visitor, tra role, đọc/lưu `sessions`; kiểm JSON hoặc HTML, handler chưa chạy, không lộ dấu lỗi ở body và log | 1 | B3 |
+| Body `_token` sai/rỗng/mảng + header đúng ⇒ 403; body JSON chứa `_token` bị bỏ qua | 1 | B5 |
+| `Location`, `Cache-Control`, `Allow`, cookie assert trên response gốc của kernel (không qua helper đã lọc header) | 1 | B6 |
+| BEGIN nối sang PDO khác; DML lỗi khiến DB tự rollback ⇒ không DML sau đó, `transactionLevel() === 0`, session vẫn lưu | 6–9 | B1 |
+| Đổi `room_id` giữa pre-read và khóa ⇒ `room_changed`, lịch và inventory nguyên | 8, 9 | B4 |
+
 ## Rủi ro
 
 - **Transaction trên connection chung (V7, V8):** lỗi commit không `disconnect()` sẽ làm session ghi trong transaction treo. Laravel có thể tự nối lại khi mất kết nối ngoài transaction (kể cả lúc begin) ⇒ mất `READ COMMITTED`; Q-P6-3 kiểm PDO sau begin.
