@@ -205,38 +205,35 @@ final class QueueWorkerCliTest extends TestCase
         $this->assertSame(0, $probe(), 'file mới');
     }
 
-    public function testTwoWorkersSendOneQueuedMailOnce(): void
+    public function testSecondWorkerLeavesAJobThatIsBeingSent(): void
     {
-        $fixture = $this->confirmedBooking();
-        $recipient = $this->recipient($fixture);
-        $bookingId = (int) $fixture['booking']['id'];
-        $job = $fixture['job']['job'];
-        BookingMailJobs::delete($this->pdo, [$bookingId]);
-        $heartbeats = [$this->directory . '/first', $this->directory . '/second'];
-        foreach ($heartbeats as $heartbeat) {
-            $this->start(['--sleep=1'], self::MAILPIT_DSN, ['CINEMA_WORKER_HEARTBEAT' => $heartbeat]);
-        }
-        // Rào chắn: cả hai đang lặp trên hàng rỗng rồi job mới xuất hiện.
-        foreach ($heartbeats as $heartbeat) {
-            $this->awaitFreshHeartbeat('khởi động', $heartbeat);
-        }
+        $bookingId = (int) $this->confirmedBooking()['booking']['id'];
+        $release = $this->directory . '/release';
+        $deliveries = $this->directory . '/deliveries';
+        $dsn = 'smtp://' . $this->startHoldingSmtp($release, $deliveries);
 
-        (new BookingMailQueue(LaravelConnection::on($this->pdo)))
-            ->push($bookingId, (string) base64_decode($job->payload, true), $job->keyId);
-        $deadline = microtime(true) + 60.0;
-        while (BookingMailJobs::of($this->pdo, $bookingId) !== []) {
-            $this->assertLessThan($deadline, microtime(true), 'Job không được xử lý.');
-            usleep(50000);
+        $first = $this->start(['--stop-when-empty'], $dsn);
+        $this->awaitCondition('worker đầu gửi tới SMTP', static fn (): bool => is_file($deliveries));
+        $second = $this->directory . '/second';
+        $this->start(['--sleep=1'], $dsn, ['CINEMA_WORKER_HEARTBEAT' => $second]);
+        // Heartbeat ghi trước mỗi lần lấy job: hai lần làm mới nghĩa là worker sau đã lấy trọn ít nhất một lượt.
+        foreach (['lượt đầu', 'lượt hai'] as $round) {
+            $this->awaitFreshHeartbeat($round, $second);
+            $this->assertTrue(touch($second, time() - 600));
         }
-        // Worker còn lại lặp thêm sau khi job đã xong.
-        foreach ($heartbeats as $index => $heartbeat) {
-            $this->assertTrue(touch($heartbeat, time() - 600));
-            $this->awaitFreshHeartbeat('sau khi gửi', $heartbeat);
-            $this->assertTrue(proc_get_status($this->workers[$index]['proc'])['running']);
-        }
+        $this->awaitFreshHeartbeat('lượt ba', $second);
+        $held = BookingMailJobs::of($this->pdo, $bookingId);
+        $this->assertCount(1, $held);
+        $this->assertSame(1, (int) $held[0]['row']['attempts'], 'Worker sau không được lấy job đang giữ.');
+        $this->assertNotNull($held[0]['row']['reserved_at']);
 
-        $this->assertCount(1, (new MailpitClient())->search($recipient));
+        $this->assertTrue(touch($release));
+        $run = $this->finish($first);
+
+        $this->assertSame(0, $run['exit'], $run['output']);
+        $this->assertSame([], BookingMailJobs::of($this->pdo, $bookingId));
         $this->assertSame([], BookingMailJobs::of($this->pdo, $bookingId, 'failed_jobs'));
+        $this->assertSame(['delivery'], file($deliveries, FILE_IGNORE_NEW_LINES));
     }
 
     /**
@@ -266,6 +263,34 @@ final class QueueWorkerCliTest extends TestCase
         $this->assertCount(1, $jobs);
         $this->assertNotSame((int) $stale->getJobId(), (int) $jobs[0]['row']['id']);
         $this->assertInstanceOf(SendBookingConfirmedMail::class, $jobs[0]['job']);
+    }
+
+    /** SMTP giả giữ thư tới khi có file release; tiến trình được dọn như một worker. Trả `host:port`. */
+    private function startHoldingSmtp(string $release, string $deliveries): string
+    {
+        $ready = $this->directory . '/smtp';
+        $process = proc_open(
+            [PHP_BINARY, dirname(__DIR__, 2) . '/Support/fake_smtp_worker.php', 'hold', $ready, $release, $deliveries],
+            [1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']],
+            $pipes
+        );
+        $this->assertIsResource($process);
+        $this->workers[] = ['proc' => $process, 'pipes' => $pipes];
+        $this->awaitCondition('SMTP giả sẵn sàng', static fn (): bool => (string) @file_get_contents($ready) !== '');
+
+        return (string) file_get_contents($ready);
+    }
+
+    private function awaitCondition(string $label, callable $condition): void
+    {
+        $deadline = microtime(true) + 60.0;
+        while (!$condition()) {
+            if (microtime(true) > $deadline) {
+                $this->fail('Quá hạn chờ: ' . $label);
+            }
+            usleep(20000);
+            clearstatcache();
+        }
     }
 
     private function awaitFreshHeartbeat(string $label, ?string $path = null): void
