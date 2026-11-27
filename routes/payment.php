@@ -7,15 +7,12 @@ declare(strict_types=1);
 
 use App\Http\Controllers\Payment\FakePaymentController;
 use App\Http\Controllers\Payment\PaymentController;
+use App\Http\Middleware\RequireFakeGateway;
 use Illuminate\Support\Facades\Route;
 
 Route::post('/api/bookings/pay', [PaymentController::class, 'pay']);
 Route::get('/api/bookings/payment-status', [PaymentController::class, 'status']);
 Route::get('/payments/return', [PaymentController::class, 'returned']);
 
-// Cổng giả lập không tồn tại ở production; vắng route thì request rơi xuống Router cũ và nhận 404.
-if (config('cinema.app.app_env') !== 'production'
-    && in_array('fake', (array) config('cinema.app.payment.enabled_providers'), true)
-) {
-    Route::get('/payments/fake/pay', [FakePaymentController::class, 'page']);
-}
+// Cổng giả lập không tồn tại ở production: middleware trả request cho Router cũ để nhận 404.
+Route::get('/payments/fake/pay', [FakePaymentController::class, 'page'])->middleware(RequireFakeGateway::class);

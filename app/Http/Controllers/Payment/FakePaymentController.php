@@ -14,8 +14,8 @@ use PDOException;
 use Throwable;
 
 /**
- * Cổng giả lập (dev/test): trang chọn kết quả và IPN. Route chỉ được đăng ký ngoài production khi cổng
- * `fake` được bật. IPN nằm ngoài nhóm `web` nên không đọc phiên và không kiểm CSRF; chữ ký là chốt xác thực.
+ * Cổng giả lập (dev/test): trang chọn kết quả và IPN. Route chỉ tới được controller ngoài production khi cổng
+ * `fake` được bật (`RequireFakeGateway`). IPN nằm ngoài nhóm `web` nên không đọc phiên và không kiểm CSRF; chữ ký là chốt xác thực.
  */
 final class FakePaymentController
 {
