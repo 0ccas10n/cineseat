@@ -34,13 +34,13 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 
 ## Công việc hiện tại (snapshot)
 
-**27/11/2026 13:00 — P7 (14.7) TẠM DỪNG sau T2 theo yêu cầu người dùng (quota Claude 5h 90%).** Nhánh `feature/laravel-p7-booking` (từ `main` = `fa68c32`, chưa push).
+**27/11/2026 14:32 — P7 (14.7) TẠM DỪNG sau T3 (người dùng tắt máy khoảng 15:00).** Nhánh `feature/laravel-p7-booking` (từ `main` = `fa68c32`, chưa push, chưa merge).
 - Plan đã duyệt (Q-P7-1…13 + bảng quyền; quyền chỉ cho phiên thực thi này): `docs/plans/2026-11-27-laravel-p7-hold-booking.md`, có mục r2 từ Codex (`storage/logs/codex-p7-invariants.md`).
-- Xong: T0 `8071509`; T1 `7f7ea34`, `e084dad` (test đặc tả, xanh trên code cũ); T2 `63b8442` (4 route hold trên Laravel, `VisitorApiGate`).
-- T-chung tại code của `63b8442`: unit 495/1204, feature 619/8382, Integration Hold 119/2817, Booking 87/2556, Payment 201/3980, Security 23/533, Routing 7/117, Auth 5/21; 37 bảng trước = sau. Chưa chạy full integration, destructive, jsdom.
-- **Làm tiếp:** Codex review chặn T1–T2 (`7f7ea34..63b8442`, **chưa review**, phải `APPROVED` trước T3) → T3…T9.
-- Nháp chưa kiểm cho T3/T4 (controller, request booking, checkout) và T5 (`IdempotencyService`, `PdoConnection`): `storage/logs/p7-tools/drafts/` (gitignore). Công cụ: `storage/logs/p7-tools/{verify,shared,suite,dev}.sh`.
-- Stack: verify `cbcancelapiverify20261030a` và dev đang chạy; scheduler dev đã dừng trong lúc sửa và **đã bật lại** 13:00. Chưa tạo dữ liệu thử trên dev.
+- Xong: T0 `8071509`; T1 `7f7ea34`, `e084dad`; T2 `63b8442`, `785efbc`, `9bba80b` (Codex `APPROVED`, `storage/logs/codex-p7-t2c.md`); T3 `2afa033`, `329a5a6`, `86eb82e` (Codex `APPROVED`, `storage/logs/codex-p7-t3c.md`). 4 route hold và 3 route booking chạy trên Laravel; controller vẫn gọi service cũ qua `App\Core\Database`.
+- T-chung tại `2afa033`: unit 495/1204, feature 626/8567, Integration Hold 119/2822, Booking 88/2607, Payment 201/3980, Security 23/533, Routing 7/117, Auth 5/21; số hàng 37 bảng trước = sau. Sau đó chỉ thêm test trong `BookingApiTest.php`: chạy lại file đó 30/1765, số hàng không đổi; không chạy lại các nhóm khác. Chưa chạy full integration, destructive, jsdom, smoke dev.
+- **Làm tiếp:** T4 (`/checkout`, kết thúc bằng T-đủ khoảng 45 phút) → T5…T9. T5–T7 là task chặn.
+- Nháp chưa kiểm cho T4 (`drafts/t3/CheckoutController.php`) và T5 (`drafts/t5/{IdempotencyService,PdoConnection}.php`) trong `storage/logs/p7-tools/` (gitignore). Công cụ: `storage/logs/p7-tools/{verify,shared,suite,dev}.sh`.
+- Stack: verify `cbcancelapiverify20261030a` và dev đang chạy lúc 14:32; scheduler dev đã dừng trong lúc sửa và **đã bật lại** sau khi ghi mục này. Sau khi mở máy dùng `docker compose … start` (không `up`, không `down -v`). Chưa tạo dữ liệu thử trên dev.
 
 **27/11/2026 12:00 — P6 (14.6 Admin catalog) ĐÓNG ✅ trên `feature/laravel-p6-admin` (từ `main` = `58e842b`, code đến `918f772` + docs), đã fast-forward vào `main` theo yêu cầu người dùng ngày 27/11, chưa push.**
 - 22 route admin và service ghi (`AdminMovieService`, `AdminRoomService`, `ShowtimeCreator/Updater/Publisher/Canceller`) chạy trên connection Laravel. Mới: `app/Database/{OwnedTransaction,TransactionCleanupFailed}.php`, `app/Services/ShowtimeQueries.php`; xóa `Legacy\Models\{Movie,Room,Seat}`.
