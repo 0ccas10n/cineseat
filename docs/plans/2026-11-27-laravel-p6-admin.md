@@ -124,10 +124,10 @@ Mỗi task: RED → code → GREEN theo tầng → commit → review (Codex gố
   - Lệch tầng test (writer quyết theo quyền "tự quyết trong phiên"): T3–T5 chỉ đổi route admin giống T2, nên mỗi task chạy nhóm liên quan + ma trận quyền; **một** lượt T-chung gộp sau T5 thay cho ba lượt.
 - [x] **T4 — Suất: 3 trang + list/detail API.** `Admin/ShowtimePageController`, `ShowtimeController` (đọc), 3 Blade; tách `guardFailure()` thành `App\Controllers\GuardFailurePage`.
 - [x] **T5 — Suất: create/publish/update/cancel API.** Hoàn tất controller, requests; xóa `AdminShowtimeController` cũ. Hết bước (1) của Q-P6-2: 22 route admin chạy trên Laravel, service cũ giữ nguyên.
-- [ ] **T6 — `AdminMovieService` trên Laravel** (gồm truy vấn đọc admin của phim), sửa fixture/worker.
-- [ ] **T7 — `AdminRoomService` trên Laravel** (gồm đọc phòng, ghế).
-- [ ] **T8 — `ShowtimeCreator`, `ShowtimeUpdater` (chặn).** Worker `showtime_create_worker`.
-- [ ] **T9 — `ShowtimePublisher`, `ShowtimeCanceller` (chặn).** Worker publish, cancel–publish; đọc admin của suất; xóa `Legacy\Models\{Movie,Room,Seat}` và method hết caller của `Legacy\Models\Showtime`.
+- [x] **T6 — `AdminMovieService` trên Laravel** (gồm truy vấn đọc admin của phim), sửa fixture/worker. `8a9f496`, `a563062`.
+- [x] **T7 — `AdminRoomService` trên Laravel** (gồm đọc phòng, ghế). `15ab7ca`, `37ae4fd`.
+- [x] **T8 — `ShowtimeCreator`, `ShowtimeUpdater` (chặn).** Worker `showtime_create_worker`. `0b856f2`…`7a1ebf7`; Codex APPROVED.
+- [x] **T9 — `ShowtimePublisher`, `ShowtimeCanceller` (chặn).** Worker publish, cancel–publish; đọc admin của suất; xóa `Legacy\Models\{Movie,Room,Seat}` và method hết caller của `Legacy\Models\Showtime`. `dfe1c5f`…`2f4c8a3`; Codex APPROVED.
 - [ ] **T10 — Đóng phase.** Codex review toàn nhánh `main..HEAD` → sửa (skill `receiving-code-review`) → T-cuối → smoke dev (admin: tạo phim, tạo phòng, tạo/sửa/publish/hủy suất, 3 trang không lỗi console) → dọn dữ liệu thử → `HANDOFF.md`, `TASKS.md` (14.6), roadmap → `graphify update .` → commit docs. Merge `main` chỉ khi người dùng duyệt.
 
 ## File Structure
