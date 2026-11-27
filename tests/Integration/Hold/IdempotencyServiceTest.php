@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\Integration\Hold;
 
 use App\Core\Database;
+use App\Database\PdoConnection;
 use App\Legacy\Models\SeatHold;
 use App\Legacy\Models\Showtime;
 use App\Legacy\Models\ShowtimeSeat;
@@ -13,6 +14,9 @@ use App\Services\IdempotencyException;
 use App\Services\IdempotencyService;
 use App\Services\StaleIdempotencyLease;
 use App\Tests\Support\FaultInjectingPdo;
+use App\Tests\Support\LaravelConnection;
+use Illuminate\Database\Connection;
+use Illuminate\Database\LostConnectionException;
 use PDOException;
 use PHPUnit\Framework\TestCase;
 use Throwable;
@@ -29,17 +33,22 @@ final class IdempotencyServiceTest extends TestCase
     use HoldFixtureTrait;
 
     private const ROUTE = 'POST /api/holds';
-    /** Câu IODKU của IdempotencyKey::upsertProcessing(). */
+    /** Câu IODKU của claim(). */
     private const IODKU = '/ON DUPLICATE KEY UPDATE/';
-    /** Câu UPDATE của IdempotencyKey::markFailed(). */
+    /** Câu UPDATE của fail(). */
     private const FAIL_SQL = "/SET\\s+status\\s*=\\s*'failed'/";
 
+    /** Câu UPDATE của complete(). */
+    private const COMPLETE_SQL = "/SET\\s+status\\s*=\\s*'completed'/";
+
     private IdempotencyService $service;
+    private Connection $db;
 
     protected function setUp(): void
     {
         $this->setUpHoldFixture();
-        $this->service = new IdempotencyService(new Database(null, $this->pdo));
+        $this->db = LaravelConnection::on($this->pdo);
+        $this->service = new IdempotencyService($this->db);
         $this->lockAndSnapshot();
     }
 
@@ -83,7 +92,7 @@ final class IdempotencyServiceTest extends TestCase
         $sessionId = $this->makeSession();
         $scope = IdempotencyService::sessionScope($sessionId);
         $fault = $this->faultPdo();
-        $service = new IdempotencyService(new Database(null, $fault));
+        $service = new IdempotencyService(LaravelConnection::on($fault));
         $fault->failExecute(self::IODKU, 1, 1213);
 
         try {
@@ -105,7 +114,7 @@ final class IdempotencyServiceTest extends TestCase
         $sessionId = $this->makeSession();
         $scope = IdempotencyService::sessionScope($sessionId);
         $fault = $this->faultPdo();
-        $service = new IdempotencyService(new Database(null, $fault));
+        $service = new IdempotencyService(LaravelConnection::on($fault));
         $fault->failExecute(self::IODKU, 1, 1205);
 
         try {
@@ -130,7 +139,7 @@ final class IdempotencyServiceTest extends TestCase
         $sessionId = $this->makeSession();
         $scope = IdempotencyService::sessionScope($sessionId);
         $fault = $this->faultPdo();
-        $service = new IdempotencyService(new Database(null, $fault));
+        $service = new IdempotencyService(LaravelConnection::on($fault));
         $fault->failExecute(self::IODKU, 1, 1213, serverRollback: true);
 
         try {
@@ -155,7 +164,7 @@ final class IdempotencyServiceTest extends TestCase
         $sessionId = $this->makeSession();
         $scope = IdempotencyService::sessionScope($sessionId);
         $fault = $this->faultPdo();
-        $service = new IdempotencyService(new Database(null, $fault));
+        $service = new IdempotencyService(LaravelConnection::on($fault));
         $fault->failExecute(self::IODKU, 1, 1213);
         $fault->failNextRollback();
 
@@ -188,16 +197,16 @@ final class IdempotencyServiceTest extends TestCase
     }
 
     /**
-     * Helper claim: commit ném lỗi hoặc trả false ⇒ IdempotencyException::COMMIT_OUTCOME_UNKNOWN (không phải
+     * Helper claim: commit ném lỗi ⇒ IdempotencyException::COMMIT_OUTCOME_UNKNOWN (không phải
      * ROLLBACK_FAILED), không rollback thêm, không retry. Seam đã rollback thật nên không có hàng.
      */
     public function testClaimCommitFailureIsOutcomeUnknown(): void
     {
-        foreach (['rollback_then_throw', 'rollback_then_false'] as $mode) {
+        foreach (['rollback_then_throw'] as $mode) {
             $sessionId = $this->makeSession();
             $scope = IdempotencyService::sessionScope($sessionId);
             $fault = $this->faultPdo();
-            $service = new IdempotencyService(new Database(null, $fault));
+            $service = new IdempotencyService(LaravelConnection::on($fault));
             $fault->failNextCommit($mode);
 
             $error = $this->caught(fn () => $service->claim($scope, self::ROUTE, 'claim-cmt-' . bin2hex(random_bytes(4)), hash('sha256', 'p', true)));
@@ -223,7 +232,7 @@ final class IdempotencyServiceTest extends TestCase
         $key = 'claim-lostack-' . bin2hex(random_bytes(4));
         $hash = hash('sha256', 'p', true);
         $fault = $this->faultPdo();
-        $faultService = new IdempotencyService(new Database(null, $fault));
+        $faultService = new IdempotencyService(LaravelConnection::on($fault));
         $fault->failNextCommit('commit_then_throw');
 
         $error = $this->caught(fn () => $faultService->claim($scope, self::ROUTE, $key, $hash));
@@ -251,7 +260,7 @@ final class IdempotencyServiceTest extends TestCase
         $sessionId = $this->makeSession();
         $scope = IdempotencyService::sessionScope($sessionId);
         $fault = $this->faultPdo();
-        $service = new IdempotencyService(new Database(null, $fault));
+        $service = new IdempotencyService(LaravelConnection::on($fault));
         $fault->beginTransaction();
 
         $error = $this->caught(fn () => $service->claim($scope, self::ROUTE, 'claim-callertx-' . bin2hex(random_bytes(4)), hash('sha256', 'p', true)));
@@ -262,28 +271,6 @@ final class IdempotencyServiceTest extends TestCase
         $this->assertSame(0, $fault->rollbackCallCount(), 'Không được đụng tx của caller.');
         $this->assertTrue($fault->inTransaction(), 'Tx của caller vẫn mở.');
         $this->assertTrue($fault->rollBack());
-        $this->assertSame(0, $this->keyCountForScope($scope));
-    }
-
-    /** Helper claim: rollBack() trả false (không ném) cũng là ROLLBACK_FAILED, context giữ lỗi work gốc. */
-    public function testRollbackReturningFalseIsReported(): void
-    {
-        $sessionId = $this->makeSession();
-        $scope = IdempotencyService::sessionScope($sessionId);
-        $fault = $this->faultPdo();
-        $service = new IdempotencyService(new Database(null, $fault));
-        $fault->failExecute(self::IODKU, 1, 1205);
-        $fault->failNextRollback(returnFalse: true);
-
-        $error = $this->caught(fn () => $service->claim($scope, self::ROUTE, 'claim-rbfalse-' . bin2hex(random_bytes(4)), hash('sha256', 'p', true)));
-
-        $this->assertInstanceOf(IdempotencyException::class, $error);
-        $this->assertSame(IdempotencyException::ROLLBACK_FAILED, $error->reason());
-        $this->assertNotNull($error->getPrevious());
-        $this->assertSame(1205, $error->context()['original_error_info'][1] ?? null);
-        $this->assertSame(1, $fault->executeCount(self::IODKU));
-        $this->assertSame(1, $fault->rollbackCallCount());
-        $this->assertFalse($fault->inTransaction());
         $this->assertSame(0, $this->keyCountForScope($scope));
     }
 
@@ -329,7 +316,7 @@ final class IdempotencyServiceTest extends TestCase
         $claim = $this->service->claim($scope, self::ROUTE, $key, $hash);
 
         $this->pdo->beginTransaction();
-        $this->service->complete($this->pdo, (int) $claim->id, (string) $claim->leaseToken, 'seat_hold', 77, 201);
+        $this->service->complete($this->db, (int) $claim->id, (string) $claim->leaseToken, 'seat_hold', 77, 201);
         $this->assertTrue($this->pdo->commit());
         $completed = $this->idempotencyRow((int) $claim->id);
         $this->assertSame('completed', $completed['status']);
@@ -355,14 +342,15 @@ final class IdempotencyServiceTest extends TestCase
         $claim = $this->service->claim($scope, self::ROUTE, 'complete-guard-' . bin2hex(random_bytes(4)), hash('sha256', 'p', true));
         $before = $this->idempotencyRow((int) $claim->id);
 
-        $noTx = $this->caught(fn () => $this->service->complete($this->pdo, (int) $claim->id, (string) $claim->leaseToken, 'seat_hold', 1, 201));
+        $noTx = $this->caught(fn () => $this->service->complete($this->db, (int) $claim->id, (string) $claim->leaseToken, 'seat_hold', 1, 201));
         $this->assertNotNull($noTx, 'complete ngoài transaction phải bị từ chối.');
         $this->assertSame(\LogicException::class, $noTx::class, $noTx->getMessage());
         $this->assertSame($before, $this->idempotencyRow((int) $claim->id));
 
         $other = $this->faultPdo();
         $other->beginTransaction();
-        $wrongConnection = $this->caught(fn () => $this->service->complete($other, (int) $claim->id, (string) $claim->leaseToken, 'seat_hold', 1, 201));
+        $otherDb = LaravelConnection::on($other);
+        $wrongConnection = $this->caught(fn () => $this->service->complete($otherDb, (int) $claim->id, (string) $claim->leaseToken, 'seat_hold', 1, 201));
         $this->assertTrue($other->rollBack());
         $this->assertNotNull($wrongConnection, 'complete với connection khác phải bị từ chối.');
         $this->assertSame(\LogicException::class, $wrongConnection::class, $wrongConnection->getMessage());
@@ -448,7 +436,7 @@ final class IdempotencyServiceTest extends TestCase
         $key = 'expired-reset-' . bin2hex(random_bytes(4));
         $claim = $this->service->claim($scope, self::ROUTE, $key, hash('sha256', 'A', true));
         $this->pdo->beginTransaction();
-        $this->service->complete($this->pdo, (int) $claim->id, (string) $claim->leaseToken, 'seat_hold', 5, 201);
+        $this->service->complete($this->db, (int) $claim->id, (string) $claim->leaseToken, 'seat_hold', 5, 201);
         $this->assertTrue($this->pdo->commit());
         $this->forceKeyExpired((int) $claim->id);
         $newHash = hash('sha256', 'B', true);
@@ -474,7 +462,7 @@ final class IdempotencyServiceTest extends TestCase
     {
         $scope = IdempotencyService::sessionScope($this->makeSession());
         $fault = $this->faultPdo();
-        $service = new IdempotencyService(new Database(null, $fault));
+        $service = new IdempotencyService(LaravelConnection::on($fault));
         $total = fn (): int => (int) $this->pdo->query('SELECT COUNT(*) FROM idempotency_keys')->fetchColumn();
         $before = $total();
         $cases = [
@@ -560,7 +548,7 @@ final class IdempotencyServiceTest extends TestCase
         $before = $this->idempotencyRow((int) $first->id);
 
         $this->pdo->beginTransaction();
-        $completeError = $this->caught(fn () => $this->service->complete($this->pdo, (int) $first->id, (string) $first->leaseToken, 'seat_hold', 9, 201));
+        $completeError = $this->caught(fn () => $this->service->complete($this->db, (int) $first->id, (string) $first->leaseToken, 'seat_hold', 9, 201));
         $this->assertTrue($this->pdo->rollBack());
         $this->assertInstanceOf(StaleIdempotencyLease::class, $completeError);
 
@@ -581,7 +569,7 @@ final class IdempotencyServiceTest extends TestCase
         $claim = $this->service->claim($scope, self::ROUTE, 'fail-deadlock-' . bin2hex(random_bytes(4)), hash('sha256', 'p', true));
         $before = $this->idempotencyRow((int) $claim->id);
         $fault = $this->faultPdo();
-        $faultService = new IdempotencyService(new Database(null, $fault));
+        $faultService = new IdempotencyService(LaravelConnection::on($fault));
         $fault->failExecute(self::FAIL_SQL, 1, 1213);
 
         $error = $this->caught(fn () => $faultService->fail((int) $claim->id, (string) $claim->leaseToken, 409));
@@ -603,7 +591,7 @@ final class IdempotencyServiceTest extends TestCase
         $claim = $this->service->claim($scope, self::ROUTE, 'fail-commit-' . bin2hex(random_bytes(4)), hash('sha256', 'p', true));
         $before = $this->idempotencyRow((int) $claim->id);
         $fault = $this->faultPdo();
-        $faultService = new IdempotencyService(new Database(null, $fault));
+        $faultService = new IdempotencyService(LaravelConnection::on($fault));
         $fault->failNextCommit('rollback_then_throw');
 
         $error = $this->caught(fn () => $faultService->fail((int) $claim->id, (string) $claim->leaseToken, 409));
@@ -615,6 +603,95 @@ final class IdempotencyServiceTest extends TestCase
         $this->assertFalse($fault->inTransaction());
         $this->assertSame($before, $this->idempotencyRow((int) $claim->id));
         $this->assertSame('processing', $before['status']);
+    }
+
+    /** A5: lease đã hết hạn nhưng chưa ai tiếp quản ⇒ chủ cũ vẫn hoàn tất được. */
+    public function testExpiredLeaseNotTakenOverCanStillComplete(): void
+    {
+        $scope = IdempotencyService::sessionScope($this->makeSession());
+        $claim = $this->service->claim($scope, self::ROUTE, 'late-complete-' . bin2hex(random_bytes(4)), hash('sha256', 'p', true));
+        $this->forceLeaseExpired((int) $claim->id);
+
+        $this->pdo->beginTransaction();
+        $this->service->complete($this->db, (int) $claim->id, (string) $claim->leaseToken, 'seat_hold', 3, 201);
+        $this->assertTrue($this->pdo->commit());
+
+        $this->assertSame('completed', $this->idempotencyRow((int) $claim->id)['status']);
+    }
+
+    /** B5: commit ném khi transaction còn mở ⇒ không còn hàng chưa commit, connection bị bỏ, level 0. */
+    public function testCommitFailureWithOpenTransactionDropsConnection(): void
+    {
+        $scope = IdempotencyService::sessionScope($this->makeSession());
+        $fault = $this->faultPdo();
+        $connection = LaravelConnection::on($fault);
+        $service = new IdempotencyService($connection);
+        $fault->failNextCommit('throw_keep_open');
+
+        $error = $this->caught(fn () => $service->claim($scope, self::ROUTE, 'claim-keepopen-' . bin2hex(random_bytes(4)), hash('sha256', 'p', true)));
+
+        $this->assertInstanceOf(IdempotencyException::class, $error);
+        $this->assertSame(IdempotencyException::COMMIT_OUTCOME_UNKNOWN, $error->reason());
+        $this->assertFalse($fault->inTransaction());
+        $this->assertSame(0, $connection->transactionLevel());
+        $this->assertNull($connection->getRawPdo(), 'Connection hỏng phải bị bỏ.');
+        $this->assertSame(0, $this->keyCountForScope($scope));
+    }
+
+    /** BEGIN gặp mất kết nối ⇒ Laravel nối PDO khác (không có READ COMMITTED) ⇒ lỗi, không chạy câu ghi. */
+    public function testBeginReconnectingToAnotherPdoIsRejected(): void
+    {
+        $scope = IdempotencyService::sessionScope($this->makeSession());
+        $fault = $this->faultPdo();
+        $connection = LaravelConnection::on($fault);
+        $service = new IdempotencyService($connection);
+        $fault->failNextBegin('MySQL server has gone away', 2006);
+
+        $error = $this->caught(fn () => $service->claim($scope, self::ROUTE, 'claim-begin-' . bin2hex(random_bytes(4)), hash('sha256', 'p', true)));
+
+        $this->assertNotNull($error);
+        $this->assertStringContainsString('BEGIN không mở đúng một transaction', $error->getMessage());
+        $this->assertSame(0, $fault->executeCount(self::IODKU));
+        $this->assertSame(0, $connection->transactionLevel());
+        $this->assertSame(0, $this->keyCountForScope($scope));
+    }
+
+    /** Transaction mở qua Laravel của caller cũng bị từ chối trước khi chạm DB. */
+    public function testClaimInsideLaravelTransactionIsRejected(): void
+    {
+        $scope = IdempotencyService::sessionScope($this->makeSession());
+        $this->db->beginTransaction();
+        try {
+            $error = $this->caught(fn () => $this->service->claim($scope, self::ROUTE, 'claim-lvtx-' . bin2hex(random_bytes(4)), hash('sha256', 'p', true)));
+            $this->assertSame(1, $this->db->transactionLevel(), 'Tx của caller giữ nguyên.');
+        } finally {
+            $this->db->rollBack();
+        }
+
+        $this->assertNotNull($error);
+        $this->assertSame(\LogicException::class, $error::class, $error->getMessage());
+        $this->assertSame(0, $this->keyCountForScope($scope));
+    }
+
+    /** A6/B3: connection mượn mất kết nối đúng tại DML ⇒ ném, không chạy lại câu ghi trên PDO khác. */
+    public function testBorrowedConnectionDoesNotReplayWriteAfterLostConnection(): void
+    {
+        $scope = IdempotencyService::sessionScope($this->makeSession());
+        $claim = $this->service->claim($scope, self::ROUTE, 'borrow-lost-' . bin2hex(random_bytes(4)), hash('sha256', 'p', true));
+        $before = $this->idempotencyRow((int) $claim->id);
+        $fault = $this->faultPdo();
+        $borrowed = PdoConnection::borrow($fault);
+        $service = new IdempotencyService($borrowed);
+        $fault->failExecute(self::COMPLETE_SQL, 1, 2006, message: 'MySQL server has gone away');
+        $fault->beginTransaction();
+
+        $error = $this->caught(fn () => $service->complete($borrowed, (int) $claim->id, (string) $claim->leaseToken, 'seat_hold', 4, 201));
+
+        $this->assertInstanceOf(LostConnectionException::class, $error);
+        $this->assertSame(1, $fault->executeCount(self::COMPLETE_SQL), 'Câu ghi chỉ chạy một lần.');
+        $this->assertSame($fault, $borrowed->getRawPdo(), 'Không được đổi sang PDO khác.');
+        $this->assertTrue($fault->rollBack());
+        $this->assertSame($before, $this->idempotencyRow((int) $claim->id));
     }
 
     /**
@@ -638,7 +715,7 @@ final class IdempotencyServiceTest extends TestCase
         ]);
         $this->assertGreaterThan(0, $holdId);
         $this->assertSame(count($seats), (new ShowtimeSeat($database))->assignHeld($showtimeId, $seats, $holdId, $expires, $now));
-        $this->service->complete($this->pdo, (int) $claim->id, (string) $claim->leaseToken, 'seat_hold', $holdId, 201);
+        $this->service->complete($this->db, (int) $claim->id, (string) $claim->leaseToken, 'seat_hold', $holdId, 201);
         return $holdId;
     }
 

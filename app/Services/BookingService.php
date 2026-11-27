@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Core\Database;
+use App\Database\PdoConnection;
 use App\Legacy\Models\Booking;
 use App\Legacy\Models\BookingConcession;
 use App\Legacy\Models\BookingItem;
@@ -46,8 +47,6 @@ final class BookingService
     private readonly User $users;
     private readonly HoldExpiry $holdExpiry;
     private readonly BookingExpiry $bookingExpiry;
-    /** Cùng Database (cùng PDO) với service ⇒ completion idempotency nằm trong cùng commit với booking. */
-    private readonly IdempotencyService $idempotency;
     /** Ghi trước execute(): lỗi có thể xảy ra sau khi server đã nhận lệnh. */
     private bool $writesAttempted = false;
 
@@ -63,7 +62,6 @@ final class BookingService
         $this->users = new User($database);
         $this->holdExpiry = new HoldExpiry($database);
         $this->bookingExpiry = new BookingExpiry($database);
-        $this->idempotency = new IdempotencyService($database);
     }
 
     /**
@@ -237,8 +235,10 @@ final class BookingService
             return;
         }
         $this->writesAttempted = true;
-        $this->idempotency->complete(
-            $this->database->pdo(),
+        // Cùng PDO với service ⇒ completion nằm trong cùng commit với resource.
+        $connection = PdoConnection::borrow($this->database->pdo());
+        (new IdempotencyService($connection))->complete(
+            $connection,
             (int) $claim->id,
             (string) $claim->leaseToken,
             'booking',

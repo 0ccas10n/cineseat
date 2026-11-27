@@ -16,7 +16,7 @@ use PDOException;
  */
 final class FaultInjectingPdo extends PDO
 {
-    /** @var list<array{regex:string,remaining:int,driverCode:int,serverRollback:bool}> */
+    /** @var list<array{regex:string,remaining:int,driverCode:int,serverRollback:bool,message:string}> */
     private array $executeFaults = [];
 
     /** @var list<string> */
@@ -54,13 +54,20 @@ final class FaultInjectingPdo extends PDO
      * `$serverRollback` = true: trước khi ném, rollback thật (mô phỏng InnoDB tự rollback cả tx khi deadlock),
      * nên sau đó `inTransaction()` = false; lần rollback này KHÔNG tính vào `rollbackCallCount()`.
      */
-    public function failExecute(string $sqlRegex, int $times, int $driverCode, bool $serverRollback = false): void
+    public function failExecute(
+        string $sqlRegex,
+        int $times,
+        int $driverCode,
+        bool $serverRollback = false,
+        string $message = 'injected by FaultInjectingPdo'
+    ): void
     {
         $this->executeFaults[] = [
             'regex' => $sqlRegex,
             'remaining' => $times,
             'driverCode' => $driverCode,
             'serverRollback' => $serverRollback,
+            'message' => $message,
         ];
     }
 
@@ -207,19 +214,19 @@ final class FaultInjectingPdo extends PDO
                 if ($fault['serverRollback'] && $this->inTransaction()) {
                     parent::rollBack();
                 }
-                throw $this->injected($fault['driverCode']);
+                throw $this->injected($fault['driverCode'], $fault['message']);
             }
         }
     }
 
-    private function injected(int $driverCode): PDOException
+    private function injected(int $driverCode, string $message): PDOException
     {
         $sqlState = match ($driverCode) {
             1213 => '40001',
             default => 'HY000',
         };
-        $exception = new PDOException("SQLSTATE[{$sqlState}]: {$driverCode} injected by FaultInjectingPdo");
-        $exception->errorInfo = [$sqlState, $driverCode, 'injected by FaultInjectingPdo'];
+        $exception = new PDOException("SQLSTATE[{$sqlState}]: {$driverCode} {$message}");
+        $exception->errorInfo = [$sqlState, $driverCode, $message];
         return $exception;
     }
 }

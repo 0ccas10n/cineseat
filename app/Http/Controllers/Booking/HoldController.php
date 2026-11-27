@@ -42,13 +42,13 @@ final class HoldController
     private const CSRF_HEADER = 'X-CSRF-Token';
 
     private readonly HoldService $holds;
-    private readonly IdempotencyService $idempotency;
 
-    public function __construct(Database $database, private readonly VisitorService $visitors)
-    {
-        // Cùng một Database để completion idempotency nằm trong transaction của hold.
+    public function __construct(
+        Database $database,
+        private readonly VisitorService $visitors,
+        private readonly IdempotencyService $idempotency
+    ) {
         $this->holds = new HoldService($database);
-        $this->idempotency = new IdempotencyService($database);
     }
 
     public function current(HoldCurrentRequest $request): Response

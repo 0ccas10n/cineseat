@@ -4,22 +4,24 @@ declare(strict_types=1);
 
 namespace App\Services;
 
-use App\Core\Database;
-use App\Legacy\Models\IdempotencyKey;
+use App\Database\OwnedTransaction;
+use App\Database\TransactionCleanupFailed;
+use Illuminate\Database\Connection;
+use Illuminate\Database\QueryException;
 use InvalidArgumentException;
 use LogicException;
 use PDO;
 use PDOException;
-use RuntimeException;
 use Throwable;
 
 /**
  * Idempotency HTTP nguyên tử có lease + fencing token (F1a, TASKS 13.1;
- * docs/plans/2026-11-04-f1a-idempotency-lease.md).
+ * docs/plans/2026-11-04-f1a-idempotency-lease.md) trên bảng `idempotency_keys`.
  *
  * `claim()` chạy trong transaction ngắn riêng, commit TRƯỚC business transaction của
  * caller. Hàng mới mang `lease_token` 16 byte ngẫu nhiên và `lease_until` = DB now + 30 s;
- * chỉ người cầm token hiện tại mới hoàn tất được hàng đó.
+ * chỉ người cầm token hiện tại mới hoàn tất được hàng đó. Mọi mốc thời gian dùng
+ * `UTC_TIMESTAMP(6)` của DB, không dùng đồng hồ PHP.
  */
 final class IdempotencyService
 {
@@ -27,11 +29,8 @@ final class IdempotencyService
     public const TTL_SECONDS = 86400;
     public const KEY_PATTERN = '/\A[A-Za-z0-9_-]{8,128}\z/D';
 
-    private readonly IdempotencyKey $keys;
-
-    public function __construct(private readonly Database $database)
+    public function __construct(private readonly Connection $connection)
     {
-        $this->keys = new IdempotencyKey($database);
     }
 
     /** Actor scope theo `user_sessions.id` (ổn định qua login, không dựa secret cookie). */
@@ -65,17 +64,15 @@ final class IdempotencyService
 
         return $this->shortTransaction('claim', function () use ($actorScope, $route, $key, $requestHash): IdempotencyClaim {
             $leaseToken = random_bytes(16);
-            $id = $this->keys->upsertProcessing([
-                'actorScopeHash' => hash('sha256', $actorScope, true),
-                'route' => $route,
-                'keyHash' => hash('sha256', $key, true),
-                'requestHash' => $requestHash,
-                'leaseToken' => $leaseToken,
-                'leaseSeconds' => self::LEASE_SECONDS,
-                'ttlSeconds' => self::TTL_SECONDS,
-            ]);
+            $id = $this->upsertProcessing(
+                hash('sha256', $actorScope, true),
+                $route,
+                hash('sha256', $key, true),
+                $requestHash,
+                $leaseToken
+            );
 
-            return $this->decide($id, $this->keys->lockById($id), $requestHash, $leaseToken);
+            return $this->decide($id, $this->lockById($id), $requestHash, $leaseToken);
         });
     }
 
@@ -96,7 +93,7 @@ final class IdempotencyService
         }
         if ((string) $row['expires_at'] <= $now) {
             // D3: key quá TTL coi như chưa từng dùng.
-            $this->acquired($this->keys->resetExpired($id, $requestHash, $leaseToken, self::LEASE_SECONDS, self::TTL_SECONDS), $id);
+            $this->acquired($this->resetExpired($id, $requestHash, $leaseToken), $id);
             return IdempotencyClaim::claimed($id, $leaseToken);
         }
         if ($row['request_hash'] !== $requestHash) {
@@ -107,14 +104,14 @@ final class IdempotencyService
         }
         if ($row['status'] === 'failed') {
             // D2: lỗi 4xx xác định đã rollback, không có resource ⇒ cho claim lại thay vì replay lỗi.
-            $this->acquired($this->keys->reclaimFailed($id, $leaseToken, self::LEASE_SECONDS), $id);
+            $this->acquired($this->reclaimFailed($id, $leaseToken), $id);
             return IdempotencyClaim::claimed($id, $leaseToken);
         }
         if ($row['lease_until'] !== null && (string) $row['lease_until'] > $now) {
             return IdempotencyClaim::inProgress();
         }
         // Lease hết (hoặc NULL): tiếp quản bằng token mới; `<=>` khớp cả token cũ NULL.
-        $this->acquired($this->keys->takeOver($id, $row['lease_token'], $leaseToken, self::LEASE_SECONDS), $id);
+        $this->acquired($this->takeOver($id, $row['lease_token'], $leaseToken), $id);
         return IdempotencyClaim::claimed($id, $leaseToken);
     }
 
@@ -134,15 +131,23 @@ final class IdempotencyService
     /**
      * Đánh dấu key hoàn tất — câu ghi CUỐI trong business transaction của caller, nên resource
      * và completion cùng một commit. Token lệch (bị tiếp quản) ⇒ StaleIdempotencyLease; caller
-     * phải rollback toàn bộ.
+     * phải rollback toàn bộ. Lease đã hết hạn mà token chưa bị thay thì vẫn hoàn tất được.
      */
-    public function complete(PDO $tx, int $id, string $leaseToken, string $resourceType, int $resourceId, int $httpStatus): void
+    public function complete(Connection $tx, int $id, string $leaseToken, string $resourceType, int $resourceId, int $httpStatus): void
     {
         // Khác connection hoặc ngoài tx thì completion không cùng commit với resource.
-        if ($tx !== $this->database->pdo() || !$tx->inTransaction()) {
+        $pdo = $tx->getRawPdo();
+        if ($tx !== $this->connection || !$pdo instanceof PDO || !$pdo->inTransaction()) {
             throw new LogicException('complete() phải chạy trong business transaction đang mở trên cùng connection của service.');
         }
-        if ($this->keys->markCompleted($id, $leaseToken, $resourceType, $resourceId, $httpStatus) !== 1) {
+        $completed = $this->connection->affectingStatement(
+            "UPDATE idempotency_keys
+             SET status = 'completed', resource_type = ?, resource_id = ?, http_status = ?,
+                 lease_token = NULL, updated_at = UTC_TIMESTAMP(6)
+             WHERE id = ? AND status = 'processing' AND lease_token = ?",
+            [$resourceType, $resourceId, $httpStatus, $id, $leaseToken]
+        );
+        if ($completed !== 1) {
             throw new StaleIdempotencyLease("Lease idempotency {$id} không còn thuộc caller; không hoàn tất được.");
         }
     }
@@ -157,17 +162,104 @@ final class IdempotencyService
             throw new InvalidArgumentException('fail() chỉ nhận HTTP status 400–499.');
         }
         $this->shortTransaction('fail', function () use ($id, $leaseToken, $httpStatus): void {
-            if ($this->keys->markFailed($id, $leaseToken, $httpStatus) !== 1) {
+            $failed = $this->connection->affectingStatement(
+                "UPDATE idempotency_keys
+                 SET status = 'failed', http_status = ?, lease_token = NULL, updated_at = UTC_TIMESTAMP(6)
+                 WHERE id = ? AND status = 'processing' AND lease_token = ?",
+                [$httpStatus, $id, $leaseToken]
+            );
+            if ($failed !== 1) {
                 throw new StaleIdempotencyLease("Lease idempotency {$id} không còn thuộc caller; không đánh dấu failed.");
             }
         });
     }
 
     /**
+     * Chèn hàng `processing` mới; nếu (actor, route, key) đã có thì không đổi gì và trả id hàng cũ
+     * (`LAST_INSERT_ID(id)`). IODKU lấy X-lock trực tiếp trên hàng trùng, không qua S-lock rồi nâng cấp.
+     * Caller phân biệt "vừa chèn" bằng `lease_token`, không dựa rowCount (phụ thuộc `MYSQL_ATTR_FOUND_ROWS`).
+     */
+    private function upsertProcessing(
+        string $actorScopeHash,
+        string $route,
+        string $keyHash,
+        string $requestHash,
+        string $leaseToken
+    ): int {
+        $this->connection->statement(
+            "INSERT INTO idempotency_keys (actor_scope_hash, route, key_hash, request_hash, status,
+                                           lease_until, lease_token, expires_at, created_at, updated_at)
+             VALUES (?, ?, ?, ?, 'processing',
+                     UTC_TIMESTAMP(6) + INTERVAL ? SECOND, ?, UTC_TIMESTAMP(6) + INTERVAL ? SECOND,
+                     UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))
+             ON DUPLICATE KEY UPDATE id = LAST_INSERT_ID(id)",
+            [$actorScopeHash, $route, $keyHash, $requestHash, self::LEASE_SECONDS, $leaseToken, self::TTL_SECONDS]
+        );
+
+        return (int) $this->connection->getPdo()->lastInsertId();
+    }
+
+    /**
+     * Khóa hàng theo id, kèm `db_now` đọc trong cùng câu để quyết định lease/TTL.
+     *
+     * @return array<string,mixed>|null
+     */
+    private function lockById(int $id): ?array
+    {
+        $row = $this->connection->selectOne(
+            'SELECT id, actor_scope_hash, route, key_hash, request_hash, status,
+                    resource_type, resource_id, lease_until, lease_token, expires_at, http_status,
+                    created_at, updated_at, UTC_TIMESTAMP(6) AS db_now
+             FROM idempotency_keys WHERE id = ? FOR UPDATE',
+            [$id],
+            false
+        );
+
+        return $row === null ? null : (array) $row;
+    }
+
+    /** Key quá TTL: đặt lại như claim mới — hash mới, resource/http NULL, token + lease + TTL mới. */
+    private function resetExpired(int $id, string $requestHash, string $newToken): int
+    {
+        return $this->connection->affectingStatement(
+            "UPDATE idempotency_keys
+             SET request_hash = ?, status = 'processing', resource_type = NULL, resource_id = NULL,
+                 http_status = NULL, lease_token = ?, lease_until = UTC_TIMESTAMP(6) + INTERVAL ? SECOND,
+                 expires_at = UTC_TIMESTAMP(6) + INTERVAL ? SECOND, updated_at = UTC_TIMESTAMP(6)
+             WHERE id = ? AND expires_at <= UTC_TIMESTAMP(6)",
+            [$requestHash, $newToken, self::LEASE_SECONDS, self::TTL_SECONDS, $id]
+        );
+    }
+
+    /** Tiếp quản lease `processing` đã hết hạn: token + lease mới, giữ TTL; điều kiện token cũ và lease hết hạn. */
+    private function takeOver(int $id, ?string $oldToken, string $newToken): int
+    {
+        return $this->connection->affectingStatement(
+            "UPDATE idempotency_keys
+             SET lease_token = ?, lease_until = UTC_TIMESTAMP(6) + INTERVAL ? SECOND, updated_at = UTC_TIMESTAMP(6)
+             WHERE id = ? AND status = 'processing' AND lease_token <=> ?
+               AND (lease_until IS NULL OR lease_until <= UTC_TIMESTAMP(6))",
+            [$newToken, self::LEASE_SECONDS, $id, $oldToken]
+        );
+    }
+
+    /** `failed` → `processing` với token + lease mới (D2), giữ request_hash và TTL. */
+    private function reclaimFailed(int $id, string $newToken): int
+    {
+        return $this->connection->affectingStatement(
+            "UPDATE idempotency_keys
+             SET status = 'processing', lease_token = ?, lease_until = UTC_TIMESTAMP(6) + INTERVAL ? SECOND,
+                 http_status = NULL, updated_at = UTC_TIMESTAMP(6)
+             WHERE id = ? AND status = 'failed'",
+            [$newToken, self::LEASE_SECONDS, $id]
+        );
+    }
+
+    /**
      * Transaction ngắn của claim/fail, chạy đúng một lần, không retry. Caller đang mở tx ⇒ LogicException
-     * trước khi chạm DB. Work ném lỗi ⇒ nếu connection còn transaction thì rollback đúng một lần
-     * (rollback ném hoặc trả khác true ⇒ ROLLBACK_FAILED), ngược lại ném lại nguyên lỗi work.
-     * Commit ném hoặc trả khác true ⇒ COMMIT_OUTCOME_UNKNOWN.
+     * trước khi chạm DB. Work ném lỗi ⇒ rollback đúng một lần nếu transaction còn mở (DB đã tự rollback
+     * thì chỉ bỏ connection) rồi ném lại nguyên lỗi; rollback hỏng ⇒ ROLLBACK_FAILED. Commit hỏng ⇒
+     * COMMIT_OUTCOME_UNKNOWN. Mọi đường lỗi trả connection về level 0.
      *
      * @template T
      * @param callable():T $work
@@ -175,36 +267,31 @@ final class IdempotencyService
      */
     private function shortTransaction(string $operation, callable $work): mixed
     {
-        $pdo = $this->database->pdo();
-        if ($pdo->inTransaction()) {
+        if (OwnedTransaction::callerHasTransaction($this->connection)) {
             throw new LogicException("IdempotencyService::{$operation} sở hữu transaction ngắn riêng; caller không được mở transaction.");
         }
-        $pdo->exec('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
-        $pdo->beginTransaction();
+        try {
+            $pdo = OwnedTransaction::begin($this->connection);
+        } catch (TransactionCleanupFailed $cleanup) {
+            throw $this->rollbackFailed($cleanup->original, $cleanup->getPrevious() ?? $cleanup);
+        }
         try {
             $result = $work();
         } catch (Throwable $error) {
-            if ($pdo->inTransaction()) {
-                try {
-                    $rolledBack = $pdo->rollBack();
-                } catch (Throwable $rollbackFailure) {
-                    throw $this->rollbackFailed($error, $rollbackFailure);
-                }
-                if ($rolledBack !== true) {
-                    throw $this->rollbackFailed($error, new RuntimeException('PDO::rollBack() không trả true.'));
-                }
+            try {
+                OwnedTransaction::rollBack($this->connection, $pdo);
+            } catch (Throwable $rollbackFailure) {
+                throw $this->rollbackFailed($error, $rollbackFailure);
             }
             throw $error;
         }
         // Đã gửi commit: lỗi ở đây không biết đã ghi hay chưa ⇒ không rollback thêm, không retry.
         try {
-            $committed = $pdo->commit();
+            OwnedTransaction::commit($this->connection, $pdo);
         } catch (Throwable $commitFailure) {
             throw $this->commitOutcomeUnknown($commitFailure);
         }
-        if ($committed !== true) {
-            throw $this->commitOutcomeUnknown(new RuntimeException('PDO::commit() không trả true.'));
-        }
+
         return $result;
     }
 
@@ -222,13 +309,16 @@ final class IdempotencyService
     /** Rollback không xác nhận được: previous = lỗi rollback, context giữ lỗi work gốc. */
     private function rollbackFailed(Throwable $original, Throwable $rollbackFailure): IdempotencyException
     {
+        // QueryException của Laravel chèn SQL và binding (token, hash) vào message: giữ lỗi PDO bên trong.
+        $root = $original instanceof QueryException ? ($original->getPrevious() ?? $original) : $original;
+
         return IdempotencyException::of(
             IdempotencyException::ROLLBACK_FAILED,
             'Rollback transaction idempotency không xác nhận được; KHÔNG dùng lại connection này.',
             [
-                'original_class' => $original::class,
-                'original_message' => $original->getMessage(),
-                'original_error_info' => $original instanceof PDOException ? $original->errorInfo : null,
+                'original_class' => $root::class,
+                'original_message' => $root->getMessage(),
+                'original_error_info' => $root instanceof PDOException ? $root->errorInfo : null,
             ],
             $rollbackFailure
         );

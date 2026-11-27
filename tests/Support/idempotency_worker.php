@@ -23,6 +23,7 @@ use App\Legacy\Models\SeatHold;
 use App\Legacy\Models\Showtime;
 use App\Legacy\Models\ShowtimeSeat;
 use App\Services\IdempotencyService;
+use App\Tests\Support\LaravelConnection;
 
 require __DIR__ . '/../../vendor/autoload.php';
 
@@ -35,7 +36,8 @@ if ($resultFile === null) {
 }
 
 $write = static function (array $payload) use ($resultFile, $role): void {
-    file_put_contents((string) $resultFile, json_encode(['role' => $role] + $payload));
+    // Message lỗi truy vấn có thể chứa binding nhị phân (token, hash): không để json_encode hỏng.
+    file_put_contents((string) $resultFile, json_encode(['role' => $role] + $payload, JSON_INVALID_UTF8_SUBSTITUTE));
 };
 
 $waitFor = static function (string $file, ?string $content): void {
@@ -61,7 +63,8 @@ try {
         [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]
     );
     $database = new Database(null, $pdo);
-    $service = new IdempotencyService($database);
+    $connection = LaravelConnection::on($pdo);
+    $service = new IdempotencyService($connection);
     $requestHash = (string) hex2bin((string) $hashHex);
 
     file_put_contents((string) $readyFile, json_encode([
@@ -112,7 +115,7 @@ try {
     if ($assigned !== count($seatIds)) {
         throw new RuntimeException("chỉ gán {$assigned} ghế");
     }
-    $service->complete($pdo, (int) $claim->id, (string) $claim->leaseToken, 'seat_hold', $holdId, 201);
+    $service->complete($connection, (int) $claim->id, (string) $claim->leaseToken, 'seat_hold', $holdId, 201);
 
     $write(['outcome' => 'completed_uncommitted', 'holdId' => $holdId] + $claimed);
     $waitFor($barrierFile . '.die', null);

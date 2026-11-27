@@ -1,7 +1,7 @@
 <?php
 
 // Model Eloquent cho bảng idempotency_keys.
-// Model PDO tương ứng: App\Legacy\Models\IdempotencyKey.
+// Ghi, khóa và quyết định claim nằm ở App\Services\IdempotencyService.
 
 declare(strict_types=1);
 

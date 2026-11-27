@@ -27,6 +27,7 @@ use App\Contracts\Payment\NotificationOutcome;
 use App\Contracts\Payment\GatewayAckResponse;
 use App\Services\Payment\FakeGateway;
 use App\Tests\Support\FaultInjectingPdo;
+use App\Tests\Support\LaravelConnection;
 use App\Tests\Support\LegacyHttpDispatch;
 use PHPUnit\Framework\Attributes\DataProvider;
 use App\Tests\Integration\Booking\BookingFixtureTrait;
@@ -357,7 +358,7 @@ final class PaymentRoutesTest extends TestCase
         [$session, $booking] = $this->fixture();
         [$otherSession, $otherBooking] = $this->fixture();
         $post = ['booking_code' => $booking['code'], 'provider' => 'fake'];
-        $idempotency = new IdempotencyService($this->database);
+        $idempotency = new IdempotencyService(LaravelConnection::on($this->database->pdo()));
         $idempotency->claim(IdempotencyService::sessionScope($session['id']), 'POST /api/bookings/pay', 'in-progress-key', IdempotencyService::hashPayload($post));
         $this->json($this->dispatch($this->post($post, $session, 'in-progress-key')), 409);
         $this->json($this->dispatch($this->post($post, $session, 'conflict-key')), 201);
@@ -684,7 +685,7 @@ final class PaymentRoutesTest extends TestCase
         $context = new AppContext($this->config, $database);
         $context->loadSession($request);
         $registry = $this->registry(['fake' => $gateway]);
-        return new PaymentController($context, new PaymentReadService($database, $registry), new IdempotencyService($database), $registry, new View(),
+        return new PaymentController($context, new PaymentReadService($database, $registry), new IdempotencyService(LaravelConnection::on($database->pdo())), $registry, new View(),
             fn(): PaymentService => new PaymentService($database, $registry, TokenVault::fromKeySpec($this->config['app_keys'])));
     }
 
