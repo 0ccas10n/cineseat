@@ -11,6 +11,7 @@ use App\Services\HoldService;
 use App\Services\IdempotencyClaim;
 use App\Services\IdempotencyService;
 use App\Tests\Support\FaultInjectingPdo;
+use App\Tests\Support\LaravelConnection;
 use App\Tests\Support\LegacyHttpDispatch;
 use PDO;
 use PHPUnit\Framework\TestCase;
@@ -192,7 +193,7 @@ final class HoldIdempotencyApiTest extends TestCase
         $fx = $this->makeFixture();
         [$secret, $token, $sessionId] = $this->startGuest($fx['showtimeId']);
         $key = $this->newKey();
-        $claim = (new IdempotencyService(new Database(null, $this->pdo)))->claim(
+        $claim = (new IdempotencyService(LaravelConnection::on($this->pdo)))->claim(
             IdempotencyService::sessionScope($sessionId),
             self::ROUTE,
             $key,

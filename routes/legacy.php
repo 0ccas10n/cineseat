@@ -48,7 +48,8 @@ $database = $context->database();
     $paymentControllerFactory = static fn(): PaymentController => new PaymentController(
         $context,
         new PaymentReadService($database, $paymentRegistry),
-        new IdempotencyService($database),
+        // claim/fail tự sở hữu transaction ngắn trên connection Laravel.
+        new IdempotencyService(app('db')->connection()),
         $paymentRegistry,
         $view,
         static fn(): PaymentService => new PaymentService($database, $paymentRegistry, TokenVault::fromKeySpec($context->appKeys()))

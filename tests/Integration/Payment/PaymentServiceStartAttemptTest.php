@@ -20,7 +20,10 @@ use App\Services\Payment\PaymentException;
 use App\Services\Payment\FakeGateway;
 use App\Services\Payment\PaymentGatewayRegistry;
 use App\Services\Payment\PaymentService;
+use App\Services\StaleIdempotencyLease;
 use App\Tests\Integration\Booking\BookingFixtureTrait;
+use App\Tests\Support\LaravelConnection;
+use PDO;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use Throwable;
@@ -374,7 +377,7 @@ final class PaymentServiceStartAttemptTest extends TestCase
     public function testIdempotencyClaimCompletesBeforeGatewayCall(): void
     {
         $bookingCode = $this->pendingBooking();
-        $idempotency = new IdempotencyService(new Database(null, $this->pdo));
+        $idempotency = new IdempotencyService(LaravelConnection::on($this->pdo));
         $claim = $idempotency->claim(
             IdempotencyService::sessionScope($this->customer['sessionId']),
             'POST /api/bookings/pay',
@@ -383,8 +386,14 @@ final class PaymentServiceStartAttemptTest extends TestCase
         );
 
         $statusDuringGatewayCall = null;
-        $gateway = $this->recordingGateway(function () use (&$statusDuringGatewayCall, $claim): void {
-            $statement = $this->pdo->prepare('SELECT status FROM idempotency_keys WHERE id = ?');
+        // Connection riêng: chỉ thấy được dữ liệu đã commit.
+        $observer = new PDO(
+            sprintf('mysql:host=%s;port=%s;dbname=cinema_booking_test;charset=utf8mb4', getenv('CINEMA_DB_HOST') ?: 'db', getenv('CINEMA_DB_PORT') ?: '3306'),
+            getenv('CINEMA_DB_USER') ?: 'cinema_app',
+            getenv('CINEMA_DB_PASSWORD') ?: ''
+        );
+        $gateway = $this->recordingGateway(function () use (&$statusDuringGatewayCall, $claim, $observer): void {
+            $statement = $observer->prepare('SELECT status FROM idempotency_keys WHERE id = ?');
             $statement->execute([$claim->id]);
             $statusDuringGatewayCall = $statement->fetchColumn();
         });
@@ -402,6 +411,42 @@ final class PaymentServiceStartAttemptTest extends TestCase
         $this->assertSame('payment_transaction', $row['resource_type']);
         $payment = $this->paymentByCode($view['paymentCode']);
         $this->assertSame((string) $payment['id'], (string) $row['resource_id']);
+    }
+
+    /** Lease đã bị tiếp quản ⇒ complete trong tx cũ ném, rollback cả attempt, gateway không được gọi. */
+    public function testStaleLeaseRollsBackWholeAttempt(): void
+    {
+        $bookingCode = $this->pendingBooking();
+        $idempotency = new IdempotencyService(LaravelConnection::on($this->pdo));
+        $scope = IdempotencyService::sessionScope($this->customer['sessionId']);
+        $key = bin2hex(random_bytes(12));
+        $hash = IdempotencyService::hashPayload(['booking_code' => $bookingCode]);
+        $stale = $idempotency->claim($scope, 'POST /api/bookings/pay', $key, $hash);
+        $this->pdo->prepare('UPDATE idempotency_keys SET lease_until = UTC_TIMESTAMP(6) - INTERVAL 1 SECOND WHERE id = ?')
+            ->execute([$stale->id]);
+        $owner = $idempotency->claim($scope, 'POST /api/bookings/pay', $key, $hash);
+        $gatewayCalls = 0;
+        $gateway = $this->recordingGateway(function () use (&$gatewayCalls): void {
+            $gatewayCalls++;
+        });
+
+        $error = null;
+        try {
+            $this->serviceWithGateway($gateway)->startAttempt(
+                $bookingCode, 'fake', $this->customer['userId'], $this->customer['sessionId'], $stale
+            );
+        } catch (StaleIdempotencyLease $caught) {
+            $error = $caught;
+        }
+
+        $this->assertNotNull($error);
+        $this->assertSame(0, $gatewayCalls);
+        $this->assertSame(0, $this->countAttemptsForBooking($bookingCode));
+        $this->assertFalse($this->pdo->inTransaction());
+        $statement = $this->pdo->prepare('SELECT status, lease_token FROM idempotency_keys WHERE id = ?');
+        $statement->execute([$owner->id]);
+        $row = $statement->fetch();
+        $this->assertSame(['processing', $owner->leaseToken], [$row['status'], $row['lease_token']]);
     }
 
     // ==============================================================

@@ -7,6 +7,8 @@ namespace App\Tests\Integration\Hold;
 use App\Core\Database;
 use App\Services\IdempotencyClaim;
 use App\Services\IdempotencyService;
+use App\Tests\Support\LaravelConnection;
+use Illuminate\Database\Connection;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -27,6 +29,7 @@ final class IdempotencyRaceTest extends TestCase
     private const ROUTE = 'POST /api/holds';
 
     private IdempotencyService $service;
+    private Connection $db;
     private ?string $tmpDir = null;
     /** @var array<string,array{proc:resource,pipes:array,ready:string,result:string,exitCode:?int,connectionId:?int}> */
     private array $procs = [];
@@ -34,7 +37,8 @@ final class IdempotencyRaceTest extends TestCase
     protected function setUp(): void
     {
         $this->setUpHoldFixture();
-        $this->service = new IdempotencyService(new Database(null, $this->pdo));
+        $this->db = LaravelConnection::on($this->pdo);
+        $this->service = new IdempotencyService($this->db);
         $this->lockAndSnapshot();
     }
 
@@ -110,7 +114,7 @@ final class IdempotencyRaceTest extends TestCase
         $this->forceLeaseExpired((int) $claim->id);
 
         $this->pdo->beginTransaction();
-        $this->service->complete($this->pdo, (int) $claim->id, (string) $claim->leaseToken, 'seat_hold', 55, 201);
+        $this->service->complete($this->db, (int) $claim->id, (string) $claim->leaseToken, 'seat_hold', 55, 201);
         $holder = $this->connectionId();
 
         $this->spawn('b', 'claim', $scope, $key, $hash);

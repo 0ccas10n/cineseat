@@ -34,13 +34,13 @@ final class BookingController
     private const IDEMPOTENCY_ROUTE = 'POST /api/bookings';
 
     private readonly BookingService $bookings;
-    private readonly IdempotencyService $idempotency;
 
-    public function __construct(Database $database, private readonly VisitorService $visitors)
-    {
-        // Cùng một Database để completion idempotency nằm trong transaction của đơn.
+    public function __construct(
+        Database $database,
+        private readonly VisitorService $visitors,
+        private readonly IdempotencyService $idempotency
+    ) {
         $this->bookings = new BookingService($database);
-        $this->idempotency = new IdempotencyService($database);
     }
 
     public function create(BookingCreateRequest $request): Response

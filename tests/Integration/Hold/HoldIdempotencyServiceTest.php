@@ -11,6 +11,7 @@ use App\Services\IdempotencyClaim;
 use App\Services\IdempotencyService;
 use App\Services\StaleIdempotencyLease;
 use App\Tests\Support\FaultInjectingPdo;
+use App\Tests\Support\LaravelConnection;
 use LogicException;
 use PDO;
 use PHPUnit\Framework\TestCase;
@@ -38,7 +39,7 @@ final class HoldIdempotencyServiceTest extends TestCase
         $this->setUpHoldFixture();
         $database = new Database(null, $this->pdo);
         $this->holds = new HoldService($database);
-        $this->idempotency = new IdempotencyService($database);
+        $this->idempotency = new IdempotencyService(LaravelConnection::on($this->pdo));
         $this->lockAndSnapshot();
     }
 
@@ -110,7 +111,7 @@ final class HoldIdempotencyServiceTest extends TestCase
         $key = 'svc-stale-' . bin2hex(random_bytes(4));
         $pdoB = $this->secondPdo();
         $holdsB = new HoldService(new Database(null, $pdoB));
-        $idempotencyB = new IdempotencyService(new Database(null, $pdoB));
+        $idempotencyB = new IdempotencyService(LaravelConnection::on($pdoB));
 
         $claimA = $this->claimFor($this->idempotency, $session, $key, $fx['showtimeId'], $seats);
         $this->forceLeaseExpired((int) $claimA->id);

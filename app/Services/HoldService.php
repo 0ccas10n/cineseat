@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Core\Database;
+use App\Database\PdoConnection;
 use App\Legacy\Models\SeatHold;
 use App\Legacy\Models\Showtime;
 use App\Legacy\Models\ShowtimeSeat;
@@ -49,8 +50,6 @@ final class HoldService
     private readonly ShowtimeSeat $seats;
     private readonly HoldExpiry $expiry;
     private readonly BookingExpiry $bookingExpiry;
-    /** Cùng Database (cùng PDO) với service ⇒ completion idempotency nằm trong cùng commit với hold. */
-    private readonly IdempotencyService $idempotency;
 
     /** Đặt true ngay TRƯỚC mỗi lệnh ghi: execute() có thể đã gửi lệnh rồi mới ném lỗi. */
     private bool $writesAttempted = false;
@@ -62,7 +61,6 @@ final class HoldService
         $this->seats = new ShowtimeSeat($database);
         $this->expiry = new HoldExpiry($database);
         $this->bookingExpiry = new BookingExpiry($database);
-        $this->idempotency = new IdempotencyService($database);
     }
 
     /**
@@ -429,8 +427,10 @@ final class HoldService
             return;
         }
         $this->writesAttempted = true;
-        $this->idempotency->complete(
-            $this->database->pdo(),
+        // Cùng PDO với service ⇒ completion nằm trong cùng commit với resource.
+        $connection = PdoConnection::borrow($this->database->pdo());
+        (new IdempotencyService($connection))->complete(
+            $connection,
             (int) $claim->id,
             (string) $claim->leaseToken,
             'seat_hold',

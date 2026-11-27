@@ -11,6 +11,7 @@ use App\Contracts\Payment\VerifiedNotification;
 use App\Contracts\Payment\InvalidSignature;
 use App\Contracts\PaymentGateway;
 use App\Core\Database;
+use App\Database\PdoConnection;
 use App\Legacy\Models\Booking;
 use App\Legacy\Models\BookingItem;
 use App\Legacy\Models\PaymentNotification;
@@ -705,8 +706,9 @@ final class PaymentService
             }
 
             if ($claim !== null) {
-                (new IdempotencyService($this->database))->complete(
-                    $this->database->pdo(),
+                $connection = PdoConnection::borrow($this->database->pdo());
+                (new IdempotencyService($connection))->complete(
+                    $connection,
                     (int) $claim->id,
                     (string) $claim->leaseToken,
                     'payment_transaction',
