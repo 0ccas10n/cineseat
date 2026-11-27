@@ -383,6 +383,11 @@ JSON;
         $auth = $this->authenticatedFixture('admin');
         $tag = bin2hex(random_bytes(4));
         $ackLost = new AdminMovieCommitLosesAckPdo($this->databaseDsn());
+        // Mốc để chứng minh StartSession lưu phiên sau khi service bỏ connection (P6 T10, review nhánh P6-02).
+        $sessionId = $this->sessionIdFromCookie($auth['secret']);
+        $this->assertIsString($sessionId);
+        $marker = time() - 60;
+        $this->authPdo()->prepare('UPDATE sessions SET last_activity = ? WHERE id = ?')->execute([$marker, $sessionId]);
 
         $response = $this->withCoordinatorLock(fn () => $this->dispatch(
             $this->post(self::PATH, $this->payload(['title' => "Mất ACK {$tag}"]), $auth),
@@ -397,6 +402,12 @@ JSON;
         $this->assertSame(1, $ackLost->commitAttempts, 'Không retry commit.');
         $this->assertSame("Mất ACK {$tag}", $this->movieRow($payload['movie_id'])['title'], 'Commit thật đã ghi.');
         $this->assertStringNotContainsString(AdminMovieCommitLosesAckPdo::MESSAGE_MARKER, $response->getBody());
+
+        // Phiên được lưu trên kết nối mới (đọc bằng PDO độc lập) và vẫn dùng được: POST kế tiếp cùng cookie/CSRF.
+        $saved = $this->authPdo()->prepare('SELECT last_activity FROM sessions WHERE id = ?');
+        $saved->execute([$sessionId]);
+        $this->assertGreaterThan($marker, (int) $saved->fetchColumn(), 'StartSession phải lưu phiên sau lỗi commit.');
+        $this->createdPayload($this->dispatch($this->post(self::PATH, $this->payload(['title' => "Sau mất ACK {$tag}"]), $auth)));
     }
 
     // ==============================================================

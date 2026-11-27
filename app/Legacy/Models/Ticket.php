@@ -11,7 +11,7 @@ use InvalidArgumentException;
 final class Ticket extends Model
 {
     /**
-     * Một INSERT nhiều VALUES (khuôn `ShowtimeSeat::insertSnapshot`/`BookingItem::insertMany`).
+     * Một INSERT nhiều VALUES (khuôn `ShowtimeQueries::insertInventory`/`BookingItem::insertMany`).
      *
      * @param list<array{publicCode:string,bookingItemId:int,bookingId:int,showtimeId:int,
      *                   seatId:int,qrTokenHash:string,qrTokenCiphertext:string,qrKeyId:string,

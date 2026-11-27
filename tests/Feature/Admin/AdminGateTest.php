@@ -447,6 +447,27 @@ final class AdminGateTest extends TestCase
         $this->assertStringContainsString('<code>GET</code>', (string) $response->getContent());
     }
 
+    /** Đủ năm trang admin: mất một mục trong `$movedRoutes` thì sai method thành 404 thay vì 405. */
+    public static function adminPages(): iterable
+    {
+        yield 'phim' => ['/admin/movies'];
+        yield 'phòng' => ['/admin/rooms'];
+        yield 'danh sách suất' => ['/admin/showtimes'];
+        yield 'chi tiết suất' => ['/admin/showtimes/detail'];
+        yield 'tạo suất' => ['/admin/showtimes/create'];
+    }
+
+    #[DataProvider('adminPages')]
+    public function test_wrong_method_on_every_admin_page_is_405(string $path): void
+    {
+        $response = $this->send('PUT', $path, $this->authenticatedFixture('admin'));
+
+        // shortcut: Router cũ gửi `Allow` của trang HTML qua header() của SAPI, response gốc không mang
+        // header này; kiểm status và bảng method trong body, chuyển 405 trang sang Laravel ở P11.
+        $this->assertSame(405, $response->getStatusCode(), $path);
+        $this->assertStringContainsString('<code>GET</code>', (string) $response->getContent(), $path);
+    }
+
     public static function overrideAttempts(): iterable
     {
         yield 'header' => [['HTTP_X_HTTP_METHOD_OVERRIDE' => 'PUT'], []];
