@@ -13,7 +13,11 @@ use App\Services\Payment\PaymentGatewayRegistry;
 use App\Services\Payment\PaymentReadService;
 use App\Services\Payment\PaymentService;
 use App\Tests\Integration\Booking\BookingFixtureTrait;
+use App\Tests\Support\FaultInjectingPdo;
 use App\Tests\Support\LaravelConnection;
+use Illuminate\Database\QueryException;
+use PDO;
+use PDOException;
 use PHPUnit\Framework\TestCase;
 
 /** Kiểm snapshot đọc, quyền owner và replay ciphertext bằng fixture tự sở hữu. */
@@ -132,7 +136,16 @@ final class PaymentReadServiceTest extends TestCase
         $view = $reads->status($customer['userId'], $customer['sessionId'], $booking['public_code']);
         $this->assertSame($first['paymentCode'], $view['payment']['code']);
         $this->assertFalse($view['requires_review']);
-        $this->assertMatchesRegularExpression('/\A\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}Z\z/', $view['server_now']);
+        // F1: đồng hồ DB ghim ở mốc có phần lẻ, nên `UTC_TIMESTAMP()` thiếu micro giây sẽ lộ.
+        $this->pdo->exec('SET timestamp=1700000000.123456');
+        try {
+            $this->assertSame(
+                '2023-11-14T22:13:20.123456Z',
+                $reads->status($customer['userId'], $customer['sessionId'], $booking['public_code'])['server_now']
+            );
+        } finally {
+            $this->pdo->exec('SET timestamp=0');
+        }
 
         (new PaymentReview($this->database))->insert(['transactionId' => $new['id'], 'reason' => 'unknown_outcome', 'notes' => '{}', 'now' => $this->at($this->dbNow())]);
         $before = $this->databaseState();
@@ -165,6 +178,71 @@ final class PaymentReadServiceTest extends TestCase
             ->execute([$booking['showtime_id']]);
 
         $this->assertNull($replay());
+    }
+
+    /** Lỗi truy vấn ra khỏi service là lỗi driver, không mang SQL và giá trị bind của Laravel. */
+    public function testQueryFailureLeavesServiceWithoutBindings(): void
+    {
+        [$customer, $booking, $attempt] = $this->fixture();
+        $merchantRef = $this->attemptRow($attempt['paymentCode'])['merchant_ref'];
+        $cases = [
+            ['/UTC_TIMESTAMP/', $booking['public_code'], fn (PaymentReadService $reads) => $reads->status($customer['userId'], $customer['sessionId'], $booking['public_code'])],
+            ['/from `payment_transactions`/', $merchantRef, fn (PaymentReadService $reads) => $reads->fakePayment($customer['userId'], $customer['sessionId'], $merchantRef)],
+        ];
+        foreach ($cases as [$sql, $secret, $call]) {
+            $fault = $this->extraPdo(FaultInjectingPdo::class);
+            $fault->failExecute($sql, 1, 1205);
+            $caught = null;
+            try {
+                $call(new PaymentReadService(LaravelConnection::on($fault), $this->registry));
+            } catch (PDOException $e) {
+                $caught = $e;
+            }
+            $this->assertSame(1, $fault->executeCount($sql), 'Lỗi phải thật sự được tiêm.');
+            $this->assertNotNull($caught);
+            $this->assertNotInstanceOf(QueryException::class, $caught);
+            $this->assertStringNotContainsString($secret, $caught->getMessage());
+        }
+    }
+
+    /** Connection thật của app dùng native prepare: quyền chủ đơn và kiểu giá trị phải như PDO emulate. */
+    public function testReadsBehaveTheSameWithNativePrepares(): void
+    {
+        [$customer, $booking, $attempt] = $this->fixture();
+        $row = $this->attemptRow($attempt['paymentCode']);
+        $native = $this->extraPdo(PDO::class);
+        $native->setAttribute(PDO::ATTR_EMULATE_PREPARES, false);
+        $reads = new PaymentReadService(LaravelConnection::on($native), $this->registry);
+
+        $view = $reads->status($customer['userId'], $customer['sessionId'], $booking['public_code']);
+        $this->assertSame($attempt['paymentCode'], $view['payment']['code']);
+        $this->assertFalse($view['requires_review']);
+        $this->assertSame(
+            (int) $row['amount_vnd'],
+            $reads->fakePayment($customer['userId'], $customer['sessionId'], $row['merchant_ref'])['amountVnd']
+        );
+        (new PaymentReview($this->database))->insert(['transactionId' => $row['id'], 'reason' => 'unknown_outcome', 'notes' => '{}', 'now' => $this->at($this->dbNow())]);
+        $this->assertTrue($reads->status($customer['userId'], $customer['sessionId'], $booking['public_code'])['requires_review']);
+        $this->expectException(PaymentException::class);
+        $reads->status(null, $this->makeSession(), $booking['public_code']);
+    }
+
+    /**
+     * @template T of PDO
+     * @param class-string<T> $class
+     * @return T
+     */
+    private function extraPdo(string $class): PDO
+    {
+        $pdo = new $class(
+            sprintf('mysql:host=%s;port=%s;dbname=cinema_booking_test;charset=utf8mb4', getenv('CINEMA_DB_HOST') ?: 'db', getenv('CINEMA_DB_PORT') ?: '3306'),
+            (string) getenv('CINEMA_DB_USER'),
+            (string) getenv('CINEMA_DB_PASSWORD')
+        );
+        $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+        $pdo->setAttribute(PDO::ATTR_DEFAULT_FETCH_MODE, PDO::FETCH_ASSOC);
+
+        return $pdo;
     }
 
     public function testAvailableProvidersExcludesUnimplementedAndDisabledAdapters(): void
