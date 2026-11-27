@@ -63,14 +63,14 @@ final class BookingService
             throw new InvalidArgumentException('sessionId và userId phải dương.');
         }
         $pre = preg_match(self::PUBLIC_CODE_PATTERN, $holdCode) === 1
-            ? $this->seats->findHold($holdCode)
+            ? OwnedTransaction::read(fn (): ?array => $this->seats->findHold($holdCode))
             : null;
         if ($pre === null || (int) $pre['session_id'] !== $sessionId) {
             throw $this->notFound();
         }
         $user = null;
         if ($userId !== null) {
-            $user = $this->bookings->findContactDefaults($userId);
+            $user = OwnedTransaction::read(fn (): ?array => $this->bookings->findContactDefaults($userId));
             if ($user === null) {
                 throw BookingException::of(BookingException::LOGIN_REQUIRED, 'Cần đăng nhập để tạo đơn.');
             }
@@ -192,19 +192,19 @@ final class BookingService
             200 => self::EXISTING,
             default => throw new LogicException("Replay booking không hỗ trợ http_status {$httpStatus}."),
         };
-        $booking = $this->bookings->find($bookingId);
+        $booking = OwnedTransaction::read(fn (): ?array => $this->bookings->find($bookingId));
         if ($booking === null || !BookingAccessPolicy::canAccess($booking, $userId, $sessionId)) {
             throw BookingException::of(
                 BookingException::INCONSISTENT_STATE,
                 "Key idempotency trỏ tới booking {$bookingId} không thuộc session {$sessionId}."
             );
         }
-        $now = $this->seats->dbNow();
+        $now = $this->serverNow();
         // Trạng thái hiệu lực như current(): retry sau expires_at không được báo lại pending_payment.
         if ($booking['status'] === 'pending_payment' && (string) $booking['expires_at'] <= $now) {
             $booking['status'] = 'expired';
         }
-        return $this->view($booking, $now, $outcome);
+        return OwnedTransaction::read(fn (): array => $this->view($booking, $now, $outcome));
     }
 
     /** Câu ghi cuối của create khi có claim: hoàn tất key trong cùng transaction (khóa key sau mọi khóa nghiệp vụ). */
@@ -233,12 +233,12 @@ final class BookingService
     public function current(?int $userId, int $sessionId, string $bookingCode): array
     {
         $booking = $this->ownedBooking($userId, $sessionId, $bookingCode);
-        $now = $this->seats->dbNow();
+        $now = $this->serverNow();
         // Trạng thái hiệu lực chỉ phục vụ đọc; thu hồi allocation thuộc transaction create/cancel.
         if ($booking['status'] === 'pending_payment' && (string) $booking['expires_at'] <= $now) {
             $booking['status'] = 'expired';
         }
-        return $this->view($booking, $now);
+        return OwnedTransaction::read(fn (): array => $this->view($booking, $now));
     }
 
     /** @return array{outcome:string,code:string,status:string} */
@@ -322,14 +322,14 @@ final class BookingService
     /** DB now dạng `Y-m-d H:i:s.u` UTC, để caller ngoài service (CLI) chọn ứng viên cùng đồng hồ. */
     public function serverNow(): string
     {
-        return $this->seats->dbNow();
+        return OwnedTransaction::read(fn (): string => $this->seats->dbNow());
     }
 
     /** @return array<string,mixed> */
     private function ownedBooking(?int $userId, int $sessionId, string $bookingCode): array
     {
         $booking = $sessionId > 0 && preg_match(self::PUBLIC_CODE_PATTERN, $bookingCode) === 1
-            ? $this->bookings->findByCode($bookingCode)
+            ? OwnedTransaction::read(fn (): ?array => $this->bookings->findByCode($bookingCode))
             : null;
         if ($booking === null || !BookingAccessPolicy::canAccess($booking, $userId, $sessionId)) {
             throw BookingException::of(BookingException::BOOKING_NOT_FOUND, 'Không tìm thấy booking.');

@@ -30,6 +30,23 @@ final class OwnedTransaction
         return $error instanceof QueryException ? ($error->getPrevious() ?? $error) : $error;
     }
 
+    /**
+     * Chạy câu đọc ngoài transaction của service; lỗi truy vấn ra khỏi service là lỗi driver như
+     * `driverError()`.
+     *
+     * @template T
+     * @param callable():T $query
+     * @return T
+     */
+    public static function read(callable $query): mixed
+    {
+        try {
+            return $query();
+        } catch (QueryException $e) {
+            throw self::driverError($e);
+        }
+    }
+
     /** Caller đang có transaction, theo Laravel hoặc ngay trên PDO (BEGIN gọi thẳng PDO). */
     public static function callerHasTransaction(Connection $connection): bool
     {

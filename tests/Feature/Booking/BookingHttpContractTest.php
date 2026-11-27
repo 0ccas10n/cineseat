@@ -72,6 +72,10 @@ final class BookingHttpContractTest extends TestCase
         yield 'hold HEAD' => ['HEAD', '/api/holds', 'POST'];
         yield 'hold OPTIONS' => ['OPTIONS', '/api/holds', 'POST'];
         yield 'replace DELETE' => ['DELETE', '/api/holds/replace', 'POST'];
+        yield 'replace HEAD' => ['HEAD', '/api/holds/replace', 'POST'];
+        yield 'release HEAD' => ['HEAD', '/api/holds/release', 'POST'];
+        yield 'booking create HEAD' => ['HEAD', '/api/bookings', 'POST'];
+        yield 'cancel HEAD' => ['HEAD', '/api/bookings/cancel', 'POST'];
         yield 'release GET' => ['GET', '/api/holds/release', 'POST'];
         yield 'booking current PATCH' => ['PATCH', '/api/bookings/current', 'GET'];
         yield 'booking current HEAD' => ['HEAD', '/api/bookings/current?code=x', 'GET'];
@@ -92,6 +96,25 @@ final class BookingHttpContractTest extends TestCase
         $this->assertSame($method === 'HEAD' ? '' : '{"ok":false,"error":"method_not_allowed"}', (string) $response->getContent());
         $this->assertStringContainsString('no-store', (string) $response->headers->get('Cache-Control'));
         $this->assertSame($visitors, $this->countSessions(), 'Sai method không được tạo visitor.');
+    }
+
+    /** Override method bị tắt: POST kèm `_method`/header vẫn là POST, không lọt vào handler GET. */
+    public function test_method_override_cannot_reach_read_handler(): void
+    {
+        $guest = $this->guest();
+
+        foreach (['/api/holds/current', '/api/bookings/current'] as $path) {
+            $response = $this->send(
+                'POST',
+                $path,
+                post: ['_method' => 'GET', 'showtime_id' => '1'],
+                server: ['HTTP_X_CSRF_TOKEN' => $guest['token'], 'HTTP_X_HTTP_METHOD_OVERRIDE' => 'GET'],
+                cookie: $guest['cookie']
+            );
+
+            $this->assertSame(405, $response->getStatusCode(), $path);
+            $this->assertSame('{"ok":false,"error":"method_not_allowed"}', (string) $response->getContent(), $path);
+        }
     }
 
     /** `Allow` của trang HTML do `header()` của SAPI phát nên CLI không thấy; kiểm danh sách trong body. */
