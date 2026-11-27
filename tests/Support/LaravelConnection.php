@@ -18,6 +18,9 @@ final class LaravelConnection
 {
     public static function on(PDO $pdo, string $name = 'test'): UtcMySqlConnection
     {
+        // Connection và Grammar tham chiếu vòng nhau nên PDO của test trước chỉ đóng khi dọn vòng; để dồn
+        // lại thì cả suite vượt `max_connections` của MySQL.
+        gc_collect_cycles();
         $connection = new UtcMySqlConnection(
             $pdo,
             (string) $pdo->query('SELECT DATABASE()')->fetchColumn(),
