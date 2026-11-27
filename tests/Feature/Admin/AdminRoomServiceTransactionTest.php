@@ -44,11 +44,10 @@ final class AdminRoomServiceTransactionTest extends TestCase
 
     protected function tearDown(): void
     {
-        foreach ($this->roomIds as $id) {
-            $this->fixturePdo->prepare('DELETE FROM seats WHERE room_id = ?')->execute([$id]);
-            $this->fixturePdo->prepare('DELETE FROM rooms WHERE id = ?')->execute([$id]);
-        }
+        // Dọn theo rạp fixture: cả phòng mà ca hỏng giữa chừng chưa kịp ghi nhận id.
         if ($this->cinemaId !== null) {
+            $this->fixturePdo->prepare('DELETE s FROM seats s JOIN rooms r ON r.id = s.room_id WHERE r.cinema_id = ?')->execute([$this->cinemaId]);
+            $this->fixturePdo->prepare('DELETE FROM rooms WHERE cinema_id = ?')->execute([$this->cinemaId]);
             $this->fixturePdo->prepare('DELETE FROM cinemas WHERE id = ?')->execute([$this->cinemaId]);
         }
     }
@@ -110,16 +109,20 @@ final class AdminRoomServiceTransactionTest extends TestCase
     {
         $room = $this->create(1, 2);
         $seatIds = $this->seatIds($room['roomId']);
-        $this->freshPdo();
+        $resolved = 0;
+        $lazy = new UtcMySqlConnection(function () use (&$resolved): PDO {
+            $resolved++;
+            return $this->pdo;
+        }, 'cinema_booking_test', '', ['driver' => 'mysql', 'name' => 'p6-room-lazy']);
 
         try {
-            (new AdminRoomService($this->connection))->updateSeats($room['roomId'], $room['updatedAt'], 'deactivate', [$seatIds[0], $seatIds[0]], null);
+            (new AdminRoomService($lazy))->updateSeats($room['roomId'], $room['updatedAt'], 'deactivate', [$seatIds[0], $seatIds[0]], null);
             $this->fail('Cần INVALID_INPUT.');
         } catch (RoomException $e) {
             $this->assertSame(RoomException::INVALID_INPUT, $e->reason());
             $this->assertSame('seat_ids', $e->context()['field'] ?? null);
         }
-        $this->assertSame([], $this->pdo->events());
+        $this->assertSame(0, $resolved, 'Không mở PDO trước khi từ chối id trùng.');
     }
 
     public function test_write_keeps_updated_at_token_semantics(): void
@@ -149,7 +152,7 @@ final class AdminRoomServiceTransactionTest extends TestCase
             ->update($room['roomId'], $room['updatedAt'], ['code' => 'RM-ACK-' . bin2hex(random_bytes(3)), 'name' => 'Mất ACK']));
         $this->assertDisconnected();
 
-        $this->connection->table('rooms')->where('id', $room['roomId'])->count();
+        $this->assertWriteAfterFaultCommits();
         $this->assertCount(1, $this->reconnected);
         $this->assertFalse($this->reconnected[0]->inTransaction());
     }
@@ -164,6 +167,7 @@ final class AdminRoomServiceTransactionTest extends TestCase
             $this->fail('Deadlock phải nổi lên.');
         } catch (PDOException $e) {
             $this->assertNotInstanceOf(RoomException::class, $e);
+            $this->assertSame(1213, (int) ($e->errorInfo[1] ?? 0));
         }
 
         $events = $this->pdo->events();
@@ -171,6 +175,22 @@ final class AdminRoomServiceTransactionTest extends TestCase
         $this->assertSame(0, $this->pdo->rollbackCallCount());
         $this->assertDisconnected();
         $this->assertSame($before, $this->roomCount(), 'DB đã rollback cả phòng.');
+        $this->assertWriteAfterFaultCommits();
+    }
+
+    public function test_begin_reconnected_to_other_pdo_is_rejected(): void
+    {
+        $before = $this->roomCount();
+        $this->pdo->failNextBegin('MySQL server has gone away', 2006);
+
+        $this->assertReason(RoomException::TRANSACTION_BEGIN_FAILED, fn () => (new AdminRoomService($this->connection))->create($this->createFields(1, 1)));
+
+        $this->assertCount(1, $this->reconnected);
+        $this->assertFalse($this->reconnected[0]->inTransaction());
+        $this->assertSame([self::SET_RC, 'BEGIN'], $this->pdo->events());
+        $this->assertDisconnected();
+        $this->assertSame($before, $this->roomCount());
+        $this->assertWriteAfterFaultCommits();
     }
 
     public function test_caller_transaction_is_rejected_on_pdo_level(): void
@@ -241,6 +261,18 @@ final class AdminRoomServiceTransactionTest extends TestCase
         } catch (RoomException $e) {
             $this->assertSame($reason, $e->reason(), $e->getMessage());
         }
+    }
+
+    /** Câu ghi kế tiếp trên cùng connection (như lưu session) tự commit, đọc lại được từ PDO độc lập. */
+    private function assertWriteAfterFaultCommits(): void
+    {
+        $name = 'Rạp tx ' . random_int(100, 999);
+        $this->connection->table('cinemas')->where('id', $this->cinemaId)->update(['name' => $name]);
+        $this->assertSame(0, $this->connection->transactionLevel());
+        $this->assertFalse($this->connection->getPdo()->inTransaction());
+        $statement = $this->fixturePdo->prepare('SELECT name FROM cinemas WHERE id = ?');
+        $statement->execute([$this->cinemaId]);
+        $this->assertSame($name, $statement->fetchColumn());
     }
 
     private function assertDisconnected(): void

@@ -85,7 +85,9 @@ final class OwnedTransaction
      * Đóng transaction sau lỗi, trước khi service ném lỗi đi tiếp.
      *
      * Trả `false` khi không còn gì để rollback (PDO đã đổi hoặc DB đã tự rollback, ví dụ deadlock):
-     * connection bị bỏ, dữ liệu không đổi. Rollback lỗi ⇒ bỏ connection rồi ném lỗi rollback.
+     * connection bị bỏ, dữ liệu không đổi. Rollback lỗi (kể cả rollback dọn PDO lệch) ⇒ bỏ connection
+     * rồi ném lỗi rollback. `PDO::rollBack()` trả `false` không được kiểm (Q-P6-4: Laravel ép
+     * ERRMODE_EXCEPTION).
      *
      * @throws Throwable
      */
@@ -97,7 +99,10 @@ final class OwnedTransaction
             $open = false;
         }
         if (!$open) {
-            self::drop($connection, $pdo);
+            $failure = self::drop($connection, $pdo);
+            if ($failure !== null) {
+                throw $failure;
+            }
             return false;
         }
 
@@ -118,6 +123,9 @@ final class OwnedTransaction
      * Bỏ connection: rollback transaction còn mở trên PDO của service và PDO hiện tại của connection
      * (có thể là PDO Laravel vừa nối lại), rồi ngắt. Callback rollback của Laravel ném lỗi cũng không
      * được giữ connection ở level khác 0 hay che lỗi gốc. Trả lỗi rollback đầu tiên nếu có.
+     * shortcut: callback `afterRollBack` ném lỗi để lại bản ghi trong transaction manager dùng chung
+     * (Laravel không có API dọn) và sẽ chạy lại ở lần rollback sau; app chưa đăng ký callback nào,
+     * cần xử lý khi bắt đầu dùng `afterRollBack`.
      */
     private static function drop(Connection $connection, PDO $pdo): ?Throwable
     {
@@ -138,8 +146,7 @@ final class OwnedTransaction
         } catch (Throwable) {
             // Callback afterRollBack lỗi: không thay lỗi gốc của service.
         } finally {
-            $connection->setPdo(null);
-            $connection->setReadPdo(null);
+            $connection->setPdo(null)->setReadPdo(null)->setDirectPdo(null);
         }
 
         return $failure;
