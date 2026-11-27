@@ -54,7 +54,7 @@ final class HoldLockOrderTest extends TestCase
         foreach ([0, 1] as $seatIndex) {
             $customer = $this->makeCustomer();
             $hold = $this->holdFor($customer['sessionId'], $fx['showtimeId'], [$fx['seats'][$seatIndex]]);
-            $codes[] = (new BookingService($database))->createFromHold($customer['sessionId'], $customer['userId'], $hold)['code'];
+            $codes[] = (new BookingService(LaravelConnection::on($database->pdo())))->createFromHold($customer['sessionId'], $customer['userId'], $hold)['code'];
             $payments->startAttempt(end($codes), 'fake', $customer['userId'], $customer['sessionId']);
             if ($seatIndex === 0) {
                 // Đơn đầu có thêm một attempt đã kết thúc: vẫn phải được khóa, không bị đổi.

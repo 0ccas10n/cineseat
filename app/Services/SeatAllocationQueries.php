@@ -267,6 +267,46 @@ final class SeatAllocationQueries
             ]);
     }
 
+    /** @return list<array{seat_id:int,seat_code:string,seat_type:string,price_vnd:int}> ghế đang `held`, đã khóa */
+    public function lockHeldSeatDetails(int $showtimeId, int $holdId): array
+    {
+        $rows = $this->heldBy($showtimeId, $holdId)
+            ->select(['seat_id', 'seat_code_snapshot', 'seat_type_snapshot', 'price_vnd'])
+            ->lockForUpdate()
+            ->get();
+
+        return array_values(array_map(static fn (object $row): array => [
+            'seat_id' => (int) $row->seat_id,
+            'seat_code' => (string) $row->seat_code_snapshot,
+            'seat_type' => (string) $row->seat_type_snapshot,
+            'price_vnd' => (int) $row->price_vnd,
+        ], $rows->all()));
+    }
+
+    /**
+     * `held` của đúng hold → `pending_payment` của đơn; trả số ghế đã đổi.
+     *
+     * @param list<int> $seatIds
+     */
+    public function markPendingPayment(
+        int $showtimeId,
+        array $seatIds,
+        int $holdId,
+        int $bookingId,
+        string $expiresAt,
+        string $now
+    ): int {
+        return $this->seats($showtimeId, $seatIds)
+            ->where('status', 'held')
+            ->where('hold_id', $holdId)
+            ->increment('version', 1, [
+                'status' => 'pending_payment',
+                'booking_id' => $bookingId,
+                'expires_at' => $expiresAt,
+                'updated_at' => $now,
+            ]);
+    }
+
     /** @return list<int> ghế `pending_payment` của đơn, đã khóa, tăng dần */
     public function lockSeatIdsOfBooking(int $showtimeId, int $bookingId): array
     {

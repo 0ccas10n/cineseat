@@ -49,7 +49,7 @@ final class PaymentServiceStartAttemptTest extends TestCase
     protected function setUp(): void
     {
         $this->setUpHoldFixture();
-        $this->bookingService = new BookingService(new Database(null, $this->pdo));
+        $this->bookingService = new BookingService(LaravelConnection::on($this->pdo));
         $this->tokenVault = TokenVault::fromKeySpec('k1:' . base64_encode(random_bytes(32)));
         $this->lockAndSnapshot();
     }

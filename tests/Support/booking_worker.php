@@ -11,15 +11,16 @@ declare(strict_types=1);
  * mọi worker đang chờ đúng mutex suất trước khi nhả khóa.
  *
  * Cách chạy (trong container; password đọc từ env `CINEMA_DB_PASSWORD`, không qua argv):
- *   php tests/Support/booking_worker.php <dsn> <user> <role> <op:create|cancel|expire>
+ *   php tests/Support/booking_worker.php <dsn> <user> <role> <op:create|cancel|expire|hold>
  *       <session_id> <user_id> <showtime_id> <code> <barrier> <ready> <result>
- * Kết quả ghi JSON vào <result>.
+ * Với `hold`, <code> là seat_id cần giữ. Kết quả ghi JSON vào <result>.
  */
 
-use App\Core\Database;
 use App\Core\ExceptionSummary;
 use App\Services\BookingException;
 use App\Services\BookingService;
+use App\Services\HoldService;
+use App\Tests\Support\LaravelConnection;
 
 require __DIR__ . '/../../vendor/autoload.php';
 
@@ -41,8 +42,8 @@ try {
         (string) (getenv('CINEMA_DB_PASSWORD') ?: ''),
         [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]
     );
-    $database = new Database(null, $pdo);
-    $service = new BookingService($database);
+    $connection = LaravelConnection::on($pdo);
+    $service = new BookingService($connection);
 
     file_put_contents((string) $readyFile, json_encode([
         'role' => $role,
@@ -74,6 +75,10 @@ try {
             case 'expire':
                 $count = $service->expireDueBookings((int) $showtimeId);
                 $write(['outcome' => 'expired', 'count' => $count]);
+                exit(0);
+            case 'hold':
+                $view = (new HoldService($connection))->create((int) $sessionId, (int) $showtimeId, [(int) $code]);
+                $write(['outcome' => $view['outcome'], 'code' => $view['publicCode']]);
                 exit(0);
             default:
                 throw new RuntimeException('op không hợp lệ');

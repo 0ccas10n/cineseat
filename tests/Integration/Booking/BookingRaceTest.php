@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace App\Tests\Integration\Booking;
 
-use App\Core\Database;
 use App\Services\BookingException;
 use App\Services\BookingService;
+use App\Tests\Support\LaravelConnection;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use Throwable;
@@ -32,7 +32,7 @@ final class BookingRaceTest extends TestCase
     protected function setUp(): void
     {
         $this->setUpHoldFixture();
-        $this->service = new BookingService(new Database(null, $this->pdo));
+        $this->service = new BookingService(LaravelConnection::on($this->pdo));
         $this->lockAndSnapshot();
     }
 
@@ -73,6 +73,33 @@ final class BookingRaceTest extends TestCase
             $this->assertSame('pending_payment', $row['status']);
             $this->assertSame((string) $booking['id'], (string) $row['booking_id']);
         }
+    }
+
+    /** Tạo đơn từ hold vừa hết hạn đua với phiên khác giữ đúng ghế đó ⇒ không có đơn, phiên mới giữ được ghế. */
+    public function testCreateFromExpiredHoldRacingNewHold(): void
+    {
+        $fx = $this->makeFixture();
+        $customer = $this->makeCustomer();
+        $seat = $fx['seats'][0];
+        $expired = $this->holdFor($customer['sessionId'], $fx['showtimeId'], [$seat]);
+        $this->forceExpired($expired);
+        $other = $this->makeSession();
+
+        $outcomes = $this->runRace($fx['showtimeId'], [
+            ['role' => 'book', 'op' => 'create', 'session' => $customer['sessionId'], 'user' => $customer['userId'], 'code' => $expired],
+            ['role' => 'hold', 'op' => 'hold', 'session' => $other, 'user' => 0, 'code' => (string) $seat],
+        ]);
+
+        $this->assertSame(BookingException::HOLD_EXPIRED, $outcomes['book']['reason'] ?? null, json_encode($outcomes));
+        $this->assertSame('created', $outcomes['hold']['outcome'], json_encode($outcomes));
+        $this->assertSame('expired', $this->holdByCode($expired)['status']);
+        $newHold = $this->holdByCode($outcomes['hold']['code']);
+        $this->assertSame('active', $newHold['status']);
+        $row = $this->seat($fx['showtimeId'], $seat);
+        $this->assertSame(['held', (string) $newHold['id'], null], [$row['status'], (string) $row['hold_id'], $row['booking_id']]);
+        $count = $this->pdo->prepare('SELECT COUNT(*) FROM bookings WHERE showtime_id = ?');
+        $count->execute([$fx['showtimeId']]);
+        $this->assertSame(0, (int) $count->fetchColumn());
     }
 
     /** B04: hủy và thu hồi quá hạn đua cùng lúc ⇒ đơn chỉ chuyển expired đúng một lần. */

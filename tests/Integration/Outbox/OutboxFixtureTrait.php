@@ -13,6 +13,7 @@ use App\Services\Payment\PaymentGatewayRegistry;
 use App\Services\Payment\PaymentService;
 use App\Services\Crypto\TokenVault;
 use App\Tests\Integration\Booking\BookingFixtureTrait;
+use App\Tests\Support\LaravelConnection;
 use PDO;
 
 trait OutboxFixtureTrait
@@ -126,7 +127,7 @@ trait OutboxFixtureTrait
             ? [['concession_id' => $this->seedConcession(['name' => 'Combo bắp & nước']), 'quantity' => 2]]
             : [];
         $database = new Database(null, $this->pdo);
-        $view = (new BookingService($database))->createFromHold(
+        $view = (new BookingService(LaravelConnection::on($database->pdo())))->createFromHold(
             $customer['sessionId'],
             $customer['userId'],
             $hold,

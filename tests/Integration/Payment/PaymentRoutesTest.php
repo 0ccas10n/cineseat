@@ -509,7 +509,7 @@ final class PaymentRoutesTest extends TestCase
         if ($outcome === 'unknown_outcome' || $outcome === 'amount_mismatch') {
             $fields = (new FakeGateway('http-secret'))->notificationFields($row['merchant_ref'], $row['amount_vnd'] + 1, 'success');
         } elseif ($outcome === 'late_capture') {
-            (new BookingService($this->database))->cancelPending(null, $session['id'], $booking['code']);
+            (new BookingService(LaravelConnection::on($this->database->pdo())))->cancelPending(null, $session['id'], $booking['code']);
         } elseif ($outcome === 'duplicate_capture') {
             $this->applyFields($this->fields($row, 'fail'));
             $winner = $this->startRow($session, $booking);
@@ -746,7 +746,7 @@ final class PaymentRoutesTest extends TestCase
         $fx = $this->makeFixture();
         $session = $this->session();
         $hold = $this->holdFor($session['id'], $fx['showtimeId'], [$fx['seats'][0]]);
-        $booking = (new BookingService($this->database))->createFromHold($session['id'], null, $hold, ['name' => 'Khách HTTP', 'email' => 'http@example.com']);
+        $booking = (new BookingService(LaravelConnection::on($this->database->pdo())))->createFromHold($session['id'], null, $hold, ['name' => 'Khách HTTP', 'email' => 'http@example.com']);
         return [$session, $booking];
     }
 
