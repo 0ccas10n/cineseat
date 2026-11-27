@@ -185,9 +185,9 @@ final class PaymentRoutesTest extends TestCase
         parse_str(parse_url($attempt['redirectUrl'], PHP_URL_QUERY), $query);
         $request = $this->get('/payments/fake/pay', $query, $session);
         $fault = $this->faultConnection();
-        $fault->failExecute('/FROM payment_transactions/', 1, 1205);
+        $fault->failExecute('/from `payment_transactions`/i', 1, 1205);
         $response = $this->dispatchWith($request, $this->gateway(), $fault);
-        $this->assertSame(1, $fault->executeCount('/FROM payment_transactions/'));
+        $this->assertSame(1, $fault->executeCount('/from `payment_transactions`/i'));
         $this->assertHtmlError($response, 503);
         $this->assertStringContainsString('Service Unavailable', $response->getBody());
         $this->assertSame('no-referrer', $response->getHeaders()['Referrer-Policy']);
