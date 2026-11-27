@@ -33,7 +33,7 @@ trait PaymentResponses
 
     private function reads(): PaymentReadService
     {
-        return new PaymentReadService(app(Database::class), $this->registry());
+        return new PaymentReadService(app('db')->connection(), $this->registry());
     }
 
     private function payments(): PaymentService

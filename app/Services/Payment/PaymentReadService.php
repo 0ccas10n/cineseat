@@ -4,17 +4,17 @@ declare(strict_types=1);
 
 namespace App\Services\Payment;
 
-use App\Core\Database;
-use App\Legacy\Models\Booking;
-use App\Legacy\Models\PaymentTransaction;
+use App\Database\OwnedTransaction;
 use App\Services\BookingAccessPolicy;
+use App\Services\BookingQueries;
 use DateTimeImmutable;
 use DateTimeZone;
+use Illuminate\Database\Connection;
 
 /** Đọc trạng thái thanh toán theo quyền chủ đơn, không thay đổi dữ liệu. */
 final class PaymentReadService
 {
-    public function __construct(private readonly Database $database, private readonly PaymentGatewayRegistry $registry)
+    public function __construct(private readonly Connection $connection, private readonly PaymentGatewayRegistry $registry)
     {
     }
 
@@ -23,7 +23,7 @@ final class PaymentReadService
         if (preg_match('/\A[0-9a-f]{48}\z/D', $bookingCode) !== 1) {
             throw new \InvalidArgumentException('Mã booking không hợp lệ.');
         }
-        $row = (new PaymentTransaction($this->database))->findBookingStatusSnapshot($bookingCode);
+        $row = OwnedTransaction::read(fn (): ?array => (new PaymentQueries($this->connection))->statusSnapshot($bookingCode));
         if ($row === null || !BookingAccessPolicy::canAccess($row, $userId, $sessionId)) {
             throw PaymentException::of(PaymentException::BOOKING_NOT_FOUND, 'Không tìm thấy booking.');
         }
@@ -54,8 +54,12 @@ final class PaymentReadService
             throw PaymentException::of(PaymentException::BOOKING_NOT_FOUND, 'Không tìm thấy booking.');
         }
         $gateway = $this->registry->forProvider('fake');
-        $attempt = (new PaymentTransaction($this->database))->findByProviderMerchantRef('fake', $gateway->merchantAccountCode(), $merchantRef);
-        $booking = $attempt === null ? null : (new Booking($this->database))->findById((int) $attempt['booking_id']);
+        [$attempt, $booking] = OwnedTransaction::read(function () use ($gateway, $merchantRef): array {
+            $attempt = (new PaymentQueries($this->connection))
+                ->findByMerchantRef('fake', $gateway->merchantAccountCode(), $merchantRef);
+
+            return [$attempt, $attempt === null ? null : (new BookingQueries($this->connection))->find((int) $attempt['booking_id'])];
+        });
         if ($booking === null || !BookingAccessPolicy::canAccess($booking, $userId, $sessionId)) {
             throw PaymentException::of(PaymentException::BOOKING_NOT_FOUND, 'Không tìm thấy booking.');
         }

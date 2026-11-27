@@ -42,7 +42,7 @@ final class PaymentReadServiceTest extends TestCase
     public function testPaymentReadServiceSelectsWinningAttemptAndPreservesOwnerBoundary(): void
     {
         [$customer, $booking, $attempt] = $this->fixture();
-        $reads = new PaymentReadService($this->database, $this->registry);
+        $reads = new PaymentReadService(LaravelConnection::on($this->pdo), $this->registry);
         $before = $this->databaseState();
         $view = $reads->status($customer['userId'], $customer['sessionId'], $booking['public_code']);
         $this->assertIsArray($view);
@@ -84,7 +84,7 @@ final class PaymentReadServiceTest extends TestCase
         $this->pdo->prepare('UPDATE bookings SET expires_at=UTC_TIMESTAMP(6)-INTERVAL 1 SECOND WHERE id=?')->execute([$booking['id']]);
         $before = $this->databaseState();
         $this->assertNull($this->payments->replayAttempt($customer['userId'], $customer['sessionId'], $row['id'])['redirectUrl']);
-        $this->assertSame('expired', (new PaymentReadService($this->database, $this->registry))->status($customer['userId'], $customer['sessionId'], $booking['public_code'])['booking']['status']);
+        $this->assertSame('expired', (new PaymentReadService(LaravelConnection::on($this->pdo), $this->registry))->status($customer['userId'], $customer['sessionId'], $booking['public_code'])['booking']['status']);
         $this->assertSame($before, $this->databaseState());
         $this->pdo->prepare("UPDATE bookings SET status='cancelled' WHERE id=?")->execute([$booking['id']]);
         $this->assertNull($this->payments->replayAttempt($customer['userId'], $customer['sessionId'], $row['id'])['redirectUrl']);
@@ -96,7 +96,7 @@ final class PaymentReadServiceTest extends TestCase
     {
         [$customer, $booking, $attempt] = $this->fixture();
         $row = $this->attemptRow($attempt['paymentCode']);
-        $reads = new PaymentReadService($this->database, $this->registry);
+        $reads = new PaymentReadService(LaravelConnection::on($this->pdo), $this->registry);
         $before = $this->databaseState();
         $view = $reads->fakePayment($customer['userId'], $customer['sessionId'], $row['merchant_ref']);
         $this->assertSame(['bookingCode' => $booking['public_code'], 'merchantRef' => $row['merchant_ref'], 'amountVnd' => (int) $row['amount_vnd']], $view);
@@ -116,11 +116,62 @@ final class PaymentReadServiceTest extends TestCase
         $reads->fakePayment(null, $this->makeSession(), $row['merchant_ref']);
     }
 
+    /** Attempt đang xử lý thắng attempt đã đóng dù id nhỏ hơn; review mở ở attempt khác vẫn đòi đối soát. */
+    public function testStatusPrefersActiveAttemptAndSeesReviewsOfEveryAttempt(): void
+    {
+        [$customer, $booking, $first] = $this->fixture();
+        $old = $this->attemptRow($first['paymentCode']);
+        $this->pdo->prepare("UPDATE payment_transactions SET status='failed' WHERE id=?")->execute([$old['id']]);
+        $second = $this->payments->startAttempt($booking['public_code'], 'fake', $customer['userId'], $customer['sessionId']);
+        $new = $this->attemptRow($second['paymentCode']);
+        // Đảo vai: attempt id nhỏ đang xử lý, attempt id lớn đã đóng (mỗi lúc chỉ một attempt đang xử lý).
+        $this->pdo->prepare("UPDATE payment_transactions SET status='failed' WHERE id=?")->execute([$new['id']]);
+        $this->pdo->prepare("UPDATE payment_transactions SET status='pending' WHERE id=?")->execute([$old['id']]);
+        $reads = new PaymentReadService(LaravelConnection::on($this->pdo), $this->registry);
+
+        $view = $reads->status($customer['userId'], $customer['sessionId'], $booking['public_code']);
+        $this->assertSame($first['paymentCode'], $view['payment']['code']);
+        $this->assertFalse($view['requires_review']);
+        $this->assertMatchesRegularExpression('/\A\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}Z\z/', $view['server_now']);
+
+        (new PaymentReview($this->database))->insert(['transactionId' => $new['id'], 'reason' => 'unknown_outcome', 'notes' => '{}', 'now' => $this->at($this->dbNow())]);
+        $before = $this->databaseState();
+        $view = $reads->status($customer['userId'], $customer['sessionId'], $booking['public_code']);
+        $this->assertSame($first['paymentCode'], $view['payment']['code']);
+        $this->assertTrue($view['requires_review']);
+        $this->assertSame($before, $this->databaseState());
+    }
+
+    /** Giá trị `status` lệch hoa thường qua được CHECK (collation ci); đường đọc trả nguyên văn, không lỗi. */
+    public function testStatusReturnsStoredStatusSpellingAsIs(): void
+    {
+        [$customer, $booking, $attempt] = $this->fixture();
+        $this->pdo->prepare("UPDATE payment_transactions SET status='Pending' WHERE public_code=?")->execute([$attempt['paymentCode']]);
+
+        $view = (new PaymentReadService(LaravelConnection::on($this->pdo), $this->registry))
+            ->status($customer['userId'], $customer['sessionId'], $booking['public_code']);
+
+        $this->assertSame('Pending', $view['payment']['status']);
+    }
+
+    public function testReplayHidesUrlOnceSalesCloseAlone(): void
+    {
+        [$customer, $booking, $attempt] = $this->fixture();
+        $row = $this->attemptRow($attempt['paymentCode']);
+        $replay = fn (): ?string => $this->payments->replayAttempt($customer['userId'], $customer['sessionId'], $row['id'])['redirectUrl'];
+        $this->assertSame($attempt['redirectUrl'], $replay());
+        // Chỉ đóng bán: đơn còn hạn, attempt còn `pending`.
+        $this->pdo->prepare('UPDATE showtimes SET sales_close_at=UTC_TIMESTAMP(6)-INTERVAL 1 SECOND WHERE id=?')
+            ->execute([$booking['showtime_id']]);
+
+        $this->assertNull($replay());
+    }
+
     public function testAvailableProvidersExcludesUnimplementedAndDisabledAdapters(): void
     {
-        $reads = new PaymentReadService($this->database, $this->registry);
+        $reads = new PaymentReadService(LaravelConnection::on($this->pdo), $this->registry);
         $this->assertSame([['code' => 'fake', 'label' => 'Thanh toán giả lập (dev/test)']], $reads->availableProviders());
-        $this->assertSame([], (new PaymentReadService($this->database, new PaymentGatewayRegistry([], 'test', [])))->availableProviders());
+        $this->assertSame([], (new PaymentReadService(LaravelConnection::on($this->pdo), new PaymentGatewayRegistry([], 'test', [])))->availableProviders());
     }
 
     private function fixture(): array
