@@ -37,8 +37,12 @@ while (($client = @stream_socket_accept($server, 60)) !== false) {
             while (($body = fgets($client)) !== false && rtrim($body, "\r\n") !== '.') {
             }
             file_put_contents((string) $deliveriesFile, "delivery\n", FILE_APPEND | LOCK_EX);
-            $deadline = time() + 60;
-            while (!file_exists($releaseFile) && time() < $deadline) {
+            // Dài hơn tổng các lần chờ của test; hết hạn thì đóng kết nối, không bao giờ tự báo đã nhận.
+            $deadline = time() + 300;
+            while (!file_exists($releaseFile)) {
+                if (time() >= $deadline) {
+                    break 2;
+                }
                 fwrite($client, "250-held\r\n");
                 usleep(500000);
                 clearstatcache();
