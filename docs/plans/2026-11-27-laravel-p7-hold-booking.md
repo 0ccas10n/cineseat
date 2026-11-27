@@ -140,6 +140,27 @@ Baseline (code `918f772`, không chạy lại đầu phase): unit 495/1204, feat
 | `resources/views/booking/checkout.blade.php` | Markup chép từ view cũ |
 | `tests/Feature/Booking/*` | Ca mới |
 
+## r2 — Bổ sung sau Codex đầu phase (27/11/2026)
+
+Nguồn: `storage/logs/codex-p7-invariants.md` (gitignore; `service_tier` default, chỉ đọc, tại `8071509`). Mục r2 **thắng** phần trên khi khác nhau. A4: đúng là parser cũ ép kiểu trước nên số 19 chữ số vượt int64 bão hòa thành `PHP_INT_MAX`; kết quả quan sát vẫn 404, dùng parser P5 là thay đổi có chủ đích.
+
+| Mã | Task | Xử lý |
+|---|---|---|
+| A1 | T2, T3 | JSON `no_session`/`invalid_csrf` của hook trên Router cũ dựng trong `routes/legacy.php`, không qua factory controller bị xóa |
+| A2 | T2, T3 | Giữ thứ tự riêng của từng `GET current` (hold: validate rồi mới xét visitor; booking: kiểm `code` trước visitor) |
+| A5 | T5 | Giữ đúng thứ tự bảng quyết định claim; `complete()`/`fail()` fence bằng `processing` + token, lease hết hạn mà token chưa bị thay vẫn hoàn tất được |
+| A6, B3 | T5 | `PdoConnection::borrow()` (mượn PDO đang trong transaction cũ) **không có reconnector**, nên mất kết nối không chạy lại câu ghi trên PDO khác; chỉ bản dùng cho CLI mới có reconnector. Ca tiêm mất kết nối đúng tại DML |
+| A7, A8, A9 | T6, T7 | Giữ luồng riêng từng entry point (chỉ đọc, chỉ expiry một loại, thao tác sau đóng bán); khóa mọi đơn tới hạn → mọi attempt theo id (kể cả terminal) → ghế; công thức hạn và cột liên kết, `version` giữ nguyên |
+| A10 | T3, T7 | Replay theo key (luôn 200, trạng thái hiện tại) khác tạo lại từ hold `consumed` (`existing` sau kiểm quyền) |
+| A11 | T6, T7 | Chuyển caller của `SeatHold` ở `bin/expire-holds.php`, `idempotency_worker`, và `payment_apply_worker` trước khi xóa |
+| A12 | T8 | SQL pricing chỉ lọc rạp, loại ghế, `is_active`; batch một SELECT, rỗng không query, thứ tự id |
+| B1, B2 | T1, T4 | Ghim `HEAD /checkout` = 405 trên code cũ, T4 đổi thành 200 (Q-P7-9); assert trên response gốc của kernel; checkout kiểm cả cookie hợp lệ |
+| B4 | T5 | Ca "complete trước khi gọi gateway" đọc bằng PDO độc lập |
+| B5 | T5–T7 | Thêm ca commit ném khi transaction còn mở (`throw_keep_open`): không còn hàng chưa commit, connection bị bỏ |
+| B6 | T6 | Log SQL: ít nhất hai đơn tới hạn có attempt, khóa attempt trước ghế |
+| B7, B8 | T3, T7 | Replay HTTP sau hủy/hết hạn và sau khi đổi giá combo; mất ACK commit ở `POST /api/bookings` có key |
+| B9 | T8 | Matcher đếm query pricing theo SQL mới, có đối chứng đúng 1 SELECT |
+
 ## Rủi ro
 
 - **Khóa ghế:** đổi tầng truy vấn dễ lệch thứ tự khóa hoặc mất điều kiện trạng thái cũ; chặn bằng log SQL, so số dòng, race process thật và review chặn.
