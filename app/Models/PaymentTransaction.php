@@ -1,7 +1,6 @@
 <?php
 
 // Model Eloquent cho bảng payment_transactions.
-// Model PDO tương ứng: App\Legacy\Models\PaymentTransaction.
 
 declare(strict_types=1);
 

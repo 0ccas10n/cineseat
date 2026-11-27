@@ -1,7 +1,6 @@
 <?php
 
 // Model Eloquent cho bảng refunds.
-// Model PDO tương ứng: App\Legacy\Models\Refund.
 
 declare(strict_types=1);
 

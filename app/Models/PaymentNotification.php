@@ -1,7 +1,6 @@
 <?php
 
 // Model Eloquent cho bảng payment_notifications.
-// Model PDO tương ứng: App\Legacy\Models\PaymentNotification.
 
 declare(strict_types=1);
 

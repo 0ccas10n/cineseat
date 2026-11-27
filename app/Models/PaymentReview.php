@@ -1,7 +1,6 @@
 <?php
 
 // Model Eloquent cho bảng payment_reviews.
-// Model PDO tương ứng: App\Legacy\Models\PaymentReview.
 
 declare(strict_types=1);
 

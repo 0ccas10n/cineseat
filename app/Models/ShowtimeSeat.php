@@ -1,7 +1,6 @@
 <?php
 
 // Model Eloquent cho bảng showtime_seats.
-// Model PDO tương ứng: App\Legacy\Models\ShowtimeSeat.
 
 declare(strict_types=1);
 
