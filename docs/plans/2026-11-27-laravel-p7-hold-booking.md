@@ -164,7 +164,7 @@ Nguồn: `storage/logs/codex-p7-invariants.md` (gitignore; `service_tier` defaul
 ### Lệch so với Q-P7-5 (ghi khi thực thi)
 
 - `BookingQueries::closeAttempts()` giữ SQL thô: `COALESCE(local_closed_at, ?)` cần tham số, query builder không gắn binding vào biểu thức trong `update` (Codex T6-06).
-- `BookingQueries::insertItems()` và `insertConcessions()` giữ SQL thô: INSERT nhiều dòng phải đối chiếu số dòng đã ghi, `insert()` của builder chỉ trả `bool`.
+- Dự kiến cho T7 (tại T6 chưa có): `BookingQueries::insertItems()` và `insertConcessions()` giữ SQL thô: INSERT nhiều dòng phải đối chiếu số dòng đã ghi, `insert()` của builder chỉ trả `bool`.
 
 ## Rủi ro
 
