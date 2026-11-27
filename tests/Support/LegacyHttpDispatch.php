@@ -320,6 +320,8 @@ trait LegacyHttpDispatch
         }
         self::registerLegacyShutdown();
         $app['config']->set('cache.prefix', $this->legacyCachePrefix);
+        // Tắt dọn phiên theo xác suất: test không được xóa hàng `sessions` ngoài fixture của nó.
+        $app['config']->set('session.lottery', [0, 100]);
         if ($pdo !== null) {
             $app->instance(Database::class, new Database(null, $pdo));
             $connection = $app['db']->connection('mysql');
