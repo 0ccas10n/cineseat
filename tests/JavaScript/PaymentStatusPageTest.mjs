@@ -8,10 +8,10 @@ function check(name, actual, expected) { checks++; if(JSON.stringify(actual)!==J
 const flush=async()=>{for(let i=0;i<20;i++)await Promise.resolve();};
 async function main(){
     const {JSDOM}=createRequire(import.meta.url)('jsdom');
-    let html=fs.readFileSync(here('../../app/Views/payment/return.php'),'utf8').replace(/^\uFEFF?<\?php[\s\S]*?\?>\s*/,'');
+    let html=fs.readFileSync(here('../../resources/views/payments/return.blade.php'),'utf8').match(/@section\('content'\)([\s\S]*?)@endsection/)[1];
     const values={"$status['booking']['code']":'b'.repeat(48),'$provider':'fake','$message':'Đang tải…'};
-    html=html.replace(/<\?= \$this->e\(([^)]+)\) \?>/g,(_,key)=>{if(!(key in values))throw Error('Unknown view variable '+key);return values[key];});
-    if(html.includes('<?'))throw Error('PHP control flow remains in return view');
+    html=html.replace(/\{\{ (.+?) \}\}/g,(_,key)=>{if(!(key in values))throw Error('Unknown view variable '+key);return values[key];});
+    if(/\{\{|\{!!|@\w/.test(html))throw Error('Blade control flow remains in return view');
     const path=process.env.PAYMENT_STATUS_JS||here('../../public/assets/js/payment-status.js');
     const source=fs.existsSync(path)?fs.readFileSync(path,'utf8'):'';
     async function boot(){

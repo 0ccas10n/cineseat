@@ -56,6 +56,12 @@ $app = Application::configure(basePath: dirname(__DIR__))
                 ->withoutMiddleware(PreventRequestForgery::class)
                 ->group(base_path('routes/booking.php'));
 
+            // Thanh toán: IPN ngoài nhóm `web`; route trình duyệt tự kiểm phiên và CSRF trong controller.
+            Route::middleware([])->group(base_path('routes/payment-ipn.php'));
+            Route::middleware(['web', AdminExactPath::class])
+                ->withoutMiddleware(PreventRequestForgery::class)
+                ->group(base_path('routes/payment.php'));
+
             $bridge = base_path('routes/bridge.php');
             if (is_file($bridge)) {
                 Route::middleware([])->group($bridge);

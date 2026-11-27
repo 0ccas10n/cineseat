@@ -86,8 +86,6 @@ final class PaymentHttpContractTest extends TestCase
         yield 'return POST' => ['POST', '/payments/return'];
         yield 'return PUT' => ['PUT', '/payments/return'];
         yield 'fake page POST' => ['POST', '/payments/fake/pay'];
-        yield 'return HEAD' => ['HEAD', '/payments/return'];
-        yield 'fake page HEAD' => ['HEAD', '/payments/fake/pay'];
     }
 
     /** `Allow` của trang HTML do `header()` của SAPI phát nên CLI không thấy; kiểm status và body. */
@@ -97,9 +95,25 @@ final class PaymentHttpContractTest extends TestCase
         $response = $this->send($method, $uri);
 
         $this->assertSame(405, $response->getStatusCode());
-        if ($method !== 'HEAD') {
-            $this->assertStringContainsString('405', (string) $response->getContent());
-        }
+        $this->assertStringContainsString('405', (string) $response->getContent());
+    }
+
+    public static function pageHeads(): iterable
+    {
+        yield 'return without provider' => ['/payments/return', 404];
+        yield 'return without session' => ['/payments/return?provider=fake', 401];
+        yield 'fake page without session' => ['/payments/fake/pay', 401];
+    }
+
+    /** Q-P8-6: Router cũ trả 405, route Laravel trả như GET nhưng không có body. */
+    #[DataProvider('pageHeads')]
+    public function test_head_page_follows_get(string $uri, int $status): void
+    {
+        $get = $this->send('GET', $uri);
+        $head = $this->send('HEAD', $uri);
+
+        $this->assertSame([$status, $status], [$get->getStatusCode(), $head->getStatusCode()]);
+        $this->assertSame('', (string) $head->getContent());
     }
 
     // ==============================================================
@@ -302,6 +316,7 @@ final class PaymentHttpContractTest extends TestCase
 
         $this->assertSame([200, '{"ok":true}'], [$response->getStatusCode(), $response->getContent()]);
         $this->assertSame([], $response->headers->getCookies());
+        $this->assertStringContainsString('no-store', (string) $response->headers->get('Cache-Control'));
         $this->assertSame($sessions, $this->laravelSessionCount(), 'IPN không được ghi phiên.');
         $this->assertSame('confirmed', $this->bookingByCode($code)['status']);
     }
@@ -313,8 +328,9 @@ final class PaymentHttpContractTest extends TestCase
 
         $page = $this->send('GET', '/payments/fake/pay?provider=fake', env: $production);
         $this->assertSame(404, $page->getStatusCode());
-        $ipn = $this->send('POST', '/api/payments/fake/ipn', env: $production);
+        $ipn = $this->send('POST', '/api/payments/fake/ipn', env: $production, remember: false);
         $this->assertSame([404, self::NOT_FOUND], [$ipn->getStatusCode(), $ipn->getContent()]);
+        $this->assertSame([], $ipn->headers->getCookies(), 'Cổng giả tắt: IPN vẫn ngoài vòng đời phiên.');
         $wrongMethod = $this->send('PUT', '/api/payments/fake/ipn', env: $production);
         $this->assertSame([404, self::NOT_FOUND], [$wrongMethod->getStatusCode(), $wrongMethod->getContent()]);
         $this->assertSame($before, $this->databaseState());

@@ -6,7 +6,6 @@ use App\Controllers\AccountBookingController;
 use App\Controllers\GuardFailurePage;
 use App\Controllers\GuestBookingController;
 use App\Controllers\HealthController;
-use App\Controllers\PaymentController;
 use App\Controllers\StaffCheckinController;
 use App\Core\AppContext;
 use App\Core\Request;
@@ -17,10 +16,7 @@ use App\Middleware\RoleMiddleware;
 use App\Legacy\Models\Booking;
 use App\Legacy\Models\BookingAccessToken;
 use App\Legacy\Models\HealthModel;
-use App\Services\IdempotencyService;
 use App\Services\Payment\PaymentGatewayRegistry;
-use App\Services\Payment\PaymentReadService;
-use App\Services\Payment\PaymentService;
 use App\Services\Crypto\TokenVault;
 use App\Services\Ticket\BookingTicketReadService;
 use App\Services\Ticket\TicketCheckinService;
@@ -44,24 +40,8 @@ use App\Services\Ticket\TicketQrRenderer;
 return static function (Router $router, AppContext $context): void {
 $view = new View();
 $database = $context->database();
+    // Cấu hình cổng thanh toán sai ⇒ bridge trả 503 như trước; route thanh toán đã chạy trên Laravel.
     $paymentRegistry = PaymentGatewayRegistry::fromConfig($context->paymentConfig(), $context->appEnv());
-    $paymentControllerFactory = static fn(): PaymentController => new PaymentController(
-        $context,
-        new PaymentReadService($database, $paymentRegistry),
-        // claim/fail tự sở hữu transaction ngắn trên connection Laravel.
-        new IdempotencyService(app('db')->connection()),
-        $paymentRegistry,
-        $view,
-        static fn(): PaymentService => new PaymentService($database, $paymentRegistry, TokenVault::fromKeySpec($context->appKeys()))
-    );
-
-    $router->post('/api/bookings/pay', static fn(Request $r): Response => $paymentControllerFactory()->pay($r));
-    $router->get('/api/bookings/payment-status', static fn(Request $r): Response => $paymentControllerFactory()->status($r));
-    $router->get('/payments/return', static fn(Request $r): Response => $paymentControllerFactory()->returned($r));
-    if ($context->appEnv() !== 'production' && $paymentRegistry->isEnabled('fake')) {
-        $router->get('/payments/fake/pay', static fn(Request $r): Response => $paymentControllerFactory()->fakePay($r));
-        $router->post('/api/payments/fake/ipn', static fn(Request $r): Response => $paymentControllerFactory()->fakeIpn($r));
-    }
 
     $healthControllerFactory = static fn(): HealthController => new HealthController(
         $view,
@@ -326,7 +306,13 @@ $database = $context->database();
         '/api/bookings/current' => ['get'],
         '/api/bookings' => ['post'],
         '/api/bookings/cancel' => ['post'],
+        '/api/bookings/pay' => ['post'],
+        '/api/bookings/payment-status' => ['get'],
+        '/payments/return' => ['get'],
     ];
+    if ($context->appEnv() !== 'production' && $paymentRegistry->isEnabled('fake')) {
+        $movedRoutes += ['/payments/fake/pay' => ['get'], '/api/payments/fake/ipn' => ['post']];
+    }
     foreach ($movedRoutes as $movedPath => $methods) {
         foreach ($methods as $method) {
             $router->{$method}($movedPath, $movedToLaravel);

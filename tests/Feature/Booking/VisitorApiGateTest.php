@@ -82,7 +82,7 @@ final class VisitorApiGateTest extends TestCase
         yield 'exact booking read' => ['GET', '/api/bookings/current', false];
         yield 'head booking read' => ['HEAD', '/api/bookings/current?code=x', true];
         yield 'anonymous booking write' => ['POST', '/api/bookings/cancel', false];
-        yield 'payment stays legacy' => ['POST', '/api/bookings/pay', true];
+        yield 'payment is served by laravel' => ['POST', '/api/bookings/pay', false];
     }
 
     #[DataProvider('servedBy')]
