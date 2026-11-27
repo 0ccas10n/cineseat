@@ -226,6 +226,8 @@ final class QueueWorkerCliTest extends TestCase
         $this->assertCount(1, $held);
         $this->assertSame(1, (int) $held[0]['row']['attempts'], 'Worker sau không được lấy job đang giữ.');
         $this->assertNotNull($held[0]['row']['reserved_at']);
+        // `pop()` lỗi thì worker vẫn lặp nhưng ghi lỗi ra output: im lặng nghĩa là mỗi lượt đã lấy được kết quả rỗng.
+        $this->assertSame('', trim((string) file_get_contents($this->directory . '/worker-2.log')));
 
         $this->assertTrue(touch($release));
         $run = $this->finish($first);
