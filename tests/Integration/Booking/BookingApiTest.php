@@ -7,6 +7,7 @@ namespace App\Tests\Integration\Booking;
 use App\Core\Database;
 use App\Core\Request;
 use App\Core\Response;
+use App\Services\IdempotencyService;
 use App\Tests\Support\FaultInjectingPdo;
 use App\Tests\Support\LegacyHttpDispatch;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -28,6 +29,7 @@ final class BookingApiTest extends TestCase
 
     /** @var array<string,mixed> */
     private array $appConfig;
+    private ?FaultInjectingPdo $faultPdo = null;
 
     protected function setUp(): void
     {
@@ -38,6 +40,10 @@ final class BookingApiTest extends TestCase
 
     protected function tearDown(): void
     {
+        if ($this->faultPdo?->inTransaction()) {
+            $this->cleanupBlocked = 'fault PDO còn transaction mở';
+        }
+        $this->faultPdo = null;
         $this->tearDownHoldFixture('BookingApiTest');
     }
 
@@ -244,11 +250,11 @@ final class BookingApiTest extends TestCase
     public function testLostCommitAckThenRetryReplaysSingleBooking(): void
     {
         $fx = $this->makeFixture();
-        [$secret, $token] = $this->loginCustomer($fx['showtimeId']);
+        [$secret, $token, $sessionId] = $this->loginCustomer($fx['showtimeId']);
         $hold = $this->createHold($fx, $secret, $token);
         $key = 'idem-' . bin2hex(random_bytes(8));
         $post = ['hold_code' => $hold['code']];
-        $fault = new FaultInjectingPdo(
+        $fault = $this->faultPdo = new FaultInjectingPdo(
             sprintf('mysql:host=%s;port=%s;dbname=cinema_booking_test;charset=utf8mb4', getenv('CINEMA_DB_HOST') ?: 'db', getenv('CINEMA_DB_PORT') ?: '3306'),
             getenv('CINEMA_DB_USER') ?: 'cinema_app',
             getenv('CINEMA_DB_PASSWORD') ?: ''
@@ -276,6 +282,14 @@ final class BookingApiTest extends TestCase
 
         $this->assertTrue($fired, 'Lỗi commit phải thật sự được tiêm.');
         $this->assertError($lost, 503, 'commit_outcome_unknown');
+        $this->assertFalse($fault->inTransaction());
+        $stored = $this->pdo->prepare('SELECT status FROM idempotency_keys WHERE actor_scope_hash = ? AND route = ? AND key_hash = ?');
+        $stored->execute([
+            hash('sha256', IdempotencyService::sessionScope($sessionId), true),
+            'POST /api/bookings',
+            hash('sha256', $key, true),
+        ]);
+        $this->assertSame('completed', $stored->fetchColumn(), 'Không được gọi fail() khi commit không xác định.');
         $this->assertSame(1, $this->bookingCountForShowtime($fx['showtimeId']));
 
         $response = $this->dispatch($this->postWithIdempotencyKey($post, $secret, $token, $key));
