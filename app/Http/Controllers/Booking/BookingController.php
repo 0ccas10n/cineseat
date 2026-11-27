@@ -2,98 +2,109 @@
 
 declare(strict_types=1);
 
-namespace App\Controllers;
+namespace App\Http\Controllers\Booking;
 
-use App\Core\AppContext;
+use App\Core\Database;
 use App\Core\ExceptionSummary;
-use App\Core\Request;
-use App\Core\Response;
+use App\Http\Requests\Booking\BookingCancelRequest;
+use App\Http\Requests\Booking\BookingCreateRequest;
+use App\Http\Requests\Booking\BookingCurrentRequest;
 use App\Services\BookingException;
 use App\Services\BookingService;
 use App\Services\IdempotencyClaim;
 use App\Services\IdempotencyService;
 use App\Services\StaleIdempotencyLease;
-use DateTimeImmutable;
-use DateTimeZone;
-use InvalidArgumentException;
+use App\Services\VisitorService;
+use Illuminate\Http\Response;
+use Illuminate\Support\Facades\Auth;
 use LogicException;
 use Throwable;
 
 /**
- * Owner và giá chỉ lấy từ session server và service; JSON không lộ id nội bộ.
+ * API đặt vé (JSON). Chủ sở hữu và giá chỉ lấy từ phiên server và service; JSON không lộ id nội bộ.
  *
- * `POST /api/bookings` nhận header tuỳ chọn `Idempotency-Key` (F1a khuôn `HoldController`):
- * gửi lại cùng key + payload trả lại đơn cũ (`Idempotent-Replayed: true`), khác payload/đang
- * xử lý ⇒ 409. Guest (session không có `user_id`) phải gửi `contact[name]`/`contact[email]`.
+ * `POST /api/bookings` nhận header tuỳ chọn `Idempotency-Key` (F1a, như HoldController): gửi lại cùng
+ * key + payload trả lại đơn cũ (`Idempotent-Replayed: true`), khác payload/đang xử lý ⇒ 409. Khách
+ * chưa đăng nhập phải gửi `contact[name]`/`contact[email]`.
  */
 final class BookingController
 {
-    private const JSON = 'application/json; charset=utf-8';
-    private const IDEMPOTENCY_ROUTE = 'POST /api/bookings';
-    private const CANONICAL_ID = '/\A[1-9][0-9]{0,18}\z/D';
-    private const FORBIDDEN_FIELDS = [
-        'price_vnd',
-        'unit_price_vnd',
-        'total_vnd',
-        'subtotal_vnd',
-        'discount_vnd',
-        'seat_ids',
-        'quantity',
-        'user_id',
-        'session_id',
-        'status',
-        'expires_at',
-    ];
+    use FormatsBookingResponses;
 
-    public function __construct(
-        private readonly AppContext $context,
-        private readonly BookingService $bookings,
-        private readonly IdempotencyService $idempotency
-    ) {
+    private const IDEMPOTENCY_ROUTE = 'POST /api/bookings';
+
+    private readonly BookingService $bookings;
+    private readonly IdempotencyService $idempotency;
+
+    public function __construct(Database $database, private readonly VisitorService $visitors)
+    {
+        // Cùng một Database để completion idempotency nằm trong transaction của đơn.
+        $this->bookings = new BookingService($database);
+        $this->idempotency = new IdempotencyService($database);
     }
 
-    public function create(Request $request): Response
+    public function create(BookingCreateRequest $request): Response
     {
-        $post = $request->getPostParams();
-        foreach (self::FORBIDDEN_FIELDS as $field) {
-            if (array_key_exists($field, $post)) {
-                return $this->error(400, 'forbidden_field', ['field' => $field]);
-            }
-        }
-        $holdCode = $request->getPost('hold_code');
-        if (!is_string($holdCode)) {
-            return $this->error(422, 'invalid_request');
-        }
-        try {
-            $contact = $this->contact($request->getPost('contact'));
-            $concessions = $this->concessionLines($request->getPost('concessions'));
-        } catch (InvalidArgumentException) {
-            return $this->error(422, 'invalid_request');
-        }
-        $session = $this->context->currentSessionRow();
-        if ($session === null) {
+        $sessionId = $this->visitorId();
+        if ($sessionId === null) {
             return $this->error(401, 'no_session');
         }
-        $userId = $session['user_id'] !== null ? (int) $session['user_id'] : null;
-        $sessionId = (int) $session['id'];
+        $userId = $this->userId();
+        $holdCode = $request->holdCode();
+        $contact = $request->contact();
+        $concessions = $request->concessions();
 
-        $idempotencyKey = $request->getHeader('Idempotency-Key');
-        if ($idempotencyKey !== null && preg_match(IdempotencyService::KEY_PATTERN, $idempotencyKey) !== 1) {
+        $key = $this->idempotencyKey($request);
+        if ($key === false) {
             return $this->error(422, 'invalid_idempotency_key');
         }
-        if ($idempotencyKey === null) {
+        if ($key === null) {
             return $this->run('create', function () use ($sessionId, $userId, $holdCode, $contact, $concessions): Response {
                 $view = $this->bookings->createFromHold($sessionId, $userId, $holdCode, $contact, $concessions);
-                return $this->json($view['outcome'] === BookingService::CREATED ? 201 : 200, [
-                    'ok' => true,
-                    'outcome' => $view['outcome'],
-                    'booking' => $this->bookingJson($view),
-                    'server_now' => $this->rfc3339($view['serverNow']),
-                ]);
+
+                return $this->created($view);
             });
         }
 
-        return $this->createIdempotent($sessionId, $userId, $holdCode, $contact, $concessions, $idempotencyKey);
+        return $this->createIdempotent($sessionId, $userId, $holdCode, $contact, $concessions, $key);
+    }
+
+    public function current(BookingCurrentRequest $request): Response
+    {
+        $sessionId = $this->visitorId();
+        if ($sessionId === null) {
+            return $this->error(401, 'no_session');
+        }
+        $userId = $this->userId();
+
+        return $this->run('current', function () use ($userId, $sessionId, $request): Response {
+            $view = $this->bookings->current($userId, $sessionId, $request->bookingCode());
+
+            return $this->json(200, [
+                'ok' => true,
+                'booking' => $this->bookingJson($view),
+                'server_now' => $this->rfc3339($view['serverNow']),
+            ]);
+        });
+    }
+
+    public function cancel(BookingCancelRequest $request): Response
+    {
+        $sessionId = $this->visitorId();
+        if ($sessionId === null) {
+            return $this->error(401, 'no_session');
+        }
+        $userId = $this->userId();
+
+        return $this->run('cancel', function () use ($userId, $sessionId, $request): Response {
+            $result = $this->bookings->cancelPending($userId, $sessionId, $request->bookingCode());
+
+            return $this->json(200, [
+                'ok' => true,
+                'outcome' => $result['outcome'],
+                'booking' => ['code' => $result['code'], 'status' => $result['status']],
+            ]);
+        });
     }
 
     /**
@@ -155,21 +166,18 @@ final class BookingController
         IdempotencyClaim $claim
     ): Response {
         try {
-            $view = $this->bookings->createFromHold($sessionId, $userId, $holdCode, $contact, $concessions, $claim);
-            return $this->json($view['outcome'] === BookingService::CREATED ? 201 : 200, [
-                'ok' => true,
-                'outcome' => $view['outcome'],
-                'booking' => $this->bookingJson($view),
-                'server_now' => $this->rfc3339($view['serverNow']),
-            ]);
+            return $this->created(
+                $this->bookings->createFromHold($sessionId, $userId, $holdCode, $contact, $concessions, $claim)
+            );
         } catch (StaleIdempotencyLease) {
             // Request khác đã tiếp quản key; không fail (key không còn của mình).
             return $this->error(409, 'request_in_progress');
         } catch (BookingException $e) {
             $response = $this->bookingError('create', $e);
             if ($e->isClientError()) {
-                $this->releaseKey($claim, $response->getStatus());
+                $this->releaseKey($claim, $response->getStatusCode());
             }
+
             return $response;
         } catch (Throwable $e) {
             return $this->unavailable('create', $e);
@@ -199,122 +207,23 @@ final class BookingController
         }
 
         // Replay luôn 200: request gốc đã tạo xong (hoặc đã là existing); lần gửi lại không tạo gì mới.
-        $response = $this->json(200, [
+        return $this->json(200, [
+            'ok' => true,
+            'outcome' => $view['outcome'],
+            'booking' => $this->bookingJson($view),
+            'server_now' => $this->rfc3339($view['serverNow']),
+        ])->header('Idempotent-Replayed', 'true');
+    }
+
+    /** @param array<string,mixed> $view */
+    private function created(array $view): Response
+    {
+        return $this->json($view['outcome'] === BookingService::CREATED ? 201 : 200, [
             'ok' => true,
             'outcome' => $view['outcome'],
             'booking' => $this->bookingJson($view),
             'server_now' => $this->rfc3339($view['serverNow']),
         ]);
-        return $response->withHeader('Idempotent-Replayed', 'true');
-    }
-
-    /** @return array<string,mixed> */
-    private function contact(mixed $value): array
-    {
-        if ($value === null) {
-            return [];
-        }
-        if (!is_array($value)) {
-            throw new InvalidArgumentException('contact phải là mảng.');
-        }
-        return $value;
-    }
-
-    /** @return list<array{concession_id:int,quantity:int}> */
-    private function concessionLines(mixed $value): array
-    {
-        if ($value === null) {
-            return [];
-        }
-        if (!is_array($value) || !array_is_list($value)) {
-            throw new InvalidArgumentException('concessions phải là mảng.');
-        }
-        return array_map(function (mixed $line): array {
-            if (!is_array($line) || !array_key_exists('concession_id', $line) || !array_key_exists('quantity', $line)) {
-                throw new InvalidArgumentException('Dòng đồ ăn không hợp lệ.');
-            }
-            return [
-                'concession_id' => $this->id($line['concession_id']),
-                'quantity' => $this->intField($line['quantity']),
-            ];
-        }, $value);
-    }
-
-    private function id(mixed $value): int
-    {
-        if (!is_string($value) || preg_match(self::CANONICAL_ID, $value) !== 1) {
-            throw new InvalidArgumentException('id phải là số nguyên dương.');
-        }
-        $parsed = filter_var($value, FILTER_VALIDATE_INT);
-        if ($parsed === false) {
-            throw new InvalidArgumentException('id vượt miền số nguyên.');
-        }
-        return $parsed;
-    }
-
-    /** Không ép miền 1..20 ở đây — để service trả lỗi field=quantity đúng theo nghiệp vụ. */
-    private function intField(mixed $value): int
-    {
-        if (!is_string($value) && !is_int($value)) {
-            throw new InvalidArgumentException('quantity phải là số nguyên.');
-        }
-        $parsed = filter_var($value, FILTER_VALIDATE_INT);
-        if ($parsed === false) {
-            throw new InvalidArgumentException('quantity phải là số nguyên.');
-        }
-        return $parsed;
-    }
-
-    public function current(Request $request): Response
-    {
-        $code = $request->getQuery('code');
-        if (!is_string($code)) {
-            return $this->error(422, 'invalid_request');
-        }
-        $session = $this->context->currentSessionRow();
-        if ($session === null) {
-            return $this->error(401, 'no_session');
-        }
-        $userId = $session['user_id'] !== null ? (int) $session['user_id'] : null;
-        $sessionId = (int) $session['id'];
-
-        return $this->run('current', function () use ($userId, $sessionId, $code): Response {
-            $view = $this->bookings->current($userId, $sessionId, $code);
-            return $this->json(200, [
-                'ok' => true,
-                'booking' => $this->bookingJson($view),
-                'server_now' => $this->rfc3339($view['serverNow']),
-            ]);
-        });
-    }
-
-    public function cancel(Request $request): Response
-    {
-        $code = $request->getPost('code');
-        if (!is_string($code)) {
-            return $this->error(422, 'invalid_request');
-        }
-        $session = $this->context->currentSessionRow();
-        if ($session === null) {
-            return $this->error(401, 'no_session');
-        }
-        $userId = $session['user_id'] !== null ? (int) $session['user_id'] : null;
-        $sessionId = (int) $session['id'];
-
-        return $this->run('cancel', function () use ($userId, $sessionId, $code): Response {
-            $result = $this->bookings->cancelPending($userId, $sessionId, $code);
-            return $this->json(200, [
-                'ok' => true,
-                'outcome' => $result['outcome'],
-                'booking' => ['code' => $result['code'], 'status' => $result['status']],
-            ]);
-        });
-    }
-
-    /** @param array<string,mixed> $extra */
-    public function error(int $status, string $error, array $extra = []): Response
-    {
-        return $this->json($status, ['ok' => false, 'error' => $error] + $extra);
     }
 
     /** @param callable():Response $work */
@@ -349,13 +258,29 @@ final class BookingController
     private function commitUnknown(string $operation, BookingException $e): Response
     {
         error_log("[bookings.{$operation}] commit outcome unknown: " . ExceptionSummary::of($e));
+
         return $this->error(503, 'commit_outcome_unknown');
     }
 
     private function unavailable(string $operation, Throwable $e): Response
     {
         error_log("[bookings.{$operation}] unavailable: " . ExceptionSummary::of($e));
+
         return $this->error(503, 'service_unavailable');
+    }
+
+    private function visitorId(): ?int
+    {
+        $visitor = $this->visitors->current();
+
+        return $visitor === null ? null : (int) $visitor->id;
+    }
+
+    private function userId(): ?int
+    {
+        $id = Auth::id();
+
+        return $id === null ? null : (int) $id;
     }
 
     /** @param array<string,mixed> $view */
@@ -380,17 +305,5 @@ final class BookingController
                 'line_total_vnd' => $row['lineTotalVnd'],
             ], $view['concessions']),
         ];
-    }
-
-    /** Đồng hồ DB luôn UTC; chỉ đổi biểu diễn, giữ đủ sáu chữ số microsecond. */
-    private function rfc3339(string $value): string
-    {
-        return (new DateTimeImmutable($value, new DateTimeZone('UTC')))->format('Y-m-d\TH:i:s.u\Z');
-    }
-
-    /** @param array<string,mixed> $payload */
-    private function json(int $status, array $payload): Response
-    {
-        return new Response($status, ['Content-Type' => self::JSON], json_encode($payload, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE));
     }
 }

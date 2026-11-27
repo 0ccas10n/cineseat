@@ -44,6 +44,9 @@ final class VisitorApiGateTest extends TestCase
             ['POST', '/api/holds'],
             ['POST', '/api/holds/replace'],
             ['POST', '/api/holds/release'],
+            ['GET', '/api/bookings/current'],
+            ['POST', '/api/bookings'],
+            ['POST', '/api/bookings/cancel'],
         ] as [$method, $path]) {
             yield "$method $path" => [$method, $path];
         }
@@ -76,6 +79,10 @@ final class VisitorApiGateTest extends TestCase
         yield 'encoded read' => ['GET', '/api/holds/%63urrent?showtime_id=1', true];
         yield 'anonymous write' => ['POST', '/api/holds', false];
         yield 'encoded write' => ['POST', '/api/holds/%72elease', true];
+        yield 'exact booking read' => ['GET', '/api/bookings/current', false];
+        yield 'head booking read' => ['HEAD', '/api/bookings/current?code=x', true];
+        yield 'anonymous booking write' => ['POST', '/api/bookings/cancel', false];
+        yield 'payment stays legacy' => ['POST', '/api/bookings/pay', true];
     }
 
     #[DataProvider('servedBy')]
