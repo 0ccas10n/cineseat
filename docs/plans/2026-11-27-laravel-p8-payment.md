@@ -98,11 +98,11 @@ Chỉ hiệu lực cho phiên này.
 
 Mỗi task: RED → code → GREEN theo tầng → commit → Codex review (task chặn phải `APPROVED`).
 
-### - [ ] T0 — Precheck
+### - [x] T0 — Precheck
 
 Tạo nhánh, commit plan. Verify: UUID `ac980b57-…`, D8, 37 bảng, `jobs`/`failed_jobs` rỗng. Dev: `ps`, dừng `scheduler` và `worker`, đếm `outbox_messages` theo `status`, đếm `jobs`; rút outbox dev (Q-P8-10). Codex liệt kê bất biến và ca thiếu (đối chiếu nháp invariants) ⇒ mục r2 của plan.
 
-### - [ ] T1 — Test đặc tả trên code cũ (xanh ngay)
+### - [x] T1 — Test đặc tả trên code cũ (xanh ngay)
 
 **Files:** Create `tests/Feature/Payment/PaymentHttpContractTest.php`, `tests/Feature/Payment/CsrfCoverageTest.php`.
 
@@ -114,7 +114,7 @@ Tạo nhánh, commit plan. Verify: UUID `ac980b57-…`, D8, 37 bảng, `jobs`/`f
 
 Commit `test(payment): pin payment http contract`.
 
-### - [ ] T2 — HTTP payment trên Laravel, service cũ (chặn)
+### - [x] T2 — HTTP payment trên Laravel, service cũ (chặn)
 
 **Files:** Create `app/Http/Controllers/Payment/{PaymentController,FakePaymentController}.php`, `routes/payment.php`, `routes/payment-ipn.php`, `resources/views/payments/{return,fake}.blade.php`; Modify `bootstrap/app.php`, `routes/{legacy,bridge}.php`; Delete `app/Controllers/PaymentController.php`, `app/Views/payment/*`; Test `PaymentRoutesTest.php`, hai file `.mjs`.
 
@@ -122,7 +122,7 @@ Commit `test(payment): pin payment http contract`.
 
 Thêm ca: route không qua bridge; `_method` không đổi handler; token ở query bị từ chối. Sau đó **T-đủ** (đụng route/bootstrap). Commit `feat(payment): serve payment routes from laravel`.
 
-### - [ ] T3 — Truy vấn payment và đường đọc (chặn)
+### - [x] T3 — Truy vấn payment và đường đọc (chặn)
 
 **Files:** Create `app/Services/Payment/PaymentQueries.php`; Modify `PaymentReadService.php`, hai controller, `PaymentReadServiceTest.php`.
 
@@ -130,7 +130,7 @@ Thêm ca: route không qua bridge; `_method` không đổi handler; token ở qu
 
 Ca: đọc không ghi, `server_now` micro giây, `status` lệch hoa thường như hiện nay. Commit `refactor(payment): read side on the laravel connection`.
 
-### - [ ] T4 — Core payment và reconciler trên Laravel (chặn)
+### - [x] T4 — Core payment và reconciler trên Laravel (chặn)
 
 **Files (2–3 commit):** `PaymentService.php`, `PaymentReconciler.php`, `TicketIssuer.php`, `BookingAccessTokenIssuer.php`, `RefundService.php`, `OutboxWriter.php`, `PaymentQueries.php`, `bin/reconcile-payments.php`, `app/Database/{PdoConnection,UtcMySqlConnection}.php`, controller; test `PaymentService{StartAttempt,ApplyVerified}Test`, `PaymentReconcilerTest`, `HoldLockOrderTest`, `SchedulerCliTest`, `IdempotencyServiceTest`, `OutboxFixtureTrait`, hai worker.
 
@@ -146,7 +146,7 @@ Ca mới:
 
 Sau đó **T-đủ**. Commit `feat(payment): payment core on the laravel connection`, `feat(payment): reconciler on the laravel connection`.
 
-### - [ ] T5 — Queue và Mailable (chặn)
+### - [x] T5 — Queue và Mailable (chặn)
 
 **Files (2 commit):** Create `config/queue.php`, `config/mail.php`, `app/Services/Payment/BookingMailQueue.php`, `app/Jobs/SendBookingConfirmedMail.php`, `app/Exceptions/BookingMailFailed.php`, `app/Mail/BookingConfirmed.php`, `app/Services/Mail/MailSettings.php`, `resources/views/mail/booking-confirmed-{html,text}.blade.php`; Modify `PaymentService.php`, `app/Services/Outbox/BookingConfirmedEmail.php`, `AppServiceProvider.php`, `phpunit.xml` nếu cần; test `tests/Feature/Payment/{PaymentConfirmQueueTest,SendBookingConfirmedMailTest}.php`, `OutboxFixtureTrait` (đọc token từ `jobs`), `BookingConfirmedEmailTest`, `ApplyVerified`/`Routes`/`Reconciler`, `Mail/*`.
 
@@ -168,17 +168,17 @@ Ca bắt buộc:
 
 Commit `feat(mail): queue booking confirmation inside the confirm transaction`.
 
-### - [ ] T6 — Queue worker và compose (chặn)
+### - [x] T6 — Queue worker và compose (chặn)
 
 **Files:** Modify `compose.yaml`, `AppServiceProvider.php` (`Looping` ghi heartbeat vào `CINEMA_WORKER_HEARTBEAT`; `WorkerStarting` kiểm `MailSettings`, sai thì thoát 2); Create `tests/Integration/Outbox/QueueWorkerCliTest.php`.
 
 Ca (process thật `artisan queue:work --once`, Mailpit verify): gửi một job; SMTP từ chối ⇒ `attempts` tăng, `available_at` đúng backoff; thiếu DSN ngoài dev ⇒ exit 2; output không có bí mật; heartbeat được ghi; `docker compose config` hợp lệ. Áp lên dev: `--profile dev up -d --no-deps worker`, `ps` báo healthy. Commit `feat(queue): run mail through artisan queue worker`.
 
-### - [ ] T7 — Dọn dẹp (không chặn)
+### - [x] T7 — Dọn dẹp (không chặn)
 
 Xóa model legacy hết caller (V13) và method hết caller của model còn lại (grep trước); cập nhật comment `shortcut:` còn nhắc P8; `README.md`/`.env.example` nếu nhắc `bin/worker.php`. Commit `refactor(payment): remove legacy models without callers`.
 
-### - [ ] T8 — Đóng phase
+### - [x] T8 — Đóng phase
 
 Codex review `main..HEAD` → sửa (skill `receiving-code-review`) → T-cuối → smoke dev → xóa dữ liệu thử → `start scheduler`, worker chạy → mục "Kết quả thực thi" trong plan, `HANDOFF.md`, `TASKS.md` (14.8), roadmap → `graphify update .` → commit docs. Merge `main`, push: chỉ khi người dùng duyệt.
 
@@ -223,3 +223,68 @@ Nguồn: `storage/logs/codex-p8-invariants.md` (gitignore; account một, `servi
 | B7 | T4 | Ca dùng `borrow()` chuyển sang transaction Laravel, giữ assert không ghi lại trên PDO mới |
 | B8 | T4 | Hai request pay đồng thời cùng key: một attempt, một lần `createPayment()` |
 | B10 | T5 | Port assertion ngoài `OutboxFixtureTrait` (job thực sự failed; snapshot theo dõi `jobs`/`failed_jobs`; dọn theo UUID) |
+
+## Kết quả thực thi (28/11/2026)
+
+Nhánh `feature/laravel-p8-payment` từ `main` = `83ea15e`; code đến `ae44c17`. Chưa merge, chưa push.
+
+### Commit
+
+| Task | Commit |
+|---|---|
+| Plan, T1, r2 | `9acaff9`, `e960ec7`, `a19fd53` |
+| T2 HTTP payment | `417461b`, `d5cb789`, `48ec524` |
+| T3 đường đọc | `6633378`, `af41744`, `a657e2c`, `6bed3c5` |
+| T4 core + reconciler | `ff44983`, `946d037`, `5ae6e69`, `a6779d2` |
+| T5 queue + Mailable | `0235faf`, `9ecba61`, `ab28a9b` |
+| T6 worker + compose | `531f08f`, `c8acc2c`, `f81e667`, `d9cb274`, `d5e1319`, `705754c` |
+| T7 dọn dẹp | `9d241a1` |
+| T8 review toàn nhánh | `ae44c17`, `70cc8cd` |
+
+### Review (Codex CLI, chỉ đọc, không fast)
+
+`APPROVED` cuối cùng: T2 (3 lượt), T3 (4), T4 (3), T5 (3), T6 (6), toàn nhánh (3 lượt, trên `70cc8cd`). Mọi lượt trước đó là `CHANGES_REQUESTED`; finding đã sửa, trừ các mục trong "Lệch và giới hạn đã ghi".
+
+Lỗi đáng chú ý do review tìm ra: sau deadlock thật PDO vẫn báo còn transaction nên retry dùng kết nối cũ (T4); framework xóa job khỏi `jobs` trước khi ghi `failed_jobs`, có thể mất thư, và đánh job thất bại khi mất ACK lúc giữ job (T5); worker mới bỏ qua lỗi ghi heartbeat (T6); `route:cache` đóng băng route cổng giả (toàn nhánh).
+
+### Test cuối phase (stack verify, số dòng 37 bảng trước = sau)
+
+| Suite | Kết quả | Baseline P8 | Chạy tại |
+|---|---|---|---|
+| unit | 495 / 1203 | 495 / 1204 | code `ae44c17` |
+| feature | 702 / 10006 | 629 / 8616 | code `ae44c17` |
+| integration | 1539 / 32424 | 1541 / 32907 | `70cc8cd` |
+| destructive (disposable `cbp8disposable20261128`, đã `down -v`) | 17 / 2388 | 17 / 2388 | `70cc8cd` |
+| jsdom | 9/9 file | 9/9 | `70cc8cd` |
+
+Không ca đỏ, không skipped ở các lượt trên. `unit` và `feature` chạy ngay trước khi commit `ae44c17` trên đúng nội dung đã commit; sau đó chỉ đổi hai file tài liệu.
+
+Lượt full suite sau T4 (`ff44983`) đỏ 223 lỗi `Too many connections` và 9 ca: `Connection` và Grammar tham chiếu vòng nên PDO của test không đóng kịp. Sửa trong helper test (`946d037`), chạy lại integration 1556 ca đạt, đỉnh 12 kết nối.
+
+### Ánh xạ ca test
+
+- Xóa cùng code cũ (method): `SymfonyMailerTest` 4, `OutboxMessageModelTest` 5, `OutboxWorkerTest` 11, `WorkerCliTest` 7; `SymfonyMailerConfigTest` đổi tên thành `MailSettingsTest` (cùng ca). Data set `rollback_then_false` bỏ theo Q-P8-4.
+- Thay bằng: gửi/timeout/từ chối/MIME ở `SendBookingConfirmedMailTest`; giãn cách, hết lượt, bền vững ở `SendBookingConfirmedMailTest` và `MailQueueDurabilityTest`; CLI, heartbeat, healthcheck, hai worker ở `QueueWorkerCliTest`; job trong transaction confirm ở `PaymentConfirmQueueTest`.
+- Thêm: `PaymentHttpContractTest`, `CsrfCoverageTest`, `PaymentTransactionTest`, `PaymentKeyRaceTest`, ca mới ở `PaymentReadServiceTest`, `PaymentReconcilerTest`, `BookingConfirmedEmailTest`.
+- Cơ chế chỉ có ở outbox tự viết (lease, fence, `SKIP LOCKED` riêng, UQ `dedupe_key`) không còn ca tương đương vì không còn code.
+
+### Lệch và giới hạn đã ghi
+
+1. Hàng đợi `database` không có fence (A12/B9): worker giữ job quá `retry_after` rồi trả muộn có thể xếp lại job, thư có thể gửi lại (at-least-once). Ghim bằng ca hai worker.
+2. Image không có `pcntl` nên `--timeout=60` không hiệu lực.
+3. Lượt thử tính lúc giữ job: mất ACK đúng lượt giữ thứ sáu đưa job vào `failed_jobs` mà chưa gửi lượt đó (năm lượt giữ trước cũng có thể gồm lượt chưa gọi SMTP). Gửi lại: `php artisan queue:retry <uuid>`.
+4. Ngoài plan: `app/Queue/Durable{DatabaseConnector,DatabaseQueue,DatabaseJob}` (job chỉ rời `jobs` khi đã gửi hoặc đã ghi `failed_jobs`; lỗi lúc giữ job không đánh thất bại); `app/Http/Middleware/RequireFakeGateway`; `PaymentRecordQueries`.
+5. Job `handle()` tự lấy dependency trong guard (không nhận tham số) và có thêm mã `storage_failure`.
+6. T4 một commit thay vì hai; T5 một commit thay vì hai.
+7. Cổng giả tắt mà DB phiên lỗi: `/payments/fake/pay` ra trang 503 chung thay vì trang 503 của payment (P8-04, Codex rút finding theo Q-P8-6).
+8. `config:cache` dùng chung giữa `app` và `worker` trong khi chỉ `worker` nhận DSN, địa chỉ gửi và URL email; vẫn cấm `config:cache`/`optimize` tới P10, khi bật phải tách cache theo service (P8-02).
+9. Góp ý Thấp còn lại ở test (T6 F7): máy treo quá hạn giữ job thì ca hai worker có thể báo sai thông báo.
+10. Môi trường khác phải gửi hết `outbox_messages` đang chờ bằng code cũ trước khi triển khai P8 (Q-P8-10); dev không còn hàng chờ.
+11. Quy trình: vài lần kiểm "test có đỏ được không" bằng cách sửa tạm file sản phẩm (`config/queue.php`, `DurableDatabaseQueue.php`, `DurableDatabaseJob.php`) rồi khôi phục và đối chiếu; trái hướng dẫn skill `run-tests`, không có gì được commit.
+
+### Smoke dev `localhost:8080`
+
+Đạt: admin tạm tạo phim, phòng 2×3, suất và publish; guest (trình duyệt) giữ ghế → checkout → trả thành công → "Đặt vé thành công" → thư trong Mailpit, link `#token=` mở đơn có QR, console không lỗi; lượt trả thất bại giữ đơn `pending_payment`, attempt `failed`; khách đăng nhập đặt vé `confirmed`, trang tài khoản có QR, có thư; `bin/reconcile-payments.php` `claimed=4 resolved=2 deferred=2 failed=0` (cả bốn attempt là dữ liệu smoke); `jobs`/`failed_jobs` rỗng; worker healthy, log không lỗi. Các lượt đỏ lúc làm do script smoke (gọi nhầm bash của WSL, chưa đăng nhập sau đăng ký, sai tên tham số `code`).
+
+Đã xóa đúng dữ liệu thử: user 10–13 (6 `user_roles`), phim 6, phòng 4 (ghế 97–102), suất 9 (6 `showtime_seats`), hold 18–21, đơn 11–14 (4 `booking_items`, 2 `tickets`, 1 `booking_access_tokens`), `payment_transactions` 9–12 (8 `payment_notifications`), `idempotency_keys` 28–34, `user_sessions` 32–36, 12 `sessions`, 36 key `cache`, 2 thư Mailpit. Số dòng mọi bảng khớp trước smoke, trừ `sessions` 16 → 0: 16 phiên cũ đã hết hạn bị bộ dọn phiên của Laravel xóa trong lúc smoke. Suất thử id 5 còn nguyên. Hai tài khoản admin thừa của lượt script lỗi nằm trong user 10–13.
+
