@@ -309,7 +309,7 @@ final class ShowtimePublisher
      */
     private function validateSchedule(array $showtime, array $room, int $showtimeId): void
     {
-        if ($room['is_active'] !== 1) {
+        if ((int) $room['is_active'] !== 1) {
             throw PublishException::of(
                 PublishException::ROOM_INACTIVE,
                 "Phòng {$room['id']} đang inactive ⇒ không công bố suất {$showtimeId}.",
