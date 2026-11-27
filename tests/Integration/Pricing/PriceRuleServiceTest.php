@@ -830,10 +830,24 @@ final class PriceRuleQueryCountingPdo extends PDO
     #[\ReturnTypeWillChange]
     public function prepare(string $query, array $options = []): \PDOStatement|false
     {
-        if (preg_match('/\bfrom `price_rules`/i', $query) === 1) {
-            $this->priceRuleSelectCount++;
-        }
+        $this->count($query);
 
         return parent::prepare($query, $options);
+    }
+
+    #[\ReturnTypeWillChange]
+    public function query(string $query, ?int $fetchMode = null, mixed ...$fetchModeArgs): \PDOStatement|false
+    {
+        $this->count($query);
+
+        return parent::query($query, $fetchMode, ...$fetchModeArgs);
+    }
+
+    /** Mọi câu đọc `price_rules`, tên bảng có hay không có dấu quote. */
+    private function count(string $query): void
+    {
+        if (preg_match('/\bfrom\s+[`"]?price_rules\b/i', $query) === 1) {
+            $this->priceRuleSelectCount++;
+        }
     }
 }
