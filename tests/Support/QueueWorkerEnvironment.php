@@ -11,22 +11,24 @@ final class QueueWorkerEnvironment
 {
     /**
      * Env của process cha cộng cấu hình của ca. Cache cấu hình trong thư mục dùng chung (có thể trỏ DB khác)
-     * bị vô hiệu, rồi một process cùng env dựng app và kiểm danh tính DB trên đúng connection của hàng đợi.
+     * bị vô hiệu bằng một đường dẫn mới chưa có file, rồi một process nhận đúng env trả về dựng app và kiểm
+     * danh tính DB trên connection của hàng đợi.
      *
-     * @param array<string,string> $overrides không được đổi cấu hình database
+     * @param array<string,string> $overrides không được đổi database hay đường dẫn cache cấu hình
      * @return array<string,string>
      */
     public static function with(array $overrides): array
     {
         foreach (array_keys($overrides) as $name) {
-            if (str_starts_with($name, 'CINEMA_DB_')) {
+            if (str_starts_with($name, 'CINEMA_DB_') || $name === 'APP_CONFIG_CACHE') {
                 throw new RuntimeException('Test không được đổi database của worker.');
             }
         }
-        $base = ['APP_CONFIG_CACHE' => sys_get_temp_dir() . '/cinema-test-no-config-cache.php'] + getenv();
-        self::assertQueueDatabase($base);
+        $noCache = sys_get_temp_dir() . '/cinema-no-config-cache-' . bin2hex(random_bytes(16)) . '.php';
+        $environment = $overrides + ['APP_CONFIG_CACHE' => $noCache] + getenv();
+        self::assertQueueDatabase($environment);
 
-        return $overrides + $base;
+        return $environment;
     }
 
     /** @param array<string,string> $environment */
