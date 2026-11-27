@@ -346,7 +346,7 @@ final class PaymentServiceApplyVerifiedTest extends TestCase
         $this->pdo->beginTransaction();
         try {
             (new \App\Legacy\Models\Showtime($database))->lockById($this->showtimeId);
-            $this->assertSame(1, (new \App\Services\BookingExpiry($database))->expireDue($this->showtimeId, $this->at($this->dbNow())));
+            $this->assertSame(1, (new \App\Services\BookingExpiry(\App\Database\PdoConnection::borrow($this->pdo)))->expireDue($this->showtimeId, $this->at($this->dbNow())));
             $this->pdo->commit();
         } catch (Throwable $e) {
             if ($this->pdo->inTransaction()) {
