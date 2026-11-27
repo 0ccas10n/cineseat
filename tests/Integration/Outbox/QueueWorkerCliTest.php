@@ -40,9 +40,10 @@ final class QueueWorkerCliTest extends TestCase
         $this->setUpOutboxFixture();
         $waiting = (int) $this->pdo->query('SELECT COUNT(*) FROM jobs')->fetchColumn();
         $this->assertSame(0, $waiting, 'Worker trong test sẽ lấy cả job ngoài fixture.');
-        $this->directory = sys_get_temp_dir() . '/cinema-queue-' . bin2hex(random_bytes(16));
-        $this->assertTrue(mkdir($this->directory, 0700));
-        $this->heartbeat = $this->directory . '/heartbeat';
+        $directory = sys_get_temp_dir() . '/cinema-queue-' . bin2hex(random_bytes(16));
+        $this->assertTrue(mkdir($directory, 0700));
+        $this->directory = $directory;
+        $this->heartbeat = $directory . '/heartbeat';
     }
 
     protected function tearDown(): void
@@ -145,15 +146,27 @@ final class QueueWorkerCliTest extends TestCase
         $this->assertSame(0, (int) $jobs[0]['row']['attempts']);
     }
 
-    public function testUnwritableHeartbeatStopsTheWorkerBeforeTakingAJob(): void
+    /** @return array<string,array{bool}> */
+    public static function unwritableHeartbeats(): array
+    {
+        // `touch` một thư mục vẫn thành công; thư mục cha không có thì chính `touch` lỗi.
+        return ['là thư mục' => [true], 'thư mục cha không có' => [false]];
+    }
+
+    #[DataProvider('unwritableHeartbeats')]
+    public function testUnwritableHeartbeatStopsTheWorkerBeforeTakingAJob(bool $isDirectory): void
     {
         $fixture = $this->confirmedBooking();
         // Bản lỗi vẫn gửi mail: dọn thư đó.
         $this->recipient($fixture);
-        // `touch` một thư mục vẫn thành công, nên đây là ca "không phải file thường".
-        $this->assertTrue(mkdir($this->heartbeat, 0700));
+        $overrides = [];
+        if ($isDirectory) {
+            $this->assertTrue(mkdir($this->heartbeat, 0700));
+        } else {
+            $overrides['CINEMA_WORKER_HEARTBEAT'] = $this->directory . '/missing/heartbeat';
+        }
 
-        $run = $this->finish($this->start(['--stop-when-empty'], self::MAILPIT_DSN));
+        $run = $this->finish($this->start(['--stop-when-empty'], self::MAILPIT_DSN, $overrides));
 
         $this->assertSame(1, $run['exit'], $run['output']);
         $this->assertStringContainsString('[worker] không ghi được heartbeat', $run['output']);
@@ -196,15 +209,34 @@ final class QueueWorkerCliTest extends TestCase
     {
         $fixture = $this->confirmedBooking();
         $recipient = $this->recipient($fixture);
+        $bookingId = (int) $fixture['booking']['id'];
+        $job = $fixture['job']['job'];
+        BookingMailJobs::delete($this->pdo, [$bookingId]);
+        $heartbeats = [$this->directory . '/first', $this->directory . '/second'];
+        foreach ($heartbeats as $heartbeat) {
+            $this->start(['--sleep=1'], self::MAILPIT_DSN, ['CINEMA_WORKER_HEARTBEAT' => $heartbeat]);
+        }
+        // Rào chắn: cả hai đang lặp trên hàng rỗng rồi job mới xuất hiện.
+        foreach ($heartbeats as $heartbeat) {
+            $this->awaitFreshHeartbeat('khởi động', $heartbeat);
+        }
 
-        $first = $this->start(['--stop-when-empty'], self::MAILPIT_DSN);
-        $second = $this->start(['--stop-when-empty'], self::MAILPIT_DSN);
-        $runs = [$this->finish($first), $this->finish($second)];
+        (new BookingMailQueue(LaravelConnection::on($this->pdo)))
+            ->push($bookingId, (string) base64_decode($job->payload, true), $job->keyId);
+        $deadline = microtime(true) + 60.0;
+        while (BookingMailJobs::of($this->pdo, $bookingId) !== []) {
+            $this->assertLessThan($deadline, microtime(true), 'Job không được xử lý.');
+            usleep(50000);
+        }
+        // Worker còn lại lặp thêm sau khi job đã xong.
+        foreach ($heartbeats as $index => $heartbeat) {
+            $this->assertTrue(touch($heartbeat, time() - 600));
+            $this->awaitFreshHeartbeat('sau khi gửi', $heartbeat);
+            $this->assertTrue(proc_get_status($this->workers[$index]['proc'])['running']);
+        }
 
-        $this->assertSame([0, 0], array_column($runs, 'exit'), implode("\n", array_column($runs, 'output')));
         $this->assertCount(1, (new MailpitClient())->search($recipient));
-        $this->assertSame([], BookingMailJobs::of($this->pdo, (int) $fixture['booking']['id']));
-        $this->assertSame([], BookingMailJobs::of($this->pdo, (int) $fixture['booking']['id'], 'failed_jobs'));
+        $this->assertSame([], BookingMailJobs::of($this->pdo, $bookingId, 'failed_jobs'));
     }
 
     /**
@@ -236,12 +268,13 @@ final class QueueWorkerCliTest extends TestCase
         $this->assertInstanceOf(SendBookingConfirmedMail::class, $jobs[0]['job']);
     }
 
-    private function awaitFreshHeartbeat(string $label): void
+    private function awaitFreshHeartbeat(string $label, ?string $path = null): void
     {
+        $path ??= $this->heartbeat;
         $deadline = microtime(true) + 60.0;
         do {
-            clearstatcache(true, $this->heartbeat);
-            if (is_file($this->heartbeat) && filemtime($this->heartbeat) >= time() - 5) {
+            clearstatcache(true, $path);
+            if (is_file($path) && filemtime($path) >= time() - 5) {
                 return;
             }
             usleep(50000);
