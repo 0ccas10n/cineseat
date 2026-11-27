@@ -7,6 +7,7 @@ namespace App\Tests\Feature\Booking;
 use App\Http\LegacyBridge;
 use App\Http\Middleware\AdminExactPath;
 use App\Http\Middleware\VisitorApiGate;
+use App\Tests\Integration\Auth\AuthFixtureTrait;
 use App\Tests\Support\LegacyHttpDispatch;
 use Illuminate\Contracts\Http\Kernel as HttpKernel;
 use Illuminate\Foundation\Application;
@@ -22,7 +23,18 @@ use PHPUnit\Framework\TestCase;
  */
 final class VisitorApiGateTest extends TestCase
 {
+    use AuthFixtureTrait;
     use LegacyHttpDispatch;
+
+    /** Kernel ghi hàng `sessions`: chỉ chạy khi đã xác minh đúng DB test của stack verify. */
+    protected function setUp(): void
+    {
+        $this->assertSame('1', getenv('CINEMA_VERIFY_STACK'));
+        $this->assertSame('test', getenv('CINEMA_APP_ENV'));
+        $this->assertSame('cinema_booking_test', getenv('CINEMA_DB_NAME'));
+        $this->initAuthPdo();
+        $this->assertVerifyDatabaseIdentity();
+    }
 
     /** @return iterable<string,array{string,string}> */
     public static function movedRoutes(): iterable
@@ -40,7 +52,7 @@ final class VisitorApiGateTest extends TestCase
     #[DataProvider('movedRoutes')]
     public function test_moved_route_runs_laravel_gate(string $method, string $path): void
     {
-        $app = $this->bootLegacyApp(null);
+        $app = $this->bootLegacyApp($this->authPdo());
         $route = $this->match($app, $method, $path);
         $middleware = $app['router']->gatherRouteMiddleware($route);
         $controller = $route->getControllerClass();
@@ -69,7 +81,7 @@ final class VisitorApiGateTest extends TestCase
     #[DataProvider('servedBy')]
     public function test_response_comes_from_expected_stack(string $method, string $uri, bool $legacy): void
     {
-        $app = $this->bootLegacyApp(null);
+        $app = $this->bootLegacyApp($this->authPdo());
         $request = Request::create($uri, $method);
         $kernel = $app->make(HttpKernel::class);
         $response = $kernel->handle($request);
