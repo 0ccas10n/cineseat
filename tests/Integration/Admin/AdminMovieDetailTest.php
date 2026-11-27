@@ -198,7 +198,7 @@ final class AdminMovieDetailFailingPdo extends PDO
     public function prepare(string $query, array $options = []): PDOStatement|false
     {
         $sql = strtolower(preg_replace('/\s+/', ' ', trim($query)) ?? $query);
-        if (str_starts_with($sql, 'select id, slug, title, original_title, overview')) {
+        if (str_starts_with($sql, 'select `id`, `slug`, `title`, `original_title`, `overview`')) {
             $this->triggerCount++;
             throw new PDOException(self::MESSAGE_MARKER . ': SELECT movies');
         }

@@ -4,10 +4,11 @@ declare(strict_types=1);
 
 namespace App\Services;
 
-use App\Core\Database;
-use App\Legacy\Models\Movie;
+use App\Database\OwnedTransaction;
 use DateTimeImmutable;
 use DateTimeZone;
+use Illuminate\Database\Connection;
+use InvalidArgumentException;
 use PDO;
 use PDOException;
 use Throwable;
@@ -34,6 +35,9 @@ use Throwable;
  * Optimistic concurrency: caller gửi lại `updated_at` đã đọc (DATETIME(6) UTC, hoặc
  * null nếu dòng chưa có). Token so trên dòng ĐÃ KHÓA trước khi xét no-op; UPDATE còn
  * ràng `updated_at <=> token`. No-op không DML nên `updated_at` giữ nguyên.
+ *
+ * Truy vấn chỉ đi qua connection được tiêm; ghi bằng query builder cơ sở để Laravel không tự đặt
+ * `updated_at` (token chống ghi đè do SQL `NEXT_UPDATED_AT` sinh). Transaction: `OwnedTransaction`.
  */
 final class AdminMovieService
 {
@@ -68,11 +72,62 @@ final class AdminMovieService
     private const SLUG_INDEX = 'uq_movies_slug';
     private const MYSQL_DUPLICATE_KEY = 1062;
 
-    private readonly Movie $movies;
+    /** Cột chi tiết quản trị: đủ cho form + token `updated_at`, không có tmdb_id/metadata/backdrop/trailer. */
+    private const ADMIN_DETAIL_COLUMNS = [
+        'id', 'slug', 'title', 'original_title', 'overview', 'duration_minutes',
+        'release_date', 'age_rating', 'poster_path', 'status', 'created_at', 'updated_at',
+    ];
 
-    public function __construct(private readonly Database $database)
+    /** Cột danh sách quản trị; không đọc overview, ảnh, trailer, metadata. */
+    private const ADMIN_LIST_COLUMNS = [
+        'id', 'slug', 'title', 'original_title', 'duration_minutes',
+        'release_date', 'age_rating', 'status', 'updated_at',
+    ];
+
+    /** Token `updated_at` mới: luôn lớn hơn token cũ; NULL cũ ⇒ giờ DB. */
+    private const NEXT_UPDATED_AT = 'COALESCE(GREATEST(UTC_TIMESTAMP(6), updated_at + INTERVAL 1 MICROSECOND), UTC_TIMESTAMP(6))';
+
+    public function __construct(private readonly Connection $connection)
     {
-        $this->movies = new Movie($database);
+    }
+
+    /**
+     * Một trang danh sách phim quản trị, mọi `status`, mới tạo trước (`id DESC`, PK nên tất định).
+     * Caller xin `per_page + 1` dòng để biết còn trang sau; không đếm tổng.
+     *
+     * @return list<array<string,mixed>>
+     */
+    public function findAdminPage(int $limit, int $offset): array
+    {
+        if ($limit < 1 || $offset < 0) {
+            throw new InvalidArgumentException('Admin movie pagination is outside the supported range.');
+        }
+
+        return array_map(
+            static fn (object $row): array => (array) $row,
+            $this->connection->table('movies')
+                ->select(self::ADMIN_LIST_COLUMNS)
+                ->orderByDesc('id')
+                ->limit($limit)
+                ->offset($offset)
+                ->get()
+                ->all()
+        );
+    }
+
+    /**
+     * Chi tiết phim cho admin (mọi status), đọc thường không khóa.
+     *
+     * @return array<string,mixed>|null
+     */
+    public function findAdminById(int $movieId): ?array
+    {
+        $row = $this->connection->table('movies')
+            ->select(self::ADMIN_DETAIL_COLUMNS)
+            ->where('id', $movieId)
+            ->first();
+
+        return $row === null ? null : (array) $row;
     }
 
     /**
@@ -87,9 +142,8 @@ final class AdminMovieService
         $row = $this->normalize($fields);
         $this->assertNewTitleLength($row['title']);
 
-        $pdo = $this->database->pdo();
-        $this->assertNoCallerTransaction($pdo, null);
-        $this->begin($pdo, null);
+        $this->assertNoCallerTransaction(null);
+        $pdo = $this->begin(null);
 
         $movieId = null;
         $opened = true;
@@ -100,7 +154,7 @@ final class AdminMovieService
                 $slug = $attempt === 1 ? $base : $base . '-' . bin2hex(random_bytes(3));
                 $dmlAttempted = true;
                 try {
-                    $movieId = $this->movies->insertAdmin(['slug' => $slug] + $row);
+                    $movieId = $this->insertRow(['slug' => $slug] + $row);
                 } catch (PDOException $e) {
                     // Chỉ thử lại khi chắc chắn là trùng UQ slug; lỗi khác (kể cả deadlock) đi ra ngoài.
                     if (!$this->isSlugCollision($e)) {
@@ -117,7 +171,7 @@ final class AdminMovieService
                 }
             }
 
-            $written = $this->movies->lockAdminById($movieId);
+            $written = $this->lockRow($movieId);
             $token = $written === null ? null : $this->storedMoment($written['updated_at'], $movieId);
             if ($token === null || (string) $written['status'] !== $row['status']) {
                 throw MovieException::of(
@@ -137,7 +191,7 @@ final class AdminMovieService
                 'updatedAt' => $token,
             ];
         } catch (Throwable $e) {
-            if ($opened && $pdo->inTransaction()) {
+            if ($opened) {
                 $this->rollbackOrReport($pdo, $e, $movieId, $dmlAttempted);
             }
             throw $e;
@@ -158,9 +212,8 @@ final class AdminMovieService
         $this->assertToken($expectedUpdatedAt);
         $row = $this->normalize($fields);
 
-        $pdo = $this->database->pdo();
-        $this->assertNoCallerTransaction($pdo, $movieId);
-        $this->begin($pdo, $movieId);
+        $this->assertNoCallerTransaction($movieId);
+        $pdo = $this->begin($movieId);
 
         $opened = true;
         $dmlAttempted = false;
@@ -188,7 +241,7 @@ final class AdminMovieService
 
             // Ghi nhận TRƯỚC lời gọi DML vì execute() có thể đã gửi UPDATE rồi mới ném lỗi.
             $dmlAttempted = true;
-            $affected = $this->movies->updateAdminFields($movieId, $expectedUpdatedAt, $row);
+            $affected = $this->updateRow($movieId, $expectedUpdatedAt, $row);
             $newToken = $this->assertWritten($movieId, $affected, $expectedUpdatedAt, null);
 
             $opened = false;
@@ -196,7 +249,7 @@ final class AdminMovieService
 
             return ['outcome' => self::UPDATED, 'movieId' => $movieId, 'updatedAt' => $newToken];
         } catch (Throwable $e) {
-            if ($opened && $pdo->inTransaction()) {
+            if ($opened) {
                 $this->rollbackOrReport($pdo, $e, $movieId, $dmlAttempted);
             }
             throw $e;
@@ -215,9 +268,8 @@ final class AdminMovieService
         $this->assertMovieId($movieId);
         $this->assertToken($expectedUpdatedAt);
 
-        $pdo = $this->database->pdo();
-        $this->assertNoCallerTransaction($pdo, $movieId);
-        $this->begin($pdo, $movieId);
+        $this->assertNoCallerTransaction($movieId);
+        $pdo = $this->begin($movieId);
 
         $opened = true;
         $dmlAttempted = false;
@@ -225,7 +277,7 @@ final class AdminMovieService
             $current = $this->lockCurrent($movieId, $expectedUpdatedAt);
 
             // Statement mới sau khi đã khóa phim: thấy mọi suất writer khác đã commit.
-            $active = $this->movies->countActiveShowtimes($movieId);
+            $active = $this->countActiveShowtimes($movieId);
             if ($active['draft'] > 0 || $active['open'] > 0) {
                 throw MovieException::of(
                     MovieException::HAS_ACTIVE_SHOWTIMES,
@@ -241,7 +293,7 @@ final class AdminMovieService
             }
 
             $dmlAttempted = true;
-            $affected = $this->movies->markArchived($movieId, $expectedUpdatedAt);
+            $affected = $this->updateRow($movieId, $expectedUpdatedAt, ['status' => 'archived']);
             $newToken = $this->assertWritten($movieId, $affected, $expectedUpdatedAt, 'archived');
 
             $opened = false;
@@ -249,7 +301,7 @@ final class AdminMovieService
 
             return ['outcome' => self::ARCHIVED, 'movieId' => $movieId, 'updatedAt' => $newToken];
         } catch (Throwable $e) {
-            if ($opened && $pdo->inTransaction()) {
+            if ($opened) {
                 $this->rollbackOrReport($pdo, $e, $movieId, $dmlAttempted);
             }
             throw $e;
@@ -263,7 +315,7 @@ final class AdminMovieService
     /** @return array<string,mixed> Dòng phim đã khóa, token đã khớp. */
     private function lockCurrent(int $movieId, ?string $expectedUpdatedAt): array
     {
-        $current = $this->movies->lockAdminById($movieId);
+        $current = $this->lockRow($movieId);
         if ($current === null) {
             throw MovieException::of(MovieException::NOT_FOUND, "Phim {$movieId} không tồn tại.", ['movie_id' => $movieId]);
         }
@@ -288,7 +340,7 @@ final class AdminMovieService
             );
         }
 
-        $written = $this->movies->lockAdminById($movieId);
+        $written = $this->lockRow($movieId);
         $token = $written === null ? null : $this->storedMoment($written['updated_at'], $movieId);
         if (
             $token === null
@@ -325,6 +377,70 @@ final class AdminMovieService
             'poster_path' => $nullable($current['poster_path']),
             'status' => (string) $current['status'],
         ];
+    }
+
+    // ==============================================================
+    // SQL (chỉ qua connection được tiêm)
+    // ==============================================================
+
+    /** @return array<string,mixed>|null Dòng phim khóa `FOR UPDATE`; caller đang trong transaction. */
+    private function lockRow(int $movieId): ?array
+    {
+        $row = $this->connection->table('movies')
+            ->select(self::ADMIN_DETAIL_COLUMNS)
+            ->where('id', $movieId)
+            ->lockForUpdate()
+            ->first();
+
+        return $row === null ? null : (array) $row;
+    }
+
+    /**
+     * Chèn phim từ form; cột ngoài form để NULL. Trùng `uq_movies_slug` nổi lên dạng PDOException 1062
+     * (QueryException giữ `errorInfo`) để create() quyết định thử slug khác.
+     *
+     * @param array<string,string|int|null> $row
+     */
+    private function insertRow(array $row): int
+    {
+        $now = $this->connection->raw('UTC_TIMESTAMP(6)');
+
+        return (int) $this->connection->table('movies')->insertGetId(
+            $row + ['created_at' => $now, 'updated_at' => $now]
+        );
+    }
+
+    /**
+     * Ghi các cột cho trước (tám trường form, hoặc chỉ `status` khi archive); slug và cột ngoài form
+     * giữ nguyên. Ràng `updated_at <=> token` và `status <> 'archived'` để writer ngoài protocol khóa
+     * cũng không lọt. Token mới luôn lớn hơn token cũ (kể cả khi đồng hồ DB lùi).
+     *
+     * @param array<string,string|int|null> $columns
+     */
+    private function updateRow(int $movieId, ?string $expectedUpdatedAt, array $columns): int
+    {
+        return $this->connection->table('movies')
+            ->where('id', $movieId)
+            ->whereRaw('`updated_at` <=> ?', [$expectedUpdatedAt])
+            ->where('status', '<>', 'archived')
+            ->update($columns + ['updated_at' => $this->connection->raw(self::NEXT_UPDATED_AT)]);
+    }
+
+    /**
+     * Số suất `draft` và `open` của phim; đọc thường sau khi đã khóa dòng phim dưới READ COMMITTED
+     * nên thấy mọi suất đã commit của writer tuân thủ protocol.
+     *
+     * @return array{draft:int,open:int}
+     */
+    private function countActiveShowtimes(int $movieId): array
+    {
+        $row = $this->connection->table('showtimes')
+            ->selectRaw('COALESCE(SUM(status = ?), 0) AS draft_count, COALESCE(SUM(status = ?), 0) AS open_count', ['draft', 'open'])
+            ->where('movie_id', $movieId)
+            ->whereIn('status', ['draft', 'open'])
+            ->first();
+
+        return ['draft' => (int) ($row->draft_count ?? 0), 'open' => (int) ($row->open_count ?? 0)];
     }
 
     // ==============================================================
@@ -498,7 +614,7 @@ final class AdminMovieService
     private function assertMovieId(int $movieId): void
     {
         if ($movieId <= 0) {
-            throw new \InvalidArgumentException('movieId phải là số nguyên dương.');
+            throw new InvalidArgumentException('movieId phải là số nguyên dương.');
         }
     }
 
@@ -511,7 +627,7 @@ final class AdminMovieService
             ? DateTimeImmutable::createFromFormat('!' . self::SQL_DATETIME, $token, new DateTimeZone('UTC'))
             : false;
         if ($parsed === false || $parsed->format(self::SQL_DATETIME) !== $token) {
-            throw new \InvalidArgumentException('expected_updated_at phải là DATETIME(6) UTC dạng Y-m-d H:i:s.uuuuuu.');
+            throw new InvalidArgumentException('expected_updated_at phải là DATETIME(6) UTC dạng Y-m-d H:i:s.uuuuuu.');
         }
     }
 
@@ -579,9 +695,9 @@ final class AdminMovieService
     // Transaction
     // ==============================================================
 
-    private function assertNoCallerTransaction(PDO $pdo, ?int $movieId): void
+    private function assertNoCallerTransaction(?int $movieId): void
     {
-        if ($pdo->inTransaction()) {
+        if (OwnedTransaction::callerHasTransaction($this->connection)) {
             throw MovieException::of(
                 MovieException::CALLER_TRANSACTION,
                 'AdminMovieService sở hữu transaction nên không chạy được trong transaction của caller.',
@@ -590,17 +706,11 @@ final class AdminMovieService
         }
     }
 
-    private function begin(PDO $pdo, ?int $movieId): void
+    private function begin(?int $movieId): PDO
     {
         try {
-            $pdo->exec('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
-            if ($pdo->beginTransaction() !== true) {
-                throw new PDOException('PDO::beginTransaction() returned false.');
-            }
+            return OwnedTransaction::begin($this->connection);
         } catch (Throwable $beginFailure) {
-            if ($pdo->inTransaction()) {
-                $this->rollbackOrReport($pdo, $beginFailure, $movieId, false);
-            }
             throw MovieException::of(
                 MovieException::TRANSACTION_BEGIN_FAILED,
                 'Không mở được transaction ghi phim; dữ liệu không đổi.',
@@ -612,14 +722,12 @@ final class AdminMovieService
 
     /**
      * Commit lỗi khi đã ghi ⇒ CHƯA BIẾT dữ liệu đã lưu hay chưa (không retry); commit lỗi
-     * khi không ghi gì ⇒ dữ liệu chắc chắn không đổi.
+     * khi không ghi gì ⇒ dữ liệu chắc chắn không đổi. Cả hai trường hợp connection đã bị ngắt.
      */
     private function commitOrReport(PDO $pdo, ?int $movieId, bool $hasWrites): void
     {
         try {
-            if ($pdo->commit() !== true) {
-                throw new PDOException('PDO::commit() returned false.');
-            }
+            OwnedTransaction::commit($this->connection, $pdo);
         } catch (Throwable $commitFailure) {
             throw MovieException::of(
                 $hasWrites ? MovieException::COMMIT_OUTCOME_UNKNOWN : MovieException::TRANSACTION_CLOSE_FAILED,
@@ -636,12 +744,11 @@ final class AdminMovieService
         }
     }
 
+    /** DB đã tự rollback (vd deadlock) thì chỉ ngắt connection và để lỗi gốc đi tiếp. */
     private function rollbackOrReport(PDO $pdo, Throwable $original, ?int $movieId, bool $dmlAttempted): void
     {
         try {
-            if ($pdo->rollBack() !== true) {
-                throw new PDOException('PDO::rollBack() returned false.');
-            }
+            OwnedTransaction::rollBack($this->connection, $pdo);
         } catch (Throwable $rollbackFailure) {
             throw MovieException::of(
                 MovieException::ROLLBACK_FAILED,

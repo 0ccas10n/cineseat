@@ -477,7 +477,7 @@ final class AdminMovieInsertFailingPdo extends PDO
     #[\ReturnTypeWillChange]
     public function prepare(string $query, array $options = []): PDOStatement|false
     {
-        if (str_starts_with(strtolower(ltrim($query)), 'insert into movies')) {
+        if (str_starts_with(strtolower(ltrim($query)), 'insert into `movies`')) {
             $this->insertAttempts++;
             $e = new PDOException("SQLSTATE[23000]: Integrity constraint violation: 1062 Duplicate entry 'x' for key 'movies.{$this->index}'");
             $e->errorInfo = ['23000', 1062, "Duplicate entry 'x' for key 'movies.{$this->index}'"];
