@@ -83,9 +83,6 @@ final class PublicCatalogService
     /**
      * Suất đang bán của phim `published`.
      *
-     * shortcut: cùng điều kiện với `App\Legacy\Models\Showtime::findBookableById` mà `/checkout`
-     * còn dùng, hợp nhất khi P7 chuyển checkout.
-     *
      * @return array<string,mixed>|null
      */
     public function bookableShowtime(int $showtimeId, DateTimeImmutable $asOf): ?array
