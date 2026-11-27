@@ -3,13 +3,16 @@
 declare(strict_types=1);
 
 /**
- * SMTP giả luôn từ chối đăng nhập, nhắc lại dấu dò trong câu trả lời — KHÔNG phải code production. Dùng để lỗi
- * gốc của Symfony chứa chuỗi bí mật. Chỉ nghe loopback; tự dừng sau 60 giây không có kết nối.
+ * SMTP giả cho test — KHÔNG phải code production. Chỉ nghe loopback; tự dừng sau 60 giây không có kết nối.
  *
- *   php tests/Support/fake_smtp_worker.php <marker> <ready_file>
+ * - Mặc định: luôn từ chối đăng nhập, nhắc lại dấu dò, để lỗi gốc của Symfony chứa chuỗi bí mật.
+ * - Có `release_file`: nhận thư, ghi một dòng vào `deliveries_file` rồi giữ câu trả lời (gửi dòng nối tiếp để
+ *   client không hết giờ) tới khi file release xuất hiện.
+ *
+ *   php tests/Support/fake_smtp_worker.php <marker> <ready_file> [<release_file> <deliveries_file>]
  */
 
-[, $marker, $readyFile] = $argv + array_fill(0, 3, null);
+[, $marker, $readyFile, $releaseFile, $deliveriesFile] = $argv + array_fill(0, 5, null);
 if ($readyFile === null) {
     fwrite(STDERR, "thiếu tham số\n");
     exit(2);
@@ -28,6 +31,24 @@ while (($client = @stream_socket_accept($server, 60)) !== false) {
         if ($command === 'QUIT') {
             fwrite($client, "221 bye\r\n");
             break;
+        }
+        if ($releaseFile !== null && $command === 'DATA') {
+            fwrite($client, "354 go\r\n");
+            while (($body = fgets($client)) !== false && rtrim($body, "\r\n") !== '.') {
+            }
+            file_put_contents((string) $deliveriesFile, "delivery\n", FILE_APPEND | LOCK_EX);
+            $deadline = time() + 60;
+            while (!file_exists($releaseFile) && time() < $deadline) {
+                fwrite($client, "250-held\r\n");
+                usleep(500000);
+                clearstatcache();
+            }
+            fwrite($client, "250 queued\r\n");
+            continue;
+        }
+        if ($releaseFile !== null) {
+            fwrite($client, "250 ok\r\n");
+            continue;
         }
         fwrite($client, match ($command) {
             'EHLO' => "250-fake\r\n250 AUTH PLAIN\r\n",
