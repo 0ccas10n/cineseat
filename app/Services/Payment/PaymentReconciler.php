@@ -4,15 +4,16 @@ declare(strict_types=1);
 
 namespace App\Services\Payment;
 
-use App\Core\Database;
 use App\Contracts\Payment\PaymentQuery;
-use App\Legacy\Models\Booking;
-use App\Legacy\Models\PaymentNotification;
-use App\Legacy\Models\PaymentTransaction;
-use App\Legacy\Models\Showtime;
+use App\Database\OwnedTransaction;
+use App\Database\TransactionCleanupFailed;
+use App\Services\BookingQueries;
+use App\Services\SeatAllocationQueries;
 use DateTimeImmutable;
 use DateTimeZone;
+use Illuminate\Database\Connection;
 use InvalidArgumentException;
+use PDO;
 use PDOException;
 use Throwable;
 
@@ -24,7 +25,7 @@ final class PaymentReconciler
     private const APPLY_RESERVE_NS = 100_000_000;
 
     public function __construct(
-        private readonly Database $database,
+        private readonly Connection $connection,
         private readonly PaymentGatewayRegistry $registry,
         private readonly PaymentService $payments
     ) {
@@ -37,13 +38,13 @@ final class PaymentReconciler
             throw new InvalidArgumentException('Reconcile chỉ nhận limit/budget từ 1 đến 20.');
         }
         $deadline = hrtime(true) + $budgetSeconds * 1_000_000_000;
-        if ($this->database->pdo()->inTransaction()) {
+        if (OwnedTransaction::callerHasTransaction($this->connection)) {
             throw PaymentException::of(PaymentException::CALLER_TRANSACTION, 'Reconcile phải sở hữu transaction.');
         }
         $run = ['claimed' => 0, 'queried' => 0, 'resolved' => 0, 'deferred' => 0, 'failed' => 0];
-        $model = new PaymentTransaction($this->database);
-        $notifications = new PaymentNotification($this->database);
-        foreach ($notifications->findDeferredAttemptIds($limit) as $id) {
+        $model = new PaymentQueries($this->connection);
+        $records = new PaymentRecordQueries($this->connection);
+        foreach (OwnedTransaction::read(fn (): array => $records->deferredAttemptIds($limit)) as $id) {
             if (hrtime(true) + self::CLAIM_RESERVE_NS > $deadline) {
                 return $run;
             }
@@ -55,8 +56,10 @@ final class PaymentReconciler
         if ($remaining === 0 || hrtime(true) + self::CLAIM_RESERVE_NS > $deadline) {
             return $run;
         }
-        $now = (string) $this->database->pdo()->query('SELECT UTC_TIMESTAMP(6)')->fetchColumn();
-        foreach ($model->findDueReconcileIds($now, $remaining, 60) as $id) {
+        $due = OwnedTransaction::read(function () use ($model, $remaining): array {
+            return $model->dueReconcileIds((new SeatAllocationQueries($this->connection))->dbNow(), $remaining, 60);
+        });
+        foreach ($due as $id) {
             if (hrtime(true) + 5_000_000_000 + self::APPLY_RESERVE_NS > $deadline) {
                 break;
             }
@@ -106,7 +109,7 @@ final class PaymentReconciler
                 $run['deferred']++;
                 continue;
             }
-            $current = $model->findById($id);
+            $current = OwnedTransaction::read(fn (): ?array => $model->find($id));
             $run[$current['reconciliation_state'] === 'pending' ? 'deferred' : 'resolved']++;
         }
         return $run;
@@ -115,38 +118,48 @@ final class PaymentReconciler
     /** Claim/quarantine recheck sau mutex, không lấy khóa attempt từ cold scan. */
     private function claim(int $id, string $owner, bool $quarantine, int $deadline): ?array
     {
-        $model = new PaymentTransaction($this->database);
-        $bookings = new Booking($this->database);
-        $pre = $model->findById($id);
-        $preBooking = $pre === null ? null : $bookings->findById((int) $pre['booking_id']);
+        $model = new PaymentQueries($this->connection);
+        $bookings = new BookingQueries($this->connection);
+        $seats = new SeatAllocationQueries($this->connection);
+        $preBooking = OwnedTransaction::read(function () use ($model, $bookings, $id): ?array {
+            $pre = $model->find($id);
+
+            return $pre === null ? null : $bookings->find((int) $pre['booking_id']);
+        });
         if ($preBooking === null) {
             return null;
         }
-        $pdo = $this->database->pdo();
+        if (OwnedTransaction::callerHasTransaction($this->connection)) {
+            throw PaymentException::of(PaymentException::CALLER_TRANSACTION, 'Reconcile phải sở hữu transaction.');
+        }
         for ($try = 0; $try < 2; $try++) {
             if (hrtime(true) + self::CLAIM_RESERVE_NS > $deadline) {
                 return null;
             }
             $written = false;
-            $pdo->exec('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
-            $pdo->beginTransaction();
+            try {
+                $pdo = OwnedTransaction::begin($this->connection);
+            } catch (TransactionCleanupFailed $cleanup) {
+                throw PaymentException::of(PaymentException::ROLLBACK_FAILED, 'Rollback reconcile không xác nhận.', [],
+                    $cleanup->getPrevious() ?? $cleanup, $cleanup->original);
+            }
             try {
                 // Giới hạn chờ mutex theo budget; phục hồi session setting trước nghiệp vụ/commit.
                 $previousWait = (int) $pdo->query('SELECT @@SESSION.innodb_lock_wait_timeout')->fetchColumn();
                 $waitSeconds = min($previousWait, 5, (int) (($deadline - hrtime(true) - self::APPLY_RESERVE_NS) / 1_000_000_000));
                 if ($waitSeconds < 1) {
-                    $this->rollbackClaim();
+                    $this->rollbackClaim($pdo);
                     return null;
                 }
                 $pdo->exec('SET SESSION innodb_lock_wait_timeout=' . $waitSeconds);
                 try {
-                    $showtime = (new Showtime($this->database))->lockById((int) $preBooking['showtime_id']);
+                    $showtime = $seats->lockShowtime((int) $preBooking['showtime_id']);
                     // Mutex đã có: không dành thêm một timeout đầy đủ cho từng khóa con.
                     $pdo->exec('SET SESSION innodb_lock_wait_timeout=0');
-                    $now = (string) $pdo->query('SELECT UTC_TIMESTAMP(6)')->fetchColumn();
+                    $now = $seats->dbNow();
                     $booking = $bookings->lockById((int) $preBooking['id']);
                     $attempt = null;
-                    foreach ($model->lockByBookingId((int) $preBooking['id']) as $locked) {
+                    foreach ($model->lockByBooking((int) $preBooking['id']) as $locked) {
                         if ((int) $locked['id'] === $id) {
                             $attempt = $locked;
                         }
@@ -155,17 +168,17 @@ final class PaymentReconciler
                     $pdo->exec('SET SESSION innodb_lock_wait_timeout=' . $previousWait);
                 }
                 if (hrtime(true) + self::APPLY_RESERVE_NS > $deadline) {
-                    $this->rollbackClaim();
+                    $this->rollbackClaim($pdo);
                     return null;
                 }
                 if ($attempt === null || $booking === null || $showtime === null
                     || $booking['showtime_id'] !== $preBooking['showtime_id']) {
                     throw PaymentException::of(PaymentException::INCONSISTENT_STATE, 'Reconcile mất binding dưới khóa.');
                 }
-                $deferred = (new PaymentNotification($this->database))->hasDeferredReview($id);
+                $deferred = (new PaymentRecordQueries($this->connection))->hasDeferredReview($id);
                 $claimed = null;
                 if (hrtime(true) + self::APPLY_RESERVE_NS > $deadline) {
-                    $this->rollbackClaim();
+                    $this->rollbackClaim($pdo);
                     return null;
                 }
                 if ($deferred && $attempt['reconciliation_state'] !== 'manual_review') {
@@ -181,7 +194,7 @@ final class PaymentReconciler
                     $written = true;
                     if (($booking['status'] !== 'pending_payment' || $booking['expires_at'] <= $now || $showtime['sales_close_at'] <= $now)
                         && in_array($attempt['status'], ['creating', 'pending', 'unknown'], true)) {
-                        if ($model->closeActive([$id], $now) !== 1) {
+                        if ($bookings->closeAttempts([$id], $now) !== 1) {
                             throw PaymentException::of(PaymentException::INCONSISTENT_STATE, 'Không đóng được attempt trước claim.');
                         }
                     }
@@ -189,13 +202,14 @@ final class PaymentReconciler
                     if ($model->claimReconcile($id, $owner, $now, $until) !== 1) {
                         throw PaymentException::of(PaymentException::INCONSISTENT_STATE, 'Không claim được dưới khóa.');
                     }
-                    $claimed = $model->findById($id);
+                    $claimed = $model->find($id);
                 }
             } catch (Throwable $e) {
+                $e = OwnedTransaction::driverError($e);
                 if ($e instanceof PaymentException && $e->reason() === PaymentException::ROLLBACK_FAILED) {
                     throw $e;
                 }
-                $this->rollbackClaim($e);
+                $this->rollbackClaim($pdo, $e);
                 if ($e instanceof PDOException && $try === 0 && in_array((int) ($e->errorInfo[1] ?? 0), [1213, 1205], true)) {
                     if (hrtime(true) + 5_000_000_000 > $deadline) {
                         return null;
@@ -205,13 +219,11 @@ final class PaymentReconciler
                 throw $e;
             }
             if (hrtime(true) >= $deadline) {
-                $this->rollbackClaim();
+                $this->rollbackClaim($pdo);
                 return null;
             }
             try {
-                if ($pdo->commit() !== true) {
-                    throw new \RuntimeException('Commit trả false.');
-                }
+                OwnedTransaction::commit($this->connection, $pdo);
             } catch (Throwable $e) {
                 throw PaymentException::of($written ? PaymentException::COMMIT_OUTCOME_UNKNOWN : PaymentException::TRANSACTION_CLOSE_FAILED,
                     'Commit reconcile không xác nhận.', [], $e);
@@ -236,23 +248,17 @@ final class PaymentReconciler
             $apply();
             return true;
         } catch (PDOException $e) {
-            if ((int) ($e->errorInfo[1] ?? 0) !== 1205 || $this->database->pdo()->inTransaction()) {
+            if ((int) ($e->errorInfo[1] ?? 0) !== 1205 || $this->connection->transactionLevel() !== 0) {
                 throw $e;
             }
             return false;
         }
     }
 
-    private function rollbackClaim(?Throwable $original = null): void
+    private function rollbackClaim(PDO $pdo, ?Throwable $original = null): void
     {
-        $pdo = $this->database->pdo();
         try {
-            if ($pdo->inTransaction() && $pdo->rollBack() !== true) {
-                throw new \RuntimeException('Rollback trả false.');
-            }
-            if ($pdo->inTransaction()) {
-                throw new \RuntimeException('Rollback chưa đóng transaction.');
-            }
+            OwnedTransaction::rollBack($this->connection, $pdo);
         } catch (Throwable $rollback) {
             throw PaymentException::of(PaymentException::ROLLBACK_FAILED, 'Rollback reconcile không xác nhận.', [], $rollback, $original);
         }

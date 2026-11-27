@@ -10,22 +10,17 @@ use App\Contracts\Payment\PaymentRequest;
 use App\Contracts\Payment\VerifiedNotification;
 use App\Contracts\Payment\InvalidSignature;
 use App\Contracts\PaymentGateway;
-use App\Core\Database;
-use App\Database\PdoConnection;
-use App\Legacy\Models\Booking;
-use App\Legacy\Models\BookingItem;
-use App\Legacy\Models\PaymentNotification;
-use App\Legacy\Models\PaymentReview;
-use App\Legacy\Models\PaymentTransaction;
-use App\Legacy\Models\Refund;
-use App\Legacy\Models\Showtime;
-use App\Legacy\Models\ShowtimeSeat;
+use App\Database\OwnedTransaction;
+use App\Database\TransactionCleanupFailed;
 use App\Services\BookingAccessPolicy;
+use App\Services\BookingQueries;
 use App\Services\Crypto\TokenVault;
 use App\Services\IdempotencyClaim;
 use App\Services\IdempotencyService;
+use App\Services\SeatAllocationQueries;
 use DateTimeImmutable;
 use DateTimeZone;
+use Illuminate\Database\Connection;
 use PDO;
 use PDOException;
 use Throwable;
@@ -45,11 +40,10 @@ final class PaymentService
     /** D2 roadmap (03/11/2026): còn < 120 giây tới hạn thì không mở cổng thanh toán mới. */
     private const MIN_SECONDS_REMAINING = 120;
 
-    private readonly Booking $bookings;
-    private readonly PaymentTransaction $payments;
-    private readonly Showtime $showtimes;
-    private readonly ShowtimeSeat $seats;
-    private readonly PaymentNotification $notifications;
+    private readonly BookingQueries $bookings;
+    private readonly PaymentQueries $payments;
+    private readonly PaymentRecordQueries $records;
+    private readonly SeatAllocationQueries $seats;
     private readonly TicketIssuer $ticketIssuer;
     private readonly BookingAccessTokenIssuer $accessTokenIssuer;
     private readonly OutboxWriter $outboxWriter;
@@ -57,18 +51,17 @@ final class PaymentService
     private bool $writesAttempted = false;
 
     public function __construct(
-        private readonly Database $database,
+        private readonly Connection $connection,
         private readonly PaymentGatewayRegistry $registry,
         private readonly TokenVault $tokenVault
     ) {
-        $this->bookings = new Booking($database);
-        $this->payments = new PaymentTransaction($database);
-        $this->showtimes = new Showtime($database);
-        $this->seats = new ShowtimeSeat($database);
-        $this->notifications = new PaymentNotification($database);
-        $this->ticketIssuer = new TicketIssuer($database, $tokenVault);
-        $this->accessTokenIssuer = new BookingAccessTokenIssuer($database, $tokenVault);
-        $this->outboxWriter = new OutboxWriter($database, $tokenVault);
+        $this->bookings = new BookingQueries($connection);
+        $this->payments = new PaymentQueries($connection);
+        $this->records = new PaymentRecordQueries($connection);
+        $this->seats = new SeatAllocationQueries($connection);
+        $this->ticketIssuer = new TicketIssuer($connection, $tokenVault);
+        $this->accessTokenIssuer = new BookingAccessTokenIssuer($connection, $tokenVault);
+        $this->outboxWriter = new OutboxWriter($connection, $tokenVault);
     }
 
     /**
@@ -124,7 +117,7 @@ final class PaymentService
     /** Đọc lại resource hiện tại khi replay key; không gọi lại gateway. */
     public function replayAttempt(?int $userId, int $sessionId, int $attemptId): array
     {
-        $attempt = $this->payments->findReplaySnapshot($attemptId);
+        $attempt = OwnedTransaction::read(fn (): ?array => $this->payments->replaySnapshot($attemptId));
         if ($attempt === null || !BookingAccessPolicy::canAccess($attempt, $userId, $sessionId)) {
             throw $this->notFound();
         }
@@ -183,7 +176,7 @@ final class PaymentService
             } catch (PDOException $e) {
                 if (
                     $try !== 0 || !in_array((int) ($e->errorInfo[1] ?? 0), [1213, 1205], true)
-                    || $this->database->pdo()->inTransaction()
+                    || $this->connection->transactionLevel() !== 0
                 ) {
                     throw $e;
                 }
@@ -205,9 +198,9 @@ final class PaymentService
         bool $queryAttempted
     ): ApplyOutcome {
         $merchantAccountCode = $this->registry->forProvider($provider)->merchantAccountCode();
-        $preAttempt = $notification instanceof QueryResult
-            ? $this->payments->findById((int) $queryAttemptId)
-            : $this->payments->findByProviderMerchantRef($provider, $merchantAccountCode, $notification->merchantRef);
+        $preAttempt = OwnedTransaction::read(fn (): ?array => $notification instanceof QueryResult
+            ? $this->payments->find((int) $queryAttemptId)
+            : $this->payments->findByMerchantRef($provider, $merchantAccountCode, $notification->merchantRef));
         if ($preAttempt === null) {
             if ($notification instanceof QueryResult) {
                 throw PaymentException::of(PaymentException::INCONSISTENT_STATE, 'Không tìm thấy query attempt.');
@@ -223,7 +216,7 @@ final class PaymentService
         }
         $attemptId = (int) $preAttempt['id'];
         $bookingId = (int) $preAttempt['booking_id'];
-        $preBooking = $this->bookings->findById($bookingId);
+        $preBooking = OwnedTransaction::read(fn (): ?array => $this->bookings->find($bookingId));
         if ($preBooking === null) {
             throw PaymentException::of(
                 PaymentException::INCONSISTENT_STATE,
@@ -248,7 +241,7 @@ final class PaymentService
             // D6/D7 (sửa): khóa showtime → booking → attempt TRƯỚC khi ghi payment_notifications
             // — FK của nó tới payment_transactions khiến InnoDB khóa chia sẻ dòng attempt ngay
             // lúc INSERT, nên dòng attempt phải đã bị TA tự khóa X trước đó.
-            $pdo = $this->database->pdo();
+            $pdo = $this->connection->getPdo();
             $previousWait = null;
             try {
                 if ($notification instanceof QueryResult) {
@@ -256,11 +249,11 @@ final class PaymentService
                     $previousWait = (int) $pdo->query('SELECT @@SESSION.innodb_lock_wait_timeout')->fetchColumn();
                     $pdo->exec('SET SESSION innodb_lock_wait_timeout=0');
                 }
-                $showtime = $this->showtimes->lockById($showtimeId);
-                $now = (string) $pdo->query('SELECT UTC_TIMESTAMP(6)')->fetchColumn();
+                $showtime = $this->seats->lockShowtime($showtimeId);
+                $now = $this->seats->dbNow();
                 $booking = $this->bookings->lockById($bookingId);
                 $attempt = null;
-                foreach ($this->payments->lockByBookingId($bookingId) as $lockedAttempt) {
+                foreach ($this->payments->lockByBooking($bookingId) as $lockedAttempt) {
                     if ((int) $lockedAttempt['id'] === $attemptId) {
                         $attempt = $lockedAttempt;
                     }
@@ -285,7 +278,7 @@ final class PaymentService
 
             $this->writesAttempted = true;
             try {
-                $notificationId = $this->notifications->insertReceived([
+                $notificationId = $this->records->insertNotification([
                     'provider' => $provider,
                     'eventKey' => $notification->eventKey,
                     'merchantRef' => $notification->merchantRef,
@@ -301,7 +294,7 @@ final class PaymentService
                 if (!$this->isProviderEventDuplicate($e)) {
                     throw $e;
                 }
-                $existing = $this->notifications->lockByProviderEventKey($provider, $notification->eventKey);
+                $existing = $this->records->lockNotification($provider, $notification->eventKey);
                 if ($existing === null || (int) $existing['transaction_id'] !== $attemptId) {
                     throw PaymentException::of(PaymentException::INCONSISTENT_STATE, 'Event trùng không thuộc attempt đang khóa.');
                 }
@@ -338,7 +331,7 @@ final class PaymentService
             || $this->utc((string) $attempt['reconcile_locked_until']) <= $this->utc($now)) {
             return $ignored;
         }
-        if ($this->notifications->hasDeferredReview($id)) {
+        if ($this->records->hasDeferredReview($id)) {
             $this->writesAttempted = true;
             if ($this->payments->setReconciliation($id, 'manual_review', null, $now) !== 1) {
                 throw PaymentException::of(PaymentException::INCONSISTENT_STATE, 'Không quarantine được query lease.');
@@ -352,12 +345,12 @@ final class PaymentService
         $safe = ['status' => $query->status, 'captured_amount_vnd' => $query->capturedAmountVnd];
         $key = hash('sha256', json_encode(['query', $attempt['provider'], $attempt['merchant_account_code'],
             $attempt['merchant_ref'], $query->status, $query->capturedAmountVnd, $query->gatewayTransactionId], JSON_THROW_ON_ERROR), true);
-        $existing = $this->notifications->lockByProviderEventKey((string) $attempt['provider'], $key);
+        $existing = $this->records->lockNotification((string) $attempt['provider'], $key);
         $outcome = $ignored;
         if ($transportFailure) {
             $outcome = $ignored;
         } elseif ($existing === null) {
-            $notificationId = $this->notifications->insertReceived([
+            $notificationId = $this->records->insertNotification([
                 'provider' => $attempt['provider'], 'eventKey' => $key, 'merchantRef' => $attempt['merchant_ref'],
                 'transactionId' => $id, 'source' => 'query', 'observedAmountVnd' => $query->capturedAmountVnd,
                 'signatureValid' => true, 'payloadHash' => hash('sha256', json_encode($safe, JSON_THROW_ON_ERROR), true),
@@ -368,7 +361,7 @@ final class PaymentService
                     $query->capturedAmountVnd ?? 0, $query->status, $key, $query->providerPaidAt, $safe);
                 $outcome = $this->branchAndApply($normalized, $notificationId, $booking, $attempt, $showtime, $now);
             } else {
-                if ($this->notifications->markProcessed($notificationId, ApplyOutcome::IGNORED, $now) !== 1) {
+                if ($this->records->markNotificationProcessed($notificationId, ApplyOutcome::IGNORED, $now) !== 1) {
                     throw PaymentException::of(PaymentException::INCONSISTENT_STATE, 'Không ghi được audit query.');
                 }
             }
@@ -391,10 +384,9 @@ final class PaymentService
                 }
             }
         }
-        $current = $this->payments->findById($id);
-        $review = $this->database->pdo()->prepare("SELECT id FROM payment_reviews WHERE transaction_id=? AND status='open' LIMIT 1");
-        $review->execute([$id]);
-        $state = $current['reconciliation_state'] === 'manual_review' || $review->fetchColumn() !== false
+        $current = $this->payments->find($id);
+        $openReview = $this->records->hasOpenReview($id);
+        $state = $current['reconciliation_state'] === 'manual_review' || $openReview
             ? 'manual_review' : ($current['status'] === 'succeeded' || $query->status === 'failed' ? 'settled' : 'pending');
         if ($state === 'pending' && $this->utc((string) $current['created_at'])->modify('+24 hours') <= $this->utc($now)) {
             $this->recordReview($id, ApplyOutcome::UNKNOWN_OUTCOME, $now, 'reconcile_horizon');
@@ -427,7 +419,7 @@ final class PaymentService
             if ($this->payments->markFailedByNotification($attemptId, $now) !== 1) {
                 throw PaymentException::of(PaymentException::INCONSISTENT_STATE, 'Không ghi được failed.');
             }
-            $this->notifications->markProcessed($notificationId, 'failed_by_gateway', $now);
+            $this->records->markNotificationProcessed($notificationId, 'failed_by_gateway', $now);
             return new ApplyOutcome(ApplyOutcome::FAILED, (string) $booking['public_code'], $attemptId);
         }
         if (
@@ -436,16 +428,16 @@ final class PaymentService
             && ($notification->gatewayTransactionId === null || $attempt['gateway_transaction_id'] === null
                 || $notification->gatewayTransactionId === $attempt['gateway_transaction_id'])
         ) {
-            $this->notifications->markProcessed($notificationId, 'replayed', $now);
+            $this->records->markNotificationProcessed($notificationId, 'replayed', $now);
             return new ApplyOutcome(ApplyOutcome::REPLAYED, (string) $booking['public_code'], $attemptId);
         }
         if ($notification->outcome === VerifiedNotification::CAPTURED && $attempt['status'] === 'succeeded') {
             $reviewId = $this->recordReview($attemptId, ApplyOutcome::UNKNOWN_OUTCOME, $now);
-            $this->notifications->markProcessed($notificationId, ApplyOutcome::UNKNOWN_OUTCOME, $now);
+            $this->records->markNotificationProcessed($notificationId, ApplyOutcome::UNKNOWN_OUTCOME, $now);
             return new ApplyOutcome(ApplyOutcome::UNKNOWN_OUTCOME, (string) $booking['public_code'], $attemptId, $reviewId);
         }
         if ($notification->outcome === VerifiedNotification::FAILED && in_array($attempt['status'], ['succeeded', 'failed', 'expired'], true)) {
-            $this->notifications->markProcessed($notificationId, ApplyOutcome::IGNORED, $now);
+            $this->records->markNotificationProcessed($notificationId, ApplyOutcome::IGNORED, $now);
             return new ApplyOutcome(ApplyOutcome::IGNORED, (string) $booking['public_code'], $attemptId);
         }
         if ($notification->outcome !== VerifiedNotification::CAPTURED) {
@@ -461,12 +453,12 @@ final class PaymentService
         }
         // Tiền đã ghi cho incoming; local close cửa sổ còn lại trước khi đụng allocation.
         $activeIds = [];
-        foreach ($this->payments->lockByBookingId((int) $booking['id']) as $other) {
+        foreach ($this->payments->lockByBooking((int) $booking['id']) as $other) {
             if (in_array($other['status'], ['creating', 'pending', 'unknown'], true)) {
                 $activeIds[] = (int) $other['id'];
             }
         }
-        if ($this->payments->closeActive($activeIds, $now) !== count($activeIds)) {
+        if ($this->bookings->closeAttempts($activeIds, $now) !== count($activeIds)) {
             throw PaymentException::of(PaymentException::INCONSISTENT_STATE, 'Không đóng đủ attempt còn active.');
         }
 
@@ -501,7 +493,7 @@ final class PaymentService
     {
         $showtimeId = (int) $booking['showtime_id'];
         $bookingId = (int) $booking['id'];
-        $seatIds = $this->seats->lockByBooking($showtimeId, $bookingId);
+        $seatIds = $this->seats->lockSeatIdsOfBooking($showtimeId, $bookingId);
         if ($seatIds !== [] && $this->seats->releasePending($showtimeId, $seatIds, $bookingId, $now) !== count($seatIds)) {
             throw PaymentException::of(PaymentException::INCONSISTENT_STATE, 'Không thả đủ allocation của đơn.');
         }
@@ -520,27 +512,26 @@ final class PaymentService
         string $now
     ): ApplyOutcome {
         $reviewId = $this->recordReview((int) $attempt['id'], $reason, $now);
-        $refund = (new Refund($this->database))->lockByReviewId($reviewId);
+        $refund = $this->records->lockRefundByReview($reviewId);
         $refundId = $refund === null
-            ? (new RefundService($this->database))->requestCompensation(
+            ? (new RefundService($this->connection))->requestCompensation(
                 (int) $attempt['id'], $reviewId, $notification->amountVnd,
                 (string) $attempt['provider'], (string) $attempt['merchant_account_code'], $reason . ': capture compensation', $now
             )
             : (int) $refund['id'];
-        $this->notifications->markProcessed($notificationId, $reason, $now);
+        $this->records->markNotificationProcessed($notificationId, $reason, $now);
         return new ApplyOutcome($reason, (string) $booking['public_code'], (int) $attempt['id'], $reviewId, $refundId);
     }
 
     private function recordReview(int $attemptId, string $reason, string $now, ?string $notes = null): int
     {
-        $reviews = new PaymentReview($this->database);
         try {
-            return $reviews->insert(['transactionId' => $attemptId, 'reason' => $reason, 'notes' => $notes ?? $reason, 'now' => $now]);
+            return $this->records->insertReview(['transactionId' => $attemptId, 'reason' => $reason, 'notes' => $notes ?? $reason, 'now' => $now]);
         } catch (PDOException $e) {
             if (($e->errorInfo[1] ?? null) !== 1062 || !str_contains($e->getMessage(), 'uq_payment_reviews_tx_reason')) {
                 throw $e;
             }
-            $existing = $reviews->lockByTransactionAndReason($attemptId, $reason);
+            $existing = $this->records->lockReview($attemptId, $reason);
             if ($existing === null) {
                 throw PaymentException::of(PaymentException::INCONSISTENT_STATE, 'Review trùng nhưng không đọc lại được.');
             }
@@ -560,16 +551,16 @@ final class PaymentService
         $attemptId = (int) $attempt['id'];
         $showtimeId = (int) $showtime['id'];
 
-        $seatIds = $this->seats->lockByBooking($showtimeId, $bookingId);
+        $seatIds = $this->seats->lockSeatIdsOfBooking($showtimeId, $bookingId);
         // U1: kiểm dưới khóa trước mutation confirm; giữ tiền thật khi allocation lệch.
-        $itemSeatIds = array_column((new BookingItem($this->database))->findSeatIdsByBooking($bookingId), 'seatId');
+        $itemSeatIds = array_column($this->records->bookingItemSeats($bookingId), 'seatId');
         if ($seatIds === [] || $itemSeatIds !== $seatIds) {
             $this->closePendingBookingAndReleaseSeats($booking, 'cancelled', $now);
             $reviewId = $this->recordReview($attemptId, ApplyOutcome::UNKNOWN_OUTCOME, $now, 'allocation_integrity');
             if ($this->payments->setReconciliation($attemptId, 'manual_review', null, $now) !== 1) {
                 throw PaymentException::of(PaymentException::INCONSISTENT_STATE, 'Không ghi được trạng thái đối soát integrity.');
             }
-            $this->notifications->markProcessed($notificationId, ApplyOutcome::UNKNOWN_OUTCOME, $now);
+            $this->records->markNotificationProcessed($notificationId, ApplyOutcome::UNKNOWN_OUTCOME, $now);
             return new ApplyOutcome(ApplyOutcome::UNKNOWN_OUTCOME, (string) $booking['public_code'], $attemptId, $reviewId);
         }
         if ($this->bookings->confirmPending($bookingId, $attemptId, $now) !== 1) {
@@ -596,7 +587,7 @@ final class PaymentService
             $now
         );
 
-        $this->notifications->markProcessed($notificationId, 'confirmed', $now);
+        $this->records->markNotificationProcessed($notificationId, 'confirmed', $now);
 
         return new ApplyOutcome(ApplyOutcome::CONFIRMED, (string) $booking['public_code'], $attemptId);
     }
@@ -613,14 +604,15 @@ final class PaymentService
         string $rawBody,
         string $source
     ): void {
-        $pdo = $this->database->pdo();
-        if ($pdo->inTransaction()) {
+        if (OwnedTransaction::callerHasTransaction($this->connection)) {
             throw PaymentException::of(PaymentException::CALLER_TRANSACTION, 'PaymentService phải sở hữu transaction.');
         }
-        $pdo->beginTransaction();
+        $context = ['provider' => $provider];
+        $this->writesAttempted = true;
+        $pdo = $this->begin($context);
         try {
-            $now = (string) $pdo->query('SELECT UTC_TIMESTAMP(6)')->fetchColumn();
-            $notificationId = $this->notifications->insertReceived([
+            $now = $this->seats->dbNow();
+            $notificationId = $this->records->insertNotification([
                 'provider' => $provider,
                 'eventKey' => $notification->eventKey,
                 'merchantRef' => $notification->merchantRef,
@@ -632,14 +624,11 @@ final class PaymentService
                 'safePayload' => json_encode($notification->rawSafe, JSON_THROW_ON_ERROR),
                 'now' => $now,
             ]);
-            $this->notifications->markProcessed($notificationId, 'transaction_not_found', $now);
-            if ($pdo->commit() !== true) {
-                throw new PDOException('PDO::commit() returned false.');
-            }
+            $this->records->markNotificationProcessed($notificationId, 'transaction_not_found', $now);
+            OwnedTransaction::commit($this->connection, $pdo);
         } catch (Throwable $e) {
-            if ($pdo->inTransaction()) {
-                $this->rollbackOrReport($pdo, $e, ['provider' => $provider]);
-            }
+            $e = OwnedTransaction::driverError($e);
+            $this->rollbackOrReport($pdo, $e, $context);
             if (!$e instanceof PDOException || !$this->isProviderEventDuplicate($e)) {
                 throw $e;
             }
@@ -667,7 +656,7 @@ final class PaymentService
             [$booking, $now] = $this->lockOwnedPendingBooking($bookingCode, $userId, $sessionId);
             $bookingId = (int) $booking['id'];
 
-            if ($this->payments->lockActiveByBookingId($bookingId) !== null) {
+            if ($this->payments->lockActiveByBooking($bookingId) !== null) {
                 throw PaymentException::of(
                     PaymentException::ATTEMPT_IN_PROGRESS,
                     'Booking đã có một attempt thanh toán đang xử lý.'
@@ -699,16 +688,15 @@ final class PaymentService
                         PaymentException::ATTEMPT_IN_PROGRESS,
                         'Booking đã có một attempt thanh toán đang xử lý.',
                         [],
-                        $e
+                        OwnedTransaction::driverError($e)
                     );
                 }
                 throw $e;
             }
 
             if ($claim !== null) {
-                $connection = PdoConnection::borrow($this->database->pdo());
-                (new IdempotencyService($connection))->complete(
-                    $connection,
+                (new IdempotencyService($this->connection))->complete(
+                    $this->connection,
                     (int) $claim->id,
                     (string) $claim->leaseToken,
                     'payment_transaction',
@@ -734,7 +722,7 @@ final class PaymentService
      */
     private function lockOwnedPendingBooking(string $bookingCode, ?int $userId, int $sessionId): array
     {
-        $pre = $this->bookings->findByPublicCode($bookingCode);
+        $pre = $this->bookings->findByCode($bookingCode);
         if ($pre === null) {
             throw $this->notFound();
         }
@@ -744,10 +732,10 @@ final class PaymentService
         // đã publish (không còn draft nên không bị hủy — xem ShowtimeCanceller), và cửa sổ
         // bán đã được chốt vào booking.expires_at từ lúc tạo đơn (≤ sales_close_at); không có
         // gì mới để re-validate ở đây.
-        $this->showtimes->lockById((int) $pre['showtime_id']);
-        $now = (string) $this->database->pdo()->query('SELECT UTC_TIMESTAMP(6)')->fetchColumn();
+        $this->seats->lockShowtime((int) $pre['showtime_id']);
+        $now = $this->seats->dbNow();
 
-        $booking = $this->bookings->lockByPublicCode($bookingCode);
+        $booking = $this->bookings->lockByCode($bookingCode);
         if ($booking === null || !BookingAccessPolicy::canAccess($booking, $userId, $sessionId)) {
             throw $this->notFound();
         }
@@ -771,7 +759,7 @@ final class PaymentService
         string $merchantRef,
         int $amountVnd
     ): ?CreateResult {
-        if ($this->database->pdo()->inTransaction()) {
+        if (OwnedTransaction::callerHasTransaction($this->connection)) {
             throw PaymentException::of(
                 PaymentException::INCONSISTENT_STATE,
                 'Gọi gateway khi transaction DB còn mở — vi phạm thiết kế, không được xảy ra.'
@@ -788,8 +776,11 @@ final class PaymentService
     /** @return array{outcome:string, paymentCode:string, redirectUrl:?string, status:string} */
     private function applyCreateResult(int $attemptId, ?CreateResult $result): array
     {
-        $preAttempt = $this->payments->findById($attemptId);
-        $preBooking = $preAttempt === null ? null : $this->bookings->findById((int) $preAttempt['booking_id']);
+        $preBooking = OwnedTransaction::read(function () use ($attemptId): ?array {
+            $preAttempt = $this->payments->find($attemptId);
+
+            return $preAttempt === null ? null : $this->bookings->find((int) $preAttempt['booking_id']);
+        });
         if ($preBooking === null) {
             throw PaymentException::of(PaymentException::INCONSISTENT_STATE, 'Không tìm thấy booking của attempt vừa tạo.');
         }
@@ -798,11 +789,11 @@ final class PaymentService
         $context = ['attempt_id' => $attemptId];
 
         return $this->transaction($context, function () use ($attemptId, $result, $bookingId, $showtimeId): array {
-            $showtime = $this->showtimes->lockById($showtimeId);
-            $now = (string) $this->database->pdo()->query('SELECT UTC_TIMESTAMP(6)')->fetchColumn();
+            $showtime = $this->seats->lockShowtime($showtimeId);
+            $now = $this->seats->dbNow();
             $booking = $this->bookings->lockById($bookingId);
             $attempt = null;
-            foreach ($this->payments->lockByBookingId($bookingId) as $lockedAttempt) {
+            foreach ($this->payments->lockByBooking($bookingId) as $lockedAttempt) {
                 if ((int) $lockedAttempt['id'] === $attemptId) {
                     $attempt = $lockedAttempt;
                 }
@@ -820,7 +811,7 @@ final class PaymentService
                     || $this->utc($now) >= $this->utc((string) $showtime['sales_close_at'])
                 ) {
                     // Local close không chứng minh provider chưa thu; giữ ref để đối soát D3/D4.
-                    $changed = $this->payments->closeActive([$attemptId], $now);
+                    $changed = $this->bookings->closeAttempts([$attemptId], $now);
                 } elseif ($result === null || $result->outcome === CreateResult::UNKNOWN) {
                     $changed = $this->payments->markUnknown($attemptId, $now);
                 } elseif ($result->outcome === CreateResult::REJECTED) {
@@ -833,7 +824,7 @@ final class PaymentService
                 if ($changed !== 1) {
                     throw PaymentException::of(PaymentException::INCONSISTENT_STATE, 'Không ghi được create result dưới khóa.');
                 }
-                $attempt = $this->payments->findById($attemptId);
+                $attempt = $this->payments->find($attemptId);
             }
 
             return [
@@ -866,19 +857,16 @@ final class PaymentService
      */
     private function transaction(array $context, callable $work): mixed
     {
-        $pdo = $this->database->pdo();
-        if ($pdo->inTransaction()) {
+        if (OwnedTransaction::callerHasTransaction($this->connection)) {
             throw PaymentException::of(PaymentException::CALLER_TRANSACTION, 'PaymentService phải sở hữu transaction.', $context);
         }
-        $pdo->exec('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
         $this->writesAttempted = false;
-        $pdo->beginTransaction();
+        $pdo = $this->begin($context);
         try {
             $result = $work();
         } catch (Throwable $e) {
-            if ($pdo->inTransaction()) {
-                $this->rollbackOrReport($pdo, $e, $context);
-            }
+            $e = OwnedTransaction::driverError($e);
+            $this->rollbackOrReport($pdo, $e, $context);
             throw $e;
         }
         $this->commitOrReport($pdo, $context);
@@ -889,12 +877,20 @@ final class PaymentService
     }
 
     /** @param array<string,mixed> $context */
+    private function begin(array $context): PDO
+    {
+        try {
+            return OwnedTransaction::begin($this->connection);
+        } catch (TransactionCleanupFailed $cleanup) {
+            throw $this->rollbackFailed($context, $cleanup->original, $cleanup->getPrevious() ?? $cleanup);
+        }
+    }
+
+    /** @param array<string,mixed> $context */
     private function commitOrReport(PDO $pdo, array $context): void
     {
         try {
-            if ($pdo->commit() !== true) {
-                throw new PDOException('PDO::commit() returned false.');
-            }
+            OwnedTransaction::commit($this->connection, $pdo);
         } catch (Throwable $commitFailure) {
             $writes = $this->writesAttempted;
             throw PaymentException::of(
@@ -908,21 +904,30 @@ final class PaymentService
         }
     }
 
-    /** @param array<string,mixed> $context */
+    /**
+     * Đưa connection về level 0 sau lỗi. Không còn gì để rollback (DB đã tự rollback, PDO đã đổi) không
+     * phải lỗi: connection đã bị bỏ và lần dùng sau nối lại.
+     *
+     * @param array<string,mixed> $context
+     */
     private function rollbackOrReport(PDO $pdo, Throwable $original, array $context): void
     {
         try {
-            if ($pdo->rollBack() !== true) {
-                throw new PDOException('PDO::rollBack() returned false.');
-            }
+            OwnedTransaction::rollBack($this->connection, $pdo);
         } catch (Throwable $rollbackFailure) {
-            throw PaymentException::of(
-                PaymentException::ROLLBACK_FAILED,
-                'Rollback payment thất bại; loại bỏ connection và kiểm tra bằng connection khác.',
-                $context + ['writes_attempted' => $this->writesAttempted, 'rollback_error' => $rollbackFailure->getMessage()],
-                $rollbackFailure,
-                $original
-            );
+            throw $this->rollbackFailed($context, $original, $rollbackFailure);
         }
+    }
+
+    /** @param array<string,mixed> $context */
+    private function rollbackFailed(array $context, Throwable $original, Throwable $rollbackFailure): PaymentException
+    {
+        return PaymentException::of(
+            PaymentException::ROLLBACK_FAILED,
+            'Rollback payment thất bại; loại bỏ connection và kiểm tra bằng connection khác.',
+            $context + ['writes_attempted' => $this->writesAttempted, 'rollback_error' => $rollbackFailure->getMessage()],
+            $rollbackFailure,
+            $original
+        );
     }
 }

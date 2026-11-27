@@ -135,7 +135,7 @@ trait OutboxFixtureTrait
             $concessions
         );
         $payments = new PaymentService(
-            $database,
+            LaravelConnection::on($database->pdo()),
             PaymentGatewayRegistry::fromConfig(
                 ['enabled_providers' => ['fake'], 'fake' => ['secret' => 'm5a1-test']],
                 'test'

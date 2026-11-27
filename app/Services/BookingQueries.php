@@ -69,6 +69,26 @@ final class BookingQueries
     }
 
     /** @return array<string,mixed>|null */
+    public function lockById(int $bookingId): ?array
+    {
+        return self::row($this->bookings()->where('id', $bookingId)->lockForUpdate()->first());
+    }
+
+    /** `pending_payment` → `confirmed` kèm attempt thắng; trả số hàng đổi (0 hoặc 1). */
+    public function confirmPending(int $bookingId, int $paymentId, string $now): int
+    {
+        return $this->connection->table('bookings')
+            ->where('id', $bookingId)
+            ->where('status', 'pending_payment')
+            ->increment('version', 1, [
+                'status' => 'confirmed',
+                'confirmed_payment_id' => $paymentId,
+                'confirmed_at' => $now,
+                'updated_at' => $now,
+            ]);
+    }
+
+    /** @return array<string,mixed>|null */
     public function lockByHold(int $holdId): ?array
     {
         return self::row($this->bookings()->where('hold_id', $holdId)->lockForUpdate()->first());

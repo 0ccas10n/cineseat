@@ -3,10 +3,10 @@
 declare(strict_types=1);
 
 /**
- * Worker CLI: một `POST /api/bookings` qua kernel Laravel thật trong process riêng — KHÔNG phải code
+ * Worker CLI: một POST (mặc định `/api/bookings`) qua kernel Laravel thật trong process riêng — KHÔNG phải code
  * production. Dùng cho race hai request cùng Idempotency-Key; chỉ chạy trên DB test của stack verify.
  *
- *   php tests/Support/booking_http_worker.php <cookie> <csrf> <key> <hold_code> <ready> <result>
+ *   php tests/Support/booking_http_worker.php <cookie> <csrf> <key> <hold_code> <ready> <result> [<path> <post JSON>]
  * `ready` ghi connection id trước khi xử lý; `result` ghi {status, replayed, body}.
  */
 
@@ -17,7 +17,7 @@ use Illuminate\Http\Request;
 
 require __DIR__ . '/../../vendor/autoload.php';
 
-[, $cookie, $token, $key, $holdCode, $readyFile, $resultFile] = $argv + array_fill(0, 7, null);
+[, $cookie, $token, $key, $holdCode, $readyFile, $resultFile, $path, $post] = $argv + array_fill(0, 9, null);
 
 if ($resultFile === null || getenv('CINEMA_VERIFY_STACK') !== '1' || getenv('CINEMA_DB_NAME') !== 'cinema_booking_test') {
     fwrite(STDERR, "thiếu tham số hoặc sai môi trường\n");
@@ -36,9 +36,11 @@ try {
     file_put_contents((string) $readyFile, json_encode(['connection_id' => $connectionId]));
 
     $request = Request::create(
-        '/api/bookings',
+        $path ?? '/api/bookings',
         'POST',
-        ['hold_code' => (string) $holdCode, 'contact' => ['name' => 'Khách race', 'email' => 'race@example.com']],
+        $post === null
+            ? ['hold_code' => (string) $holdCode, 'contact' => ['name' => 'Khách race', 'email' => 'race@example.com']]
+            : json_decode((string) $post, true, 8, JSON_THROW_ON_ERROR),
         ['cinema_session' => (string) $cookie],
         [],
         ['HTTP_X_CSRF_TOKEN' => (string) $token, 'HTTP_IDEMPOTENCY_KEY' => (string) $key]

@@ -582,12 +582,12 @@ final class PaymentRoutesTest extends TestCase
         $row = $this->startRow($session, $booking);
         foreach ([1213, 1205] as $code) {
             $fault = $this->faultConnection();
-            $fault->failExecute('/FROM showtimes.*FOR UPDATE/s', 2, $code, $code === 1213);
+            $fault->failExecute('/from `showtimes`.*for update/s', 2, $code, $code === 1213);
             $request = $this->ipn($this->fields($row));
             $response = $this->dispatchWith($request, $this->gateway(), $fault);
             $this->json($response, 503);
             $this->assertSame('1', $response->getHeaders()['Retry-After'] ?? null);
-            $this->assertSame(2, $fault->executeCount('/FROM showtimes.*FOR UPDATE/s'));
+            $this->assertSame(2, $fault->executeCount('/from `showtimes`.*for update/s'));
             $this->assertFalse($fault->inTransaction());
         }
         $this->assertSame(0, $this->countRows('tickets'));
@@ -619,11 +619,11 @@ final class PaymentRoutesTest extends TestCase
         [$session, $booking] = $this->fixture();
         $row = $this->startRow($session, $booking);
         $fault = $this->faultConnection();
-        $fault->failExecute('/FROM showtimes.*FOR UPDATE/s', 1, 1205);
+        $fault->failExecute('/from `showtimes`.*for update/s', 1, 1205);
         $fault->failNextRollback();
         $request = $this->ipn($this->fields($row));
         $this->json($this->dispatchWith($request, $this->gateway(), $fault), 503);
-        $this->assertSame(1, $fault->executeCount('/FROM showtimes.*FOR UPDATE/s'));
+        $this->assertSame(1, $fault->executeCount('/from `showtimes`.*for update/s'));
         $this->assertSame(1, $fault->rollbackCallCount());
         $this->assertSame(0, $this->countRows('tickets'));
     }
@@ -662,7 +662,7 @@ final class PaymentRoutesTest extends TestCase
     private function applyFields(array $fields): void
     {
         $gateway = $this->registry()->forProvider('fake');
-        (new PaymentService($this->database, $this->registry(), TokenVault::fromKeySpec($this->config['app_keys'])))->applyVerified('fake', $gateway->verifyNotification([], $fields, ''), '', 'ipn');
+        (new PaymentService(LaravelConnection::on($this->pdo), $this->registry(), TokenVault::fromKeySpec($this->config['app_keys'])))->applyVerified('fake', $gateway->verifyNotification([], $fields, ''), '', 'ipn');
     }
 
     public function testPayMissingEncryptionKeyDoesNotClaimOrMutate(): void
@@ -700,6 +700,12 @@ final class PaymentRoutesTest extends TestCase
     private function bootLegacyApp(?PDO $pdo): Application
     {
         $app = $this->bootBaseLegacyApp($pdo);
+        if ($pdo !== null) {
+            // Service bỏ connection sau deadlock hay lỗi commit: lần dùng sau vẫn là PDO tiêm lỗi.
+            $app['db']->connection('mysql')->setReconnector(static function ($connection) use ($pdo): void {
+                $connection->setPdo($pdo)->setReadPdo($pdo);
+            });
+        }
         if ($this->gatewayOverride !== null) {
             $gateway = $this->gatewayOverride;
             $app->bind(PaymentGatewayRegistry::class, fn (): PaymentGatewayRegistry => $this->registry(['fake' => $gateway]));
@@ -771,7 +777,7 @@ final class PaymentRoutesTest extends TestCase
 
     private function start(array $session, array $booking): array
     {
-        return (new PaymentService($this->database, $this->registry(), TokenVault::fromKeySpec($this->config['app_keys'])))->startAttempt($booking['code'], 'fake', null, $session['id']);
+        return (new PaymentService(LaravelConnection::on($this->pdo), $this->registry(), TokenVault::fromKeySpec($this->config['app_keys'])))->startAttempt($booking['code'], 'fake', null, $session['id']);
     }
 
     private function registry(array $overrides = []): PaymentGatewayRegistry

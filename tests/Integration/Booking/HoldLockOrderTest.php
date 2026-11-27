@@ -46,7 +46,7 @@ final class HoldLockOrderTest extends TestCase
         $fx = $this->makeFixture();
         $database = new Database(null, $this->pdo);
         $payments = new PaymentService(
-            $database,
+            LaravelConnection::on($database->pdo()),
             PaymentGatewayRegistry::fromConfig(['enabled_providers' => ['fake'], 'fake' => ['secret' => 'lock-order']], 'test'),
             TokenVault::fromKeySpec('k1:' . base64_encode(random_bytes(32)))
         );

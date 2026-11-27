@@ -1,0 +1,263 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services\Payment;
+
+use Illuminate\Database\Connection;
+use InvalidArgumentException;
+
+/**
+ * Câu đọc, khóa và ghi các bảng đi kèm attempt: notification, review, refund, vé, token xem đơn và outbox.
+ * Caller (PaymentService, PaymentReconciler) giữ transaction và đã khóa suất → đơn → attempt trước câu ghi.
+ */
+final class PaymentRecordQueries
+{
+    private const NOTIFICATION_COLUMNS = [
+        'id', 'provider', 'event_key', 'merchant_ref', 'transaction_id', 'source', 'observed_amount_vnd',
+        'signature_valid', 'payload_hash', 'safe_payload', 'received_at', 'processed_at', 'result_code',
+        'created_at', 'updated_at',
+    ];
+
+    public function __construct(private readonly Connection $connection)
+    {
+    }
+
+    // ==============================================================
+    // payment_notifications
+    // ==============================================================
+
+    /**
+     * FK tới `payment_transactions` khiến InnoDB khóa chia sẻ dòng attempt ngay lúc INSERT: caller phải khóa
+     * attempt trước.
+     *
+     * @param array{provider:string,eventKey:string,merchantRef:string,transactionId:?int,source:string,
+     *              observedAmountVnd:?int,signatureValid:bool,payloadHash:string,safePayload:string,now:string} $row
+     */
+    public function insertNotification(array $row): int
+    {
+        return $this->insert(
+            'INSERT INTO payment_notifications (provider, event_key, merchant_ref, transaction_id,
+                    source, observed_amount_vnd, signature_valid, payload_hash, safe_payload,
+                    received_at, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            [
+                $row['provider'], $row['eventKey'], $row['merchantRef'], $row['transactionId'],
+                $row['source'], $row['observedAmountVnd'], $row['signatureValid'] ? 1 : 0,
+                $row['payloadHash'], $row['safePayload'], $row['now'], $row['now'], $row['now'],
+            ]
+        );
+    }
+
+    public function markNotificationProcessed(int $id, string $resultCode, string $now): int
+    {
+        return $this->connection->affectingStatement(
+            'UPDATE payment_notifications SET processed_at = ?, result_code = ?, updated_at = ? WHERE id = ?',
+            [$now, $resultCode, $now, $id]
+        );
+    }
+
+    /** Sau khóa suất/đơn/attempt, đọc dòng dedupe để replay hoặc xử lý legacy. @return array<string,mixed>|null */
+    public function lockNotification(string $provider, string $eventKey): ?array
+    {
+        return self::row($this->connection->table('payment_notifications')
+            ->select(self::NOTIFICATION_COLUMNS)
+            ->where('provider', $provider)
+            ->where('event_key', $eventKey)
+            ->lockForUpdate()
+            ->first());
+    }
+
+    /** Đọc dưới mutex suất; audit legacy không được diễn dịch thành bằng chứng tiền. */
+    public function hasDeferredReview(int $attemptId): bool
+    {
+        return $this->connection->table('payment_notifications')
+            ->where('transaction_id', $attemptId)
+            ->where('result_code', 'deferred_review')
+            ->exists();
+    }
+
+    /** Safety scan không khóa, chia cùng limit/budget với query candidates. @return list<int> */
+    public function deferredAttemptIds(int $limit): array
+    {
+        return self::ids($this->connection->select(
+            "SELECT p.id FROM payment_transactions p WHERE p.reconciliation_state <> 'manual_review'
+             AND EXISTS (SELECT 1 FROM payment_notifications n WHERE n.transaction_id = p.id
+                         AND n.result_code = 'deferred_review')
+             ORDER BY COALESCE(p.next_reconcile_at, p.created_at), p.id LIMIT " . $limit
+        ));
+    }
+
+    // ==============================================================
+    // payment_reviews, refunds
+    // ==============================================================
+
+    /** @param array{transactionId:int,reason:string,notes:string,now:string} $row */
+    public function insertReview(array $row): int
+    {
+        return $this->insert(
+            "INSERT INTO payment_reviews (transaction_id, reason, status, notes, created_at, updated_at)
+             VALUES (?, ?, 'open', ?, ?, ?)",
+            [$row['transactionId'], $row['reason'], $row['notes'], $row['now'], $row['now']]
+        );
+    }
+
+    /** @return array<string,mixed>|null */
+    public function lockReview(int $attemptId, string $reason): ?array
+    {
+        return self::row($this->connection->table('payment_reviews')
+            ->select(['id', 'transaction_id', 'reason'])
+            ->where('transaction_id', $attemptId)
+            ->where('reason', $reason)
+            ->lockForUpdate()
+            ->first());
+    }
+
+    public function hasOpenReview(int $attemptId): bool
+    {
+        return $this->connection->table('payment_reviews')
+            ->where('transaction_id', $attemptId)
+            ->where('status', 'open')
+            ->exists();
+    }
+
+    /** @param array{publicCode:string,transactionId:int,reviewId:int,amountVnd:int,refundRef:string,provider:string,merchantAccountCode:string,reason:string,now:string} $row */
+    public function insertRefund(array $row): int
+    {
+        return $this->insert(
+            "INSERT INTO refunds (public_code, transaction_id, review_id, amount_vnd, currency,
+                refund_ref, provider, merchant_account_code, reason, status, requested_by, created_at, updated_at)
+             VALUES (?, ?, ?, ?, 'VND', ?, ?, ?, ?, 'requested', NULL, ?, ?)",
+            [$row['publicCode'], $row['transactionId'], $row['reviewId'], $row['amountVnd'],
+                $row['refundRef'], $row['provider'], $row['merchantAccountCode'], $row['reason'], $row['now'], $row['now']]
+        );
+    }
+
+    /** @return array<string,mixed>|null */
+    public function lockRefundByReview(int $reviewId): ?array
+    {
+        return self::row($this->connection->table('refunds')
+            ->select(['id', 'transaction_id', 'review_id'])
+            ->where('review_id', $reviewId)
+            ->orderBy('id')
+            ->lockForUpdate()
+            ->first());
+    }
+
+    // ==============================================================
+    // booking_items, tickets, booking_access_tokens, outbox_messages
+    // ==============================================================
+
+    /** @return list<array{id:int,seatId:int}> dòng đơn, `seat_id` tăng dần */
+    public function bookingItemSeats(int $bookingId): array
+    {
+        return $this->idsWithSeat('booking_items', $bookingId);
+    }
+
+    /** @return list<array{id:int,seatId:int}> vé của đơn, `seat_id` tăng dần */
+    public function issuedTickets(int $bookingId): array
+    {
+        return $this->idsWithSeat('tickets', $bookingId);
+    }
+
+    /**
+     * @param list<array{publicCode:string,bookingItemId:int,bookingId:int,showtimeId:int,seatId:int,
+     *                    qrTokenHash:string,qrTokenCiphertext:string,qrKeyId:string,issuedAt:string}> $rows
+     * @return int số dòng đã ghi
+     */
+    public function insertTickets(array $rows): int
+    {
+        if ($rows === []) {
+            throw new InvalidArgumentException('Danh sách vé rỗng.');
+        }
+        $bindings = [];
+        foreach ($rows as $row) {
+            array_push(
+                $bindings,
+                $row['publicCode'],
+                $row['bookingItemId'],
+                $row['bookingId'],
+                $row['showtimeId'],
+                $row['seatId'],
+                $row['qrTokenHash'],
+                $row['qrTokenCiphertext'],
+                $row['qrKeyId'],
+                $row['issuedAt'],
+                $row['issuedAt'],
+                $row['issuedAt']
+            );
+        }
+        $tuple = "(?, ?, ?, ?, ?, ?, ?, 'issued', ?, ?, ?, ?)";
+
+        return $this->connection->affectingStatement(
+            'INSERT INTO tickets (public_code, booking_item_id, booking_id, showtime_id, seat_id,
+                    qr_token_hash, qr_token_ciphertext, state, qr_key_id, issued_at, created_at, updated_at)
+             VALUES ' . implode(', ', array_fill(0, count($rows), $tuple)),
+            $bindings
+        );
+    }
+
+    /** @param array{bookingId:int,tokenHash:string,expiresAt:string,now:string} $row */
+    public function insertAccessToken(array $row): int
+    {
+        return $this->insert(
+            "INSERT INTO booking_access_tokens (booking_id, token_hash, purpose, expires_at, created_at, updated_at)
+             VALUES (?, ?, 'view_booking', ?, ?, ?)",
+            [$row['bookingId'], $row['tokenHash'], $row['expiresAt'], $row['now'], $row['now']]
+        );
+    }
+
+    /**
+     * @param array{eventType:string,aggregateType:string,aggregateId:int,dedupeKey:string,
+     *              payloadCiphertext:string,keyId:string,now:string} $row
+     */
+    public function insertOutbox(array $row): int
+    {
+        return $this->insert(
+            "INSERT INTO outbox_messages (event_type, aggregate_type, aggregate_id, dedupe_key,
+                    payload_ciphertext, key_id, status, available_at, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?)",
+            [
+                $row['eventType'], $row['aggregateType'], $row['aggregateId'], $row['dedupeKey'],
+                $row['payloadCiphertext'], $row['keyId'], $row['now'], $row['now'],
+            ]
+        );
+    }
+
+    /** @param list<mixed> $bindings */
+    private function insert(string $sql, array $bindings): int
+    {
+        $this->connection->insert($sql, $bindings);
+
+        return (int) $this->connection->getPdo()->lastInsertId();
+    }
+
+    /** @return list<array{id:int,seatId:int}> */
+    private function idsWithSeat(string $table, int $bookingId): array
+    {
+        return array_values(array_map(
+            static fn (object $row): array => ['id' => (int) $row->id, 'seatId' => (int) $row->seat_id],
+            $this->connection->table($table)
+                ->select(['id', 'seat_id'])
+                ->where('booking_id', $bookingId)
+                ->orderBy('seat_id')
+                ->get()
+                ->all()
+        ));
+    }
+
+    /** @return array<string,mixed>|null */
+    private static function row(?object $row): ?array
+    {
+        return $row === null ? null : (array) $row;
+    }
+
+    /**
+     * @param array<int,object> $rows
+     * @return list<int>
+     */
+    private static function ids(array $rows): array
+    {
+        return array_values(array_map(static fn (object $row): int => (int) $row->id, $rows));
+    }
+}

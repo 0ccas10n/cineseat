@@ -6,7 +6,6 @@ namespace App\Http\Controllers\Payment;
 
 use App\Contracts\Payment\InvalidSignature;
 use App\Contracts\Payment\UnsupportedProvider;
-use App\Core\Database;
 use App\Core\ExceptionSummary;
 use App\Services\Crypto\TokenVault;
 use App\Services\Payment\PaymentException;
@@ -39,7 +38,7 @@ trait PaymentResponses
     private function payments(): PaymentService
     {
         return new PaymentService(
-            app(Database::class),
+            app('db')->connection(),
             $this->registry(),
             TokenVault::fromKeySpec((string) config('cinema.app.app_keys'))
         );
