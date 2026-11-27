@@ -9,6 +9,7 @@ use App\Legacy\Models\Showtime as ShowtimeModel;
 use App\Services\CreateShowtimeException;
 use App\Services\ShowtimeCreator;
 use App\Services\ShowtimePublisher;
+use App\Tests\Support\LaravelConnection;
 use DateTimeImmutable;
 use DateTimeZone;
 use PDO;
@@ -72,7 +73,7 @@ final class ShowtimeCreatorTest extends TestCase
         $this->assertSame(self::TEST_DB, $actual, "Phải chạy trên " . self::TEST_DB . ", đang ở '{$actual}'");
 
         $database = new Database($config, $this->pdo);
-        $this->creator = new ShowtimeCreator($database);
+        $this->creator = new ShowtimeCreator(LaravelConnection::on($this->pdo));
         $this->publisher = new ShowtimePublisher($database);
         $this->ids = [];
     }
@@ -335,7 +336,7 @@ public function testCreateDraftSnapshotsMovieAndWritesMicrosecondUtcMoments(): v
             [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]
         );
 
-        $creator = new ShowtimeCreator(new Database($config, $realPdo));
+        $creator = new ShowtimeCreator(LaravelConnection::on($realPdo));
         $at = new DateTimeImmutable(self::ANCHOR, new DateTimeZone('UTC'));
 
         try {
@@ -630,10 +631,7 @@ $startsAt = new DateTimeImmutable('2099-06-15 23:30:00.000001', new DateTimeZone
         $this->setMovieTitleAndDuration($fixture['movieId'], 'Phim Mất Xác Nhận', 95);
 
         $ackPdo = $this->newAckLosingPdo();
-        $ackCreator = new ShowtimeCreator(new Database(
-            $this->databaseConfig(),
-            $ackPdo
-        ));
+        $ackCreator = new ShowtimeCreator(LaravelConnection::on($ackPdo));
 
         $startsAt = new DateTimeImmutable(self::ANCHOR, new DateTimeZone('UTC'));
 

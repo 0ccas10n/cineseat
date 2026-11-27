@@ -1,0 +1,344 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Tests\Feature\Admin;
+
+use App\Database\UtcMySqlConnection;
+use App\Services\CreateShowtimeException;
+use App\Services\ShowtimeCreator;
+use App\Services\ShowtimeUpdater;
+use App\Services\UpdateShowtimeException;
+use App\Tests\Support\FaultInjectingPdo;
+use App\Tests\Support\VerifyDatabaseIdentity;
+use DateTimeImmutable;
+use DateTimeZone;
+use PDO;
+use PDOException;
+use PHPUnit\Framework\TestCase;
+
+/**
+ * Service ghi suất chiếu trên connection Laravel (P6 T8–T9, r2 A3/A4/A6/B1/B4/C1/C4): thứ tự câu lệnh và
+ * khóa, READ COMMITTED trên đúng PDO, token `updated_at`, đổi phòng giữa pre-read và khóa, trạng thái
+ * connection sau lỗi. Connection dựng thẳng trên FaultInjectingPdo; fixture commit thật, dọn theo id.
+ */
+final class ShowtimeWriteTransactionTest extends TestCase
+{
+    private const SET_RC = 'SET TRANSACTION ISOLATION LEVEL READ COMMITTED';
+
+    private PDO $fixturePdo;
+    private FaultInjectingPdo $pdo;
+    private UtcMySqlConnection $connection;
+    /** @var list<PDO> */
+    private array $reconnected = [];
+    /** @var array<string,list<int>> */
+    private array $ids = [];
+    private int $roomId;
+    private int $otherRoomId;
+    private int $movieId;
+    private DateTimeImmutable $startsAt;
+
+    protected function setUp(): void
+    {
+        $this->fixturePdo = self::plainPdo();
+        VerifyDatabaseIdentity::assert($this->fixturePdo);
+        $tag = bin2hex(random_bytes(6));
+        $cinemaId = $this->insert('cinemas', ['code' => 'p6-st-' . $tag, 'name' => 'Rạp st ' . $tag, 'address' => 'addr', 'timezone' => 'Asia/Ho_Chi_Minh', 'is_active' => 1]);
+        $room = ['cinema_id' => $cinemaId, 'name' => 'Phòng st', 'row_count' => 1, 'col_count' => 1, 'layout_version' => 1, 'is_active' => 1];
+        $this->roomId = $this->insert('rooms', ['code' => 'ST-A-' . $tag] + $room);
+        $this->otherRoomId = $this->insert('rooms', ['code' => 'ST-B-' . $tag] + $room);
+        $this->movieId = $this->insert('movies', ['slug' => 'p6-st-' . $tag, 'title' => 'Phim st', 'duration_minutes' => 100, 'status' => 'published']);
+        $now = new DateTimeImmutable((string) $this->fixturePdo->query('SELECT UTC_TIMESTAMP(6)')->fetchColumn(), new DateTimeZone('UTC'));
+        $this->startsAt = $now->modify('+400 days')->setTime(10, 0);
+        $this->usePdo();
+    }
+
+    protected function tearDown(): void
+    {
+        foreach (['showtimes', 'movies', 'rooms', 'cinemas'] as $table) {
+            foreach ($this->ids[$table] ?? [] as $id) {
+                $this->fixturePdo->prepare("DELETE FROM {$table} WHERE id = ?")->execute([$id]);
+            }
+        }
+    }
+
+    public function test_create_keeps_lock_order_and_runs_read_committed(): void
+    {
+        $id = $this->createDraft();
+
+        $this->assertEvents([
+            self::SET_RC, 'BEGIN',
+            '/\Aselect `id`, `cinema_id`, .* from `rooms` where `id` = \? limit 1 for update\z/',
+            '/\Aselect `id`, `timezone`, `is_active` from `cinemas` where `id` = \? limit 1\z/',
+            '/\Aselect `id`, `title`, `duration_minutes`, `status` from `movies` where `id` = \? limit 1 for share\z/',
+            '/\Aselect UTC_TIMESTAMP\(6\) as now_utc\z/',
+            '/\Aselect `id`, `status`, `starts_at`, `occupied_until` from `showtimes` where `room_id` = \? and `id` <> \? and `status` <> \? and `starts_at` < \? and `occupied_until` > \? order by `starts_at` asc, `id` asc\z/',
+            '/\Ainsert into `showtimes` \(.*`status`, `created_at`, `updated_at`\) values \(.*UTC_TIMESTAMP\(6\), UTC_TIMESTAMP\(6\)\)\z/',
+            'COMMIT',
+        ]);
+        $row = $this->showtimeRow($id);
+        $this->assertSame('draft', $row['status']);
+        $this->assertSame($this->at($this->startsAt), $row['starts_at'], 'Giữ micro giây và UTC.');
+    }
+
+    public function test_update_keeps_lock_order_and_token_semantics(): void
+    {
+        $id = $this->createDraft();
+        $this->fixturePdo->prepare('UPDATE showtimes SET updated_at = ? WHERE id = ?')->execute(['2099-01-01 00:00:00.000000', $id]);
+        $this->freshPdo();
+
+        $result = $this->update($id, '2099-01-01 00:00:00.000000', $this->startsAt->modify('+1 hour'));
+
+        $this->assertSame(ShowtimeUpdater::UPDATED, $result['outcome']);
+        $this->assertSame('2099-01-01 00:00:00.000001', $result['updatedAt'], 'Token tăng ít nhất 1 µs khi đồng hồ DB lùi.');
+        $this->assertEvents([
+            '/\Aselect `id`, `room_id` from `showtimes` where `id` = \? limit 1\z/',
+            self::SET_RC, 'BEGIN',
+            '/\Aselect `id`, `cinema_id`, .* from `rooms` where `id` = \? limit 1 for update\z/',
+            '/\Aselect `id`, `room_id`, `movie_id`, `status`, .* from `showtimes` where `id` = \? limit 1 for update\z/',
+            '/\Aselect count\(\*\) as `aggregate` from `showtime_seats` where `showtime_id` = \?\z/',
+            '/\Aselect count\(\*\) as `aggregate` from `seat_holds` where `showtime_id` = \?\z/',
+            '/\Aselect count\(\*\) as `aggregate` from `bookings` where `showtime_id` = \?\z/',
+            '/from `cinemas` where `id` = \? limit 1\z/',
+            '/from `movies` where `id` = \? limit 1\z/',
+            '/\Aselect UTC_TIMESTAMP\(6\)/',
+            '/\Aselect `id`, `status`, `starts_at`, `occupied_until` from `showtimes` where `room_id` = \?/',
+            '/\Aupdate `showtimes` set `starts_at` = \?.*`updated_at` = GREATEST\(UTC_TIMESTAMP\(6\), updated_at \+ INTERVAL 1 MICROSECOND\) where `id` = \? and `room_id` = \? and `status` = \? and `updated_at` = \?\z/',
+            '/from `showtimes` where `id` = \? limit 1 for update\z/',
+            'COMMIT',
+        ]);
+
+        // No-op: không UPDATE, token giữ nguyên.
+        $this->freshPdo();
+        $same = $this->update($id, $result['updatedAt'], $this->startsAt->modify('+1 hour'));
+        $this->assertSame(ShowtimeUpdater::UNCHANGED, $same['outcome']);
+        $this->assertSame($result['updatedAt'], $same['updatedAt']);
+        $this->assertSame([], preg_grep('/\Aupdate /', $this->pdo->events()));
+    }
+
+    public function test_room_changed_between_pre_read_and_lock_is_rejected_before_dml(): void
+    {
+        $id = $this->createDraft();
+        $token = $this->showtimeRow($id)['updated_at'];
+        $this->freshPdo();
+        $this->pdo->afterExecute('/\Aselect `id`, `room_id` from `showtimes`/', function () use ($id): void {
+            $this->fixturePdo->prepare('UPDATE showtimes SET room_id = ? WHERE id = ?')->execute([$this->otherRoomId, $id]);
+        });
+        $before = $this->showtimeRow($id);
+
+        try {
+            $this->update($id, (string) $token, $this->startsAt->modify('+2 hours'));
+            $this->fail('Cần ROOM_CHANGED.');
+        } catch (UpdateShowtimeException $e) {
+            $this->assertSame(UpdateShowtimeException::ROOM_CHANGED, $e->reason());
+        }
+
+        $this->assertSame(0, $this->pdo->executeCount('/\Aupdate /'));
+        $after = $this->showtimeRow($id);
+        $this->assertSame($this->otherRoomId, (int) $after['room_id']);
+        $this->assertSame($before['starts_at'], $after['starts_at'], 'Lịch giữ nguyên.');
+        $this->assertSame(0, $this->connection->transactionLevel());
+        $this->assertFalse($this->pdo->inTransaction());
+    }
+
+    public function test_create_commit_failure_disconnects_and_reports_candidate_id(): void
+    {
+        $this->pdo->failNextCommit('throw_keep_open');
+
+        try {
+            $this->createDraft();
+            $this->fail('Cần COMMIT_OUTCOME_UNKNOWN.');
+        } catch (CreateShowtimeException $e) {
+            $this->assertSame(CreateShowtimeException::COMMIT_OUTCOME_UNKNOWN, $e->reason());
+            $this->assertIsInt($e->context()['showtime_id'] ?? null);
+            $this->assertFalse($this->showtimeExists((int) $e->context()['showtime_id']), 'Transaction còn mở đã được rollback.');
+        }
+        $this->assertDisconnected();
+        $this->assertWriteAfterFaultCommits();
+    }
+
+    public function test_server_rollback_during_create_stops_dml(): void
+    {
+        $this->pdo->failExecute('/\Ainsert into `showtimes`/', 1, 1213, serverRollback: true);
+
+        try {
+            $this->createDraft();
+            $this->fail('Deadlock phải nổi lên.');
+        } catch (PDOException $e) {
+            $this->assertNotInstanceOf(CreateShowtimeException::class, $e);
+        }
+
+        $events = $this->pdo->events();
+        $this->assertMatchesRegularExpression('/\Ainsert into `showtimes`/', (string) end($events));
+        $this->assertSame(0, $this->pdo->rollbackCallCount());
+        $this->assertDisconnected();
+        $this->assertWriteAfterFaultCommits();
+    }
+
+    public function test_update_commit_failure_disconnects(): void
+    {
+        $id = $this->createDraft();
+        $token = (string) $this->showtimeRow($id)['updated_at'];
+        $this->pdo->failNextCommit('commit_then_throw');
+
+        try {
+            $this->update($id, $token, $this->startsAt->modify('+3 hours'));
+            $this->fail('Cần COMMIT_OUTCOME_UNKNOWN.');
+        } catch (UpdateShowtimeException $e) {
+            $this->assertSame(UpdateShowtimeException::COMMIT_OUTCOME_UNKNOWN, $e->reason());
+        }
+        $this->assertDisconnected();
+        $this->assertWriteAfterFaultCommits();
+    }
+
+    public function test_caller_transaction_on_laravel_level_is_rejected(): void
+    {
+        $this->connection->beginTransaction();
+        try {
+            try {
+                $this->createDraft();
+                $this->fail('Cần CALLER_TRANSACTION.');
+            } catch (CreateShowtimeException $e) {
+                $this->assertSame(CreateShowtimeException::CALLER_TRANSACTION, $e->reason());
+            }
+            $this->assertSame(1, $this->connection->transactionLevel());
+        } finally {
+            $this->connection->rollBack();
+        }
+        $this->assertSame(0, $this->pdo->executeCount('/\A(insert|update)/'));
+    }
+
+    // ==============================================================
+
+    private function createDraft(): int
+    {
+        $id = (new ShowtimeCreator($this->connection))->createDraft(
+            $this->movieId,
+            $this->roomId,
+            $this->startsAt,
+            $this->startsAt->modify('-30 days'),
+            $this->startsAt->modify('-30 minutes'),
+            '2D',
+            'vi',
+            15
+        );
+        $this->ids['showtimes'][] = $id;
+
+        return $id;
+    }
+
+    /** @return array{outcome:string,showtimeId:int,updatedAt:string} */
+    private function update(int $id, string $token, DateTimeImmutable $startsAt): array
+    {
+        return (new ShowtimeUpdater($this->connection))->updateDraft(
+            $id,
+            $token,
+            $startsAt,
+            $startsAt->modify('-30 days'),
+            $startsAt->modify('-30 minutes'),
+            '2D',
+            'vi',
+            15
+        );
+    }
+
+    private function assertWriteAfterFaultCommits(): void
+    {
+        $title = 'Phim st ' . random_int(100, 999);
+        $this->connection->table('movies')->where('id', $this->movieId)->update(['title' => $title]);
+        $this->assertSame(0, $this->connection->transactionLevel());
+        $this->assertFalse($this->connection->getPdo()->inTransaction());
+        $statement = $this->fixturePdo->prepare('SELECT title FROM movies WHERE id = ?');
+        $statement->execute([$this->movieId]);
+        $this->assertSame($title, $statement->fetchColumn());
+    }
+
+    private function assertDisconnected(): void
+    {
+        $this->assertSame(0, $this->connection->transactionLevel());
+        $this->assertNull($this->connection->getRawPdo(), 'Connection phải bị ngắt.');
+        $this->assertFalse($this->pdo->inTransaction());
+    }
+
+    /** @param list<string> $expected chuỗi nguyên văn hoặc regex `/…/` */
+    private function assertEvents(array $expected): void
+    {
+        $events = $this->pdo->events();
+        $this->assertCount(count($expected), $events, implode("\n", $events));
+        foreach ($expected as $index => $pattern) {
+            if ($pattern[0] === '/') {
+                $this->assertMatchesRegularExpression($pattern, $events[$index]);
+            } else {
+                $this->assertSame($pattern, $events[$index]);
+            }
+        }
+    }
+
+    /** @return array<string,mixed> */
+    private function showtimeRow(int $id): array
+    {
+        $statement = $this->fixturePdo->prepare('SELECT room_id, status, starts_at, updated_at FROM showtimes WHERE id = ?');
+        $statement->execute([$id]);
+
+        return $statement->fetch(PDO::FETCH_ASSOC);
+    }
+
+    private function showtimeExists(int $id): bool
+    {
+        $statement = $this->fixturePdo->prepare('SELECT COUNT(*) FROM showtimes WHERE id = ?');
+        $statement->execute([$id]);
+        if ((int) $statement->fetchColumn() > 0) {
+            $this->ids['showtimes'][] = $id;
+            return true;
+        }
+        return false;
+    }
+
+    /** @param array<string,mixed> $row */
+    private function insert(string $table, array $row): int
+    {
+        $columns = array_keys($row);
+        $this->fixturePdo->prepare(
+            "INSERT INTO {$table} (" . implode(', ', $columns) . ') VALUES (' . implode(', ', array_fill(0, count($columns), '?')) . ')'
+        )->execute(array_values($row));
+        $id = (int) $this->fixturePdo->lastInsertId();
+        $this->ids[$table][] = $id;
+
+        return $id;
+    }
+
+    private function at(DateTimeImmutable $moment): string
+    {
+        return $moment->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s.u');
+    }
+
+    private function usePdo(): void
+    {
+        $this->pdo = new FaultInjectingPdo(self::dsn(), (string) getenv('CINEMA_DB_USER'), (string) getenv('CINEMA_DB_PASSWORD'));
+        $this->connection = new UtcMySqlConnection($this->pdo, 'cinema_booking_test', '', ['driver' => 'mysql', 'name' => 'p6-showtime-test']);
+        $this->connection->setReconnector(function (UtcMySqlConnection $connection): void {
+            $fresh = self::plainPdo();
+            $this->reconnected[] = $fresh;
+            $connection->setPdo($fresh);
+        });
+    }
+
+    private function freshPdo(): void
+    {
+        $this->pdo = new FaultInjectingPdo(self::dsn(), (string) getenv('CINEMA_DB_USER'), (string) getenv('CINEMA_DB_PASSWORD'));
+        $this->connection->setPdo($this->pdo);
+    }
+
+    private static function dsn(): string
+    {
+        return sprintf('mysql:host=%s;port=%s;dbname=cinema_booking_test;charset=utf8mb4', getenv('CINEMA_DB_HOST'), getenv('CINEMA_DB_PORT'));
+    }
+
+    private static function plainPdo(): PDO
+    {
+        return new PDO(self::dsn(), (string) getenv('CINEMA_DB_USER'), (string) getenv('CINEMA_DB_PASSWORD'), [
+            PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+            PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+        ]);
+    }
+}

@@ -4,12 +4,12 @@ declare(strict_types=1);
 
 namespace App\Services;
 
-use App\Core\Database;
-use App\Legacy\Models\Movie;
-use App\Legacy\Models\Room;
-use App\Legacy\Models\Showtime;
+use App\Database\OwnedTransaction;
+use App\Database\TransactionCleanupFailed;
 use DateTimeImmutable;
 use DateTimeZone;
+use Illuminate\Database\Connection;
+use InvalidArgumentException;
 use PDO;
 use PDOException;
 use Throwable;
@@ -30,6 +30,8 @@ use Throwable;
  *
  * Protocol khóa giống Publisher/Canceller: room → showtime, READ COMMITTED,
  * service sở hữu transaction. Phim/rạp đọc thường không khóa như Creator.
+ * Chạy trên connection Laravel được tiêm (P6 T8): SQL ở `ShowtimeQueries`, transaction ở
+ * `OwnedTransaction`.
  *
  * shortcut: các kiểm tra input/lịch/phim/rạp lặp lại phần tối thiểu của
  * ShowtimeCreator (đang private), cần tách helper chung khi sửa Creator lần tới.
@@ -49,15 +51,11 @@ final class ShowtimeUpdater
     private const MAX_CLEANUP_MINUTES = 65535;
     private const MAX_DURATION_MINUTES = 65535;
 
-    private readonly Showtime $showtimes;
-    private readonly Room $rooms;
-    private readonly Movie $movies;
+    private readonly ShowtimeQueries $queries;
 
-    public function __construct(private readonly Database $database)
+    public function __construct(private readonly Connection $connection)
     {
-        $this->showtimes = new Showtime($database);
-        $this->rooms = new Room($database);
-        $this->movies = new Movie($database);
+        $this->queries = new ShowtimeQueries($connection);
     }
 
     /**
@@ -80,7 +78,7 @@ final class ShowtimeUpdater
         int $cleanupMinutes
     ): array {
         if ($showtimeId <= 0) {
-            throw new \InvalidArgumentException('showtimeId phải là số nguyên dương.');
+            throw new InvalidArgumentException('showtimeId phải là số nguyên dương.');
         }
 
         // Input sai chặn trước mọi SQL.
@@ -89,8 +87,7 @@ final class ShowtimeUpdater
         $this->assertColumnFits('language', $language, self::MAX_LANGUAGE_LENGTH);
         $this->assertCleanupMinutes($cleanupMinutes);
 
-        $pdo = $this->database->pdo();
-        if ($pdo->inTransaction()) {
+        if (OwnedTransaction::callerHasTransaction($this->connection)) {
             throw UpdateShowtimeException::of(
                 UpdateShowtimeException::CALLER_TRANSACTION,
                 'ShowtimeUpdater sở hữu transaction nên không chạy được trong transaction của caller.',
@@ -98,7 +95,7 @@ final class ShowtimeUpdater
             );
         }
 
-        $pre = $this->showtimes->findRoomId($showtimeId);
+        $pre = $this->queries->findRoomId($showtimeId);
         if ($pre === null) {
             throw UpdateShowtimeException::of(
                 UpdateShowtimeException::NOT_FOUND,
@@ -112,13 +109,13 @@ final class ShowtimeUpdater
         $salesOpenUtc = $this->toUtc($salesOpenAt);
         $salesCloseUtc = $this->toUtc($salesCloseAt);
 
-        $this->begin($pdo, $showtimeId);
+        $pdo = $this->begin($showtimeId);
 
         $opened = true;
         $dmlAttempted = false;
         try {
-            $room = $this->rooms->lockById($initialRoomId);
-            $showtime = $this->showtimes->lockById($showtimeId);
+            $room = $this->queries->lockRoom($initialRoomId);
+            $showtime = $this->queries->lockShowtime($showtimeId);
 
             if ($showtime === null) {
                 throw UpdateShowtimeException::of(
@@ -205,7 +202,7 @@ final class ShowtimeUpdater
 
             // Ghi nhận TRƯỚC lời gọi DML vì execute() có thể đã gửi UPDATE rồi mới ném lỗi.
             $dmlAttempted = true;
-            $affected = $this->showtimes->updateDraftSchedule($showtimeId, $initialRoomId, $currentToken, $next);
+            $affected = $this->queries->updateDraftSchedule($showtimeId, $initialRoomId, $currentToken, $next);
             if ($affected !== 1) {
                 throw UpdateShowtimeException::of(
                     UpdateShowtimeException::INCONSISTENT_STATE,
@@ -215,7 +212,7 @@ final class ShowtimeUpdater
             }
 
             // Đọc lại trong cùng transaction để trả đúng token đã ghi, không đoán từ đồng hồ.
-            $written = $this->showtimes->lockById($showtimeId);
+            $written = $this->queries->lockShowtime($showtimeId);
             $newToken = $written === null ? null : $this->storedMoment($written['updated_at'], $showtimeId, 'updated_at');
             if ($newToken === null || !($newToken > $currentToken) || (string) $written['status'] !== 'draft') {
                 throw UpdateShowtimeException::of(
@@ -230,7 +227,7 @@ final class ShowtimeUpdater
 
             return ['outcome' => self::UPDATED, 'showtimeId' => $showtimeId, 'updatedAt' => $newToken];
         } catch (Throwable $e) {
-            if ($opened && $pdo->inTransaction()) {
+            if ($opened) {
                 $this->rollbackOrReport($pdo, $e, $showtimeId, $dmlAttempted);
             }
 
@@ -287,9 +284,9 @@ final class ShowtimeUpdater
     private function assertNoDependents(int $showtimeId): void
     {
         $dependents = [
-            'inventory' => $this->showtimes->countInventory($showtimeId),
-            'holds' => $this->showtimes->countHolds($showtimeId),
-            'bookings' => $this->showtimes->countBookings($showtimeId),
+            'inventory' => $this->queries->countInventory($showtimeId),
+            'holds' => $this->queries->countHolds($showtimeId),
+            'bookings' => $this->queries->countBookings($showtimeId),
         ];
 
         if (array_sum($dependents) > 0) {
@@ -304,7 +301,7 @@ final class ShowtimeUpdater
     /** @param array<string,mixed> $room */
     private function assertSourcesUsable(array $room, int $movieId, int $showtimeId): void
     {
-        $cinema = $this->readCinema((int) $room['cinema_id']);
+        $cinema = $this->queries->findCinema((int) $room['cinema_id']);
         if ($cinema === null || (int) $cinema['is_active'] !== 1) {
             throw UpdateShowtimeException::of(
                 UpdateShowtimeException::CINEMA_INACTIVE,
@@ -321,7 +318,7 @@ final class ShowtimeUpdater
             );
         }
 
-        $movie = $this->movies->findById($movieId);
+        $movie = $this->queries->findMovie($movieId);
         if ($movie === null) {
             throw UpdateShowtimeException::of(
                 UpdateShowtimeException::MOVIE_NOT_FOUND,
@@ -336,21 +333,6 @@ final class ShowtimeUpdater
                 ['showtime_id' => $showtimeId, 'movie_id' => $movieId, 'status' => (string) $movie['status']]
             );
         }
-    }
-
-    /** @return array<string,mixed>|null */
-    private function readCinema(int $cinemaId): ?array
-    {
-        $statement = $this->database->pdo()->prepare(
-            'SELECT id, is_active
-             FROM cinemas
-             WHERE id = ?
-             LIMIT 1'
-        );
-        $statement->execute([$cinemaId]);
-        $row = $statement->fetch(PDO::FETCH_ASSOC);
-
-        return $row === false ? null : $row;
     }
 
     /** `startsAt < endsAt <= occupiedUntil` và `salesOpenAt < salesCloseAt <= startsAt`. */
@@ -385,8 +367,7 @@ final class ShowtimeUpdater
     /** Đồng hồ DB đọc bằng statement mới SAU khi đã có khóa. */
     private function assertStartsInFuture(DateTimeImmutable $startsAt): void
     {
-        $nowRow = $this->database->pdo()->query('SELECT UTC_TIMESTAMP(6) AS now_utc')->fetch(PDO::FETCH_ASSOC);
-        $nowUtc = new DateTimeImmutable((string) $nowRow['now_utc'], new DateTimeZone('UTC'));
+        $nowUtc = new DateTimeImmutable($this->queries->dbNow(), new DateTimeZone('UTC'));
 
         if (!($nowUtc < $startsAt)) {
             throw UpdateShowtimeException::of(
@@ -407,7 +388,7 @@ final class ShowtimeUpdater
         DateTimeImmutable $startsAt,
         DateTimeImmutable $occupiedUntil
     ): void {
-        $conflicts = $this->showtimes->findOverlapping(
+        $conflicts = $this->queries->findOverlapping(
             $showtimeId,
             $roomId,
             $occupiedUntil->format(self::SQL_DATETIME),
@@ -481,19 +462,24 @@ final class ShowtimeUpdater
     // Transaction
     // ==============================================================
 
-    private function begin(PDO $pdo, int $showtimeId): void
+    private function begin(int $showtimeId): PDO
     {
         try {
-            $pdo->exec('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
-            if ($pdo->beginTransaction() !== true) {
-                throw new PDOException('PDO::beginTransaction() returned false.');
-            }
+            return OwnedTransaction::begin($this->connection);
+        } catch (TransactionCleanupFailed $cleanup) {
+            throw UpdateShowtimeException::of(
+                UpdateShowtimeException::ROLLBACK_FAILED,
+                'Rollback sửa suất thất bại. Commit chưa được gọi; loại bỏ connection và kiểm tra bằng connection khác.',
+                [
+                    'showtime_id' => $showtimeId,
+                    'dml_attempted' => false,
+                    'rollback_error' => $cleanup->getPrevious()?->getMessage(),
+                    'original_error' => $cleanup->original->getMessage(),
+                ],
+                $cleanup->getPrevious(),
+                $cleanup->original
+            );
         } catch (Throwable $beginFailure) {
-            // Không có DML nào; nếu driver vẫn báo transaction mở thì đóng lại trước khi báo lỗi.
-            if ($pdo->inTransaction()) {
-                $this->rollbackOrReport($pdo, $beginFailure, $showtimeId, false);
-            }
-
             throw UpdateShowtimeException::of(
                 UpdateShowtimeException::TRANSACTION_BEGIN_FAILED,
                 "Không mở được transaction sửa suất {$showtimeId}; dữ liệu không đổi.",
@@ -506,9 +492,7 @@ final class ShowtimeUpdater
     private function commitOrReport(PDO $pdo, int $showtimeId, bool $hasWrites): void
     {
         try {
-            if ($pdo->commit() !== true) {
-                throw new PDOException('PDO::commit() returned false.');
-            }
+            OwnedTransaction::commit($this->connection, $pdo);
         } catch (Throwable $commitFailure) {
             throw UpdateShowtimeException::of(
                 $hasWrites
@@ -533,9 +517,8 @@ final class ShowtimeUpdater
     private function rollbackOrReport(PDO $pdo, Throwable $original, int $showtimeId, bool $dmlAttempted): void
     {
         try {
-            if ($pdo->rollBack() !== true) {
-                throw new PDOException('PDO::rollBack() returned false.');
-            }
+            // DB đã tự rollback (vd deadlock) ⇒ chỉ bỏ connection, lỗi gốc đi tiếp.
+            OwnedTransaction::rollBack($this->connection, $pdo);
         } catch (Throwable $rollbackFailure) {
             throw UpdateShowtimeException::of(
                 UpdateShowtimeException::ROLLBACK_FAILED,
