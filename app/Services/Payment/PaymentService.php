@@ -180,6 +180,11 @@ final class PaymentService
                 ) {
                     throw $e;
                 }
+                // Sau gói lỗi 1213, PDO MySQL có thể vẫn báo còn transaction dù DB đã rollback: bỏ hẳn kết nối
+                // đó để lần retry chạy trên kết nối mới (Q-P8-3).
+                if ((int) $e->errorInfo[1] === 1213) {
+                    $this->connection->disconnect();
+                }
                 // Retry toàn nghiệp vụ sau rollback, không gọi gateway hay tái dùng state cũ.
                 usleep(random_int(1000, 10000));
             }
@@ -625,15 +630,17 @@ final class PaymentService
                 'now' => $now,
             ]);
             $this->records->markNotificationProcessed($notificationId, 'transaction_not_found', $now);
-            OwnedTransaction::commit($this->connection, $pdo);
         } catch (Throwable $e) {
             $e = OwnedTransaction::driverError($e);
             $this->rollbackOrReport($pdo, $e, $context);
             if (!$e instanceof PDOException || !$this->isProviderEventDuplicate($e)) {
                 throw $e;
             }
+
             // Đã ghi từ lần gọi trước (replay của chính ca "không khớp") — không cần ghi lại.
+            return;
         }
+        $this->commitOrReport($pdo, $context);
     }
 
     private function isProviderEventDuplicate(PDOException $e): bool

@@ -11,6 +11,8 @@ declare(strict_types=1);
  */
 
 use App\Core\ExceptionSummary;
+use App\Services\Payment\PaymentGatewayRegistry;
+use App\Tests\Support\CountingGateway;
 use App\Tests\Support\VerifyDatabaseIdentity;
 use Illuminate\Contracts\Http\Kernel;
 use Illuminate\Http\Request;
@@ -28,6 +30,19 @@ try {
     $app = require __DIR__ . '/../../bootstrap/app.php';
     $kernel = $app->make(Kernel::class);
     $kernel->bootstrap();
+    // Đếm lời gọi cổng thanh toán qua nhiều process khi test yêu cầu.
+    $gatewayLog = getenv('CINEMA_TEST_GATEWAY_LOG');
+    if (is_string($gatewayLog) && $gatewayLog !== '') {
+        $app->bind(PaymentGatewayRegistry::class, static function () use ($gatewayLog): PaymentGatewayRegistry {
+            $payment = (array) config('cinema.app.payment');
+
+            return PaymentGatewayRegistry::fromConfig(
+                $payment,
+                (string) config('cinema.app.app_env'),
+                ['fake' => new CountingGateway($gatewayLog, (string) $payment['fake']['secret'])]
+            );
+        });
+    }
     // Không để dọn phiên theo xác suất xóa hàng ngoài fixture.
     $app['config']->set('session.lottery', [0, 100]);
     // Cấu hình Laravel có thể trỏ nơi khác env (cache cấu hình): kiểm trên đúng PDO sẽ ghi.
