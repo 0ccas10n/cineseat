@@ -326,8 +326,7 @@ final class PaymentHttpContractTest extends TestCase
             '/api/payments/fake/ipn',
             $fields,
             ['CONTENT_TYPE' => 'application/x-www-form-urlencoded'],
-            content: http_build_query($fields),
-            remember: false
+            content: http_build_query($fields)
         );
 
         $this->assertSame([200, '{"ok":true}'], [$response->getStatusCode(), $response->getContent()]);
@@ -344,7 +343,7 @@ final class PaymentHttpContractTest extends TestCase
 
         $page = $this->send('GET', '/payments/fake/pay?provider=fake', env: $production);
         $this->assertSame(404, $page->getStatusCode());
-        $ipn = $this->send('POST', '/api/payments/fake/ipn', env: $production, remember: false);
+        $ipn = $this->send('POST', '/api/payments/fake/ipn', env: $production);
         $this->assertSame([404, self::NOT_FOUND], [$ipn->getStatusCode(), $ipn->getContent()]);
         $this->assertSame([], $ipn->headers->getCookies(), 'Cổng giả tắt: IPN vẫn ngoài vòng đời phiên.');
         $wrongMethod = $this->send('PUT', '/api/payments/fake/ipn', env: $production);
@@ -359,7 +358,7 @@ final class PaymentHttpContractTest extends TestCase
         $before = $this->databaseState();
         $sessions = $this->laravelSessionCount();
 
-        $ipn = $this->send('POST', '/api/payments/fake/ipn', env: $disabled, remember: false);
+        $ipn = $this->send('POST', '/api/payments/fake/ipn', env: $disabled);
         $this->assertSame([404, self::NOT_FOUND], [$ipn->getStatusCode(), $ipn->getContent()]);
         $this->assertSame([], $ipn->headers->getCookies());
         $this->assertSame($sessions, $this->laravelSessionCount());
@@ -400,7 +399,6 @@ final class PaymentHttpContractTest extends TestCase
      * @param array<string,mixed> $post
      * @param array<string,string> $server
      * @param array<string,string> $env đè cấu hình mặc định của ca
-     * @param bool $remember false: không ghi nhận phiên của request để dọn (route ngoài nhóm web không lưu phiên)
      */
     private function send(
         string $method,
@@ -409,8 +407,7 @@ final class PaymentHttpContractTest extends TestCase
         array $server = [],
         ?string $cookie = null,
         ?string $content = null,
-        array $env = [],
-        bool $remember = true
+        array $env = []
     ): Response {
         $env += [
             'CINEMA_APP_ENV' => 'test',
@@ -419,7 +416,7 @@ final class PaymentHttpContractTest extends TestCase
             'CINEMA_PAYMENT_FAKE_SECRET' => self::SECRET,
         ];
 
-        return $this->withLegacyEnv($env, function () use ($method, $uri, $post, $server, $cookie, $content, $remember): Response {
+        return $this->withLegacyEnv($env, function () use ($method, $uri, $post, $server, $cookie, $content): Response {
             $app = $this->bootLegacyApp($this->pdo);
             // Dựng như front controller (`Request::capture()`): body JSON được nạp vào bag input của Laravel.
             $request = Request::createFromBase(SymfonyRequest::create(
@@ -434,13 +431,12 @@ final class PaymentHttpContractTest extends TestCase
             $kernel = $app->make(HttpKernel::class);
             $response = $kernel->handle($request);
             $kernel->terminate($request, $response);
-            if ($remember) {
-                $store = $app['session']->driver();
-                $this->rememberLegacySession($store->getId());
-                $visitorId = $store->get(VisitorService::SESSION_KEY);
-                if (is_int($visitorId)) {
-                    $this->trackSessionId($visitorId);
-                }
+            // Cả route ngoài nhóm `web`: nếu nó lọt vào `web` thì hàng phiên vẫn được dọn.
+            $store = $app['session']->driver();
+            $this->rememberLegacySession($store->getId());
+            $visitorId = $store->get(VisitorService::SESSION_KEY);
+            if (is_int($visitorId)) {
+                $this->trackSessionId($visitorId);
             }
             $this->releaseLegacyApp($app);
 
