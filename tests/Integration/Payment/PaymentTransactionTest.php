@@ -16,6 +16,8 @@ use App\Services\Payment\PaymentService;
 use App\Tests\Integration\Booking\BookingFixtureTrait;
 use App\Tests\Support\FaultInjectingPdo;
 use App\Tests\Support\LaravelConnection;
+use Illuminate\Session\DatabaseSessionHandler;
+use PDO;
 use PDOException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -98,9 +100,140 @@ final class PaymentTransactionTest extends TestCase
         $this->assertSame(0, $connection->transactionLevel());
         $this->assertNotSame($fault, $connection->getRawPdo());
         $this->assertSame('pending', $this->attemptStatus($attempt['id']));
-        // Câu kế tiếp trên connection dùng chung chạy được, ngoài transaction.
-        $this->assertSame(1, $connection->table('payment_transactions')->where('id', $attempt['id'])->count());
-        $this->assertFalse($connection->getPdo()->inTransaction());
+        // Câu ghi phiên kế tiếp trên connection dùng chung được lưu thật (connection khác đọc thấy).
+        $sessionId = bin2hex(random_bytes(20));
+        try {
+            (new DatabaseSessionHandler($connection, 'sessions', 120))->write($sessionId, 'after-commit-failure');
+            $saved = $this->pdo->prepare('SELECT COUNT(*) FROM sessions WHERE id=?');
+            $saved->execute([$sessionId]);
+            $this->assertSame(1, (int) $saved->fetchColumn());
+            $this->assertFalse($connection->getPdo()->inTransaction());
+        } finally {
+            $this->pdo->prepare('DELETE FROM sessions WHERE id=?')->execute([$sessionId]);
+        }
+        $this->assertSame('pending', $this->attemptStatus($attempt['id']));
+    }
+
+    /**
+     * Deadlock InnoDB thật: process kia giữ khóa ghế rồi đòi khóa suất. MySQL chọn transaction của service
+     * làm nạn nhân; PDO MySQL vẫn có thể báo còn transaction, nên service phải tự bỏ kết nối rồi mới retry.
+     */
+    public function testRealInnoDbDeadlockRetriesOnFreshConnection(): void
+    {
+        [$attempt, $capture] = $this->pendingCapture();
+        $query = $this->pdo->prepare('SELECT s.id, s.room_id FROM bookings b JOIN showtimes s ON s.id=b.showtime_id WHERE b.id=?');
+        $query->execute([$attempt['booking_id']]);
+        $showtime = $query->fetch();
+        $dir = sys_get_temp_dir() . '/paydeadlock-' . bin2hex(random_bytes(6));
+        mkdir($dir, 0700, true);
+        $pipes = [];
+        $worker = proc_open(
+            [PHP_BINARY, dirname(__DIR__, 2) . '/Support/deadlock_worker.php', (string) $showtime['id'],
+                (string) $attempt['booking_id'], (string) $showtime['room_id'], "$dir/ready", "$dir/go", "$dir/result"],
+            [['pipe', 'r'], ['pipe', 'w'], ['pipe', 'w']],
+            $pipes
+        );
+        try {
+            $ready = $this->awaitJson("$dir/ready");
+            $this->assertSame([10, 1], [$ready['weight'], $ready['locked']]);
+            $first = $this->faultPdo();
+            $service = (int) $first->query('SELECT CONNECTION_ID()')->fetchColumn();
+            $first->afterExecute('/from `showtimes`.*for update/s', function () use ($dir, $ready, $service): void {
+                touch("$dir/go");
+                $this->awaitLockWait($ready['connection_id'], $service);
+            });
+            $connection = LaravelConnection::on($first);
+            $second = null;
+            $connection->setReconnector(function (UtcMySqlConnection $connection) use (&$second): void {
+                $second = $this->faultPdo();
+                $connection->setPdo($second);
+            });
+
+            $outcome = $this->service($connection)->applyVerified('fake', $capture, 'raw', 'ipn');
+
+            $this->assertSame(ApplyOutcome::CONFIRMED, $outcome->outcome);
+            $this->assertNotNull($second, 'Retry sau deadlock phải chạy trên kết nối mới.');
+            $events = $second->events();
+            $set = array_search('SET TRANSACTION ISOLATION LEVEL READ COMMITTED', $events, true);
+            $this->assertNotFalse($set);
+            $this->assertSame('BEGIN', $events[$set + 1]);
+            $this->assertSame(1, $first->executeCount('/INSERT INTO payment_notifications/'), 'Deadlock xảy ra sau câu ghi đầu.');
+            $this->assertNotContains('COMMIT', $first->events());
+            $this->assertSame('granted', $this->awaitJson("$dir/result")['status']);
+            $this->assertSame('succeeded', $this->attemptStatus($attempt['id']));
+        } finally {
+            touch("$dir/go");
+            $deadline = microtime(true) + 60.0;
+            while (is_resource($worker) && proc_get_status($worker)['running'] && microtime(true) < $deadline) {
+                usleep(5000);
+            }
+            if (is_resource($worker)) {
+                if (proc_get_status($worker)['running']) {
+                    proc_terminate($worker, 9);
+                }
+                array_map('fclose', $pipes);
+                proc_close($worker);
+            }
+            array_map('unlink', glob("$dir/*") ?: []);
+            rmdir($dir);
+        }
+    }
+
+    /** @return array<string,mixed> */
+    private function awaitJson(string $file): array
+    {
+        $deadline = microtime(true) + 60.0;
+        while (!is_array($decoded = json_decode((string) @file_get_contents($file), true))) {
+            if (microtime(true) > $deadline) {
+                $this->fail('Process đối đầu không phản hồi: ' . basename($file));
+            }
+            usleep(5000);
+        }
+
+        return $decoded;
+    }
+
+    private function awaitLockWait(int $waiter, int $blocker): void
+    {
+        $statement = $this->pdo->prepare(
+            'SELECT COUNT(*)
+             FROM performance_schema.data_lock_waits waits
+             JOIN performance_schema.threads requester ON requester.THREAD_ID = waits.REQUESTING_THREAD_ID
+             JOIN performance_schema.threads blocker ON blocker.THREAD_ID = waits.BLOCKING_THREAD_ID
+             WHERE requester.PROCESSLIST_ID = ? AND blocker.PROCESSLIST_ID = ?'
+        );
+        $deadline = microtime(true) + 30.0;
+        do {
+            $statement->execute([$waiter, $blocker]);
+            if ((int) $statement->fetchColumn() > 0) {
+                return;
+            }
+            usleep(5000);
+        } while (microtime(true) < $deadline);
+        $this->fail('Process đối đầu không chờ khóa suất.');
+    }
+
+    /** F1: mất ACK khi commit audit `transaction_not_found` là kết quả chưa rõ, không retry. */
+    public function testUnmatchedAuditLostCommitAckIsOutcomeUnknownWithoutRetry(): void
+    {
+        $merchantRef = 'unmatched-' . bin2hex(random_bytes(12));
+        $notification = new VerifiedNotification($merchantRef, null, 1000, VerifiedNotification::CAPTURED, random_bytes(32), null, []);
+        $fault = $this->faultPdo();
+        $fault->failNextCommit('commit_then_throw');
+        try {
+            $this->service(LaravelConnection::reusing($fault))->applyVerified('fake', $notification, 'raw', 'ipn');
+            $this->fail('Mất ACK phải ném.');
+        } catch (PaymentException $e) {
+            $this->assertSame(PaymentException::COMMIT_OUTCOME_UNKNOWN, $e->reason());
+        } finally {
+            $rows = $this->pdo->prepare('SELECT result_code FROM payment_notifications WHERE merchant_ref=? AND transaction_id IS NULL');
+            $rows->execute([$merchantRef]);
+            $audit = $rows->fetchAll(PDO::FETCH_COLUMN);
+            // Chỉ audit orphan mang mã ngẫu nhiên của ca này.
+            $this->pdo->prepare('DELETE FROM payment_notifications WHERE merchant_ref=? AND transaction_id IS NULL')->execute([$merchantRef]);
+        }
+        $this->assertSame(['transaction_not_found'], $audit);
+        $this->assertSame(1, $fault->executeCount('/INSERT INTO payment_notifications/'));
     }
 
     public static function callerTransactions(): array

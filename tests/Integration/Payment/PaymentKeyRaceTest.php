@@ -33,6 +33,7 @@ final class PaymentKeyRaceTest extends TestCase
     protected function tearDown(): void
     {
         putenv($this->previousKeys === false ? 'CINEMA_APP_KEYS' : 'CINEMA_APP_KEYS=' . $this->previousKeys);
+        putenv('CINEMA_TEST_GATEWAY_LOG');
         // Nhả mutex trước, rồi chờ worker tự thoát (ghi kết quả xong chúng còn lưu phiên).
         if (isset($this->pdo) && $this->pdo->inTransaction()) {
             $this->pdo->rollBack();
@@ -82,6 +83,9 @@ final class PaymentKeyRaceTest extends TestCase
         $this->tmpDir = sys_get_temp_dir() . '/paykey-' . bin2hex(random_bytes(6));
         mkdir($this->tmpDir, 0700, true);
 
+        $gatewayLog = "{$this->tmpDir}/gateway.log";
+        putenv('CINEMA_TEST_GATEWAY_LOG=' . $gatewayLog);
+
         // Coordinator giữ mutex suất để request đầu dừng sau khi đã claim key.
         $this->pdo->beginTransaction();
         $this->pdo->prepare('SELECT id FROM showtimes WHERE id = ? FOR UPDATE')->execute([$fx['showtimeId']]);
@@ -104,6 +108,8 @@ final class PaymentKeyRaceTest extends TestCase
         $count = $this->pdo->prepare('SELECT COUNT(*) FROM payment_transactions p JOIN bookings b ON b.id = p.booking_id WHERE b.public_code = ?');
         $count->execute([$code]);
         $this->assertSame(1, (int) $count->fetchColumn());
+        // Cổng được gọi đúng một lần qua cả ba process.
+        $this->assertCount(1, (array) file($gatewayLog));
     }
 
     /** @return int connection id của worker */
