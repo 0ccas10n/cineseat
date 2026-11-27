@@ -45,7 +45,7 @@ try {
         [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]
     );
     $database = new Database(null, $pdo);
-    // Service phim chạy trên connection Laravel (P6 T6); Creator/Publisher còn dùng Database tới T8/T9.
+    // Service phim và Creator chạy trên connection Laravel (P6 T6, T8); Publisher còn dùng Database tới T9.
     $connection = new UtcMySqlConnection(
         $pdo,
         (string) $pdo->query('SELECT DATABASE()')->fetchColumn(),
@@ -76,7 +76,7 @@ try {
                 (int) $params['movie_id'],
                 $params['expected_updated_at']
             ),
-            'create_showtime' => ['outcome' => 'created', 'showtimeId' => (new ShowtimeCreator($database))->createDraft(
+            'create_showtime' => ['outcome' => 'created', 'showtimeId' => (new ShowtimeCreator($connection))->createDraft(
                 (int) $params['movie_id'],
                 (int) $params['room_id'],
                 new DateTimeImmutable($params['starts_at']),

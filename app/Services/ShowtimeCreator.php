@@ -4,12 +4,11 @@ declare(strict_types=1);
 
 namespace App\Services;
 
-use App\Core\Database;
-use App\Legacy\Models\Movie;
-use App\Legacy\Models\Room;
-use App\Legacy\Models\Showtime;
+use App\Database\OwnedTransaction;
+use App\Database\TransactionCleanupFailed;
 use DateTimeImmutable;
 use DateTimeZone;
+use Illuminate\Database\Connection;
 use PDO;
 use Throwable;
 
@@ -32,6 +31,9 @@ use Throwable;
  * Quy ước timezone: mọi `DateTimeImmutable` đầu vào được chuẩn hoá sang UTC
  * trước khi bind. KHÔNG suy diễn từ `date_default_timezone_get()` và không đổi
  * timezone toàn cục; caller truyền mốc theo đúng ý nghĩa thời gian của mình.
+ *
+ * Chạy trên connection Laravel được tiêm (P6 T8); SQL ở `ShowtimeQueries`, transaction ở
+ * `OwnedTransaction` (READ COMMITTED, lỗi nào cũng trả connection về level 0).
  */
 final class ShowtimeCreator
 {
@@ -55,15 +57,11 @@ final class ShowtimeCreator
     /** Trần của `duration_minutes_snapshot`, cùng lý do trên. */
     private const MAX_DURATION_MINUTES = 65535;
 
-    private readonly Showtime $showtimes;
-    private readonly Room $rooms;
-    private readonly Movie $movies;
+    private readonly ShowtimeQueries $queries;
 
-    public function __construct(private readonly Database $database)
+    public function __construct(private readonly Connection $connection)
     {
-        $this->showtimes = new Showtime($database);
-        $this->rooms = new Room($database);
-        $this->movies = new Movie($database);
+        $this->queries = new ShowtimeQueries($connection);
     }
 
     /**
@@ -94,8 +92,6 @@ final class ShowtimeCreator
         string $language,
         int $cleanupMinutes
     ): int {
-        $pdo = $this->database->pdo();
-
         // (a) Input sai chặn TRƯỚC mọi SQL — không mở transaction cho lời gọi
         //     chắc chắn sai. `movieId`/`roomId` chỉ cần > 0, phần tồn tại để
         //     transaction dưới khóa quyết định.
@@ -106,7 +102,7 @@ final class ShowtimeCreator
         // (b) Từ chối transaction của CALLER trước mọi SQL. Creator sở hữu
         //     transaction nên nếu caller đang giữ, mọi DML sẽ nằm trong
         //     transaction của họ và rollback của ta sẽ xoá cả việc của họ.
-        if ($pdo->inTransaction()) {
+        if (OwnedTransaction::callerHasTransaction($this->connection)) {
             throw CreateShowtimeException::of(
                 CreateShowtimeException::CALLER_TRANSACTION,
                 'ShowtimeCreator sở hữu transaction nên không chạy được trong transaction của caller.',
@@ -120,21 +116,18 @@ final class ShowtimeCreator
         $salesOpenUtc = $this->toUtc($salesOpenAt);
         $salesCloseUtc = $this->toUtc($salesCloseAt);
 
-        // (c) `SET TRANSACTION` chỉ có tác dụng cho transaction KẾ TIẾP ⇒ đặt
-        //     ngay trước BEGIN. Đây là isolation của transaction này, KHÔNG
-        //     phải của hệ thống (`@@global.transaction_isolation` không đổi).
-        $pdo->exec('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
+        // (c) READ COMMITTED cho riêng transaction này (`SET TRANSACTION` ngay trước BEGIN, trên đúng
+        //     PDO mở transaction). Lỗi BEGIN đi ra nguyên trạng như bản PDO cũ.
+        $pdo = $this->begin($movieId, $roomId);
 
-        $opened = false;
+        $opened = true;
         try {
-            $pdo->beginTransaction();
-            $opened = true;
 
             // (d) KHÓA PHÒNG TRƯỚC mọi thứ khác — phòng là mutex xếp lịch
             //     (docs/database-design.md mục 6). Tuần tự hoá việc kiểm tra
             //     overlap + chèn, nên hai creator cùng phòng không thể cùng
             //     thấy "phòng trống".
-            $room = $this->rooms->lockById($roomId);
+            $room = $this->queries->lockRoom($roomId);
 
             if ($room === null) {
                 throw CreateShowtimeException::of(
@@ -165,7 +158,7 @@ final class ShowtimeCreator
             //     duration. Khóa `FOR SHARE` (sau phòng, thứ tự room → movie)
             //     giữ tới commit: archive/sửa phim cần `FOR UPDATE` nên không
             //     thể đổi status giữa lúc kiểm `published` và lúc INSERT suất.
-            $movie = $this->movies->lockForShowtimeSnapshot($movieId);
+            $movie = $this->queries->lockMovieForSnapshot($movieId);
             $this->assertMoviePublished($movie, $movieId);
 
             $durationMinutes = (int) $movie['duration_minutes'];
@@ -215,7 +208,7 @@ final class ShowtimeCreator
             //     chưa có id nên không có dòng nào để loại trừ. Công thức nửa
             //     mở và mọi status trừ `cancelled` nằm trong query đó, KHÔNG
             //     nhân bản thêm ở đây.
-            $conflicts = $this->showtimes->findOverlapping(
+            $conflicts = $this->queries->findOverlapping(
                 0,
                 $roomId,
                 $occupiedUntilUtc->format(self::SQL_DATETIME),
@@ -248,7 +241,7 @@ final class ShowtimeCreator
 
             // (j) INSERT. Không ghi `showtime_seats`: creator chỉ tạo suất,
             //     inventory là việc của publisher ở lời gọi kế tiếp.
-            $showtimeId = $this->showtimes->insertDraft([
+            $showtimeId = $this->queries->insertDraft([
                 'movie_id' => $movieId,
                 'room_id' => $roomId,
                 'starts_at' => $startsAtUtc->format(self::SQL_DATETIME),
@@ -266,14 +259,14 @@ final class ShowtimeCreator
                 'language' => $language,
             ]);
 
-            $this->commitOrReportUnknown($pdo, $movieId, $roomId, $showtimeId);
             $opened = false;
+            $this->commitOrReportUnknown($pdo, $movieId, $roomId, $showtimeId);
 
             return $showtimeId;
         } catch (Throwable $e) {
             // Chỉ rollback transaction MÌNH ĐÃ MỞ và còn active. Transaction
             // của caller đã bị từ chối ở (b) nên không có khả năng này.
-            if ($opened && $pdo->inTransaction()) {
+            if ($opened) {
                 $this->rollback($pdo, $e, $roomId);
             }
 
@@ -373,16 +366,9 @@ final class ShowtimeCreator
      */
     private function readCinema(int $cinemaId): ?array
     {
-        $stmt = $this->database->pdo()->prepare(
-            'SELECT id, timezone, is_active
-             FROM cinemas
-             WHERE id = ?
-             LIMIT 1'
-        );
-        $stmt->execute([$cinemaId]);
-        $row = $stmt->fetch();
+        $row = $this->queries->findCinema($cinemaId);
 
-        if ($row === false) {
+        if ($row === null) {
             return null;
         }
 
@@ -530,8 +516,7 @@ final class ShowtimeCreator
 
     private function assertStartsInFuture(DateTimeImmutable $startsAt): void
     {
-        $nowRow = $this->database->pdo()->query('SELECT UTC_TIMESTAMP(6) AS now_utc')->fetch();
-        $nowUtc = new DateTimeImmutable((string) $nowRow['now_utc'], new DateTimeZone('UTC'));
+        $nowUtc = new DateTimeImmutable($this->queries->dbNow(), new DateTimeZone('UTC'));
 
         if (!($nowUtc < $startsAt)) {
             throw CreateShowtimeException::of(
@@ -548,6 +533,30 @@ final class ShowtimeCreator
     // ==============================================================
     // Commit / rollback
     // ==============================================================
+
+    /**
+     * Mở transaction. Lỗi BEGIN đi ra nguyên trạng (bản PDO cũ không bọc reason); BEGIN lỡ mở rồi
+     * không rollback được ⇒ cùng nhãn "không biết trạng thái cuối" như `rollback()`.
+     */
+    private function begin(int $movieId, int $roomId): PDO
+    {
+        try {
+            return OwnedTransaction::begin($this->connection);
+        } catch (TransactionCleanupFailed $cleanup) {
+            throw CreateShowtimeException::of(
+                CreateShowtimeException::COMMIT_OUTCOME_UNKNOWN,
+                'Rollback thất bại: trạng thái transaction không còn xác định. '
+                . 'KHÔNG retry và KHÔNG dùng lại connection này để phân giải.',
+                [
+                    'movie_id' => $movieId,
+                    'room_id' => $roomId,
+                    'rollback_error' => $cleanup->getPrevious()?->getMessage(),
+                ],
+                $cleanup->getPrevious(),
+                $cleanup->original
+            );
+        }
+    }
 
     private function toUtc(DateTimeImmutable $moment): DateTimeImmutable
     {
@@ -573,7 +582,7 @@ final class ShowtimeCreator
     private function commitOrReportUnknown(PDO $pdo, int $movieId, int $roomId, int $showtimeId): void
     {
         try {
-            $pdo->commit();
+            OwnedTransaction::commit($this->connection, $pdo);
         } catch (Throwable $commitFailure) {
             throw CreateShowtimeException::of(
                 CreateShowtimeException::COMMIT_OUTCOME_UNKNOWN,
@@ -601,7 +610,8 @@ final class ShowtimeCreator
     private function rollback(PDO $pdo, Throwable $original, int $roomId): void
     {
         try {
-            $pdo->rollBack();
+            // DB đã tự rollback (vd deadlock) ⇒ chỉ bỏ connection, lỗi gốc đi tiếp.
+            OwnedTransaction::rollBack($this->connection, $pdo);
         } catch (Throwable $rollbackFailure) {
             throw CreateShowtimeException::of(
                 CreateShowtimeException::COMMIT_OUTCOME_UNKNOWN,

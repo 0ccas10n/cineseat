@@ -145,7 +145,7 @@ final class AdminShowtimeCreateTest extends TestCase
 
         // Kiểm chứng đúng lý do từ chối trước khi kiểm mapping HTTP với cùng payload.
         try {
-            (new \App\Services\ShowtimeCreator($this->database))->createDraft(
+            (new \App\Services\ShowtimeCreator(\App\Tests\Support\LaravelConnection::on($this->database->pdo())))->createDraft(
                 $fixture['movieId'],
                 $fixture['roomId'],
                 new DateTimeImmutable($payload['starts_at']),
@@ -516,7 +516,7 @@ final class AdminShowtimeFailingPdo extends PDO
     public function prepare(string $query, array $options = []): PDOStatement|false
     {
         $sql = strtolower(preg_replace('/\s+/', ' ', trim($query)) ?? $query);
-        if (str_starts_with($sql, 'insert into showtimes')) {
+        if (str_starts_with($sql, 'insert into `showtimes`')) {
             $this->triggerCount++;
             throw new PDOException(self::MESSAGE_MARKER . ': INSERT INTO showtimes');
         }

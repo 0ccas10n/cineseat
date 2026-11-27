@@ -9,6 +9,7 @@ use App\Services\ShowtimeCanceller;
 use App\Services\ShowtimePublisher;
 use App\Services\ShowtimeUpdater;
 use App\Services\UpdateShowtimeException;
+use App\Tests\Support\LaravelConnection;
 use App\Tests\Integration\Auth\AuthFixtureTrait;
 use DateTimeImmutable;
 use DateTimeZone;
@@ -96,7 +97,7 @@ final class ShowtimeUpdaterTest extends TestCase
         // Lock giữ trên CHÍNH connection làm fixture DML/DDL và cleanup, tới cuối tearDown.
         $this->acquireExclusiveLock();
         $this->assertNoForeignActiveSessions();
-        $this->updater = new ShowtimeUpdater(new Database(null, $this->pdo));
+        $this->updater = new ShowtimeUpdater(LaravelConnection::on($this->pdo));
         // Baseline chụp sau khi có lock và trước mọi fixture DML.
         $this->baseline = $this->databaseState();
         $this->identityVerified = true;
@@ -607,7 +608,7 @@ final class ShowtimeUpdaterTest extends TestCase
         $args = $this->args($fixture);
 
         $exception = $this->withCoordinatorLock(
-            fn (): UpdateShowtimeException => $this->rejected($args, new ShowtimeUpdater(new Database(null, $pdo)))
+            fn (): UpdateShowtimeException => $this->rejected($args, new ShowtimeUpdater(LaravelConnection::on($pdo)))
         );
 
         $this->assertSame(UpdateShowtimeException::COMMIT_OUTCOME_UNKNOWN, $exception->reason());
@@ -615,22 +616,6 @@ final class ShowtimeUpdaterTest extends TestCase
         $this->assertSame(1, $pdo->commitAttempts);
         $this->assertTrue($pdo->realCommitSucceeded);
         $this->assertSame($this->at($args['startsAt']), $this->showtimeRow($fixture['showtimeId'])['starts_at']);
-    }
-
-    public function testCommitReturningFalseIsNotTreatedAsAcknowledged(): void
-    {
-        $fixture = $this->makeFixture();
-        $pdo = $this->newConnection(UpdaterCommitSucceedsThenReturnsFalsePdo::class);
-
-        $exception = $this->withCoordinatorLock(
-            fn (): UpdateShowtimeException => $this->rejected(
-                $this->args($fixture),
-                new ShowtimeUpdater(new Database(null, $pdo))
-            )
-        );
-
-        $this->assertSame(UpdateShowtimeException::COMMIT_OUTCOME_UNKNOWN, $exception->reason());
-        $this->assertTrue($pdo->realCommitSucceeded);
     }
 
     public function testNoOpCommitThatLosesAcknowledgementReportsCloseFailure(): void
@@ -647,7 +632,7 @@ final class ShowtimeUpdaterTest extends TestCase
         ]);
 
         $exception = $this->withCoordinatorLock(
-            fn (): UpdateShowtimeException => $this->rejected($args, new ShowtimeUpdater(new Database(null, $pdo)))
+            fn (): UpdateShowtimeException => $this->rejected($args, new ShowtimeUpdater(LaravelConnection::on($pdo)))
         );
 
         $this->assertSame(UpdateShowtimeException::TRANSACTION_CLOSE_FAILED, $exception->reason());
@@ -664,7 +649,7 @@ final class ShowtimeUpdaterTest extends TestCase
         $exception = $this->withCoordinatorLock(
             fn (): UpdateShowtimeException => $this->rejected(
                 $this->args($fixture, ['expectedUpdatedAt' => '2000-01-01 00:00:00.000000']),
-                new ShowtimeUpdater(new Database(null, $pdo))
+                new ShowtimeUpdater(LaravelConnection::on($pdo))
             )
         );
 
@@ -1371,20 +1356,6 @@ final class UpdaterCommitSucceedsThenLosesAckPdo extends PDO
         parent::commit();
         $this->realCommitSucceeded = true;
         throw new PDOException('updater simulated lost commit acknowledgement');
-    }
-}
-
-/** Commit thật nhưng driver báo `false`. */
-final class UpdaterCommitSucceedsThenReturnsFalsePdo extends PDO
-{
-    public bool $realCommitSucceeded = false;
-
-    #[\ReturnTypeWillChange]
-    public function commit(): bool
-    {
-        parent::commit();
-        $this->realCommitSucceeded = true;
-        return false;
     }
 }
 

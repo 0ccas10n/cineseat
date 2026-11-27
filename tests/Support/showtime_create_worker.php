@@ -28,9 +28,9 @@ declare(strict_types=1);
  * Password đọc từ env `CINEMA_DB_PASSWORD`. Kết quả ghi JSON vào $result_file.
  */
 
-use App\Core\Database;
 use App\Services\CreateShowtimeException;
 use App\Services\ShowtimeCreator;
+use App\Tests\Support\LaravelConnection;
 
 require __DIR__ . '/../../vendor/autoload.php';
 
@@ -65,7 +65,7 @@ try {
         [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]
     );
 
-    $creator = new ShowtimeCreator(new Database(null, $pdo));
+    $creator = new ShowtimeCreator(LaravelConnection::on($pdo, 'worker'));
 
     // Báo "sẵn sàng" SAU khi đã có connection + đã dựng creator. Coordinator
     // chỉ ghi `go` khi mọi ready_file tồn tại ⇒ không worker nào có thể tạo draft

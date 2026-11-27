@@ -22,6 +22,7 @@ use App\Services\ShowtimeCreator;
 use App\Services\ShowtimePublisher;
 use App\Services\ShowtimeUpdater;
 use App\Services\UpdateShowtimeException;
+use Illuminate\Database\Connection;
 use Illuminate\Http\Response;
 use InvalidArgumentException;
 use PDOException;
@@ -31,14 +32,16 @@ use Throwable;
 /**
  * JSON quản trị suất chiếu. Quyền và CSRF do AdminGate kiểm; input do FormRequest parse; nghiệp vụ
  * nằm ở service. Mã lỗi công khai cố định, log chỉ ghi tóm tắt đã che.
- * shortcut: còn dùng model PDO và service trên `Database`, viết lại ở Task 8–9 của P6.
+ * shortcut: đọc, Publisher và Canceller còn dùng model PDO trên `Database`, viết lại ở Task 9 của P6.
  */
 final class ShowtimeController
 {
     use FormatsAdminValues;
 
-    public function __construct(private readonly Database $database)
-    {
+    public function __construct(
+        private readonly Database $database,
+        private readonly Connection $connection,
+    ) {
     }
 
     public function index(PaginationRequest $request): Response
@@ -85,7 +88,7 @@ final class ShowtimeController
     public function create(ShowtimeCreateRequest $request): Response
     {
         try {
-            $showtimeId = (new ShowtimeCreator($this->database))->createDraft(
+            $showtimeId = (new ShowtimeCreator($this->connection))->createDraft(
                 $request->movieId(),
                 $request->roomId(),
                 $request->startsAt(),
@@ -154,7 +157,7 @@ final class ShowtimeController
     {
         $showtimeId = $request->showtimeId();
         try {
-            $result = (new ShowtimeUpdater($this->database))->updateDraft(
+            $result = (new ShowtimeUpdater($this->connection))->updateDraft(
                 $showtimeId,
                 $request->token(),
                 $request->startsAt(),
