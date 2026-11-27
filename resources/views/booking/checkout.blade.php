@@ -1,24 +1,12 @@
-<?php
+{{-- Khung trang thanh toán. `checkout.js` dựng ghế, combo, tóm tắt, đếm ngược và đơn vào các container rỗng
+    bằng `textContent`/`createElement`. Phần `content` không có điều kiện hay vòng lặp Blade:
+    `tests/JavaScript/CheckoutPageTest.mjs` đọc file này bằng cách thay các biểu thức in, không chạy PHP.
+    `maxlength` của ô liên hệ khớp giới hạn ở `BookingService::resolveContact`. --}}
+@extends('layouts.main')
 
-declare(strict_types=1);
+@section('title', $page_title)
 
-/**
- * View khung trang thanh toán (Task 8.3, M1c) — `GET /checkout?showtime_id=N`.
- *
- * Quy tắc:
- * - View KHÔNG chứa cấu trúc điều kiện/lặp PHP nào trong phần dưới breadcrumb/h1: chỉ
- *   biểu thức escape ngắn cho `title`/`info_line`/`id` (Controller đã gộp sẵn các mảnh
- *   điều kiện thành chuỗi). `tests/JavaScript/CheckoutPageTest.mjs` đọc file này bằng
- *   regex thay thế các biểu thức đó, KHÔNG chạy PHP.
- * - Mọi nội dung động (ghế đang giữ, combo, tóm tắt, đếm ngược, trạng thái đơn)
- *   do `checkout.js` dựng vào các container rỗng dưới đây bằng `textContent`/
- *   `createElement` — view không biết trước hold/booking nào.
- * - Input liên hệ để trống mặc định; `maxlength` khớp giới hạn server
- *   (`name` 150, `email` 254, `phone` 20 — `BookingService::resolveContact`).
- *
- * @var array{id:int,title:string,info_line:string} $showtime
- */
-?>
+@section('content')
 <nav aria-label="breadcrumb">
     <ol class="breadcrumb">
         <li class="breadcrumb-item"><a href="/">Trang chủ</a></li>
@@ -27,17 +15,17 @@ declare(strict_types=1);
 </nav>
 
 <h1 class="h3 mb-1">Xác nhận đặt vé</h1>
-<p class="text-muted"><?= $this->escape($showtime['title']) ?></p>
-<p class="text-muted"><?= $this->escape($showtime['info_line']) ?></p>
+<p class="text-muted">{{ $showtime['title'] }}</p>
+<p class="text-muted">{{ $showtime['info_line'] }}</p>
 
 <div aria-live="polite" id="checkout-message" class="mb-3"></div>
 
 <section id="checkout-panel" class="border rounded p-3 mb-4" aria-labelledby="checkout-heading"
-         data-showtime-id="<?= $this->escape($showtime['id']) ?>"
+         data-showtime-id="{{ $showtime['id'] }}"
          data-bookings-api="/api/bookings"
          data-holds-api="/api/holds"
          data-concessions-api="/api/concessions"
-         data-payment-providers="<?= $this->escape($payment_providers_json) ?>">
+         data-payment-providers="{{ $payment_providers_json }}">
     <h2 class="h6" id="checkout-heading">Đặt vé</h2>
     <p class="mb-2" id="checkout-status">Đang tải…</p>
     <p class="mb-2 fw-semibold" id="checkout-countdown" hidden></p>
@@ -81,3 +69,4 @@ declare(strict_types=1);
 </section>
 
 <script src="/assets/js/checkout.js" defer></script>
+@endsection

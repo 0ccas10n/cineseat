@@ -1,7 +1,7 @@
 /**
  * Trang thanh toán: chạy production `public/assets/js/checkout.js` trong jsdom với fetch giả.
  *
- * DOM lấy từ chính view `app/Views/booking/checkout.php` (thay 3 biểu thức escape bằng giá
+ * DOM lấy từ chính view `resources/views/booking/checkout.blade.php` (thay các biểu thức in bằng giá
  * trị cố định), nên id/data-* luôn khớp production. Kiểm: không có hold ⇒ link quay lại chọn
  * ghế; có hold ⇒ xem ghế/combo (textContent, không HTML từ server), đếm ngược theo
  * `server_now`, đặt vé KHÔNG gửi trường giá/Idempotency-Key, khoá nút khi đang gửi, lỗi theo
@@ -38,18 +38,22 @@ const BOOKING_CODE = 'b'.repeat(48);
 const iso = (ms) => new Date(ms).toISOString().replace('Z', '000Z');
 
 function viewHtml(providers = [{code: 'fake', label: 'Thanh toán giả lập (dev/test)'}]) {
-    let source = fs.readFileSync(here('../../app/Views/booking/checkout.php'), 'utf8');
-    source = source.replace(/^<\?php[\s\S]*?\?>\s*/, '');
-    source = source.replace(/<\?= \$this->escape\(\$payment_providers_json\) \?>/g, JSON.stringify(providers).replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;'));
+    let source = fs.readFileSync(here('../../resources/views/booking/checkout.blade.php'), 'utf8');
+    const section = source.match(/@section\('content'\)\r?\n([\s\S]*?)@endsection/);
+    if (!section) {
+        throw new Error('View không còn section content.');
+    }
+    source = section[1];
+    source = source.replace(/\{\{ \$payment_providers_json \}\}/g, JSON.stringify(providers).replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;'));
     const values = { title: 'Phim Test', info_line: '20:00 10/11/2030 · Rạp · Phòng R1', id: '1' };
-    source = source.replace(/<\?= \$this->escape\(\$showtime\['(\w+)'\]\) \?>/g, (match, name) => {
+    source = source.replace(/\{\{ \$showtime\['(\w+)'\] \}\}/g, (match, name) => {
         if (!(name in values)) {
             throw new Error(`View có biến chưa biết: showtime['${name}']`);
         }
         return values[name];
     });
-    if (source.includes('<?')) {
-        throw new Error('View còn mã PHP chưa thay.');
+    if (/\{\{|\{!!|<\?|(^|\s)@[a-z]/.test(source)) {
+        throw new Error('View còn mã Blade/PHP chưa thay.');
     }
     return source;
 }

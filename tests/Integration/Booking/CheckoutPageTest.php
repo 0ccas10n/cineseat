@@ -17,8 +17,8 @@ use PHPUnit\Framework\TestCase;
  *
  * @group integration
  *
- * Seam: `Router::dispatch()` với đúng closure production (`routes/legacy.php`) →
- * `CheckoutController` → `Showtime::findBookableById` → View → Response.
+ * Seam: kernel Laravel thật → `Booking\CheckoutController` → `PublicCatalogService::bookableShowtime`
+ * → Blade `booking.checkout` → Response.
  * Trang KHÔNG đọc ghế/hold/booking (JS tự tải qua API đã có) nên fixture chỉ
  * cần cinema/room/movie/showtime — khuôn rút gọn từ `ShowtimeSeatsIntegrationTest`.
  *
@@ -114,6 +114,41 @@ final class CheckoutPageTest extends TestCase
         $this->assertStringContainsString('id="checkout-cancel"', $body);
         $this->assertStringContainsString('/assets/js/checkout.js', $body);
         $this->assertStringNotContainsString('<?php', $body, 'View phải render sạch, không lộ mã PHP chưa parse');
+    }
+
+    public function testHeadAndValidVisitorCookieRenderLikeGet(): void
+    {
+        $query = ['showtime_id' => (string) $this->createBookableShowtime()];
+        $guest = $this->guestCookie($this->pdo);
+
+        foreach ([[], ['cinema_session' => $guest['cookie']]] as $cookies) {
+            $this->assertSame(200, $this->dispatch('GET', '/checkout', $query, $cookies)->getStatus());
+            $this->assertSame(200, $this->dispatch('HEAD', '/checkout', $query, $cookies)->getStatus());
+            $this->assertSame('', (string) $this->legacyLastKernelResponse->getContent());
+        }
+    }
+
+    public function testInvalidPaymentConfigIs503(): void
+    {
+        $query = ['showtime_id' => (string) $this->createBookableShowtime()];
+        $log = (string) tempnam(sys_get_temp_dir(), 'checkout-config-');
+        $previous = ini_set('error_log', $log);
+        try {
+            // Production không được bật provider fake: registry ném lỗi cấu hình.
+            $response = $this->withLegacyEnv(
+                ['CINEMA_APP_ENV' => 'production'],
+                fn (): Response => $this->dispatch('GET', '/checkout', $query)
+            );
+            $logged = (string) file_get_contents($log);
+        } finally {
+            ini_set('error_log', (string) $previous);
+            @unlink($log);
+        }
+
+        $this->assertSame(503, $response->getStatus());
+        $this->assertStringNotContainsString('data-showtime-id', $response->getBody());
+        $this->assertStringContainsString('[checkout.page]', $logged);
+        $this->assertStringNotContainsString('page-test', $logged);
     }
 
     public function testMissingShowtimeIdIs404(): void
