@@ -23,13 +23,21 @@ final class MailWorker
         }
     }
 
-    /** Không trả giá trị: `false` sẽ làm worker tạm dừng. */
+    /**
+     * Chạy trước mỗi lần lấy job. Không trả giá trị: `false` sẽ làm worker tạm dừng. Ghi heartbeat lỗi thì thoát
+     * 1 để restart policy dựng lại, như worker outbox cũ.
+     */
     public function looping(): void
     {
         $path = getenv('CINEMA_WORKER_HEARTBEAT');
-        // Ghi lỗi thì heartbeat cũ đi và healthcheck báo unhealthy.
-        if (is_string($path) && $path !== '') {
-            @touch($path);
+        if (!is_string($path) || $path === '') {
+            return;
+        }
+        // `touch` một thư mục vẫn thành công nhưng healthcheck cần file thường.
+        if ((file_exists($path) && !is_file($path)) || !@touch($path)) {
+            fwrite(STDERR, "[worker] không ghi được heartbeat
+");
+            exit(1);
         }
     }
 }

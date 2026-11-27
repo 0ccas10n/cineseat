@@ -9,6 +9,7 @@ use App\Tests\Integration\Outbox\OutboxFixtureTrait;
 use App\Tests\Support\BookingMailJobs;
 use App\Tests\Support\FaultInjectingPdo;
 use App\Tests\Support\LaravelConnection;
+use App\Tests\Support\QueueWorkerEnvironment;
 use App\Tests\TestCase;
 use Illuminate\Contracts\Queue\Job;
 use Illuminate\Queue\Events\JobFailed;
@@ -214,7 +215,10 @@ final class MailQueueDurabilityTest extends TestCase
             [1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
             $pipes,
             base_path(),
-            ['CINEMA_APP_KEYS' => $this->tokenKeySpec, 'CINEMA_MAIL_DSN' => 'smtp://mailpit:1025'] + getenv()
+            QueueWorkerEnvironment::with([
+                'CINEMA_APP_KEYS' => $this->tokenKeySpec,
+                'CINEMA_MAIL_DSN' => 'smtp://mailpit:1025',
+            ])
         );
         $this->assertIsResource($process);
         stream_get_contents($pipes[1]);
