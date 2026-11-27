@@ -14,12 +14,14 @@ use App\Contracts\Payment\VerifiedNotification;
 use App\Contracts\PaymentGateway;
 use App\Services\Payment\FakeGateway;
 
-/** Cổng giả ghi một dòng cho mỗi lần `createPayment()`, để đếm lời gọi qua nhiều process. */
+/** Cổng giả đếm số lần `createPayment()` trong process của nó. */
 final class CountingGateway implements PaymentGateway
 {
+    public int $createCalls = 0;
+
     private readonly FakeGateway $fake;
 
-    public function __construct(private readonly string $logFile, string $secret)
+    public function __construct(string $secret)
     {
         $this->fake = new FakeGateway($secret);
     }
@@ -41,7 +43,7 @@ final class CountingGateway implements PaymentGateway
 
     public function createPayment(PaymentRequest $request): CreateResult
     {
-        file_put_contents($this->logFile, $request->merchantRef . "\n", FILE_APPEND | LOCK_EX);
+        $this->createCalls++;
 
         return $this->fake->createPayment($request);
     }

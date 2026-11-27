@@ -7,7 +7,7 @@ declare(strict_types=1);
  * production. Dùng cho race hai request cùng Idempotency-Key; chỉ chạy trên DB test của stack verify.
  *
  *   php tests/Support/booking_http_worker.php <cookie> <csrf> <key> <hold_code> <ready> <result> [<path> <post JSON>]
- * `ready` ghi connection id trước khi xử lý; `result` ghi {status, replayed, body}.
+ * `ready` ghi connection id trước khi xử lý; `result` ghi {status, replayed, body, gateway_calls}.
  */
 
 use App\Core\ExceptionSummary;
@@ -30,18 +30,16 @@ try {
     $app = require __DIR__ . '/../../bootstrap/app.php';
     $kernel = $app->make(Kernel::class);
     $kernel->bootstrap();
-    // Đếm lời gọi cổng thanh toán qua nhiều process khi test yêu cầu.
-    $gatewayLog = getenv('CINEMA_TEST_GATEWAY_LOG');
-    if (is_string($gatewayLog) && $gatewayLog !== '') {
-        $app->bind(PaymentGatewayRegistry::class, static function () use ($gatewayLog): PaymentGatewayRegistry {
-            $payment = (array) config('cinema.app.payment');
-
-            return PaymentGatewayRegistry::fromConfig(
-                $payment,
-                (string) config('cinema.app.app_env'),
-                ['fake' => new CountingGateway($gatewayLog, (string) $payment['fake']['secret'])]
-            );
-        });
+    // Đếm lời gọi cổng thanh toán của process này khi test yêu cầu.
+    $gateway = null;
+    if (getenv('CINEMA_TEST_COUNT_GATEWAY') === '1') {
+        $payment = (array) config('cinema.app.payment');
+        $gateway = new CountingGateway((string) $payment['fake']['secret']);
+        $app->bind(PaymentGatewayRegistry::class, static fn (): PaymentGatewayRegistry => PaymentGatewayRegistry::fromConfig(
+            $payment,
+            (string) config('cinema.app.app_env'),
+            ['fake' => $gateway]
+        ));
     }
     // Không để dọn phiên theo xác suất xóa hàng ngoài fixture.
     $app['config']->set('session.lottery', [0, 100]);
@@ -65,6 +63,7 @@ try {
         'status' => $response->getStatusCode(),
         'replayed' => $response->headers->get('Idempotent-Replayed'),
         'body' => json_decode((string) $response->getContent(), true),
+        'gateway_calls' => $gateway?->createCalls,
     ]));
     $kernel->terminate($request, $response);
     exit(0);
