@@ -76,7 +76,7 @@ final class PaymentReconcilerTest extends TestCase
         // Test này không tạo worker/session phụ; kiểm session theo ID ở runJobRace, không quét toàn processlist.
         $this->assertSame(0, $inventory['holdtest_showtimes']);
         $this->assertSame(0, $inventory['holdtest_movies']);
-        foreach (['payment_transactions','payment_notifications','payment_reviews','refunds','tickets','booking_access_tokens','outbox_messages'] as $table) {
+        foreach (['payment_transactions','payment_notifications','payment_reviews','refunds','tickets','booking_access_tokens','jobs'] as $table) {
             $this->assertSame(0, (int) $this->pdo->query("SELECT COUNT(*) FROM {$table}")->fetchColumn(), $table . ' residue');
         }
     }
@@ -354,7 +354,7 @@ final class PaymentReconcilerTest extends TestCase
         $before = $this->databaseState();
         $this->reconciler(static fn (): QueryResult => new QueryResult('captured', 75000, []))->run(1);
         $after = $this->databaseState();
-        foreach (['tickets','booking_access_tokens','outbox_messages','bookings','showtime_seats'] as $table) {
+        foreach (['tickets','booking_access_tokens','jobs','bookings','showtime_seats'] as $table) {
             $this->assertSame($before[$table], $after[$table], $table . ' của booking mới không bị đổi.');
         }
         $this->assertSame(1, $this->countFor('refunds','transaction_id', $fx['id']));

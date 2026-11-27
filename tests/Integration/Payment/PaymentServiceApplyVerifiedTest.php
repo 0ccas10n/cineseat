@@ -10,13 +10,14 @@ use App\Services\BookingService;
 use App\Services\Crypto\TokenVault;
 use App\Services\Payment\ApplyOutcome;
 use App\Services\Payment\BookingAccessTokenIssuer;
-use App\Services\Payment\OutboxWriter;
+use App\Services\Payment\BookingMailQueue;
 use App\Services\Payment\PaymentException;
 use App\Services\Payment\PaymentGatewayRegistry;
 use App\Services\Payment\PaymentService;
 use App\Services\Payment\TicketIssuer;
 use App\Tests\Integration\Booking\BookingFixtureTrait;
 use App\Tests\Support\FaultInjectingPdo;
+use App\Tests\Support\BookingMailJobs;
 use App\Tests\Support\LaravelConnection;
 use PDO;
 use PHPUnit\Framework\TestCase;
@@ -24,7 +25,7 @@ use RuntimeException;
 use Throwable;
 
 /**
- * `PaymentService::applyVerified()` + `TicketIssuer` + `BookingAccessTokenIssuer` + `OutboxWriter`
+ * `PaymentService::applyVerified()` + `TicketIssuer` + `BookingAccessTokenIssuer` + `BookingMailQueue`
  * (M2b) — booking/attempt thật từ `BookingService`/`PaymentService::startAttempt()` (M2a),
  * `VerifiedNotification` dựng trực tiếp (không qua HTTP/`FakeGateway::verifyNotification()` —
  * chưa có route, D3 plan M2b).
@@ -57,7 +58,7 @@ final class PaymentServiceApplyVerifiedTest extends TestCase
     }
 
     // ==============================================================
-    // Task 2 — TicketIssuer / BookingAccessTokenIssuer / OutboxWriter trực tiếp
+    // Task 2 — TicketIssuer / BookingAccessTokenIssuer / BookingMailQueue trực tiếp
     // ==============================================================
 
     public function testTicketIssuerIssuesOneTicketPerBookingItemWithDistinctRawTokens(): void
@@ -107,24 +108,23 @@ final class PaymentServiceApplyVerifiedTest extends TestCase
         $this->assertSame('view_booking', $rows[0]['purpose']);
     }
 
-    public function testOutboxWriterEnqueuesDecryptablePayload(): void
+    public function testBookingMailQueuePushesDecryptableJob(): void
     {
-        // Review độc lập (F6): dedupe_key không gắn showtime/booking của fixture ⇒ deleteOwned()
-        // không tự dọn — PHẢI try/finally, không để assertion fail phía trên bỏ sót DELETE (lần
-        // test sau sẽ vướng UQ dedupe_key + tearDown baseline lệch).
-        $writer = new OutboxWriter(LaravelConnection::on($this->pdo), $this->tokenVault);
+        // Booking 999999 không thuộc fixture ⇒ deleteOwned() không dọn: PHẢI try/finally.
         $payload = ['bookingCode' => 'abc', 'tickets' => [['ticketId' => 1, 'rawToken' => 'raw-xyz']]];
-        $dedupeKey = 'booking-confirmed:999999:v1:' . bin2hex(random_bytes(4));
+        $encrypted = $this->tokenVault->encrypt(json_encode($payload, JSON_THROW_ON_ERROR));
 
         try {
-            $writer->enqueue('booking_confirmed', 'booking', 999999, $dedupeKey, $payload, $this->at($this->dbNow()));
+            (new BookingMailQueue(LaravelConnection::on($this->pdo)))
+                ->push(999999, $encrypted['ciphertext'], $encrypted['keyId']);
 
-            $row = $this->outboxByDedupeKey($dedupeKey);
-            $this->assertNotNull($row);
-            $decrypted = json_decode($this->tokenVault->decrypt($row['payload_ciphertext'], $row['key_id']), true);
-            $this->assertSame($payload, $decrypted);
+            $jobs = BookingMailJobs::of($this->pdo, 999999);
+            $this->assertCount(1, $jobs);
+            $this->assertSame(['default', 0, null], [$jobs[0]['row']['queue'], (int) $jobs[0]['row']['attempts'], $jobs[0]['row']['reserved_at']]);
+            $this->assertSame($payload, BookingMailJobs::data($this->tokenVault, $jobs[0]['job']));
+            $this->assertStringNotContainsString('raw-xyz', $jobs[0]['row']['payload']);
         } finally {
-            $this->pdo->prepare('DELETE FROM outbox_messages WHERE dedupe_key = ?')->execute([$dedupeKey]);
+            BookingMailJobs::delete($this->pdo, [999999]);
         }
     }
 
@@ -132,7 +132,7 @@ final class PaymentServiceApplyVerifiedTest extends TestCase
     // Review Focus 1 — cùng một commit hoặc không gì cả
     // ==============================================================
 
-    public function testGuestConfirmCommitsTicketsTokenAndOutboxTogether(): void
+    public function testGuestConfirmCommitsTicketsTokenAndMailJobTogether(): void
     {
         $fx = $this->pendingAttempt(seatCount: 2, guest: true);
         $notification = $this->notificationFor($fx['attempt'], (int) $fx['attempt']['amount_vnd'], VerifiedNotification::CAPTURED);
@@ -150,9 +150,9 @@ final class PaymentServiceApplyVerifiedTest extends TestCase
         $this->assertCount(2, $tickets);
         $accessTokens = $this->accessTokensOf((int) $booking['id']);
         $this->assertCount(1, $accessTokens);
-        $outbox = $this->outboxOf((int) $booking['id']);
-        $this->assertCount(1, $outbox);
-        $payload = json_decode($this->tokenVault->decrypt($outbox[0]['payload_ciphertext'], $outbox[0]['key_id']), true);
+        $queued = $this->mailJobsOf((int) $booking['id']);
+        $this->assertCount(1, $queued);
+        $payload = BookingMailJobs::data($this->tokenVault, $queued[0]['job']);
         $this->assertSame($fx['bookingCode'], $payload['bookingCode']);
         $this->assertCount(2, $payload['tickets']);
         $this->assertIsString($payload['accessToken']);
@@ -263,7 +263,7 @@ final class PaymentServiceApplyVerifiedTest extends TestCase
         $this->assertSame($otherBooking, $this->bookingByCode($otherView['code']));
         $this->assertSame($otherSeats, $this->seatStatusesOf((int) $otherBooking['id']));
         $this->assertCount(0, $this->ticketsOf((int) $booking['id']));
-        $this->assertCount(0, $this->outboxOf((int) $booking['id']));
+        $this->assertCount(0, $this->mailJobsOf((int) $booking['id']));
         $this->assertSame(0, $this->countAccessTokens((int) $booking['id']));
         $this->assertSame('unknown_outcome', $this->notificationByEventKey($notification->eventKey)['result_code']);
         $review = $this->pdo->prepare('SELECT * FROM payment_reviews WHERE transaction_id = ?');
@@ -437,8 +437,8 @@ final class PaymentServiceApplyVerifiedTest extends TestCase
         $booking = $this->bookingByCode($fx['bookingCode']);
         $this->assertCount(1, $this->ticketsOf((int) $booking['id']));
         $this->assertSame(0, $this->countAccessTokens((int) $booking['id']));
-        $outbox = $this->outboxOf((int) $booking['id']);
-        $payload = json_decode($this->tokenVault->decrypt($outbox[0]['payload_ciphertext'], $outbox[0]['key_id']), true);
+        $queued = $this->mailJobsOf((int) $booking['id']);
+        $payload = BookingMailJobs::data($this->tokenVault, $queued[0]['job']);
         $this->assertNull($payload['accessToken']);
     }
 
@@ -471,7 +471,7 @@ final class PaymentServiceApplyVerifiedTest extends TestCase
         $this->assertSame(['pending_payment'], $this->seatStatusesOf((int) $booking['id']));
         $this->assertCount(0, $this->ticketsOf((int) $booking['id']));
         $this->assertSame(0, $this->countAccessTokens((int) $booking['id']));
-        $this->assertCount(0, $this->outboxOf((int) $booking['id']));
+        $this->assertCount(0, $this->mailJobsOf((int) $booking['id']));
         $this->assertNull($this->notificationByEventKey($notification->eventKey), 'Dòng payment_notifications cũng phải rollback.');
     }
 
@@ -509,13 +509,15 @@ final class PaymentServiceApplyVerifiedTest extends TestCase
         $this->assertSame(ApplyOutcome::CONFIRMED, $first->outcome);
         $booking = $this->bookingByCode($fx['bookingCode']);
         $ticketsBefore = $this->ticketsOf((int) $booking['id']);
-        $outboxBefore = $this->outboxOf((int) $booking['id']);
+        $queuedBefore = $this->mailJobsOf((int) $booking['id']);
 
         $second = $service->applyVerified('fake', $notification, $this->rawBodyFor($notification), 'ipn');
 
         $this->assertSame(ApplyOutcome::REPLAYED, $second->outcome);
         $this->assertSame($ticketsBefore, $this->ticketsOf((int) $booking['id']));
-        $this->assertSame($outboxBefore, $this->outboxOf((int) $booking['id']));
+        // So hàng `jobs`: object job giải ra mỗi lần là một instance khác.
+        $this->assertCount(1, $queuedBefore);
+        $this->assertSame(array_column($queuedBefore, 'row'), array_column($this->mailJobsOf((int) $booking['id']), 'row'));
         $this->assertSame(1, $this->countNotificationsByEventKey($notification->eventKey));
     }
 
@@ -645,7 +647,7 @@ final class PaymentServiceApplyVerifiedTest extends TestCase
         $this->assertSame('replayed', $outcome->outcome);
         $this->assertSame($attempt, $this->paymentByCode($fx['paymentCode']));
         $this->assertSame($tickets, $this->ticketsOf((int) $booking['id']));
-        $this->assertCount(1, $this->outboxOf((int) $booking['id']));
+        $this->assertCount(1, $this->mailJobsOf((int) $booking['id']));
         $this->assertNull($outcome->reviewId);
         $this->assertNull($outcome->refundId);
     }
@@ -703,7 +705,7 @@ final class PaymentServiceApplyVerifiedTest extends TestCase
         $this->assertFinancialRows($duplicate, $secondAttempt, (int) $secondAttempt['amount_vnd'], 'duplicate_capture');
         $this->assertSame($booking, $this->bookingByCode($fx['bookingCode']));
         $this->assertSame($tickets, $this->ticketsOf((int) $booking['id']));
-        $this->assertCount(1, $this->outboxOf((int) $booking['id']));
+        $this->assertCount(1, $this->mailJobsOf((int) $booking['id']));
     }
 
     public function testNotificationForUnknownMerchantRefIsRejected(): void
@@ -755,8 +757,8 @@ final class PaymentServiceApplyVerifiedTest extends TestCase
         $this->service()->applyVerified('fake', $notification, $this->rawBodyFor($notification), 'ipn');
 
         $booking = $this->bookingByCode($fx['bookingCode']);
-        $outbox = $this->outboxOf((int) $booking['id']);
-        $payload = json_decode($this->tokenVault->decrypt($outbox[0]['payload_ciphertext'], $outbox[0]['key_id']), true);
+        $queued = $this->mailJobsOf((int) $booking['id']);
+        $payload = BookingMailJobs::data($this->tokenVault, $queued[0]['job']);
         $raw = $payload['accessToken'];
         $this->assertIsString($raw);
 
@@ -769,15 +771,15 @@ final class PaymentServiceApplyVerifiedTest extends TestCase
         }
     }
 
-    public function testRawTokensOnlyInsideEncryptedOutboxPayload(): void
+    public function testRawTokensOnlyInsideEncryptedMailPayload(): void
     {
         $fx = $this->pendingAttempt(seatCount: 2, guest: true);
         $notification = $this->notificationFor($fx['attempt'], (int) $fx['attempt']['amount_vnd'], VerifiedNotification::CAPTURED);
         $this->service()->applyVerified('fake', $notification, $this->rawBodyFor($notification), 'ipn');
 
         $booking = $this->bookingByCode($fx['bookingCode']);
-        $outbox = $this->outboxOf((int) $booking['id']);
-        $payload = json_decode($this->tokenVault->decrypt($outbox[0]['payload_ciphertext'], $outbox[0]['key_id']), true);
+        $queued = $this->mailJobsOf((int) $booking['id']);
+        $payload = BookingMailJobs::data($this->tokenVault, $queued[0]['job']);
         $rawTokens = array_merge(
             array_column($payload['tickets'], 'rawToken'),
             [$payload['accessToken']]
@@ -787,6 +789,7 @@ final class PaymentServiceApplyVerifiedTest extends TestCase
         $this->assertIsString($notificationRow['safe_payload']);
         foreach ($rawTokens as $raw) {
             $this->assertStringNotContainsString((string) $raw, (string) $notificationRow['safe_payload']);
+            $this->assertStringNotContainsString((string) $raw, $queued[0]['row']['payload']);
         }
         foreach ($this->ticketsOf((int) $booking['id']) as $row) {
             foreach ($row as $column => $value) {
@@ -814,7 +817,7 @@ final class PaymentServiceApplyVerifiedTest extends TestCase
     // ==============================================================
 
     /** @dataProvider callbackWorkerCounts */
-    public function testTenConcurrentCapturedNotificationsIssueOneTicketSetAndOutbox(int $workers): void
+    public function testTenConcurrentCapturedNotificationsIssueOneTicketSetAndMailJob(int $workers): void
     {
         $fx = $this->pendingAttempt(seatCount: 1, guest: true);
         $notification = $this->notificationFor($fx['attempt'], (int) $fx['attempt']['amount_vnd'], VerifiedNotification::CAPTURED);
@@ -833,7 +836,7 @@ final class PaymentServiceApplyVerifiedTest extends TestCase
 
         $booking = $this->bookingByCode($fx['bookingCode']);
         $this->assertCount(1, $this->ticketsOf((int) $booking['id']));
-        $this->assertCount(1, $this->outboxOf((int) $booking['id']));
+        $this->assertCount(1, $this->mailJobsOf((int) $booking['id']));
         $this->assertSame(1, $this->countNotificationsByEventKey($notification->eventKey));
     }
 
@@ -890,7 +893,7 @@ final class PaymentServiceApplyVerifiedTest extends TestCase
         $this->assertSame('reconciled', $outcomes['reconcile']['outcome']);
         $booking = $this->bookingByCode($fx['bookingCode']);
         $this->assertCount(1, $this->ticketsOf((int) $booking['id']));
-        $this->assertCount(1, $this->outboxOf((int) $booking['id']));
+        $this->assertCount(1, $this->mailJobsOf((int) $booking['id']));
         $this->assertSame(75000, $this->paymentByCode($fx['paymentCode'])['captured_amount_vnd']);
     }
 
@@ -1256,7 +1259,7 @@ final class PaymentServiceApplyVerifiedTest extends TestCase
         $booking = $this->bookingByCode($fx['bookingCode']);
         $this->assertSame('confirmed', $booking['status']);
         $this->assertCount(1, $this->ticketsOf((int) $booking['id']));
-        $this->assertCount(1, $this->outboxOf((int) $booking['id']));
+        $this->assertCount(1, $this->mailJobsOf((int) $booking['id']));
         $row = $this->paymentByCode($fx['paymentCode']);
         $this->assertSame(75000, $row['captured_amount_vnd']);
         $this->assertSame('settled', $row['reconciliation_state']);
@@ -1400,21 +1403,10 @@ final class PaymentServiceApplyVerifiedTest extends TestCase
         return $statement->fetchAll();
     }
 
-    /** @return array<string,mixed>|null */
-    private function outboxByDedupeKey(string $dedupeKey): ?array
+    /** @return list<array{row:array<string,mixed>,job:\App\Jobs\SendBookingConfirmedMail}> */
+    private function mailJobsOf(int $bookingId): array
     {
-        $statement = $this->pdo->prepare('SELECT * FROM outbox_messages WHERE dedupe_key = ?');
-        $statement->execute([$dedupeKey]);
-        $row = $statement->fetch();
-        return $row === false ? null : $row;
-    }
-
-    /** @return list<array<string,mixed>> */
-    private function outboxOf(int $bookingId): array
-    {
-        $statement = $this->pdo->prepare("SELECT * FROM outbox_messages WHERE aggregate_type = 'booking' AND aggregate_id = ? ORDER BY id");
-        $statement->execute([$bookingId]);
-        return $statement->fetchAll();
+        return BookingMailJobs::of($this->pdo, $bookingId);
     }
 
     /** @return array<string,mixed>|null */

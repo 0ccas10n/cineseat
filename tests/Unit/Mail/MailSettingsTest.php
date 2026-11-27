@@ -4,15 +4,16 @@ declare(strict_types=1);
 
 namespace App\Tests\Unit\Mail;
 
-use App\Services\Mail\SymfonyMailer;
+use App\Services\Mail\MailSettings;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use ReflectionProperty;
 use Symfony\Component\Mailer\Transport\Smtp\SmtpTransport;
+use Symfony\Component\Mailer\Transport\TransportInterface;
 use Throwable;
 
-final class SymfonyMailerConfigTest extends TestCase
+final class MailSettingsTest extends TestCase
 {
     public function testProductionWithoutDsnIsRejected(): void
     {
@@ -26,10 +27,9 @@ final class SymfonyMailerConfigTest extends TestCase
         $result = $this->configure(['dsn' => null]);
         self::assertFalse($result instanceof Throwable, 'Không dựng được transport Mailpit mặc định.');
         // Chuỗi của transport cho biết máy chủ mặc định mà không mở kết nối.
-        $transport = (new ReflectionProperty(SymfonyMailer::class, 'transport'))->getValue($result);
-        self::assertStringContainsString('mailpit:1025', (string) $transport);
+        self::assertStringContainsString('mailpit:1025', (string) $result);
         $restartThreshold = new ReflectionProperty(SmtpTransport::class, 'restartThreshold');
-        self::assertSame(PHP_INT_MAX, $restartThreshold->getValue($transport));
+        self::assertSame(PHP_INT_MAX, $restartThreshold->getValue($result));
     }
 
     /** @return array<string, array{string}> */
@@ -83,7 +83,7 @@ final class SymfonyMailerConfigTest extends TestCase
     }
 
     /** @param array<string, mixed> $overrides */
-    private function configure(array $overrides, string $environment = 'development'): SymfonyMailer|Throwable
+    private function configure(array $overrides, string $environment = 'development'): TransportInterface|Throwable
     {
         $config = $overrides + [
             'dsn' => 'smtp://mailpit:1025',
@@ -92,7 +92,7 @@ final class SymfonyMailerConfigTest extends TestCase
         ];
 
         try {
-            return SymfonyMailer::fromConfig($config, $environment, 'Cinema Booking');
+            return MailSettings::transport($config, $environment);
         } catch (Throwable $error) {
             return $error;
         }

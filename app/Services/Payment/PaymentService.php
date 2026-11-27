@@ -22,6 +22,7 @@ use DateTimeImmutable;
 use DateTimeZone;
 use Illuminate\Database\Connection;
 use PDO;
+use JsonException;
 use PDOException;
 use Throwable;
 
@@ -46,7 +47,7 @@ final class PaymentService
     private readonly SeatAllocationQueries $seats;
     private readonly TicketIssuer $ticketIssuer;
     private readonly BookingAccessTokenIssuer $accessTokenIssuer;
-    private readonly OutboxWriter $outboxWriter;
+    private readonly BookingMailQueue $bookingMail;
     /** Ghi trước execute(): lỗi có thể xảy ra sau khi server đã nhận lệnh. */
     private bool $writesAttempted = false;
 
@@ -61,7 +62,7 @@ final class PaymentService
         $this->seats = new SeatAllocationQueries($connection);
         $this->ticketIssuer = new TicketIssuer($connection, $tokenVault);
         $this->accessTokenIssuer = new BookingAccessTokenIssuer($connection, $tokenVault);
-        $this->outboxWriter = new OutboxWriter($connection, $tokenVault);
+        $this->bookingMail = new BookingMailQueue($connection);
     }
 
     /**
@@ -574,22 +575,32 @@ final class PaymentService
         $expiresAt = $this->utc((string) $showtime['ends_at'])->modify('+24 hours');
         $accessToken = $this->accessTokenIssuer->issueForConfirmedBooking($booking, $expiresAt, $now);
 
-        $this->outboxWriter->enqueue(
-            'booking_confirmed',
-            'booking',
-            $bookingId,
-            "booking-confirmed:{$bookingId}:v1",
-            [
-                'bookingCode' => (string) $booking['public_code'],
-                'tickets' => $tickets,
-                'accessToken' => $accessToken,
-            ],
-            $now
-        );
+        $this->queueConfirmationMail($bookingId, [
+            'bookingCode' => (string) $booking['public_code'],
+            'tickets' => $tickets,
+            'accessToken' => $accessToken,
+        ]);
 
         $this->records->markNotificationProcessed($notificationId, 'confirmed', $now);
 
         return new ApplyOutcome(ApplyOutcome::CONFIRMED, (string) $booking['public_code'], $attemptId);
+    }
+
+    /**
+     * Đẩy email xác nhận trong CÙNG transaction với confirm; payload chứa raw token nên chỉ rời service ở dạng
+     * mã hóa.
+     *
+     * @param array<string,mixed> $payload
+     */
+    private function queueConfirmationMail(int $bookingId, array $payload): void
+    {
+        try {
+            $json = json_encode($payload, JSON_THROW_ON_ERROR);
+        } catch (JsonException $e) {
+            throw PaymentException::of(PaymentException::INCONSISTENT_STATE, 'Không encode được payload email xác nhận.', [], $e);
+        }
+        ['ciphertext' => $ciphertext, 'keyId' => $keyId] = $this->tokenVault->encrypt($json);
+        $this->bookingMail->push($bookingId, $ciphertext, $keyId);
     }
 
     /**

@@ -8,7 +8,7 @@ use Illuminate\Database\Connection;
 use InvalidArgumentException;
 
 /**
- * Câu đọc, khóa và ghi các bảng đi kèm attempt: notification, review, refund, vé, token xem đơn và outbox.
+ * Câu đọc, khóa và ghi các bảng đi kèm attempt: notification, review, refund, vé và token xem đơn.
  * Caller (PaymentService, PaymentReconciler) giữ transaction và đã khóa suất → đơn → attempt trước câu ghi.
  */
 final class PaymentRecordQueries
@@ -145,7 +145,7 @@ final class PaymentRecordQueries
     }
 
     // ==============================================================
-    // booking_items, tickets, booking_access_tokens, outbox_messages
+    // booking_items, tickets, booking_access_tokens
     // ==============================================================
 
     /** @return list<array{id:int,seatId:int}> dòng đơn, `seat_id` tăng dần */
@@ -204,23 +204,6 @@ final class PaymentRecordQueries
             "INSERT INTO booking_access_tokens (booking_id, token_hash, purpose, expires_at, created_at, updated_at)
              VALUES (?, ?, 'view_booking', ?, ?, ?)",
             [$row['bookingId'], $row['tokenHash'], $row['expiresAt'], $row['now'], $row['now']]
-        );
-    }
-
-    /**
-     * @param array{eventType:string,aggregateType:string,aggregateId:int,dedupeKey:string,
-     *              payloadCiphertext:string,keyId:string,now:string} $row
-     */
-    public function insertOutbox(array $row): int
-    {
-        return $this->insert(
-            "INSERT INTO outbox_messages (event_type, aggregate_type, aggregate_id, dedupe_key,
-                    payload_ciphertext, key_id, status, available_at, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?)",
-            [
-                $row['eventType'], $row['aggregateType'], $row['aggregateId'], $row['dedupeKey'],
-                $row['payloadCiphertext'], $row['keyId'], $row['now'], $row['now'],
-            ]
         );
     }
 

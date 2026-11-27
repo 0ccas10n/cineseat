@@ -19,8 +19,8 @@ final class ConfigPathTest extends TestCase
             $this->assertFileExists($root . '/config/cinema/' . $name . '.php');
         }
 
-        // Laravel sẽ tạo lại app.php và database.php ở thư mục config gốc.
-        foreach (['mail', 'payment', 'permissions', 'scheduler'] as $name) {
+        // app.php, database.php và mail.php ở thư mục config gốc là cấu hình của Laravel.
+        foreach (['payment', 'permissions', 'scheduler'] as $name) {
             $this->assertFileDoesNotExist($root . '/config/' . $name . '.php');
         }
     }

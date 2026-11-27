@@ -159,11 +159,11 @@ final class BookingTicketReadServiceTest extends TestCase
         return [[0, 0], [1, -1]];
     }
 
-    public function testTicketsVisibleWhileOutboxDead(): void
+    public function testTicketsVisibleWhenMailJobIsGone(): void
     {
         $fixture = $this->confirmedBooking(guest: false, seatCount: 2);
-        $this->pdo->prepare("UPDATE outbox_messages SET status = 'dead' WHERE id = ?")
-            ->execute([$fixture['message']['id']]);
+        // Email không bao giờ được gửi cũng không ẩn vé của đơn.
+        $this->pdo->prepare('DELETE FROM jobs WHERE id = ?')->execute([$fixture['job']['row']['id']]);
 
         $tickets = $this->reader($this->tokenVault)->forBooking($fixture['booking'])['tickets'];
 

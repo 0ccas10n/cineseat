@@ -128,15 +128,15 @@ final class PaymentRoutesTest extends TestCase
         $count = $result === 'success' ? count($items) : 0;
         $this->assertCount(2, $items);
         $this->assertSame($count, $this->countRows('tickets'));
-        $this->assertSame($result === 'success' ? 1 : 0, $this->countRows('outbox_messages'));
+        $this->assertSame($result === 'success' ? 1 : 0, $this->countRows('jobs'));
         $this->assertSame($result === 'success' ? 1 : 0, $this->countRows('booking_access_tokens'));
         $seats = $this->pdo->prepare("SELECT seat_id FROM showtime_seats WHERE booking_id=? AND status='sold' ORDER BY seat_id");
         $seats->execute([$booking['id']]);
         $expected = $result === 'success' ? array_map(static fn(array $item): int => (int) $item['seat_id'], $items) : [];
         $this->assertSame($expected, array_map('intval', $seats->fetchAll(\PDO::FETCH_COLUMN)));
-        $counts = [$this->countRows('tickets'), $this->countRows('outbox_messages'), $this->countRows('booking_access_tokens')];
+        $counts = [$this->countRows('tickets'), $this->countRows('jobs'), $this->countRows('booking_access_tokens')];
         $this->assertSame(['ok' => true], $this->json($this->dispatch($ipn), 200));
-        $this->assertSame($counts, [$this->countRows('tickets'), $this->countRows('outbox_messages'), $this->countRows('booking_access_tokens')]);
+        $this->assertSame($counts, [$this->countRows('tickets'), $this->countRows('jobs'), $this->countRows('booking_access_tokens')]);
     }
 
     public static function demoResults(): array
@@ -573,7 +573,7 @@ final class PaymentRoutesTest extends TestCase
         $this->assertSame(1, $this->countRows('tickets'));
         $this->json($this->dispatch($request), 200);
         $this->assertSame(1, $this->countRows('tickets'));
-        $this->assertSame(1, $this->countRows('outbox_messages'));
+        $this->assertSame(1, $this->countRows('jobs'));
     }
 
     public function testIpnExhausted1213And1205Return503(): void

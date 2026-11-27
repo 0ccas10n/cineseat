@@ -4,30 +4,32 @@ declare(strict_types=1);
 
 namespace App\Services\Outbox;
 
-use App\Contracts\Mail\MailMessage;
-use App\Core\Database;
-use App\Core\View;
-use App\Legacy\Models\Booking;
-use App\Legacy\Models\BookingConcession;
-use App\Legacy\Models\BookingItem;
-use App\Legacy\Models\Showtime;
+use App\Database\OwnedTransaction;
+use App\Mail\BookingConfirmed;
+use App\Services\BookingQueries;
+use App\Services\ShowtimeQueries;
 use DateTimeImmutable;
 use DateTimeZone;
 use DomainException;
+use Illuminate\Database\Connection;
 use Throwable;
 
+/** Kiểm payload job với đơn hiện tại và dựng email xác nhận (HTML và text). */
 final class BookingConfirmedEmail
 {
     public function __construct(
-        private readonly Database $database,
+        private readonly Connection $connection,
         private readonly string $appUrl,
         private readonly string $appName,
         private readonly string $displayTimezone
     ) {
     }
 
-    /** @param array<string,mixed> $payload */
-    public function build(int $bookingId, array $payload): MailMessage
+    /**
+     * @param array<string,mixed> $payload
+     * @throws DomainException `payload_invalid`, `booking_mismatch` hoặc `render_failed`
+     */
+    public function build(int $bookingId, array $payload): BookingConfirmed
     {
         if (
             !is_string($payload['bookingCode'] ?? null)
@@ -38,7 +40,8 @@ final class BookingConfirmedEmail
             throw new DomainException('payload_invalid');
         }
 
-        $booking = (new Booking($this->database))->findById($bookingId);
+        $bookings = new BookingQueries($this->connection);
+        $booking = OwnedTransaction::read(static fn (): ?array => $bookings->find($bookingId));
         $hasAccessToken = $payload['accessToken'] !== null;
         if (
             $booking === null
@@ -49,12 +52,14 @@ final class BookingConfirmedEmail
             throw new DomainException('booking_mismatch');
         }
 
-        $showtime = (new Showtime($this->database))->findAdminById((int) $booking['showtime_id']);
+        [$showtime, $seats, $concessions] = OwnedTransaction::read(fn (): array => [
+            (new ShowtimeQueries($this->connection))->adminDetail((int) $booking['showtime_id']),
+            $bookings->itemsOf($bookingId),
+            $bookings->concessionsOf($bookingId),
+        ]);
         if ($showtime === null) {
             throw new DomainException('render_failed');
         }
-        $seats = (new BookingItem($this->database))->findByBooking($bookingId);
-        $concessions = (new BookingConcession($this->database))->findByBooking($bookingId);
 
         try {
             $appUrl = rtrim($this->appUrl, '/');
@@ -63,8 +68,7 @@ final class BookingConfirmedEmail
                 : $appUrl . '/account/bookings/show?code=' . rawurlencode($booking['public_code']);
             $startsAtLocal = (new DateTimeImmutable($showtime['starts_at'], new DateTimeZone('UTC')))
                 ->setTimezone(new DateTimeZone($this->displayTimezone))->format('d/m/Y H:i');
-
-            $data = [
+            $mail = new BookingConfirmed($booking['customer_email'], $booking['customer_name'], [
                 'customerName' => $booking['customer_name'],
                 'bookingCode' => $booking['public_code'],
                 'movieTitle' => $showtime['movie_title_snapshot'],
@@ -75,21 +79,17 @@ final class BookingConfirmedEmail
                 'concessions' => array_map(static fn (array $line): array => [
                     'name' => $line['name'],
                     'quantity' => $line['quantity'],
-                    'lineTotalText' => self::formatVnd($line['lineTotalVnd']),
+                    'lineTotalText' => self::formatVnd((int) $line['lineTotalVnd']),
                 ], $concessions),
                 'totalText' => self::formatVnd((int) $booking['total_vnd']),
                 'link' => $link,
                 'appName' => $this->appName,
-            ];
-            $view = (new View())->setLayout('');
+            ], $this->appName);
+            // Lỗi view phải lộ ở đây với mã riêng, không lẫn vào lỗi gửi mail.
+            $mail->htmlBody();
+            $mail->textBody();
 
-            return new MailMessage(
-                $booking['customer_email'],
-                $booking['customer_name'],
-                'Xác nhận đặt vé - ' . $this->appName,
-                $view->render('emails/booking_confirmed_html', $data),
-                $view->render('emails/booking_confirmed_text', $data)
-            );
+            return $mail;
         } catch (Throwable) {
             throw new DomainException('render_failed');
         }

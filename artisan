@@ -8,6 +8,9 @@ use Symfony\Component\Console\Input\ArgvInput;
 
 define('LARAVEL_START', microtime(true));
 
+// Stack trace ghi vào `failed_jobs` và log không được chép tham số (có thể là token, email).
+ini_set('zend.exception_ignore_args', '1');
+
 require __DIR__ . '/vendor/autoload.php';
 
 // Khởi động Laravel và chạy lệnh từ dòng lệnh.
