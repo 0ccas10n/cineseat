@@ -12,6 +12,7 @@ use App\Database\UtcMySqlConnection;
 use App\Queue\DurableDatabaseConnector;
 use App\Services\Crypto\TokenVault;
 use App\Services\Mail\MailSettings;
+use App\Services\Mail\MailWorker;
 use App\Services\Outbox\BookingConfirmedEmail;
 use App\Services\Payment\PaymentGatewayRegistry;
 use Illuminate\Contracts\Events\Dispatcher;
@@ -19,6 +20,8 @@ use Illuminate\Database\Connection;
 use Illuminate\Database\Console\DumpCommand;
 use Illuminate\Database\Console\Migrations\MigrateCommand;
 use Illuminate\Database\Events\SchemaDumped;
+use Illuminate\Queue\Events\Looping;
+use Illuminate\Queue\Events\WorkerStarting;
 use Illuminate\Queue\QueueManager;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
@@ -74,6 +77,10 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         Event::listen(SchemaDumped::class, [AppendLegacyMigrationRows::class, 'handle']);
+
+        // `queue:work` (service worker): kiểm cấu hình trước khi lấy job và ghi heartbeat cho healthcheck.
+        Event::listen(WorkerStarting::class, [MailWorker::class, 'starting']);
+        Event::listen(Looping::class, [MailWorker::class, 'looping']);
 
         // Mailer duy nhất (config/mail.php): transport SMTP qua cổng kiểm cấu hình.
         Mail::extend('cinema', static fn (): TransportInterface => MailSettings::transport(

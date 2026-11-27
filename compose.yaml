@@ -6,7 +6,7 @@
 #   - db:        MySQL 8.4, có healthcheck và named volume.
 #   - scheduler: cùng image app, chạy bin/scheduler.php (vòng 30 s, job trong
 #                config/cinema/scheduler.php); healthcheck theo heartbeat (F1d).
-# Profile dev thêm Mailpit để nhận thư và worker để xử lý outbox.
+# Profile dev thêm Mailpit để nhận thư và worker chạy hàng đợi email (`queue:work`).
 #
 # Quy tắc:
 # - Web chỉ bind localhost:8080 trên host (127.0.0.1:8080:80).
@@ -113,7 +113,7 @@ services:
   worker:
     profiles: ["dev"]
     image: cinema_booking_app:dev
-    command: ["php", "bin/worker.php", "outbox"]
+    command: ["php", "artisan", "queue:work", "database", "--sleep=5", "--timeout=60"]
     working_dir: /var/www/html
     restart: unless-stopped
     depends_on:
@@ -124,6 +124,7 @@ services:
     volumes:
       - ./:/var/www/html
     environment:
+      APP_KEY: ${APP_KEY:-}
       CINEMA_APP_ENV: ${CINEMA_APP_ENV:-development}
       CINEMA_DB_HOST: db
       CINEMA_DB_PORT: 3306
@@ -134,8 +135,12 @@ services:
       CINEMA_APP_URL: ${CINEMA_APP_URL:-}
       CINEMA_MAIL_DSN: ${CINEMA_MAIL_DSN:-}
       CINEMA_MAIL_FROM: ${CINEMA_MAIL_FROM:-}
+      # Worker chạm file này mỗi vòng lặp; healthcheck chỉ đọc tuổi của nó.
+      CINEMA_WORKER_HEARTBEAT: /tmp/cinema-worker.heartbeat
     healthcheck:
-      test: ["CMD", "php", "bin/worker.php", "outbox", "--health", "--max-age=150"]
+      test:
+        - CMD-SHELL
+        - 'f=/tmp/cinema-worker.heartbeat; test -f "$$f" && test $$(( $$(date +%s) - $$(stat -c %Y "$$f") )) -le 150'
       interval: 30s
       timeout: 10s
       retries: 3
