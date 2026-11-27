@@ -28,10 +28,8 @@ final class CsrfCoverageTest extends TestCase
 
     private const IPN = '/api/payments/fake/ipn';
 
-    private const TABLES = [
-        'users', 'movies', 'rooms', 'seats', 'showtimes', 'showtime_seats', 'seat_holds', 'bookings',
-        'payment_transactions', 'payment_notifications', 'tickets', 'idempotency_keys', 'audit_logs',
-    ];
+    /** Bảng mà chính request và fixture đăng nhập được phép ghi; mọi bảng còn lại phải giữ nguyên giá trị. */
+    private const SESSION_TABLES = ['sessions', 'user_sessions', 'cache', 'cache_locks'];
 
     private bool $identityVerified = false;
 
@@ -135,7 +133,12 @@ final class CsrfCoverageTest extends TestCase
     /** @return array<string,string> checksum giá trị từng bảng, để UPDATE cũng bị phát hiện */
     private function tableChecksums(): array
     {
-        $rows = $this->authPdo()->query('CHECKSUM TABLE ' . implode(', ', self::TABLES))->fetchAll(\PDO::FETCH_NUM);
+        $tables = array_values(array_diff($this->authPdo()->query(
+            "SELECT table_name FROM information_schema.tables WHERE table_schema = DATABASE() AND table_type = 'BASE TABLE'"
+        )->fetchAll(\PDO::FETCH_COLUMN), self::SESSION_TABLES));
+        // Chốt chống ca rỗng.
+        $this->assertContains('booking_items', $tables);
+        $rows = $this->authPdo()->query('CHECKSUM TABLE `' . implode('`, `', $tables) . '`')->fetchAll(\PDO::FETCH_NUM);
 
         return array_column($rows, 1, 0);
     }
