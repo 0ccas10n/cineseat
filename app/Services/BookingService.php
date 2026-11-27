@@ -45,8 +45,6 @@ final class BookingService
     private readonly Showtime $showtimes;
     private readonly ShowtimeSeat $seats;
     private readonly User $users;
-    private readonly HoldExpiry $holdExpiry;
-    private readonly BookingExpiry $bookingExpiry;
     /** Ghi trước execute(): lỗi có thể xảy ra sau khi server đã nhận lệnh. */
     private bool $writesAttempted = false;
 
@@ -60,8 +58,6 @@ final class BookingService
         $this->showtimes = new Showtime($database);
         $this->seats = new ShowtimeSeat($database);
         $this->users = new User($database);
-        $this->holdExpiry = new HoldExpiry($database);
-        $this->bookingExpiry = new BookingExpiry($database);
     }
 
     /**
@@ -113,11 +109,11 @@ final class BookingService
             [$showtime, $now] = $this->lockOnSaleShowtime($showtimeId);
             $this->writesAttempted = true;
             try {
-                $this->holdExpiry->expireDue($showtimeId, $now);
+                $this->holdExpiry()->expireDue($showtimeId, $now);
             } catch (HoldException $e) {
                 throw BookingException::of(BookingException::INCONSISTENT_STATE, 'Thu hồi hold không nhất quán.', $e->context(), $e);
             }
-            $this->bookingExpiry->expireDue($showtimeId, $now);
+            $this->bookingExpiry()->expireDue($showtimeId, $now);
             $hold = $this->holds->lockByPublicCode($holdCode);
             if ($hold === null || (int) $hold['session_id'] !== $sessionId || (int) $hold['showtime_id'] !== $showtimeId) {
                 throw $this->notFound();
@@ -228,6 +224,16 @@ final class BookingService
         return $this->view($booking, $now, $outcome);
     }
 
+    private function holdExpiry(): HoldExpiry
+    {
+        return new HoldExpiry(PdoConnection::borrow($this->database->pdo()));
+    }
+
+    private function bookingExpiry(): BookingExpiry
+    {
+        return new BookingExpiry(PdoConnection::borrow($this->database->pdo()));
+    }
+
     /** Câu ghi cuối của create khi có claim: hoàn tất key trong cùng transaction (khóa key sau mọi khóa nghiệp vụ). */
     private function completeClaim(?IdempotencyClaim $claim, int $bookingId, string $outcome): void
     {
@@ -278,11 +284,11 @@ final class BookingService
             $now = (string) $this->database->pdo()->query('SELECT UTC_TIMESTAMP(6)')->fetchColumn();
             $this->writesAttempted = true;
             try {
-                $this->holdExpiry->expireDue($showtimeId, $now);
+                $this->holdExpiry()->expireDue($showtimeId, $now);
             } catch (HoldException $e) {
                 throw BookingException::of(BookingException::INCONSISTENT_STATE, 'Thu hồi hold không nhất quán.', $e->context(), $e);
             }
-            $this->bookingExpiry->expireDue($showtimeId, $now);
+            $this->bookingExpiry()->expireDue($showtimeId, $now);
             $booking = $this->bookings->lockByPublicCode($bookingCode);
             if ($booking === null || !BookingAccessPolicy::canAccess($booking, $userId, $sessionId)) {
                 throw BookingException::of(BookingException::BOOKING_NOT_FOUND, 'Không tìm thấy booking.');
@@ -338,7 +344,7 @@ final class BookingService
             }
             $now = (string) $this->database->pdo()->query('SELECT UTC_TIMESTAMP(6)')->fetchColumn();
             $this->writesAttempted = true;
-            return $this->bookingExpiry->expireDue($showtimeId, $now);
+            return $this->bookingExpiry()->expireDue($showtimeId, $now);
         });
     }
 

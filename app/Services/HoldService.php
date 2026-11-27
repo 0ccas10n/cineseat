@@ -48,8 +48,6 @@ final class HoldService
     private readonly SeatHold $holds;
     private readonly Showtime $showtimes;
     private readonly ShowtimeSeat $seats;
-    private readonly HoldExpiry $expiry;
-    private readonly BookingExpiry $bookingExpiry;
 
     /** Đặt true ngay TRƯỚC mỗi lệnh ghi: execute() có thể đã gửi lệnh rồi mới ném lỗi. */
     private bool $writesAttempted = false;
@@ -59,8 +57,6 @@ final class HoldService
         $this->holds = new SeatHold($database);
         $this->showtimes = new Showtime($database);
         $this->seats = new ShowtimeSeat($database);
-        $this->expiry = new HoldExpiry($database);
-        $this->bookingExpiry = new BookingExpiry($database);
     }
 
     /**
@@ -321,7 +317,7 @@ final class HoldService
             }
             $now = $this->dbNow();
             $this->writesAttempted = true;
-            return $this->expiry->expireDue($showtimeId, $now);
+            return (new HoldExpiry(PdoConnection::borrow($this->database->pdo())))->expireDue($showtimeId, $now);
         });
     }
 
@@ -443,8 +439,9 @@ final class HoldService
     {
         // Ghi trước khi biết có hold tới hạn hay không: coi như đã thử ghi để phân loại lỗi commit đúng.
         $this->writesAttempted = true;
-        $this->expiry->expireDue($showtimeId, $now);
-        $this->bookingExpiry->expireDue($showtimeId, $now);
+        $connection = PdoConnection::borrow($this->database->pdo());
+        (new HoldExpiry($connection))->expireDue($showtimeId, $now);
+        (new BookingExpiry($connection))->expireDue($showtimeId, $now);
     }
 
     /** @param list<int> $seatIds */
