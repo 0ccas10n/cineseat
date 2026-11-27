@@ -11,7 +11,7 @@
 #     verify từ ngoài compose network.
 #   - Network riêng, KHÔNG `external`, KHÔNG dùng chung với stack dev.
 #   - Mailpit chỉ chạy với profile `mail` trong network verify. Stack này
-#     không có service worker nền để tránh đua với test CLI outbox.
+#     không có service worker nền để tránh đua với test worker hàng đợi.
 #   - KHÔNG merge với `compose.yaml`; file này đứng riêng, chạy bằng
 #     `docker compose -f compose.verify.yaml -p <project> …`.
 #   - Service tên `db` + alias `db` trên network verify: test hiện có fallback

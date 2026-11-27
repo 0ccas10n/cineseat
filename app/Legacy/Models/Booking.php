@@ -8,21 +8,13 @@ use App\Core\Model;
 use InvalidArgumentException;
 use PDO;
 
-/** Các locking read chỉ dùng trong transaction đã khóa suất rồi hold. */
+/** Booking — câu đọc cho trang tài khoản và trang xem đơn (còn dùng tới P9). */
 final class Booking extends Model
 {
     private const COLUMNS = 'id, public_code, user_id, session_id, showtime_id, hold_id,
                     customer_name, customer_email, customer_phone, subtotal_vnd, discount_vnd,
                     total_vnd, currency, status, expires_at, confirmed_at, confirmed_payment_id,
                     version, created_at, updated_at';
-
-    public function markStatus(int $id, string $from, string $to, string $now): int
-    {
-        return $this->execute(
-            'UPDATE bookings SET status = ?, version = version + 1, updated_at = ? WHERE id = ? AND status = ?',
-            [$to, $now, $id, $from]
-        );
-    }
 
     /** @return array<string,mixed>|null */
     public function findById(int $id): ?array
@@ -61,35 +53,5 @@ final class Booking extends Model
         $statement->execute();
 
         return $statement->fetchAll();
-    }
-
-    /** @return array<string,mixed>|null */
-    public function lockByPublicCode(string $code): ?array
-    {
-        return $this->fetchOne(
-            'SELECT ' . self::COLUMNS . ' FROM bookings WHERE public_code = ? LIMIT 1 FOR UPDATE',
-            [$code]
-        );
-    }
-
-    /** @return array<string,mixed>|null */
-    public function lockById(int $id): ?array
-    {
-        return $this->fetchOne(
-            'SELECT ' . self::COLUMNS . ' FROM bookings WHERE id = ? LIMIT 1 FOR UPDATE',
-            [$id]
-        );
-    }
-
-    /** `pending_payment` → `confirmed` (PaymentService::applyVerified, M2b). */
-    public function confirmPending(int $id, int $paymentId, string $now): int
-    {
-        return $this->execute(
-            "UPDATE bookings
-             SET status = 'confirmed', confirmed_payment_id = ?, confirmed_at = ?,
-                 version = version + 1, updated_at = ?
-             WHERE id = ? AND status = 'pending_payment'",
-            [$paymentId, $now, $now, $id]
-        );
     }
 }
