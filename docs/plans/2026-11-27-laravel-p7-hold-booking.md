@@ -1,6 +1,6 @@
 # P7 — Hold, idempotency, booking, checkout, pricing trên Laravel: Implementation Plan
 
-> **Trạng thái: ĐÃ ĐÓNG (27/11/2026), chưa merge.** Đã duyệt (27/11/2026) — người dùng duyệt toàn bộ Q-P7-1…13 theo cột "Đề xuất" và bảng quyền một lần.
+> **Trạng thái: ĐÃ ĐÓNG (27/11/2026), đã fast-forward vào `main`, chưa push.** Đã duyệt (27/11/2026) — người dùng duyệt toàn bộ Q-P7-1…13 theo cột "Đề xuất" và bảng quyền một lần.
 > Làm theo AGENTS.md mục 6.2 và HANDOFF "Cách làm từ P5". Steps dùng checkbox.
 
 **Goal:** 8 route giữ ghế, đặt vé và checkout chạy trên Laravel; service hold, idempotency, booking, expiry, pricing viết trên connection Laravel; hành vi giữ như bộ test hiện có.
@@ -168,7 +168,7 @@ Nguồn: `storage/logs/codex-p7-invariants.md` (gitignore; `service_tier` defaul
 
 ## Kết quả thực thi (27/11/2026)
 
-Nhánh `feature/laravel-p7-booking` từ `main` = `fa68c32`, code đến `4d91650`; chưa push, chưa merge.
+Nhánh `feature/laravel-p7-booking` từ `main` = `fa68c32`, code đến `4d91650`; đã fast-forward vào `main` theo yêu cầu người dùng ngày 27/11, chưa push.
 
 ### Commit và review
 
