@@ -6,13 +6,14 @@ namespace App\Tests\Integration\Outbox;
 
 use App\Contracts\Payment\VerifiedNotification;
 use App\Core\Database;
-use App\Legacy\Models\OutboxMessage;
+use App\Jobs\SendBookingConfirmedMail;
 use App\Services\BookingService;
 use App\Services\Payment\ApplyOutcome;
 use App\Services\Payment\PaymentGatewayRegistry;
 use App\Services\Payment\PaymentService;
 use App\Services\Crypto\TokenVault;
 use App\Tests\Integration\Booking\BookingFixtureTrait;
+use App\Tests\Support\BookingMailJobs;
 use App\Tests\Support\LaravelConnection;
 use PDO;
 
@@ -22,33 +23,18 @@ trait OutboxFixtureTrait
 
     private TokenVault $tokenVault;
     private string $tokenKeySpec;
-    private string $outboxPrefix;
-    /** @var list<int> */
-    private array $outboxIds = [];
 
     private function setUpOutboxFixture(): void
     {
         $this->setUpHoldFixture();
         $this->tokenKeySpec = 'k1:' . base64_encode(random_bytes(32));
         $this->tokenVault = TokenVault::fromKeySpec($this->tokenKeySpec);
-        $this->outboxPrefix = 'm5a1-test:' . bin2hex(random_bytes(16)) . ':';
         $this->lockAndSnapshot();
-        $this->assertNoForeignDueOutbox();
     }
 
     private function tearDownOutboxFixture(string $label): void
     {
-        try {
-            if ($this->lockHeld) {
-                if ($this->pdo->inTransaction()) {
-                    $this->assertTrue($this->pdo->rollBack());
-                }
-                $this->pdo->prepare('DELETE FROM outbox_messages WHERE dedupe_key LIKE ?')
-                    ->execute([$this->outboxPrefix . '%']);
-            }
-        } finally {
-            $this->tearDownHoldFixture($label);
-        }
+        $this->tearDownHoldFixture($label);
     }
 
     private function secondPdo(): PDO
@@ -63,52 +49,13 @@ trait OutboxFixtureTrait
         return $pdo;
     }
 
-    private function insertTestMessage(
-        string $eventType,
-        int $aggregateId,
-        string $payloadJson,
-        int $availableOffsetSeconds
-    ): int {
-        $this->assertNoForeignDueOutbox();
-        $encrypted = $this->tokenVault->encrypt($payloadJson);
-        $this->pdo->prepare(
-            "INSERT INTO outbox_messages
-                (event_type, aggregate_type, aggregate_id, dedupe_key,
-                 payload_ciphertext, key_id, available_at, created_at)
-             VALUES (?, 'booking', ?, ?, ?, ?,
-                     TIMESTAMPADD(SECOND, ?, '2000-01-01 00:00:00.000000'), UTC_TIMESTAMP(6))"
-        )->execute([
-            $eventType, $aggregateId, $this->outboxPrefix . bin2hex(random_bytes(8)),
-            $encrypted['ciphertext'], $encrypted['keyId'], $availableOffsetSeconds,
-        ]);
-        $id = (int) $this->pdo->lastInsertId();
-        $this->outboxIds[] = $id;
-
-        return $id;
-    }
-
-    private function assertNoForeignDueOutbox(): void
+    /**
+     * Đơn đã confirmed qua service thật, kèm job email của nó và nội dung job đã giải mã.
+     *
+     * @return array{booking:array<string,mixed>,job:array{row:array<string,mixed>,job:SendBookingConfirmedMail},payload:array<string,mixed>}
+     */
+    private function confirmedBooking(bool $guest = true, int $seatCount = 1, bool $withConcession = false): array
     {
-        $statement = $this->pdo->prepare(
-            "SELECT id FROM outbox_messages
-             WHERE status IN ('pending', 'processing')"
-        );
-        $statement->execute();
-        $activeIds = array_map('intval', $statement->fetchAll(PDO::FETCH_COLUMN));
-        $this->assertSame(
-            [],
-            array_values(array_diff($activeIds, $this->outboxIds)),
-            'Có outbox pending hoặc processing ngoài fixture.'
-        );
-    }
-
-    /** @return array{booking:array<string,mixed>,message:array<string,mixed>,payload:array<string,mixed>} */
-    private function confirmedBooking(
-        bool $guest = true,
-        int $seatCount = 1,
-        bool $withConcession = false,
-        int $availableOffsetSeconds = 0
-    ): array {
         $showtime = $this->makeFixture();
         $contact = [];
         if ($guest) {
@@ -158,33 +105,14 @@ trait OutboxFixtureTrait
             null,
             ['outcome' => VerifiedNotification::CAPTURED]
         );
-        $this->assertNoForeignDueOutbox();
         $applied = $payments->applyVerified('fake', $notification, 'm5a1-test-captured', 'ipn');
         $this->assertSame(ApplyOutcome::CONFIRMED, $applied->outcome);
 
         $booking = $this->bookingByCode($view['code']);
-        $statement = $this->pdo->prepare(
-            "SELECT id FROM outbox_messages WHERE aggregate_type = 'booking' AND dedupe_key = ?"
-        );
-        $statement->execute(['booking-confirmed:' . $booking['id'] . ':v1']);
-        $id = (int) $statement->fetchColumn();
-        $this->assertGreaterThan(0, $id);
-        $this->outboxIds[] = $id;
-        $this->pdo->prepare(
-            "UPDATE outbox_messages SET available_at = TIMESTAMPADD(SECOND, ?, '2000-01-01 00:00:00.000000')
-             WHERE id = ?"
-        )->execute([$availableOffsetSeconds, $id]);
+        $jobs = BookingMailJobs::of($this->pdo, (int) $booking['id']);
+        $this->assertCount(1, $jobs);
+        $payload = BookingMailJobs::data($this->tokenVault, $jobs[0]['job']);
 
-        $message = (new OutboxMessage($database))->findById($id);
-        $this->assertIsArray($message);
-        $payload = json_decode(
-            $this->tokenVault->decrypt($message['payload_ciphertext'], $message['key_id']),
-            true,
-            512,
-            JSON_THROW_ON_ERROR
-        );
-        $this->assertIsArray($payload);
-
-        return ['booking' => $booking, 'message' => $message, 'payload' => $payload];
+        return ['booking' => $booking, 'job' => $jobs[0], 'payload' => $payload];
     }
 }

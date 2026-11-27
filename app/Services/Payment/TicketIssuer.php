@@ -9,7 +9,7 @@ use App\Services\Crypto\TokenVault;
 
 /**
  * Phát vé lúc confirm (M2b) — 1 vé/`booking_item`, raw token chỉ trả cho caller
- * (`PaymentService::applyVerified`) để đưa vào payload outbox đã mã hóa; DB chỉ giữ hash/ciphertext.
+ * (`PaymentService::applyVerified`) để đưa vào payload job email đã mã hóa; DB chỉ giữ hash/ciphertext.
  *
  * Dùng CHUNG connection và transaction đang mở của `PaymentService` (D4, plan M2b).
  */

@@ -14,6 +14,7 @@ use App\Services\Payment\PaymentGatewayRegistry;
 use App\Services\Payment\PaymentReconciler;
 use App\Services\Payment\PaymentService;
 use App\Tests\Integration\Booking\BookingFixtureTrait;
+use App\Tests\Support\BookingMailJobs;
 use App\Tests\Support\FaultInjectingPdo;
 use App\Tests\Support\LaravelConnection;
 use Illuminate\Session\DatabaseSessionHandler;
@@ -325,10 +326,9 @@ final class PaymentTransactionTest extends TestCase
 
         $this->service(LaravelConnection::on($this->pdo))->applyVerified('fake', $capture, 'raw', 'ipn');
 
-        $outbox = $this->pdo->prepare("SELECT payload_ciphertext,key_id FROM outbox_messages WHERE aggregate_type='booking' AND aggregate_id=?");
-        $outbox->execute([$attempt['booking_id']]);
-        $row = $outbox->fetch();
-        $payload = json_decode($this->vault->decrypt($row['payload_ciphertext'], $row['key_id']), true, 512, JSON_THROW_ON_ERROR);
+        $jobs = BookingMailJobs::of($this->pdo, (int) $attempt['booking_id']);
+        $this->assertCount(1, $jobs);
+        $payload = BookingMailJobs::data($this->vault, $jobs[0]['job']);
         $tickets = $this->pdo->prepare('SELECT id,seat_id,qr_token_hash FROM tickets WHERE booking_id=? ORDER BY seat_id');
         $tickets->execute([$attempt['booking_id']]);
         $stored = $tickets->fetchAll();

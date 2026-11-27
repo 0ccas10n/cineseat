@@ -9,6 +9,9 @@ use App\Console\Commands\GuardedDumpCommand;
 use App\Console\Commands\GuardedMigrateCommand;
 use App\Database\AppendLegacyMigrationRows;
 use App\Database\UtcMySqlConnection;
+use App\Services\Crypto\TokenVault;
+use App\Services\Mail\MailSettings;
+use App\Services\Outbox\BookingConfirmedEmail;
 use App\Services\Payment\PaymentGatewayRegistry;
 use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\Database\Connection;
@@ -17,7 +20,9 @@ use Illuminate\Database\Console\Migrations\MigrateCommand;
 use Illuminate\Database\Events\SchemaDumped;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\ServiceProvider;
+use Symfony\Component\Mailer\Transport\TransportInterface;
 
 // Nơi đăng ký dịch vụ riêng của ứng dụng khi chuyển sang Laravel.
 class AppServiceProvider extends ServiceProvider
@@ -39,6 +44,15 @@ class AppServiceProvider extends ServiceProvider
             (string) config('cinema.app.app_env', 'development')
         ));
 
+        // Đọc khóa lúc dựng, để cấu hình sai chỉ làm hỏng chỗ thật sự cần giải mã.
+        $this->app->bind(TokenVault::class, static fn () => TokenVault::fromKeySpec((string) config('cinema.app.app_keys')));
+        $this->app->bind(BookingConfirmedEmail::class, static fn ($app) => new BookingConfirmedEmail(
+            $app['db']->connection(),
+            (string) config('cinema.app.app_url'),
+            (string) config('cinema.app.app_name'),
+            (string) config('cinema.app.timezone')
+        ));
+
         $this->app->extend(
             MigrateCommand::class,
             static fn ($command, $app) => new GuardedMigrateCommand($app['migrator'], $app[Dispatcher::class]),
@@ -53,6 +67,12 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         Event::listen(SchemaDumped::class, [AppendLegacyMigrationRows::class, 'handle']);
+
+        // Mailer duy nhất (config/mail.php): transport SMTP qua cổng kiểm cấu hình.
+        Mail::extend('cinema', static fn (): TransportInterface => MailSettings::transport(
+            (array) config('cinema.mail'),
+            (string) config('cinema.app.app_env')
+        ));
 
         DB::prohibitDestructiveCommands(
             !(getenv('CINEMA_VERIFY_STACK') === '1' && getenv('CINEMA_DESTRUCTIVE_DB_OK') === '1'),

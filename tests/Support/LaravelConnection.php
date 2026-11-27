@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\Support;
 
 use App\Database\UtcMySqlConnection;
+use Illuminate\Queue\Queue;
 use PDO;
 
 /**
@@ -21,6 +22,9 @@ final class LaravelConnection
         // Connection và Grammar tham chiếu vòng nhau nên PDO của test trước chỉ đóng khi dọn vòng; để dồn
         // lại thì cả suite vượt `max_connections` của MySQL.
         gc_collect_cycles();
+        // App do test trước dựng (không qua TestCase của Laravel) để lại hook payload tĩnh trỏ container đã bỏ,
+        // làm service ngoài app không đẩy được job; process thật không boot app thì không có hook nào.
+        Queue::createPayloadUsing(null);
         $connection = new UtcMySqlConnection(
             $pdo,
             (string) $pdo->query('SELECT DATABASE()')->fetchColumn(),

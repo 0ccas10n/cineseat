@@ -323,9 +323,9 @@ final class AccountBookingRoutesTest extends TestCase
     private function accountTableSnapshot(): array
     {
         $snapshot = [];
-        foreach (['bookings', 'tickets', 'outbox_messages', 'booking_access_tokens', 'audit_logs'] as $table) {
+        foreach (['bookings', 'tickets', 'jobs', 'booking_access_tokens', 'audit_logs'] as $table) {
             // updated_at không tồn tại trên mọi bảng append-only.
-            $column = in_array($table, ['outbox_messages', 'audit_logs'], true) ? 'created_at' : 'updated_at';
+            $column = in_array($table, ['jobs', 'audit_logs'], true) ? 'created_at' : 'updated_at';
             $snapshot[$table] = $this->pdo->query("SELECT COUNT(*), MAX($column) FROM $table")->fetch(PDO::FETCH_NUM);
         }
         return $snapshot;

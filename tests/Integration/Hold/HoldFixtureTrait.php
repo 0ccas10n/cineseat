@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\Integration\Hold;
 
 use App\Tests\Integration\Auth\AuthFixtureTrait;
+use App\Tests\Support\BookingMailJobs;
 use DateTimeImmutable;
 use DateTimeZone;
 use PDO;
@@ -45,6 +46,8 @@ trait HoldFixtureTrait
         'tickets' => 'id',
         'booking_access_tokens' => 'id',
         'outbox_messages' => 'id',
+        'jobs' => 'id',
+        'failed_jobs' => 'id',
         'concessions' => 'id',
         'seat_holds' => 'id',
         'user_sessions' => 'id',
@@ -382,13 +385,10 @@ trait HoldFixtureTrait
                     SELECT id FROM bookings WHERE showtime_id IN ({$placeholders})
                 )"
             )->execute(array_values($showtimeIds));
-            // outbox_messages không có FK nghiệp vụ nào (không bị chặn nếu bỏ qua, nhưng sẽ tích
-            // rác mồ côi qua các lần test) — dọn theo aggregate_type/aggregate_id (M2b).
-            $this->pdo->prepare(
-                "DELETE FROM outbox_messages WHERE aggregate_type = 'booking' AND aggregate_id IN (
-                    SELECT id FROM bookings WHERE showtime_id IN ({$placeholders})
-                )"
-            )->execute(array_values($showtimeIds));
+            // Job email xác nhận không có FK: nhận diện theo booking trong command, trước khi xóa booking.
+            $owned = $this->pdo->prepare("SELECT id FROM bookings WHERE showtime_id IN ({$placeholders})");
+            $owned->execute(array_values($showtimeIds));
+            BookingMailJobs::delete($this->pdo, array_map('intval', $owned->fetchAll(PDO::FETCH_COLUMN)));
         }
         $this->deleteWhereIn('showtime_seats', 'showtime_id', $showtimeIds, false);
         $this->deleteWhereIn('bookings', 'showtime_id', $showtimeIds, false);
