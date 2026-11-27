@@ -6,6 +6,7 @@ namespace App\Tests\Feature\Payment;
 
 use App\Exceptions\BookingMailFailed;
 use App\Jobs\SendBookingConfirmedMail;
+use App\Services\Mail\MailSettings;
 use App\Services\Outbox\BookingConfirmedEmail;
 use App\Services\Payment\BookingMailQueue;
 use App\Tests\Integration\Outbox\OutboxFixtureTrait;
@@ -17,6 +18,8 @@ use Illuminate\Mail\Events\MessageSending;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
+use Symfony\Component\Mime\Email;
 
 /**
  * Job email xác nhận: gửi qua Laravel Mail tới Mailpit, mã lý do khi lỗi, giãn cách thử lại và `failed_jobs`
@@ -29,6 +32,8 @@ final class SendBookingConfirmedMailTest extends TestCase
     /** @var list<string> */
     private array $recipients = [];
     private ?string $viewDirectory = null;
+    /** @var null|array{resource,string} process SMTP giả và file địa chỉ của nó */
+    private ?array $fakeSmtp = null;
 
     protected function setUp(): void
     {
@@ -41,6 +46,11 @@ final class SendBookingConfirmedMailTest extends TestCase
 
     protected function tearDown(): void
     {
+        if ($this->fakeSmtp !== null) {
+            proc_terminate($this->fakeSmtp[0], 9);
+            proc_close($this->fakeSmtp[0]);
+            unlink($this->fakeSmtp[1]);
+        }
         if ($this->viewDirectory !== null) {
             unlink($this->viewDirectory . '/mail/booking-confirmed-text.blade.php');
             rmdir($this->viewDirectory . '/mail');
@@ -215,7 +225,7 @@ final class SendBookingConfirmedMailTest extends TestCase
     /** @return array<string,array{string}> */
     public static function secretBearingErrors(): array
     {
-        return ['người nhận bị từ chối' => ['rejected'], 'DSN có mật khẩu' => ['refused']];
+        return ['người nhận bị từ chối' => ['rejected'], 'đăng nhập SMTP bị từ chối' => ['auth']];
     }
 
     /** Lượt cuối qua worker thật: lỗi SMTP không đưa địa chỉ, DSN hay token vào `failed_jobs` và log. */
@@ -231,7 +241,12 @@ final class SendBookingConfirmedMailTest extends TestCase
             $recipient = "blocked-{$marker}@example.com";
             $this->pdo->prepare('UPDATE bookings SET customer_email = ? WHERE id = ?')->execute([$recipient, $bookingId]);
         } else {
-            $dsn = "smtp://probe-{$marker}:pass-{$marker}@" . substr($this->closedPortDsn(), strlen('smtp://'));
+            $dsn = "smtp://probe-{$marker}:pass-{$marker}@" . $this->startFakeSmtp($marker);
+        }
+        // Điều kiện của ca đăng nhập: lỗi gốc của Symfony thật sự chứa dấu dò (lỗi 550 của Mailpit không nhắc
+        // địa chỉ nhận nên ca kia không có dấu dò trong lỗi gốc).
+        if ($case === 'auth') {
+            $this->assertStringContainsString($marker, $this->rawTransportError($dsn, $recipient));
         }
         $this->pdo->prepare('UPDATE jobs SET attempts = 5 WHERE id = ?')->execute([$fixture['job']['row']['id']]);
 
@@ -239,8 +254,7 @@ final class SendBookingConfirmedMailTest extends TestCase
 
         $failed = BookingMailJobs::of($this->pdo, $bookingId, 'failed_jobs');
         $this->assertCount(1, $failed);
-        $reason = $case === 'rejected' ? BookingMailFailed::MAIL_REJECTED : BookingMailFailed::MAIL_TRANSPORT;
-        $this->assertStringContainsString("booking mail {$reason}", $failed[0]['row']['exception']);
+        $this->assertStringContainsString('booking mail ' . BookingMailFailed::MAIL_REJECTED, $failed[0]['row']['exception']);
         $secrets = [$marker, $recipient, $fixture['payload']['accessToken'], $fixture['payload']['tickets'][0]['rawToken'],
             $this->tokenKeySpec];
         foreach ($secrets as $secret) {
@@ -248,6 +262,40 @@ final class SendBookingConfirmedMailTest extends TestCase
             $this->assertStringNotContainsString($secret, $failed[0]['row']['payload']);
             $this->assertStringNotContainsString($secret, $output);
         }
+    }
+
+    /** Chạy SMTP giả trong process riêng; trả `host:port`. */
+    private function startFakeSmtp(string $marker): string
+    {
+        $ready = sys_get_temp_dir() . '/fakesmtp-' . bin2hex(random_bytes(8));
+        $process = proc_open(
+            [PHP_BINARY, dirname(__DIR__, 2) . '/Support/fake_smtp_worker.php', $marker, $ready],
+            [1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']],
+            $pipes
+        );
+        $this->assertIsResource($process);
+        $this->fakeSmtp = [$process, $ready];
+        $deadline = microtime(true) + 30.0;
+        while (($address = (string) @file_get_contents($ready)) === '') {
+            if (microtime(true) > $deadline) {
+                $this->fail('SMTP giả không sẵn sàng.');
+            }
+            usleep(5000);
+        }
+
+        return $address;
+    }
+
+    /** Thông điệp lỗi thô khi gửi thẳng qua transport của cấu hình. */
+    private function rawTransportError(string $dsn, string $recipient): string
+    {
+        $transport = MailSettings::transport(['dsn' => $dsn] + (array) config('cinema.mail'), 'test');
+        try {
+            $transport->send((new Email())->from('cinema@example.com')->to($recipient)->subject('probe')->text('probe'));
+        } catch (TransportExceptionInterface $e) {
+            return $e->getMessage();
+        }
+        $this->fail('Gửi thử phải lỗi.');
     }
 
     /** @return array<string,array{bool}> */
