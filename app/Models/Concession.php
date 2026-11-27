@@ -1,7 +1,7 @@
 <?php
 
 // Model Eloquent cho bảng concessions.
-// Model PDO tương ứng: App\Legacy\Models\Concession.
+// Khóa giá lúc đặt vé nằm ở App\Services\BookingQueries.
 
 declare(strict_types=1);
 

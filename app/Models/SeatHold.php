@@ -1,7 +1,7 @@
 <?php
 
 // Model Eloquent cho bảng seat_holds.
-// Model PDO tương ứng: App\Legacy\Models\SeatHold.
+// Ghi và khóa nằm ở App\Services\SeatAllocationQueries.
 
 declare(strict_types=1);
 

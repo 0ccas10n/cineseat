@@ -6,6 +6,8 @@ namespace App\Tests\Integration\Booking;
 
 use App\Core\Database;
 use App\Legacy\Models\BookingConcession;
+use App\Services\BookingQueries;
+use App\Tests\Support\LaravelConnection;
 use PDOException;
 use PHPUnit\Framework\TestCase;
 
@@ -20,6 +22,7 @@ final class BookingConcessionModelTest extends TestCase
     use BookingFixtureTrait;
 
     private BookingConcession $concessions;
+    private BookingQueries $queries;
     private int $bookingId;
     private int $concessionIdA;
     private int $concessionIdB;
@@ -28,6 +31,7 @@ final class BookingConcessionModelTest extends TestCase
     {
         $this->setUpHoldFixture();
         $this->concessions = new BookingConcession(new Database(null, $this->pdo));
+        $this->queries = new BookingQueries(LaravelConnection::on($this->pdo));
         $this->lockAndSnapshot();
 
         $fixture = $this->makeFixture();
@@ -78,7 +82,7 @@ final class BookingConcessionModelTest extends TestCase
             ],
         ];
 
-        $this->assertSame(2, $this->concessions->insertMany($this->bookingId, $rows, $now));
+        $this->assertSame(2, $this->queries->insertConcessions($this->bookingId, $rows, $now));
         $this->assertSame([
             ['name' => 'Nước ngọt', 'quantity' => 1, 'unitPriceVnd' => 15000, 'lineTotalVnd' => 15000],
             ['name' => 'Bắp rang', 'quantity' => 2, 'unitPriceVnd' => 25000, 'lineTotalVnd' => 50000],
@@ -87,7 +91,7 @@ final class BookingConcessionModelTest extends TestCase
 
     public function testInsertManyWithEmptyListIsNoop(): void
     {
-        $this->assertSame(0, $this->concessions->insertMany($this->bookingId, [], $this->at($this->dbNow())));
+        $this->assertSame(0, $this->queries->insertConcessions($this->bookingId, [], $this->at($this->dbNow())));
         $this->assertSame([], $this->concessions->findByBooking($this->bookingId));
     }
 
@@ -102,9 +106,9 @@ final class BookingConcessionModelTest extends TestCase
             'unitPriceVnd' => 25000,
             'lineTotalVnd' => 25000,
         ];
-        $this->concessions->insertMany($this->bookingId, [$row], $now);
+        $this->queries->insertConcessions($this->bookingId, [$row], $now);
         try {
-            $this->concessions->insertMany($this->bookingId, [$row], $now);
+            $this->queries->insertConcessions($this->bookingId, [$row], $now);
         } catch (PDOException $e) {
             $this->assertSame('23000', $e->errorInfo[0]);
             $this->assertStringContainsString('uq_booking_concessions_booking_concession', $e->getMessage());
