@@ -190,6 +190,41 @@ final class BookingTransactionTest extends TestCase
         $this->assertSame(BookingException::CALLER_TRANSACTION, $error->reason());
     }
 
+    /** Transaction mở thẳng trên PDO (Laravel level 0) cũng bị từ chối, tx của caller giữ nguyên. */
+    public function testCallerPdoTransactionIsRejected(): void
+    {
+        [$fx, $customer, $hold] = $this->heldSeats();
+        $connection = LaravelConnection::on($this->pdo);
+        $this->pdo->beginTransaction();
+        try {
+            $error = $this->caught(fn () => (new BookingService($connection))->createFromHold($customer['sessionId'], $customer['userId'], $hold));
+            $this->assertTrue($this->pdo->inTransaction(), 'Tx của caller vẫn mở.');
+            $this->assertSame(0, $connection->transactionLevel());
+        } finally {
+            $this->pdo->rollBack();
+        }
+
+        $this->assertInstanceOf(BookingException::class, $error);
+        $this->assertSame(BookingException::CALLER_TRANSACTION, $error->reason());
+        $this->assertSame(0, $this->bookingCount($fx['showtimeId']));
+    }
+
+    /** Ghế `held` lưu lệch hoa thường vẫn được đặt như trước (collation không phân biệt hoa/thường). */
+    public function testMixedCaseSeatStatusIsStillBooked(): void
+    {
+        [$fx, $customer, $hold] = $this->heldSeats();
+        $this->pdo->prepare("UPDATE showtime_seats SET status = 'HeLd' WHERE showtime_id = ? AND status = 'held'")
+            ->execute([$fx['showtimeId']]);
+
+        $view = $this->service->createFromHold($customer['sessionId'], $customer['userId'], $hold);
+
+        $this->assertSame(BookingService::CREATED, $view['outcome']);
+        $this->assertCount(2, $view['items']);
+        foreach ([$fx['seats'][0], $fx['seats'][1]] as $seatId) {
+            $this->assertSame('pending_payment', $this->seat($fx['showtimeId'], $seatId)['status']);
+        }
+    }
+
     /** `status` lệch hoa thường giữ hành vi cũ: hold ⇒ từ chối nghiệp vụ, đơn ⇒ trạng thái bất nhất, không ghi. */
     public function testMixedCaseStatusKeepsExistingOutcome(): void
     {
