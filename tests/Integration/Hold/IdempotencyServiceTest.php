@@ -6,12 +6,10 @@ namespace App\Tests\Integration\Hold;
 
 use App\Core\Database;
 use App\Database\PdoConnection;
-use App\Legacy\Models\SeatHold;
-use App\Legacy\Models\Showtime;
-use App\Legacy\Models\ShowtimeSeat;
 use App\Services\IdempotencyClaim;
 use App\Services\IdempotencyException;
 use App\Services\IdempotencyService;
+use App\Services\SeatAllocationQueries;
 use App\Services\StaleIdempotencyLease;
 use App\Tests\Support\FaultInjectingPdo;
 use App\Tests\Support\LaravelConnection;
@@ -766,11 +764,11 @@ final class IdempotencyServiceTest extends TestCase
      */
     private function businessWriteWithRealHold(IdempotencyClaim $claim, int $sessionId, int $showtimeId, array $seats): int
     {
-        $database = new Database(null, $this->pdo);
-        $this->assertNotNull((new Showtime($database))->lockById($showtimeId));
+        $queries = new SeatAllocationQueries($this->db);
+        $this->assertNotNull($queries->lockShowtime($showtimeId));
         $now = (string) $this->pdo->query('SELECT UTC_TIMESTAMP(6)')->fetchColumn();
         $expires = (string) $this->pdo->query('SELECT UTC_TIMESTAMP(6) + INTERVAL 300 SECOND')->fetchColumn();
-        $holdId = (new SeatHold($database))->insertActive([
+        $holdId = $queries->insertActiveHold([
             'publicCode' => bin2hex(random_bytes(24)),
             'sessionId' => $sessionId,
             'showtimeId' => $showtimeId,
@@ -779,7 +777,7 @@ final class IdempotencyServiceTest extends TestCase
             'now' => $now,
         ]);
         $this->assertGreaterThan(0, $holdId);
-        $this->assertSame(count($seats), (new ShowtimeSeat($database))->assignHeld($showtimeId, $seats, $holdId, $expires, $now));
+        $this->assertSame(count($seats), $queries->assignHeld($showtimeId, $seats, $holdId, $expires, $now));
         $this->service->complete($this->db, (int) $claim->id, (string) $claim->leaseToken, 'seat_hold', $holdId, 201);
         return $holdId;
     }

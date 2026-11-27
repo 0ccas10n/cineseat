@@ -149,7 +149,7 @@ final class IdempotencyService
                 [$resourceType, $resourceId, $httpStatus, $id, $leaseToken]
             );
         } catch (QueryException $e) {
-            throw self::driverError($e);
+            throw OwnedTransaction::driverError($e);
         }
         if ($completed !== 1) {
             throw new StaleIdempotencyLease("Lease idempotency {$id} không còn thuộc caller; không hoàn tất được.");
@@ -283,7 +283,7 @@ final class IdempotencyService
         try {
             $result = $work();
         } catch (Throwable $error) {
-            $error = self::driverError($error);
+            $error = OwnedTransaction::driverError($error);
             try {
                 OwnedTransaction::rollBack($this->connection, $pdo);
             } catch (Throwable $rollbackFailure) {
@@ -299,15 +299,6 @@ final class IdempotencyService
         }
 
         return $result;
-    }
-
-    /**
-     * QueryException của Laravel chèn SQL và binding (token, hash) vào message, mà caller cũ chép message
-     * vào lỗi nghiệp vụ và context: trả lỗi driver bên trong như bản PDO trước đây.
-     */
-    private static function driverError(Throwable $error): Throwable
-    {
-        return $error instanceof QueryException ? ($error->getPrevious() ?? $error) : $error;
     }
 
     private function commitOutcomeUnknown(Throwable $commitFailure): IdempotencyException

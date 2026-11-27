@@ -14,7 +14,7 @@ use Throwable;
 /**
  * Race test BookingService trên nhiều connection MySQL thật (Task 5, ca B01/B04).
  *
- * Điều phối worker chép từ tests/Integration/Hold/HoldServiceRaceTest::runRace (F1d Task 4):
+ * Điều phối worker chép từ tests/Integration/Hold/HoldRaceTest::runRace (F1d Task 4):
  * coordinator khóa hàng `showtimes` của suất, mở barrier cho worker
  * (`tests/Support/booking_worker.php`), rồi đọc `performance_schema` để thấy ĐỦ mọi worker
  * đang chờ đúng record khóa đó trước khi nhả — vì `BookingService` khóa `showtimes` trước
@@ -109,7 +109,7 @@ final class BookingRaceTest extends TestCase
     }
 
     // ==============================================================
-    // Điều phối worker — chép từ HoldServiceRaceTest::runRace (F1d Task 4),
+    // Điều phối worker — chép từ HoldRaceTest::runRace (F1d Task 4),
     // đổi tham số worker cho đúng chữ ký booking_worker.php.
     // ==============================================================
 

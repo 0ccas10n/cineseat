@@ -4,17 +4,14 @@ declare(strict_types=1);
 
 namespace App\Services;
 
-use App\Core\Database;
-use App\Database\PdoConnection;
-use App\Legacy\Models\SeatHold;
-use App\Legacy\Models\Showtime;
-use App\Legacy\Models\ShowtimeSeat;
+use App\Database\OwnedTransaction;
+use App\Database\TransactionCleanupFailed;
 use DateTimeImmutable;
 use DateTimeZone;
+use Illuminate\Database\Connection;
 use InvalidArgumentException;
 use LogicException;
 use PDO;
-use PDOException;
 use Throwable;
 
 /**
@@ -45,18 +42,18 @@ final class HoldService
     /** `public_code` do service sinh: 24 byte ngẫu nhiên dạng hex thường. */
     private const PUBLIC_CODE_PATTERN = '/\A[0-9a-f]{48}\z/D';
 
-    private readonly SeatHold $holds;
-    private readonly Showtime $showtimes;
-    private readonly ShowtimeSeat $seats;
+    private readonly SeatAllocationQueries $queries;
+    private readonly HoldExpiry $expiry;
+    private readonly BookingExpiry $bookingExpiry;
 
     /** Đặt true ngay TRƯỚC mỗi lệnh ghi: execute() có thể đã gửi lệnh rồi mới ném lỗi. */
     private bool $writesAttempted = false;
 
-    public function __construct(private readonly Database $database)
+    public function __construct(private readonly Connection $connection)
     {
-        $this->holds = new SeatHold($database);
-        $this->showtimes = new Showtime($database);
-        $this->seats = new ShowtimeSeat($database);
+        $this->queries = new SeatAllocationQueries($connection);
+        $this->expiry = new HoldExpiry($connection);
+        $this->bookingExpiry = new BookingExpiry($connection);
     }
 
     /**
@@ -84,9 +81,9 @@ final class HoldService
             [$showtime, $now] = $this->lockOnSaleShowtime($showtimeId);
             $this->expireDue($showtimeId, $now);
 
-            $active = $this->holds->lockActiveBySessionShowtime($sessionId, $showtimeId);
+            $active = $this->queries->lockActiveHold($sessionId, $showtimeId);
             if ($active !== null) {
-                $heldSeatIds = $this->seats->lockByHold($showtimeId, (int) $active['id']);
+                $heldSeatIds = $this->queries->lockSeatIdsOfHold($showtimeId, (int) $active['id']);
                 if ($heldSeatIds !== $seatIds) {
                     throw HoldException::of(
                         HoldException::ACTIVE_HOLD_EXISTS,
@@ -114,8 +111,8 @@ final class HoldService
             ];
 
             $this->writesAttempted = true;
-            $holdId = $this->holds->insertActive($row);
-            $assigned = $this->seats->assignHeld($showtimeId, $seatIds, $holdId, $row['expiresAt'], $now);
+            $holdId = $this->queries->insertActiveHold($row);
+            $assigned = $this->queries->assignHeld($showtimeId, $seatIds, $holdId, $row['expiresAt'], $now);
             if ($assigned !== count($seatIds)) {
                 throw HoldException::of(
                     HoldException::INCONSISTENT_STATE,
@@ -160,12 +157,12 @@ final class HoldService
             }
 
             $holdId = (int) $hold['id'];
-            $oldSeatIds = $this->seats->lockByHold($showtimeId, $holdId);
+            $oldSeatIds = $this->queries->lockSeatIdsOfHold($showtimeId, $holdId);
             if ($oldSeatIds === $seatIds) {
                 return $this->view($hold, $oldSeatIds, $now, self::UNCHANGED);
             }
 
-            $rows = $this->seats->lockSeats($showtimeId, $this->sortedUnion($oldSeatIds, $seatIds));
+            $rows = $this->queries->lockSeats($showtimeId, $this->sortedUnion($oldSeatIds, $seatIds));
             $byId = array_column($rows, null, 'seat_id');
             $missing = array_values(array_diff($seatIds, array_keys($byId)));
             if ($missing !== []) {
@@ -183,13 +180,13 @@ final class HoldService
             $toRelease = array_values(array_diff($oldSeatIds, $seatIds));
             $toAssign = array_values(array_diff($seatIds, $oldSeatIds));
             $this->writesAttempted = true;
-            if ($toRelease !== [] && $this->seats->releaseHeld($showtimeId, $toRelease, $holdId, $now) !== count($toRelease)) {
+            if ($toRelease !== [] && $this->queries->releaseHeld($showtimeId, $toRelease, $holdId, $now) !== count($toRelease)) {
                 throw HoldException::of(HoldException::INCONSISTENT_STATE, 'Không thả đủ ghế bỏ ra khỏi hold.', ['seat_ids' => $toRelease]);
             }
             // Ghế thêm dùng đúng hạn cũ của hold: đổi tập không gia hạn.
             if (
                 $toAssign !== []
-                && $this->seats->assignHeld($showtimeId, $toAssign, $holdId, (string) $hold['expires_at'], $now) !== count($toAssign)
+                && $this->queries->assignHeld($showtimeId, $toAssign, $holdId, (string) $hold['expires_at'], $now) !== count($toAssign)
             ) {
                 throw HoldException::of(HoldException::INCONSISTENT_STATE, 'Không gán đủ ghế thêm vào hold.', ['seat_ids' => $toAssign]);
             }
@@ -213,13 +210,13 @@ final class HoldService
         $released = ['publicCode' => $publicCode, 'status' => 'released'];
 
         return $this->transaction($context, function () use ($sessionId, $publicCode, $showtimeId, $released) {
-            if ($this->showtimes->lockById($showtimeId) === null) {
+            if ($this->queries->lockShowtime($showtimeId) === null) {
                 throw HoldException::of(HoldException::INCONSISTENT_STATE, "Hold trỏ tới suất {$showtimeId} không còn tồn tại.");
             }
             $now = $this->dbNow();
             $this->expireDue($showtimeId, $now);
 
-            $hold = $this->holds->lockByPublicCode($publicCode);
+            $hold = $this->queries->lockHold($publicCode);
             if ($hold !== null && (int) $hold['session_id'] === $sessionId && $hold['status'] === 'released') {
                 return $released;
             }
@@ -229,12 +226,12 @@ final class HoldService
             }
 
             $holdId = (int) $hold['id'];
-            $seatIds = $this->seats->lockByHold($showtimeId, $holdId);
+            $seatIds = $this->queries->lockSeatIdsOfHold($showtimeId, $holdId);
             $this->writesAttempted = true;
-            if ($seatIds !== [] && $this->seats->releaseHeld($showtimeId, $seatIds, $holdId, $now) !== count($seatIds)) {
+            if ($seatIds !== [] && $this->queries->releaseHeld($showtimeId, $seatIds, $holdId, $now) !== count($seatIds)) {
                 throw HoldException::of(HoldException::INCONSISTENT_STATE, 'Không thả đủ ghế của hold.', ['seat_ids' => $seatIds]);
             }
-            if ($this->holds->markStatus($holdId, 'active', 'released', $now) !== 1) {
+            if ($this->queries->markHold($holdId, 'active', 'released', $now) !== 1) {
                 throw HoldException::of(HoldException::INCONSISTENT_STATE, "Hold {$holdId} không chuyển được sang released.");
             }
 
@@ -254,12 +251,12 @@ final class HoldService
         $this->assertPositive($sessionId, 'sessionId');
         $this->assertPositive($showtimeId, 'showtimeId');
         $now = $this->dbNow();
-        $hold = $this->holds->findCurrent($sessionId, $showtimeId, $now);
+        $hold = $this->queries->currentHold($sessionId, $showtimeId, $now);
         if ($hold === null) {
             return null;
         }
 
-        return $this->view($hold, $this->seats->seatIdsOfHold($showtimeId, (int) $hold['id']), $now, self::CURRENT);
+        return $this->view($hold, $this->queries->seatIdsOfHold($showtimeId, (int) $hold['id']), $now, self::CURRENT);
     }
 
     /**
@@ -282,7 +279,7 @@ final class HoldService
         };
         // Một statement duy nhất ⇒ hold, DB now, trạng thái hiệu lực và ghế cùng một snapshot (không bị xé
         // khi release/expiry commit đồng thời).
-        $snapshot = $this->holds->findReplaySnapshot($holdId, $sessionId);
+        $snapshot = $this->queries->holdReplaySnapshot($holdId, $sessionId);
         if ($snapshot === null) {
             throw HoldException::of(
                 HoldException::INCONSISTENT_STATE,
@@ -312,12 +309,12 @@ final class HoldService
         $this->assertPositive($showtimeId, 'showtimeId');
 
         return $this->transaction(['showtime_id' => $showtimeId], function () use ($showtimeId): int {
-            if ($this->showtimes->lockById($showtimeId) === null) {
+            if ($this->queries->lockShowtime($showtimeId) === null) {
                 return 0;
             }
             $now = $this->dbNow();
             $this->writesAttempted = true;
-            return (new HoldExpiry(PdoConnection::borrow($this->database->pdo())))->expireDue($showtimeId, $now);
+            return $this->expiry->expireDue($showtimeId, $now);
         });
     }
 
@@ -336,7 +333,7 @@ final class HoldService
     private function ownedHold(int $sessionId, string $publicCode): array
     {
         $hold = preg_match(self::PUBLIC_CODE_PATTERN, $publicCode) === 1
-            ? $this->holds->findByPublicCode($publicCode)
+            ? $this->queries->findHold($publicCode)
             : null;
         if ($hold === null || (int) $hold['session_id'] !== $sessionId) {
             throw $this->notFound();
@@ -354,7 +351,7 @@ final class HoldService
      */
     private function lockOwnedActiveHold(int $sessionId, string $publicCode, int $showtimeId, ?array $locked = null): array|HoldException
     {
-        $hold = $locked ?? $this->holds->lockByPublicCode($publicCode);
+        $hold = $locked ?? $this->queries->lockHold($publicCode);
         if ($hold === null || (int) $hold['session_id'] !== $sessionId || (int) $hold['showtime_id'] !== $showtimeId) {
             throw $this->notFound();
         }
@@ -394,7 +391,7 @@ final class HoldService
      */
     private function lockOnSaleShowtime(int $showtimeId): array
     {
-        $showtime = $this->showtimes->lockById($showtimeId);
+        $showtime = $this->queries->lockShowtime($showtimeId);
         $now = $this->dbNow();
 
         $onSale = $showtime !== null
@@ -423,10 +420,9 @@ final class HoldService
             return;
         }
         $this->writesAttempted = true;
-        // Cùng PDO với service ⇒ completion nằm trong cùng commit với resource.
-        $connection = PdoConnection::borrow($this->database->pdo());
-        (new IdempotencyService($connection))->complete(
-            $connection,
+        // Cùng connection với service ⇒ completion nằm trong cùng commit với hold.
+        (new IdempotencyService($this->connection))->complete(
+            $this->connection,
             (int) $claim->id,
             (string) $claim->leaseToken,
             'seat_hold',
@@ -439,15 +435,14 @@ final class HoldService
     {
         // Ghi trước khi biết có hold tới hạn hay không: coi như đã thử ghi để phân loại lỗi commit đúng.
         $this->writesAttempted = true;
-        $connection = PdoConnection::borrow($this->database->pdo());
-        (new HoldExpiry($connection))->expireDue($showtimeId, $now);
-        (new BookingExpiry($connection))->expireDue($showtimeId, $now);
+        $this->expiry->expireDue($showtimeId, $now);
+        $this->bookingExpiry->expireDue($showtimeId, $now);
     }
 
     /** @param list<int> $seatIds */
     private function assertSeatsAvailable(int $showtimeId, array $seatIds): void
     {
-        $rows = $this->seats->lockSeats($showtimeId, $seatIds);
+        $rows = $this->queries->lockSeats($showtimeId, $seatIds);
         $found = array_column($rows, 'seat_id');
         if ($found !== $seatIds) {
             throw HoldException::of(
@@ -531,8 +526,7 @@ final class HoldService
      */
     private function transaction(array $context, callable $work): mixed
     {
-        $pdo = $this->database->pdo();
-        if ($pdo->inTransaction()) {
+        if (OwnedTransaction::callerHasTransaction($this->connection)) {
             throw HoldException::of(
                 HoldException::CALLER_TRANSACTION,
                 'HoldService sở hữu transaction nên không chạy được trong transaction của caller.',
@@ -540,14 +534,20 @@ final class HoldService
             );
         }
 
-        $pdo->exec('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
         $this->writesAttempted = false;
-        $pdo->beginTransaction();
+        try {
+            $pdo = OwnedTransaction::begin($this->connection);
+        } catch (TransactionCleanupFailed $cleanup) {
+            throw $this->rollbackFailed($context, $cleanup->original, $cleanup->getPrevious() ?? $cleanup);
+        }
         try {
             $result = $work();
         } catch (Throwable $e) {
-            if ($pdo->inTransaction()) {
-                $this->rollbackOrReport($pdo, $e, $context);
+            $e = OwnedTransaction::driverError($e);
+            try {
+                OwnedTransaction::rollBack($this->connection, $pdo);
+            } catch (Throwable $rollbackFailure) {
+                throw $this->rollbackFailed($context, $e, $rollbackFailure);
             }
             throw $e;
         }
@@ -563,9 +563,7 @@ final class HoldService
     private function commitOrReport(PDO $pdo, array $context): void
     {
         try {
-            if ($pdo->commit() !== true) {
-                throw new PDOException('PDO::commit() returned false.');
-            }
+            OwnedTransaction::commit($this->connection, $pdo);
         } catch (Throwable $commitFailure) {
             $writes = $this->writesAttempted;
             throw HoldException::of(
@@ -581,30 +579,24 @@ final class HoldService
     }
 
     /** @param array<string,mixed> $context */
-    private function rollbackOrReport(PDO $pdo, Throwable $original, array $context): void
+    private function rollbackFailed(array $context, Throwable $original, Throwable $rollbackFailure): HoldException
     {
-        try {
-            if ($pdo->rollBack() !== true) {
-                throw new PDOException('PDO::rollBack() returned false.');
-            }
-        } catch (Throwable $rollbackFailure) {
-            throw HoldException::of(
-                HoldException::ROLLBACK_FAILED,
-                'Rollback giữ ghế thất bại. Commit chưa được gọi; loại bỏ connection và kiểm tra bằng connection khác.',
-                $context + [
-                    'writes_attempted' => $this->writesAttempted,
-                    'rollback_error' => $rollbackFailure->getMessage(),
-                    'original_error' => $original->getMessage(),
-                ],
-                $rollbackFailure,
-                $original
-            );
-        }
+        return HoldException::of(
+            HoldException::ROLLBACK_FAILED,
+            'Rollback giữ ghế thất bại. Commit chưa được gọi; loại bỏ connection và kiểm tra bằng connection khác.',
+            $context + [
+                'writes_attempted' => $this->writesAttempted,
+                'rollback_error' => $rollbackFailure->getMessage(),
+                'original_error' => $original->getMessage(),
+            ],
+            $rollbackFailure,
+            $original
+        );
     }
 
     private function dbNow(): string
     {
-        return (string) $this->database->pdo()->query('SELECT UTC_TIMESTAMP(6)')->fetchColumn();
+        return $this->queries->dbNow();
     }
 
     private function utc(string $value): DateTimeImmutable

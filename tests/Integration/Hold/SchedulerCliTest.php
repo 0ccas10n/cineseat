@@ -11,6 +11,7 @@ use App\Services\Crypto\TokenVault;
 use App\Services\Payment\PaymentGatewayRegistry;
 use App\Services\Payment\PaymentService;
 use App\Tests\Integration\Booking\BookingFixtureTrait;
+use App\Tests\Support\LaravelConnection;
 use App\Tests\Support\ProcessRunnerTrait;
 use PHPUnit\Framework\TestCase;
 
@@ -35,7 +36,7 @@ final class SchedulerCliTest extends TestCase
     {
         $this->heartbeat = sys_get_temp_dir() . '/f1d-schedcli-' . bin2hex(random_bytes(6)) . '.json';
         $this->setUpHoldFixture();
-        $this->service = new HoldService(new Database(null, $this->pdo));
+        $this->service = new HoldService(LaravelConnection::on($this->pdo));
         $this->lockAndSnapshot();
     }
 

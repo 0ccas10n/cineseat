@@ -9,6 +9,7 @@ use App\Legacy\Models\User;
 use App\Services\BookingException;
 use App\Services\BookingService;
 use App\Services\HoldService;
+use App\Tests\Support\LaravelConnection;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -174,7 +175,7 @@ final class BookingServiceTest extends TestCase
         $fx = $this->makeFixture();
         $customer = $this->makeCustomer();
         $code = $this->holdFor($customer['sessionId'], $fx['showtimeId'], [$fx['seats'][0]]);
-        (new HoldService(new Database(null, $this->pdo)))->release($customer['sessionId'], $code);
+        (new HoldService(LaravelConnection::on($this->pdo)))->release($customer['sessionId'], $code);
         $before = $this->databaseState();
 
         $error = $this->rejected(fn () => $this->service->createFromHold($customer['sessionId'], $customer['userId'], $code));
@@ -225,7 +226,7 @@ final class BookingServiceTest extends TestCase
         $this->forceBookingExpired($booking['code']);
         $sessionB = $this->makeSession();
 
-        $newHold = (new HoldService(new Database(null, $this->pdo)))->create($sessionB, $fx['showtimeId'], $seatIds);
+        $newHold = (new HoldService(LaravelConnection::on($this->pdo)))->create($sessionB, $fx['showtimeId'], $seatIds);
 
         $this->assertSame('created', $newHold['outcome']);
         $expired = $this->bookingByCode($booking['code']);
@@ -249,7 +250,7 @@ final class BookingServiceTest extends TestCase
         $code = $this->holdFor($customer['sessionId'], $fx['showtimeId'], $seatIds);
         $booking = $this->service->createFromHold($customer['sessionId'], $customer['userId'], $code);
         $this->forceBookingExpired($booking['code']);
-        $holds = new HoldService(new Database(null, $this->pdo));
+        $holds = new HoldService(LaravelConnection::on($this->pdo));
         $newHold = $holds->create($this->makeSession(), $fx['showtimeId'], $seatIds);
         $holdId = (int) $this->holdByCode($newHold['publicCode'])['id'];
         $before = array_map(fn (int $id): array => $this->seat($fx['showtimeId'], $id), $seatIds);

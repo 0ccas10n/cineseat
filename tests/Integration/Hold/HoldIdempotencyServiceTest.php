@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Tests\Integration\Hold;
 
-use App\Core\Database;
 use App\Services\HoldException;
 use App\Services\HoldService;
 use App\Services\IdempotencyClaim;
@@ -37,8 +36,7 @@ final class HoldIdempotencyServiceTest extends TestCase
     protected function setUp(): void
     {
         $this->setUpHoldFixture();
-        $database = new Database(null, $this->pdo);
-        $this->holds = new HoldService($database);
+        $this->holds = new HoldService(LaravelConnection::on($this->pdo));
         $this->idempotency = new IdempotencyService(LaravelConnection::on($this->pdo));
         $this->lockAndSnapshot();
     }
@@ -110,7 +108,7 @@ final class HoldIdempotencyServiceTest extends TestCase
         $seats = [$fx['seats'][3], $fx['seats'][4]];
         $key = 'svc-stale-' . bin2hex(random_bytes(4));
         $pdoB = $this->secondPdo();
-        $holdsB = new HoldService(new Database(null, $pdoB));
+        $holdsB = new HoldService(LaravelConnection::on($pdoB));
         $idempotencyB = new IdempotencyService(LaravelConnection::on($pdoB));
 
         $claimA = $this->claimFor($this->idempotency, $session, $key, $fx['showtimeId'], $seats);
@@ -151,7 +149,7 @@ final class HoldIdempotencyServiceTest extends TestCase
         $fault->failExecute("/SET\\s+status\\s*=\\s*'completed'/", 1, 1205);
         $fault->failNextRollback();
 
-        $error = $this->caught(fn () => (new HoldService(new Database(null, $fault)))->create($session, $fx['showtimeId'], $seats, $claim));
+        $error = $this->caught(fn () => (new HoldService(LaravelConnection::on($fault)))->create($session, $fx['showtimeId'], $seats, $claim));
 
         $this->assertInstanceOf(HoldException::class, $error);
         $this->assertSame(HoldException::ROLLBACK_FAILED, $error->reason());
@@ -358,7 +356,7 @@ final class HoldIdempotencyServiceTest extends TestCase
             $fired = true;
         });
 
-        $view = $comparable((new HoldService(new Database(null, $fault)))->replay($session, $holdId, 201));
+        $view = $comparable((new HoldService(LaravelConnection::on($fault)))->replay($session, $holdId, 201));
 
         $this->assertTrue($fired, 'Commit đồng thời phải chen vào sau statement đọc seat_holds của replay.');
         $this->assertFalse($fault->inTransaction());

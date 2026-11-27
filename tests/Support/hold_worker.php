@@ -15,9 +15,9 @@ declare(strict_types=1);
  * Kết quả ghi JSON vào <result>.
  */
 
-use App\Core\Database;
 use App\Services\HoldException;
 use App\Services\HoldService;
+use App\Tests\Support\LaravelConnection;
 
 require __DIR__ . '/../../vendor/autoload.php';
 
@@ -39,7 +39,7 @@ try {
         (string) (getenv('CINEMA_DB_PASSWORD') ?: ''),
         [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]
     );
-    $service = new HoldService(new Database(null, $pdo));
+    $service = new HoldService(LaravelConnection::on($pdo));
     $seatIds = array_map('intval', explode(',', (string) $seatCsv));
 
     file_put_contents((string) $readyFile, json_encode([

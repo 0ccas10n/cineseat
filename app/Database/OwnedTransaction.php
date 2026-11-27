@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Database;
 
 use Illuminate\Database\Connection;
+use Illuminate\Database\QueryException;
 use PDO;
 use RuntimeException;
 use Throwable;
@@ -20,6 +21,15 @@ use Throwable;
  */
 final class OwnedTransaction
 {
+    /**
+     * QueryException của Laravel chèn SQL và binding (token, mã công khai) vào message, mà service chép
+     * message vào lỗi nghiệp vụ và context: trả lỗi driver bên trong như bản PDO trước đây.
+     */
+    public static function driverError(Throwable $error): Throwable
+    {
+        return $error instanceof QueryException ? ($error->getPrevious() ?? $error) : $error;
+    }
+
     /** Caller đang có transaction, theo Laravel hoặc ngay trên PDO (BEGIN gọi thẳng PDO). */
     public static function callerHasTransaction(Connection $connection): bool
     {
