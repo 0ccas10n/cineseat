@@ -120,11 +120,38 @@ final class CheckoutPageTest extends TestCase
     {
         $query = ['showtime_id' => (string) $this->createBookableShowtime()];
         $guest = $this->guestCookie($this->pdo);
+        $sessions = $this->countSessions();
 
-        foreach ([[], ['cinema_session' => $guest['cookie']]] as $cookies) {
-            $this->assertSame(200, $this->dispatch('GET', '/checkout', $query, $cookies)->getStatus());
-            $this->assertSame(200, $this->dispatch('HEAD', '/checkout', $query, $cookies)->getStatus());
-            $this->assertSame('', (string) $this->legacyLastKernelResponse->getContent());
+        foreach (['GET', 'HEAD'] as $method) {
+            $this->assertSame(200, $this->dispatch($method, '/checkout', $query)->getStatus());
+            $this->assertNull($this->visitorIdFromCookie((string) $this->lastKernelSessionCookie()));
+
+            $this->pdo->sessionQueryCount = 0;
+            $response = $this->dispatch($method, '/checkout', $query, ['cinema_session' => $guest['cookie']]);
+
+            $this->assertSame(200, $response->getStatus());
+            $this->assertGreaterThan(0, $this->pdo->sessionQueryCount, 'Visitor của cookie phải được đọc.');
+            $this->assertSame(
+                $guest['visitorId'],
+                $this->visitorIdFromCookie((string) $this->lastKernelSessionCookie())
+            );
+        }
+        $this->assertSame('', (string) $this->legacyLastKernelResponse->getContent(), 'HEAD không có body.');
+        $this->assertSame($sessions, $this->countSessions(), 'Không được tạo visitor mới.');
+    }
+
+    /** Suất đang bán thật nên 404 chỉ đến từ path không đúng nguyên văn, không phải từ suất. */
+    public function testInexactPathIs404(): void
+    {
+        $query = ['showtime_id' => (string) $this->createBookableShowtime()];
+        $this->assertSame(200, $this->dispatch('GET', '/checkout', $query)->getStatus());
+
+        foreach (['/checkout/', '/%63heckout'] as $path) {
+            $response = $this->dispatch('GET', $path, $query);
+
+            $this->assertSame(404, $response->getStatus(), $path);
+            $this->assertStringContainsString('404', $response->getBody(), $path);
+            $this->assertStringNotContainsString('data-showtime-id', $response->getBody(), $path);
         }
     }
 
@@ -208,6 +235,9 @@ final class CheckoutPageTest extends TestCase
         $this->assertSame(0, $this->pdo->sessionQueryCount);
         $this->assertSame(0, $this->pdo->sessionNonSelectCount);
         $this->assertArrayNotHasKey('Set-Cookie', $response->getHeaders());
+        $kernelCookie = $this->lastKernelSessionCookie();
+        $this->assertNotNull($kernelCookie, 'Laravel vẫn lưu phiên và phát cookie (Q-P4-5).');
+        $this->assertNull($this->visitorIdFromCookie($kernelCookie), 'Cookie lạ không được gắn visitor.');
         $this->assertSame($sessionsBefore, $this->countSessions(), 'KHÔNG được tạo row session mới');
     }
 

@@ -104,7 +104,7 @@ final class BookingHttpContractTest extends TestCase
         $this->assertStringContainsString('GET', (string) $response->getContent());
     }
 
-    /** Q-P7-9: Router cũ trả 405, route Laravel trả như GET nhưng không có body. Ca 200 ở CheckoutPageTest. */
+    /** Q-P7-9: Router cũ trả 405, route Laravel trả như GET nhưng không có body. Ca 200 và path không nguyên văn ở CheckoutPageTest. */
     public function test_head_checkout_follows_get(): void
     {
         $get = $this->send('GET', '/checkout');
@@ -170,22 +170,6 @@ final class BookingHttpContractTest extends TestCase
 
         $this->assertSame([404, self::NOT_FOUND], [$response->getStatusCode(), $response->getContent()]);
         $this->assertStringContainsString('no-store', (string) $response->headers->get('Cache-Control'));
-    }
-
-    public static function inexactCheckout(): iterable
-    {
-        yield 'trailing slash' => ['http://localhost/checkout/?showtime_id=1'];
-        yield 'percent-encoded' => ['/%63heckout?showtime_id=1'];
-    }
-
-    #[DataProvider('inexactCheckout')]
-    public function test_inexact_checkout_path_is_html_404(string $uri): void
-    {
-        $response = $this->send('GET', $uri);
-
-        $this->assertSame(404, $response->getStatusCode());
-        $this->assertStringContainsStringIgnoringCase('text/html', (string) $response->headers->get('Content-Type'));
-        $this->assertStringContainsString('404', (string) $response->getContent());
     }
 
     // ==============================================================
