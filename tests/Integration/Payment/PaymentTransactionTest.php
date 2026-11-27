@@ -81,6 +81,37 @@ final class PaymentTransactionTest extends TestCase
         $this->assertSame('succeeded', $this->attemptStatus($attempt['id']));
     }
 
+    /** Deadlock cả hai lần thử: lỗi đi ra ngoài và không giữ lại kết nối nào đã nhận 1213. */
+    public function testSecondDeadlockAlsoDiscardsItsConnection(): void
+    {
+        [$attempt, $capture] = $this->pendingCapture();
+        $opened = [];
+        // Không rollback phía server: PDO còn báo đang trong transaction, như cờ cũ sau deadlock thật.
+        $faulting = function () use (&$opened): FaultInjectingPdo {
+            $pdo = $this->faultPdo();
+            $pdo->failExecute('/INSERT INTO payment_notifications/', 1, 1213);
+
+            return $opened[] = $pdo;
+        };
+        $connection = LaravelConnection::on($faulting());
+        $connection->setReconnector(static function (UtcMySqlConnection $connection) use ($faulting): void {
+            $connection->setPdo($faulting());
+        });
+        $caught = null;
+        try {
+            $this->service($connection)->applyVerified('fake', $capture, 'raw', 'ipn');
+        } catch (PDOException $e) {
+            $caught = $e;
+        }
+
+        $this->assertCount(2, $opened);
+        $this->assertSame($opened[1]->lastInjected(), $caught);
+        $this->assertNull($connection->getRawPdo());
+        $this->assertSame(0, $connection->transactionLevel());
+        $this->assertFalse($opened[1]->inTransaction());
+        $this->assertSame('pending', $this->attemptStatus($attempt['id']));
+    }
+
     /** Lỗi commit phía client: transaction còn mở bị đóng và connection bị bỏ trước câu ghi kế tiếp (V3). */
     public function testCommitFailureDropsConnectionBeforeLaterStatements(): void
     {
@@ -152,7 +183,9 @@ final class PaymentTransactionTest extends TestCase
             $outcome = $this->service($connection)->applyVerified('fake', $capture, 'raw', 'ipn');
 
             $this->assertSame(ApplyOutcome::CONFIRMED, $outcome->outcome);
+            $this->assertSame(0, $connection->transactionLevel());
             $this->assertNotNull($second, 'Retry sau deadlock phải chạy trên kết nối mới.');
+            $this->assertFalse($second->inTransaction());
             $events = $second->events();
             $set = array_search('SET TRANSACTION ISOLATION LEVEL READ COMMITTED', $events, true);
             $this->assertNotFalse($set);

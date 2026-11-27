@@ -500,6 +500,23 @@ final class PaymentReconcilerTest extends TestCase
         $this->assertNull($this->row($fx['id'])['reconcile_locked_by']);
     }
 
+    /** Claim deadlock cả hai lần thử: kết nối nhận 1213 lần cuối cũng bị bỏ. */
+    public function testSecondClaimDeadlockDiscardsItsConnection(): void
+    {
+        $this->attempt();
+        $fault = $this->faultConnection();
+        $fault->failExecute('/UPDATE payment_transactions SET reconcile_locked_by=/', 2, 1213);
+        $database = LaravelConnection::reusing($fault);
+        $registry = $this->registry();
+        $caught = null;
+        try { (new PaymentReconciler($database, $registry, new PaymentService($database, $registry, $this->vault)))->run(); }
+        catch (\PDOException $e) { $caught = $e; }
+        $this->assertSame($fault->lastInjected(), $caught);
+        $this->assertSame(2, $fault->executeCount('/UPDATE payment_transactions SET reconcile_locked_by=/'));
+        $this->assertNull($database->getRawPdo());
+        $this->assertFalse($fault->inTransaction());
+    }
+
     public static function claimFaults(): array
     {
         return [[1213, 1], [1205, 1], [1213, 2], [1205, 2]];

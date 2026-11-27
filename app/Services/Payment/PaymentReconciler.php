@@ -214,10 +214,6 @@ final class PaymentReconciler
                     if (hrtime(true) + 5_000_000_000 > $deadline) {
                         return null;
                     }
-                    // Như PaymentService: kết nối vừa bị DB rollback vì deadlock không được dùng lại.
-                    if ((int) $e->errorInfo[1] === 1213) {
-                        $this->connection->disconnect();
-                    }
                     continue;
                 }
                 throw $e;
@@ -265,6 +261,10 @@ final class PaymentReconciler
             OwnedTransaction::rollBack($this->connection, $pdo);
         } catch (Throwable $rollback) {
             throw PaymentException::of(PaymentException::ROLLBACK_FAILED, 'Rollback reconcile không xác nhận.', [], $rollback, $original);
+        }
+        // Như PaymentService: kết nối vừa bị DB rollback vì deadlock không được dùng lại.
+        if ($original instanceof PDOException && (int) ($original->errorInfo[1] ?? 0) === 1213) {
+            $this->connection->disconnect();
         }
     }
 }
