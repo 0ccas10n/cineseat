@@ -1,0 +1,13 @@
+<?php
+
+// API giữ ghế và đặt vé: nạp trong nhóm web trừ CSRF của framework, qua AdminExactPath và VisitorApiGate (bootstrap/app.php).
+
+declare(strict_types=1);
+
+use App\Http\Controllers\Booking\HoldController;
+use Illuminate\Support\Facades\Route;
+
+Route::get('/api/holds/current', [HoldController::class, 'current']);
+Route::post('/api/holds', [HoldController::class, 'create']);
+Route::post('/api/holds/replace', [HoldController::class, 'replace']);
+Route::post('/api/holds/release', [HoldController::class, 'release']);

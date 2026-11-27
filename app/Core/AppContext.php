@@ -5,9 +5,7 @@ declare(strict_types=1);
 namespace App\Core;
 
 use App\Legacy\LegacyCsrf;
-use App\Middleware\RateLimitMiddleware;
 use App\Models\UserSession;
-use App\Services\AttemptLimiter;
 use App\Services\VisitorService;
 use Illuminate\Support\Facades\Auth;
 use PDOException;
@@ -32,7 +30,6 @@ final class AppContext
 
     private readonly Database $database;
     public readonly LegacyCsrf $csrf;
-    public readonly RateLimitMiddleware $rateLimit;
 
     /** Bảng tra RBAC (F1b); thiếu config ⇒ rỗng ⇒ mọi path trong vùng bảo vệ bị 403. */
     public readonly Permissions $permissions;
@@ -56,7 +53,6 @@ final class AppContext
     {
         $this->database = $database ?? new Database();
         $this->csrf = new LegacyCsrf();
-        $this->rateLimit = new RateLimitMiddleware(new AttemptLimiter());
         $this->permissions = new Permissions($appConfig['permissions'] ?? []);
     }
 
