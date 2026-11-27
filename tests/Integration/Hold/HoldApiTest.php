@@ -257,6 +257,23 @@ final class HoldApiTest extends TestCase
         $this->assertSame(self::JSON, $blocked->getHeaders()['Content-Type'] ?? null);
         $this->assertSame('too_many_requests', json_decode($blocked->getBody(), true)['error'] ?? null);
         $this->assertSame(1, $this->holdCount($fx['showtimeId']));
+
+        // Request hợp lệ (ghế trống, key mới) vẫn bị chặn trước khi ghi hold, ghế hay key.
+        $other = $this->makeFixture();
+        $valid = $this->dispatch(Request::forTest(
+            'POST',
+            '/api/holds',
+            post: ['showtime_id' => (string) $other['showtimeId'], 'seat_ids' => [(string) $other['seats'][0]]],
+            server: ['HTTP_X_CSRF_TOKEN' => $token, 'HTTP_IDEMPOTENCY_KEY' => 'limit-' . bin2hex(random_bytes(8))],
+            cookies: ['cinema_session' => $secret]
+        ));
+
+        $this->assertSame(429, $valid->getStatus());
+        $this->assertSame(0, $this->holdCount($other['showtimeId']));
+        $this->assertSame(count($other['seats']), $this->availableCount($other['showtimeId']));
+        $keys = $this->pdo->prepare('SELECT COUNT(*) FROM idempotency_keys WHERE actor_scope_hash = ?');
+        $keys->execute([hash('sha256', 'session:' . $this->visitorIdFromCookie($secret), true)]);
+        $this->assertSame(0, (int) $keys->fetchColumn());
     }
 
     // ==============================================================
