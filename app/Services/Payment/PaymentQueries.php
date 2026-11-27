@@ -71,6 +71,186 @@ final class PaymentQueries
             ->first());
     }
 
+    /** @return array<string,mixed>|null attempt đang xử lý của đơn, đã khóa */
+    public function lockActiveByBooking(int $bookingId): ?array
+    {
+        return self::row($this->attempts()
+            ->where('booking_id', $bookingId)
+            ->whereNotNull('active_booking_id')
+            ->lockForUpdate()
+            ->first());
+    }
+
+    /** Khóa mọi attempt theo ID trước ghế/review, kể cả attempt terminal nhận tiền muộn. @return list<array<string,mixed>> */
+    public function lockByBooking(int $bookingId): array
+    {
+        return array_values(array_map(
+            static fn (object $row): array => (array) $row,
+            $this->attempts()->where('booking_id', $bookingId)->orderBy('id')->lockForUpdate()->get()->all()
+        ));
+    }
+
+    /**
+     * @param array{publicCode:string,bookingId:int,provider:string,merchantAccountCode:string,
+     *              protocolVersion:string,merchantRef:string,amountVnd:int,requestId:string,
+     *              encryptionKeyId:string,now:string} $row
+     */
+    public function insertCreating(array $row): int
+    {
+        $this->connection->insert(
+            "INSERT INTO payment_transactions (public_code, booking_id, provider, merchant_account_code,
+                    protocol_version, merchant_ref, amount_vnd, currency, status, request_id,
+                    encryption_key_id, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, 'VND', 'creating', ?, ?, ?, ?)",
+            [
+                $row['publicCode'], $row['bookingId'], $row['provider'], $row['merchantAccountCode'],
+                $row['protocolVersion'], $row['merchantRef'], $row['amountVnd'], $row['requestId'],
+                $row['encryptionKeyId'], $row['now'], $row['now'],
+            ]
+        );
+
+        return (int) $this->connection->getPdo()->lastInsertId();
+    }
+
+    /** Chỉ cập nhật nếu còn `creating`: không đè khi IPN đã tới trước. */
+    public function markPending(int $id, string $urlCiphertext, string $keyId, ?string $gatewayTransactionId, string $now): int
+    {
+        return $this->write(
+            "UPDATE payment_transactions
+             SET status = 'pending', payment_url_ciphertext = ?, encryption_key_id = ?,
+                 gateway_transaction_id = ?, version = version + 1, updated_at = ?
+             WHERE id = ? AND status = 'creating'",
+            [$urlCiphertext, $keyId, $gatewayTransactionId, $now, $id]
+        );
+    }
+
+    public function markFailed(int $id, string $now): int
+    {
+        return $this->write(
+            "UPDATE payment_transactions SET status = 'failed', version = version + 1, updated_at = ?
+             WHERE id = ? AND status = 'creating'",
+            [$now, $id]
+        );
+    }
+
+    public function markUnknown(int $id, string $now): int
+    {
+        return $this->write(
+            "UPDATE payment_transactions SET status = 'unknown', version = version + 1, updated_at = ?
+             WHERE id = ? AND status = 'creating'",
+            [$now, $id]
+        );
+    }
+
+    /** `COALESCE`: notification không mang mã giao dịch cổng không được xóa mã đã lưu lúc tạo. */
+    public function markSucceeded(int $id, int $capturedAmountVnd, ?string $gatewayTransactionId, ?string $providerPaidAt, string $now): int
+    {
+        return $this->write(
+            "UPDATE payment_transactions
+             SET status = 'succeeded', captured_amount_vnd = ?, captured_observed_at = ?,
+                 provider_paid_at = ?, local_closed_at = ?,
+                 gateway_transaction_id = COALESCE(?, gateway_transaction_id),
+                 version = version + 1, updated_at = ?
+             WHERE id = ? AND status IN ('creating', 'pending', 'unknown')",
+            [$capturedAmountVnd, $now, $providerPaidAt, $now, $gatewayTransactionId, $now, $id]
+        );
+    }
+
+    /** Notification báo thất bại đóng được cả `pending`/`unknown`, khác `markFailed()` lúc tạo. */
+    public function markFailedByNotification(int $id, string $now): int
+    {
+        return $this->write(
+            "UPDATE payment_transactions SET status = 'failed', version = version + 1, updated_at = ?
+             WHERE id = ? AND status IN ('creating', 'pending', 'unknown')",
+            [$now, $id]
+        );
+    }
+
+    /** Capture xác minh đến sau nhãn terminal: đổi status và số tiền trong cùng UPDATE để giữ CHECK. */
+    public function markSucceededFromTerminal(int $id, int $capturedAmountVnd, ?string $gatewayTransactionId, ?string $providerPaidAt, string $now): int
+    {
+        return $this->write(
+            "UPDATE payment_transactions
+             SET status = 'succeeded', captured_amount_vnd = ?, captured_observed_at = ?,
+                 provider_paid_at = ?, local_closed_at = ?,
+                 gateway_transaction_id = COALESCE(?, gateway_transaction_id),
+                 version = version + 1, updated_at = ?
+             WHERE id = ? AND status IN ('failed','expired') AND captured_amount_vnd IS NULL",
+            [$capturedAmountVnd, $now, $providerPaidAt, $now, $gatewayTransactionId, $now, $id]
+        );
+    }
+
+    /** Caller đã giữ khóa attempt; thay state sẽ vô hiệu lease cũ nếu có. */
+    public function setReconciliation(int $id, string $state, ?string $nextAt, string $now): int
+    {
+        return $this->write(
+            'UPDATE payment_transactions SET reconciliation_state = ?, next_reconcile_at = ?,
+             reconcile_locked_until = NULL, reconcile_locked_by = NULL, version = version + 1, updated_at = ? WHERE id = ?',
+            [$state, $nextAt, $now, $id]
+        );
+    }
+
+    /** Cold scan; NULL đến hạn ngay, dùng created_at để không mất thứ tự chờ. @return list<int> */
+    public function dueReconcileIds(string $now, int $limit, int $creatingGraceSeconds): array
+    {
+        return array_values(array_map(static fn (object $row): int => (int) $row->id, $this->connection->select(
+            "SELECT p.id FROM payment_transactions p WHERE p.reconciliation_state = 'pending'
+             AND (p.next_reconcile_at IS NULL OR p.next_reconcile_at <= ?)
+             AND (p.reconcile_locked_until IS NULL OR p.reconcile_locked_until <= ?)
+             AND (p.status <> 'creating' OR p.created_at <= DATE_SUB(?, INTERVAL ? SECOND))
+             AND NOT EXISTS (SELECT 1 FROM payment_notifications n WHERE n.transaction_id=p.id
+                             AND n.result_code='deferred_review')
+             ORDER BY COALESCE(p.next_reconcile_at, p.created_at), p.id LIMIT " . $limit,
+            [$now, $now, $now, $creatingGraceSeconds]
+        )));
+    }
+
+    public function claimReconcile(int $id, string $owner, string $now, string $until): int
+    {
+        return $this->write(
+            "UPDATE payment_transactions SET reconcile_locked_by=?, reconcile_locked_until=?,
+             version=version+1, updated_at=? WHERE id=? AND reconciliation_state='pending'
+             AND (reconcile_locked_until IS NULL OR reconcile_locked_until <= ?)",
+            [$owner, $until, $now, $id, $now]
+        );
+    }
+
+    /** Owner còn hạn là fencing; token cũ không được ghi hoặc xóa lease của người mới. */
+    public function finishReconcile(int $id, string $owner, string $state, ?string $nextAt, string $now): int
+    {
+        return $this->write(
+            'UPDATE payment_transactions SET reconciliation_state=?, next_reconcile_at=?,
+             reconcile_locked_by=NULL, reconcile_locked_until=NULL, version=version+1, updated_at=?
+             WHERE id=? AND reconcile_locked_by=? AND reconcile_locked_until > ?',
+            [$state, $nextAt, $now, $id, $owner, $now]
+        );
+    }
+
+    public function stampQueried(int $id, string $owner, string $now): int
+    {
+        return $this->write(
+            'UPDATE payment_transactions SET last_queried_at=?, version=version+1, updated_at=?
+             WHERE id=? AND reconcile_locked_by=? AND reconcile_locked_until > ?',
+            [$now, $now, $id, $owner, $now]
+        );
+    }
+
+    /** Provider đã nhận creating, nhưng query không cung cấp URL thanh toán. */
+    public function markQueryPending(int $id, string $now): int
+    {
+        return $this->write(
+            "UPDATE payment_transactions SET status='pending', version=version+1, updated_at=?
+             WHERE id=? AND status='creating'",
+            [$now, $id]
+        );
+    }
+
+    /** @param list<mixed> $bindings */
+    private function write(string $sql, array $bindings): int
+    {
+        return $this->connection->affectingStatement($sql, $bindings);
+    }
+
     private function attempts(): Builder
     {
         return $this->connection->table('payment_transactions')->select(self::COLUMNS);

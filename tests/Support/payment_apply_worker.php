@@ -29,7 +29,6 @@ use App\Contracts\Payment\QueryResult;
 use App\Contracts\Payment\NotificationOutcome;
 use App\Contracts\Payment\GatewayAckResponse;
 use App\Contracts\PaymentGateway;
-use App\Core\Database;
 use App\Services\BookingException;
 use App\Services\BookingService;
 use App\Services\Crypto\TokenVault;
@@ -62,13 +61,13 @@ try {
         (string) (getenv('CINEMA_DB_PASSWORD') ?: ''),
         [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]
     );
-    $database = new Database(null, $pdo);
+    $connection = LaravelConnection::on($pdo);
     $registry = PaymentGatewayRegistry::fromConfig(
         ['enabled_providers' => ['fake'], 'fake' => ['secret' => (string) $job['fakeSecret']]],
         'test'
     );
     $tokenVault = TokenVault::fromKeySpec('k1:' . base64_encode(str_repeat('a', 32)));
-    $service = new PaymentService($database, $registry, $tokenVault);
+    $service = new PaymentService($connection, $registry, $tokenVault);
 
     $waitAtBarrier = static function () use ($pdo, $role, $readyFile, $barrierFile): void {
         file_put_contents((string) $readyFile, json_encode([
@@ -144,7 +143,7 @@ try {
             'test',
             ['fake' => $gateway]
         );
-        $service = new PaymentService($database, $registry, $tokenVault);
+        $service = new PaymentService($connection, $registry, $tokenVault);
         if ($job['action'] === 'reconcile_once') {
             $waitAtBarrier();
         }
@@ -155,7 +154,7 @@ try {
     try {
         if (in_array($job['action'], ['reconcile_once', 'reconcile_delayed_query'], true)) {
             $started = hrtime(true);
-            $run = (new PaymentReconciler($database, $registry, $service))->run($job['limit'] ?? 20, $job['budget'] ?? 20);
+            $run = (new PaymentReconciler($connection, $registry, $service))->run($job['limit'] ?? 20, $job['budget'] ?? 20);
             $write(['outcome' => 'reconciled', 'run' => $run, 'queryCount' => $gateway->queryCalls,
                 'elapsedMs' => (hrtime(true) - $started) / 1_000_000]);
             exit(0);
@@ -167,12 +166,12 @@ try {
             exit(0);
         }
         if ($job['action'] === 'expire_bookings') {
-            $expired = (new BookingService(LaravelConnection::on($database->pdo())))->expireDueBookings((int) $job['showtimeId']);
+            $expired = (new BookingService(LaravelConnection::on($pdo)))->expireDueBookings((int) $job['showtimeId']);
             $write(['outcome' => 'expired', 'expiredBookings' => $expired]);
             exit(0);
         }
         if ($job['action'] === 'cancel_pending') {
-            $view = (new BookingService(LaravelConnection::on($database->pdo())))->cancelPending(
+            $view = (new BookingService(LaravelConnection::on($pdo)))->cancelPending(
                 $job['userId'] === null ? null : (int) $job['userId'],
                 (int) $job['sessionId'],
                 (string) $job['bookingCode']

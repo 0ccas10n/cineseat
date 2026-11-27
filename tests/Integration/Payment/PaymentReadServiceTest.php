@@ -4,13 +4,13 @@ declare(strict_types=1);
 
 namespace App\Tests\Integration\Payment;
 
-use App\Core\Database;
-use App\Legacy\Models\PaymentReview;
+use App\Database\UtcMySqlConnection;
 use App\Services\BookingService;
 use App\Services\Crypto\TokenVault;
 use App\Services\Payment\PaymentException;
 use App\Services\Payment\PaymentGatewayRegistry;
 use App\Services\Payment\PaymentReadService;
+use App\Services\Payment\PaymentRecordQueries;
 use App\Services\Payment\PaymentService;
 use App\Tests\Integration\Booking\BookingFixtureTrait;
 use App\Tests\Support\FaultInjectingPdo;
@@ -24,7 +24,7 @@ final class PaymentReadServiceTest extends TestCase
 {
     use BookingFixtureTrait;
 
-    private Database $database;
+    private UtcMySqlConnection $database;
     private PaymentGatewayRegistry $registry;
     private PaymentService $payments;
 
@@ -32,7 +32,7 @@ final class PaymentReadServiceTest extends TestCase
     {
         $this->setUpHoldFixture();
         $this->lockAndSnapshot();
-        $this->database = new Database(null, $this->pdo);
+        $this->database = LaravelConnection::on($this->pdo);
         $this->registry = new PaymentGatewayRegistry(['fake'], 'test', ['secret' => 'read-secret']);
         $this->payments = new PaymentService($this->database, $this->registry, TokenVault::fromKeySpec('k1:' . base64_encode(random_bytes(32))));
     }
@@ -62,7 +62,7 @@ final class PaymentReadServiceTest extends TestCase
         $this->pdo->prepare("UPDATE payment_transactions SET status='succeeded',captured_amount_vnd=amount_vnd WHERE id=?")->execute([$row['id']]);
         $this->pdo->prepare("UPDATE bookings SET status='confirmed',confirmed_payment_id=? WHERE id=?")->execute([$row['id'], $booking['id']]);
         $this->assertSame($attempt['paymentCode'], $reads->status($customer['userId'], $customer['sessionId'], $booking['public_code'])['payment']['code']);
-        (new PaymentReview($this->database))->insert(['transactionId' => $row['id'], 'reason' => 'unknown_outcome', 'notes' => '{}', 'now' => $this->at($this->dbNow())]);
+        (new PaymentRecordQueries($this->database))->insertReview(['transactionId' => $row['id'], 'reason' => 'unknown_outcome', 'notes' => '{}', 'now' => $this->at($this->dbNow())]);
         $this->assertTrue($reads->status($customer['userId'], $customer['sessionId'], $booking['public_code'])['requires_review']);
         $this->expectException(PaymentException::class);
         $reads->status(null, $this->makeSession(), $booking['public_code']);
@@ -146,7 +146,7 @@ final class PaymentReadServiceTest extends TestCase
             $this->pdo->exec('SET timestamp=0');
         }
 
-        (new PaymentReview($this->database))->insert(['transactionId' => $new['id'], 'reason' => 'unknown_outcome', 'notes' => '{}', 'now' => $this->at($this->dbNow())]);
+        (new PaymentRecordQueries($this->database))->insertReview(['transactionId' => $new['id'], 'reason' => 'unknown_outcome', 'notes' => '{}', 'now' => $this->at($this->dbNow())]);
         $before = $this->databaseState();
         $view = $reads->status($customer['userId'], $customer['sessionId'], $booking['public_code']);
         $this->assertSame($first['paymentCode'], $view['payment']['code']);
@@ -220,7 +220,7 @@ final class PaymentReadServiceTest extends TestCase
             (int) $row['amount_vnd'],
             $reads->fakePayment($customer['userId'], $customer['sessionId'], $row['merchant_ref'])['amountVnd']
         );
-        (new PaymentReview($this->database))->insert(['transactionId' => $row['id'], 'reason' => 'unknown_outcome', 'notes' => '{}', 'now' => $this->at($this->dbNow())]);
+        (new PaymentRecordQueries($this->database))->insertReview(['transactionId' => $row['id'], 'reason' => 'unknown_outcome', 'notes' => '{}', 'now' => $this->at($this->dbNow())]);
         $this->assertTrue($reads->status($customer['userId'], $customer['sessionId'], $booking['public_code'])['requires_review']);
 
         $other = $this->makeCustomer();
@@ -269,7 +269,7 @@ final class PaymentReadServiceTest extends TestCase
         $fx = $this->makeFixture();
         $customer = $this->makeCustomer();
         $hold = $this->holdFor($customer['sessionId'], $fx['showtimeId'], [$fx['seats'][0]]);
-        $view = (new BookingService(LaravelConnection::on($this->database->pdo())))->createFromHold($customer['sessionId'], $customer['userId'], $hold);
+        $view = (new BookingService(LaravelConnection::on($this->pdo)))->createFromHold($customer['sessionId'], $customer['userId'], $hold);
         $booking = $this->bookingByCode($view['code']);
         return [$customer, $booking, $this->payments->startAttempt($view['code'], 'fake', $customer['userId'], $customer['sessionId'])];
     }

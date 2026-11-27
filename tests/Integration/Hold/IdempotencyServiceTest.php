@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Tests\Integration\Hold;
 
 use App\Core\Database;
-use App\Database\PdoConnection;
 use App\Services\IdempotencyClaim;
 use App\Services\IdempotencyException;
 use App\Services\IdempotencyService;
@@ -676,25 +675,25 @@ final class IdempotencyServiceTest extends TestCase
         $this->assertSame(0, $this->keyCountForScope($scope));
     }
 
-    /** A6/B3: connection mượn mất kết nối đúng tại DML ⇒ ném, không chạy lại câu ghi trên PDO khác. */
-    public function testBorrowedConnectionDoesNotReplayWriteAfterLostConnection(): void
+    /** A6/B3: mất kết nối đúng tại DML trong transaction ⇒ ném, không chạy lại câu ghi trên PDO khác. */
+    public function testCompleteDoesNotReplayWriteAfterLostConnectionInTransaction(): void
     {
         $scope = IdempotencyService::sessionScope($this->makeSession());
         $claim = $this->service->claim($scope, self::ROUTE, 'borrow-lost-' . bin2hex(random_bytes(4)), hash('sha256', 'p', true));
         $before = $this->idempotencyRow((int) $claim->id);
         $fault = $this->faultPdo();
-        $fault->beginTransaction();
-        $borrowed = PdoConnection::borrow($fault);
-        $service = new IdempotencyService($borrowed);
+        $connection = LaravelConnection::on($fault);
+        $connection->beginTransaction();
+        $service = new IdempotencyService($connection);
         $fault->failExecute(self::COMPLETE_SQL, 1, 2006, message: 'MySQL server has gone away');
 
-        $error = $this->caught(fn () => $service->complete($borrowed, (int) $claim->id, (string) $claim->leaseToken, 'seat_hold', 4, 201));
+        $error = $this->caught(fn () => $service->complete($connection, (int) $claim->id, (string) $claim->leaseToken, 'seat_hold', 4, 201));
 
         $this->assertSame(PDOException::class, $error === null ? null : $error::class);
         $this->assertSame(2006, $error->errorInfo[1] ?? null, 'Lỗi driver gốc, không phải lỗi nối lại.');
         $this->assertSame(1, $fault->executeCount(self::COMPLETE_SQL), 'Câu ghi chỉ chạy một lần.');
-        $this->assertSame($fault, $borrowed->getRawPdo(), 'Không được đổi sang PDO khác.');
-        $this->assertTrue($fault->rollBack());
+        $this->assertSame($fault, $connection->getRawPdo(), 'Không được đổi sang PDO khác.');
+        $connection->rollBack();
         $this->assertSame($before, $this->idempotencyRow((int) $claim->id));
     }
 
@@ -722,8 +721,8 @@ final class IdempotencyServiceTest extends TestCase
         }
     }
 
-    /** Byte khó (NUL, nháy, gạch chéo, UTF-8 sai) đi nguyên qua native prepare của app và PDO cũ giả lập. */
-    public function testBinaryBindingsRoundTripOnAppAndLegacyPdo(): void
+    /** Byte khó (NUL, nháy, gạch chéo, UTF-8 sai) đi nguyên qua native prepare của app và PDO giả lập. */
+    public function testBinaryBindingsRoundTripOnNativeAndEmulatedPdo(): void
     {
         $scope = IdempotencyService::sessionScope($this->makeSession());
         $key = 'binary-' . bin2hex(random_bytes(4));
@@ -743,10 +742,10 @@ final class IdempotencyServiceTest extends TestCase
             $legacy = (new Database())->pdo();
             $this->assertSame('cinema_booking_test', (string) $legacy->query('SELECT DATABASE()')->fetchColumn());
             $this->assertTrue((bool) $legacy->getAttribute(PDO::ATTR_EMULATE_PREPARES));
-            $legacy->beginTransaction();
-            $borrowed = PdoConnection::borrow($legacy);
-            (new IdempotencyService($borrowed))->complete($borrowed, (int) $claim->id, $token, 'seat_hold', 6, 201);
-            $this->assertTrue($legacy->commit());
+            $emulated = LaravelConnection::on($legacy);
+            $emulated->beginTransaction();
+            (new IdempotencyService($emulated))->complete($emulated, (int) $claim->id, $token, 'seat_hold', 6, 201);
+            $emulated->commit();
 
             $replay = $native->claim($scope, self::ROUTE, $key, $hash);
         } finally {

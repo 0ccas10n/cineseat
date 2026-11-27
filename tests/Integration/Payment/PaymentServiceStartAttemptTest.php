@@ -12,7 +12,6 @@ use App\Contracts\Payment\PaymentRequest;
 use App\Contracts\Payment\QueryResult;
 use App\Contracts\Payment\VerifiedNotification;
 use App\Contracts\PaymentGateway;
-use App\Core\Database;
 use App\Services\BookingService;
 use App\Services\Crypto\TokenVault;
 use App\Services\IdempotencyService;
@@ -324,7 +323,7 @@ final class PaymentServiceStartAttemptTest extends TestCase
     {
         $bookingCode = $this->pendingBooking();
         $registry = PaymentGatewayRegistry::fromConfig(['enabled_providers' => ['momo', 'vnpay']], 'production');
-        $service = new PaymentService(new Database(null, $this->pdo), $registry, $this->tokenVault);
+        $service = new PaymentService(LaravelConnection::on($this->pdo), $registry, $this->tokenVault);
 
         $before = $this->countAttemptsForBooking($bookingCode);
         $this->assertThrowsReason(
@@ -466,7 +465,7 @@ final class PaymentServiceStartAttemptTest extends TestCase
     private function service(): PaymentService
     {
         return new PaymentService(
-            new Database(null, $this->pdo),
+            LaravelConnection::on($this->pdo),
             PaymentGatewayRegistry::fromConfig(['enabled_providers' => ['fake'], 'fake' => ['secret' => self::FAKE_SECRET]], 'test'),
             $this->tokenVault
         );
@@ -475,7 +474,7 @@ final class PaymentServiceStartAttemptTest extends TestCase
     private function serviceWithGateway(PaymentGateway $gateway): PaymentService
     {
         return new PaymentService(
-            new Database(null, $this->pdo),
+            LaravelConnection::on($this->pdo),
             PaymentGatewayRegistry::fromConfig(
                 ['enabled_providers' => ['fake'], 'fake' => ['secret' => self::FAKE_SECRET]],
                 'test',

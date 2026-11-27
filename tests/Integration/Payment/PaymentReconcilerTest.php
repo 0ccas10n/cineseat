@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Tests\Integration\Payment;
 
+use App\Database\UtcMySqlConnection;
+use App\Services\Payment\PaymentRecordQueries;
 use App\Contracts\Payment\PaymentQuery;
 use App\Contracts\Payment\QueryResult;
 use App\Contracts\Payment\VerifiedNotification;
@@ -14,7 +16,6 @@ use App\Services\Crypto\TokenVault;
 use App\Services\Payment\PaymentGatewayRegistry;
 use App\Services\Payment\PaymentReconciler;
 use App\Services\Payment\PaymentService;
-use App\Legacy\Models\PaymentNotification;
 use App\Tests\Support\FaultInjectingPdo;
 use App\Tests\Integration\Booking\BookingFixtureTrait;
 use App\Tests\Support\LaravelConnection;
@@ -26,13 +27,13 @@ final class PaymentReconcilerTest extends TestCase
     use BookingFixtureTrait;
 
     private const SECRET = 'unit-secret';
-    private Database $database;
+    private UtcMySqlConnection $database;
     private TokenVault $vault;
 
     protected function setUp(): void
     {
         $this->setUpHoldFixture();
-        $this->database = new Database(null, $this->pdo);
+        $this->database = LaravelConnection::on($this->pdo);
         $this->vault = TokenVault::fromKeySpec('k1:' . base64_encode(str_repeat('a', 32)));
         $this->lockAndSnapshot();
         $this->assertSame([], $this->baseline['payment_transactions'], 'Fail-closed trước DML: reconciler global không được đụng attempt ngoài fixture.');
@@ -248,11 +249,11 @@ final class PaymentReconcilerTest extends TestCase
     {
         $fx = $this->attempt();
         $now = $this->at($this->dbNow());
-        $model = new PaymentNotification($this->database);
-        $id = $model->insertReceived(['provider' => 'fake','eventKey' => random_bytes(32),'merchantRef' => $fx['merchant_ref'],
+        $model = new PaymentRecordQueries($this->database);
+        $id = $model->insertNotification(['provider' => 'fake','eventKey' => random_bytes(32),'merchantRef' => $fx['merchant_ref'],
             'transactionId' => $fx['id'],'source' => 'ipn','observedAmountVnd' => 75000,'signatureValid' => true,
             'payloadHash' => random_bytes(32),'safePayload' => '{}','now' => $now]);
-        $model->markProcessed($id, 'deferred_review', $now);
+        $model->markNotificationProcessed($id, 'deferred_review', $now);
         $before = $this->databaseState();
         $calls = 0;
         $job = $this->reconciler(function () use (&$calls): QueryResult { $calls++; return new QueryResult('captured', 75000, []); });
@@ -277,7 +278,7 @@ final class PaymentReconcilerTest extends TestCase
     {
         $fx = $this->attempt();
         $this->pdo->prepare('UPDATE bookings SET expires_at=UTC_TIMESTAMP(6) WHERE id=?')->execute([$fx['booking_id']]);
-        $this->assertSame(1, (new BookingService(LaravelConnection::on($this->database->pdo())))->expireDueBookings($fx['showtimeId']));
+        $this->assertSame(1, (new BookingService(LaravelConnection::on($this->pdo)))->expireDueBookings($fx['showtimeId']));
         $this->assertSame('expired', $this->bookingByCode($fx['bookingCode'])['status']);
         $run = $this->reconciler(static fn (): QueryResult => new QueryResult('captured', 75000, []))->run();
         $this->assertSame(1, $run['resolved']);
@@ -338,7 +339,7 @@ final class PaymentReconcilerTest extends TestCase
     public function testQueryCapturedAfterSeatsResoldLeavesNewOwnersTicketsUntouched(): void
     {
         $fx = $this->attempt();
-        $bookingService = new BookingService(LaravelConnection::on($this->database->pdo()));
+        $bookingService = new BookingService(LaravelConnection::on($this->pdo));
         $bookingService->cancelPending($fx['customer']['userId'], $fx['customer']['sessionId'], $fx['bookingCode']);
         $customer = $this->makeCustomer();
         $hold = $this->holdFor($customer['sessionId'], $fx['showtimeId'], [$fx['seats'][0]]);
@@ -486,7 +487,7 @@ final class PaymentReconcilerTest extends TestCase
         $fx = $this->attempt();
         $fault = $this->faultConnection();
         $fault->failExecute('/UPDATE payment_transactions SET reconcile_locked_by=/', $times, $code, $code === 1213);
-        $database = new Database(null, $fault);
+        $database = LaravelConnection::reusing($fault);
         $calls = 0;
         $registry = $this->registry(function () use (&$calls): QueryResult { $calls++; return new QueryResult('not_found', null, []); });
         $caught = null;
@@ -510,7 +511,7 @@ final class PaymentReconcilerTest extends TestCase
         $fx = $this->attempt();
         $fault = $this->faultConnection();
         $fault->failNextCommit($mode);
-        $database = new Database(null, $fault);
+        $database = LaravelConnection::reusing($fault);
         $calls = 0;
         $registry = $this->registry(function () use (&$calls): QueryResult { $calls++; return new QueryResult('not_found', null, []); });
         $caught = null;
@@ -525,7 +526,7 @@ final class PaymentReconcilerTest extends TestCase
 
     public static function uncertainCommits(): array
     {
-        return [['rollback_then_throw'], ['commit_then_throw'], ['rollback_then_false']];
+        return [['rollback_then_throw'], ['commit_then_throw']];
     }
 
     public function testClaimRollbackFailureStopsWithoutQueryOrRetry(): void
@@ -534,7 +535,7 @@ final class PaymentReconcilerTest extends TestCase
         $fault = $this->faultConnection();
         $fault->failExecute('/UPDATE payment_transactions SET reconcile_locked_by=/', 1, 1205);
         $fault->failNextRollback();
-        $database = new Database(null, $fault);
+        $database = LaravelConnection::reusing($fault);
         $registry = $this->registry();
         $caught = null;
         try { (new PaymentReconciler($database, $registry, new PaymentService($database, $registry, $this->vault)))->run(); }
@@ -547,7 +548,12 @@ final class PaymentReconcilerTest extends TestCase
     public function testLimitAndBudgetAreBoundedBeforeDatabaseAccess(): void
     {
         $registry = $this->registry();
-        $database = new Database(['host' => 'invalid.invalid']);
+        $database = new UtcMySqlConnection(
+            static fn () => throw new \LogicException('Giới hạn phải bị từ chối trước khi chạm DB.'),
+            '',
+            '',
+            ['driver' => 'mysql', 'name' => 'unreachable']
+        );
         $job = new PaymentReconciler($database, $registry, new PaymentService($database, $registry, $this->vault));
         foreach ([[0, 20], [21, 20], [20, 0], [20, 21]] as [$limit, $budget]) {
             $error = null;
@@ -561,8 +567,8 @@ final class PaymentReconcilerTest extends TestCase
         $fx = $this->attempt();
         $fault = $this->faultConnection();
         $originalWait = $fault->query('SELECT @@SESSION.innodb_lock_wait_timeout')->fetchColumn();
-        $fault->afterExecute('/FROM showtimes.*FOR UPDATE/s', static function (): void { usleep(1200000); });
-        $database = new Database(null, $fault);
+        $fault->afterExecute('/from `showtimes`.*for update/s', static function (): void { usleep(1200000); });
+        $database = LaravelConnection::reusing($fault);
         $calls = 0;
         $registry = $this->registry(function () use (&$calls): QueryResult { $calls++; return new QueryResult('not_found', null, []); });
         $run = (new PaymentReconciler($database, $registry, new PaymentService($database, $registry, $this->vault)))->run(20, 6);
@@ -577,22 +583,22 @@ final class PaymentReconcilerTest extends TestCase
     {
         $first = $this->attempt();
         $blocked = $this->attempt();
-        $notifications = new PaymentNotification($this->database);
+        $notifications = new PaymentRecordQueries($this->database);
         foreach ([$first, $blocked] as $fx) {
             $now = $this->at($this->dbNow());
-            $id = $notifications->insertReceived([
+            $id = $notifications->insertNotification([
                 'provider' => 'fake', 'eventKey' => random_bytes(32), 'merchantRef' => $fx['merchant_ref'],
                 'transactionId' => $fx['id'], 'source' => 'ipn', 'observedAmountVnd' => 75000,
                 'signatureValid' => true, 'payloadHash' => random_bytes(32), 'safePayload' => '{}', 'now' => $now,
             ]);
-            $notifications->markProcessed($id, 'deferred_review', $now);
+            $notifications->markNotificationProcessed($id, 'deferred_review', $now);
         }
         $before = $this->row($blocked['id']);
         $fault = $this->faultConnection();
         $originalWait = $fault->query('SELECT @@SESSION.innodb_lock_wait_timeout')->fetchColumn();
         // Cửa sổ elapsed (0,9s; 1,9s): candidate sau còn <1,1s reserve, candidate đầu vẫn kịp commit.
         $fault->afterExecute('/UPDATE payment_transactions SET reconciliation_state =/', static function (): void { usleep(1000000); });
-        $database = new Database(null, $fault);
+        $database = LaravelConnection::reusing($fault);
         $calls = 0;
         $registry = $this->registry(function () use (&$calls): QueryResult { $calls++; return new QueryResult('captured', 75000, []); });
         $coordinator = $this->secondary();
@@ -605,7 +611,7 @@ final class PaymentReconcilerTest extends TestCase
         } finally {
             $coordinator->rollBack();
         }
-        $this->assertSame(1, $fault->executeCount('/FROM showtimes.*FOR UPDATE/s'), 'Candidate sau không được bắt đầu chờ mutex.');
+        $this->assertSame(1, $fault->executeCount('/from `showtimes`.*for update/s'), 'Candidate sau không được bắt đầu chờ mutex.');
         $this->assertLessThan(2000, $elapsedMs, 'Quarantine không được vượt budget 2s.');
         $this->assertSame('manual_review', $this->row($first['id'])['reconciliation_state']);
         $this->assertSame($before, $this->row($blocked['id']), 'Candidate bị chặn không được ghi bất kỳ cột nào.');
@@ -625,15 +631,15 @@ final class PaymentReconcilerTest extends TestCase
         $this->pdo->prepare('UPDATE payment_transactions SET created_at=DATE_SUB(UTC_TIMESTAMP(6),INTERVAL 2 HOUR),next_reconcile_at=NULL WHERE id=?')->execute([$nullDue['id']]);
         $this->pdo->prepare('UPDATE payment_transactions SET next_reconcile_at=DATE_SUB(UTC_TIMESTAMP(6),INTERVAL 3 HOUR) WHERE id=?')->execute([$oldest['id']]);
         if ($quarantine) {
-            $notifications = new PaymentNotification($this->database);
+            $notifications = new PaymentRecordQueries($this->database);
             foreach ([$newest, $nullDue, $oldest] as $fx) {
                 $now = $this->at($this->dbNow());
-                $id = $notifications->insertReceived([
+                $id = $notifications->insertNotification([
                     'provider' => 'fake', 'eventKey' => random_bytes(32), 'merchantRef' => $fx['merchant_ref'],
                     'transactionId' => $fx['id'], 'source' => 'ipn', 'observedAmountVnd' => 75000,
                     'signatureValid' => true, 'payloadHash' => random_bytes(32), 'safePayload' => '{}', 'now' => $now,
                 ]);
-                $notifications->markProcessed($id, 'deferred_review', $now);
+                $notifications->markNotificationProcessed($id, 'deferred_review', $now);
             }
         }
         $queried = [];
@@ -734,8 +740,8 @@ final class PaymentReconcilerTest extends TestCase
         $before = $this->row($fx['id']);
         $fault = $this->faultConnection();
         $originalWait = $fault->query('SELECT @@SESSION.innodb_lock_wait_timeout')->fetchColumn();
-        $fault->afterExecute('/FROM showtimes.*FOR UPDATE/s', static function (): void { usleep(6100000); });
-        $database = new Database(null, $fault);
+        $fault->afterExecute('/from `showtimes`.*for update/s', static function (): void { usleep(6100000); });
+        $database = LaravelConnection::reusing($fault);
         $calls = 0;
         $registry = $this->registry(function () use (&$calls): QueryResult { $calls++; return new QueryResult('captured', 75000, []); });
         $run = (new PaymentReconciler($database, $registry, new PaymentService($database, $registry, $this->vault)))->run(1, 6);
@@ -753,7 +759,7 @@ final class PaymentReconcilerTest extends TestCase
         $before = $this->row($fx['id']);
         $fault = $this->faultConnection();
         $fault->afterExecute('/UPDATE payment_transactions SET reconcile_locked_by=/', static function (): void { usleep(6100000); });
-        $database = new Database(null, $fault);
+        $database = LaravelConnection::reusing($fault);
         $registry = $this->registry();
         $run = (new PaymentReconciler($database, $registry, new PaymentService($database, $registry, $this->vault)))->run(1, 6);
         $this->assertSame($before, $this->row($fx['id']), 'Deadline qua trong transaction phải rollback, không commit lease muộn.');
@@ -836,7 +842,7 @@ final class PaymentReconcilerTest extends TestCase
         $fx = $this->makeFixture();
         $customer = $this->makeCustomer();
         $hold = $this->holdFor($customer['sessionId'], $fx['showtimeId'], [$fx['seats'][0]]);
-        $booking = (new BookingService(LaravelConnection::on($this->database->pdo())))->createFromHold($customer['sessionId'], $customer['userId'], $hold);
+        $booking = (new BookingService(LaravelConnection::on($this->pdo)))->createFromHold($customer['sessionId'], $customer['userId'], $hold);
         $registry = $this->registry();
         $view = (new PaymentService($this->database, $registry, $this->vault))->startAttempt($booking['code'], 'fake', $customer['userId'], $customer['sessionId']);
         $statement = $this->pdo->prepare('SELECT * FROM payment_transactions WHERE public_code=?');

@@ -16,7 +16,7 @@ declare(strict_types=1);
  * Kết quả ghi JSON vào <result>.
  */
 
-use App\Core\Database;
+use App\Tests\Support\LaravelConnection;
 use App\Services\Crypto\TokenVault;
 use App\Services\Payment\PaymentException;
 use App\Services\Payment\PaymentGatewayRegistry;
@@ -43,13 +43,13 @@ try {
         (string) (getenv('CINEMA_DB_PASSWORD') ?: ''),
         [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]
     );
-    $database = new Database(null, $pdo);
+    $connection = LaravelConnection::on($pdo);
     $registry = PaymentGatewayRegistry::fromConfig(
         ['enabled_providers' => ['fake'], 'fake' => ['secret' => (string) $fakeSecret]],
         'test'
     );
     $tokenVault = TokenVault::fromKeySpec('k1:' . base64_encode(str_repeat('a', 32)));
-    $service = new PaymentService($database, $registry, $tokenVault);
+    $service = new PaymentService($connection, $registry, $tokenVault);
 
     file_put_contents((string) $readyFile, json_encode([
         'role' => $role,

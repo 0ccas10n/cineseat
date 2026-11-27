@@ -340,6 +340,19 @@ final class SeatAllocationQueries
             ]);
     }
 
+    /**
+     * `pending_payment` của đúng đơn → `sold`; trả số ghế đã đổi.
+     *
+     * @param list<int> $seatIds
+     */
+    public function markSold(int $showtimeId, array $seatIds, int $bookingId, string $now): int
+    {
+        return $this->seats($showtimeId, $seatIds)
+            ->where('status', 'pending_payment')
+            ->where('booking_id', $bookingId)
+            ->increment('version', 1, ['status' => 'sold', 'expires_at' => null, 'updated_at' => $now]);
+    }
+
     private function holds(): Builder
     {
         return $this->connection->table('seat_holds')->select(self::HOLD_COLUMNS);

@@ -4,17 +4,16 @@ declare(strict_types=1);
 
 namespace App\Services\Payment;
 
-use App\Core\Database;
-use App\Legacy\Models\Refund;
+use Illuminate\Database\Connection;
 
 /** Tạo yêu cầu bù trừ trong transaction capture, không gọi gateway. */
 final class RefundService
 {
-    private readonly Refund $refunds;
+    private readonly PaymentRecordQueries $records;
 
-    public function __construct(Database $database)
+    public function __construct(Connection $connection)
     {
-        $this->refunds = new Refund($database);
+        $this->records = new PaymentRecordQueries($connection);
     }
 
     public function requestCompensation(
@@ -26,7 +25,7 @@ final class RefundService
         string $reason,
         string $now
     ): int {
-        return $this->refunds->insert([
+        return $this->records->insertRefund([
             'publicCode' => bin2hex(random_bytes(24)), 'transactionId' => $transactionId,
             'reviewId' => $reviewId, 'amountVnd' => $amountVnd, 'refundRef' => bin2hex(random_bytes(24)),
             'provider' => $provider, 'merchantAccountCode' => $merchantAccountCode,

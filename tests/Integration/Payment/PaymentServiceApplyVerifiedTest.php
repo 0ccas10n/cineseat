@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace App\Tests\Integration\Payment;
 
+use App\Services\Payment\PaymentRecordQueries;
 use App\Contracts\Payment\VerifiedNotification;
-use App\Core\Database;
 use App\Services\BookingService;
 use App\Services\Crypto\TokenVault;
 use App\Services\Payment\ApplyOutcome;
@@ -66,7 +66,7 @@ final class PaymentServiceApplyVerifiedTest extends TestCase
         $booking = $this->bookingByCode($bookingCode);
         $now = $this->at($this->dbNow());
 
-        $issued = (new TicketIssuer(new Database(null, $this->pdo), $this->tokenVault))
+        $issued = (new TicketIssuer(LaravelConnection::on($this->pdo), $this->tokenVault))
             ->issueForBooking((int) $booking['id'], (int) $booking['showtime_id'], $now);
 
         $this->assertCount(2, $issued);
@@ -84,7 +84,7 @@ final class PaymentServiceApplyVerifiedTest extends TestCase
     {
         ['bookingCode' => $bookingCode] = $this->bookingWithSeats(1, guest: false);
         $booking = $this->bookingByCode($bookingCode);
-        $issuer = new BookingAccessTokenIssuer(new Database(null, $this->pdo), $this->tokenVault);
+        $issuer = new BookingAccessTokenIssuer(LaravelConnection::on($this->pdo), $this->tokenVault);
 
         $raw = $issuer->issueForConfirmedBooking($booking, $this->dbNow()->modify('+1 day'), $this->at($this->dbNow()));
 
@@ -96,7 +96,7 @@ final class PaymentServiceApplyVerifiedTest extends TestCase
     {
         ['bookingCode' => $bookingCode] = $this->bookingWithSeats(1, guest: true);
         $booking = $this->bookingByCode($bookingCode);
-        $issuer = new BookingAccessTokenIssuer(new Database(null, $this->pdo), $this->tokenVault);
+        $issuer = new BookingAccessTokenIssuer(LaravelConnection::on($this->pdo), $this->tokenVault);
 
         $raw = $issuer->issueForConfirmedBooking($booking, $this->dbNow()->modify('+1 day'), $this->at($this->dbNow()));
 
@@ -112,7 +112,7 @@ final class PaymentServiceApplyVerifiedTest extends TestCase
         // Review độc lập (F6): dedupe_key không gắn showtime/booking của fixture ⇒ deleteOwned()
         // không tự dọn — PHẢI try/finally, không để assertion fail phía trên bỏ sót DELETE (lần
         // test sau sẽ vướng UQ dedupe_key + tearDown baseline lệch).
-        $writer = new OutboxWriter(new Database(null, $this->pdo), $this->tokenVault);
+        $writer = new OutboxWriter(LaravelConnection::on($this->pdo), $this->tokenVault);
         $payload = ['bookingCode' => 'abc', 'tickets' => [['ticketId' => 1, 'rawToken' => 'raw-xyz']]];
         $dedupeKey = 'booking-confirmed:999999:v1:' . bin2hex(random_bytes(4));
 
@@ -343,16 +343,14 @@ final class PaymentServiceApplyVerifiedTest extends TestCase
     {
         $fx = $this->pendingAttempt(seatCount: 1, guest: false);
         $this->forceBookingExpired($fx['bookingCode']);
-        $database = new Database(null, $this->pdo);
-        $this->pdo->beginTransaction();
+        $connection = LaravelConnection::on($this->pdo);
+        $connection->beginTransaction();
         try {
-            (new \App\Legacy\Models\Showtime($database))->lockById($this->showtimeId);
-            $this->assertSame(1, (new \App\Services\BookingExpiry(\App\Database\PdoConnection::borrow($this->pdo)))->expireDue($this->showtimeId, $this->at($this->dbNow())));
-            $this->pdo->commit();
+            (new \App\Services\SeatAllocationQueries($connection))->lockShowtime($this->showtimeId);
+            $this->assertSame(1, (new \App\Services\BookingExpiry($connection))->expireDue($this->showtimeId, $this->at($this->dbNow())));
+            $connection->commit();
         } catch (Throwable $e) {
-            if ($this->pdo->inTransaction()) {
-                $this->pdo->rollBack();
-            }
+            $connection->rollBack();
             throw $e;
         }
         $this->pdo->prepare("UPDATE payment_transactions SET status = 'expired' WHERE id = ?")->execute([$fx['attempt']['id']]);
@@ -412,10 +410,10 @@ final class PaymentServiceApplyVerifiedTest extends TestCase
     public function testExistingReviewAndRefundAreReused(): void
     {
         $fx = $this->pendingAttempt(seatCount: 1, guest: false);
-        $database = new Database(null, $this->pdo);
+        $database = LaravelConnection::on($this->pdo);
         $now = $this->at($this->dbNow());
         $amount = (int) $fx['attempt']['amount_vnd'] + 1;
-        $reviewId = (new \App\Legacy\Models\PaymentReview($database))->insert([
+        $reviewId = (new PaymentRecordQueries($database))->insertReview([
             'transactionId' => (int) $fx['attempt']['id'], 'reason' => 'amount_mismatch', 'notes' => 'legacy', 'now' => $now,
         ]);
         $refundId = (new \App\Services\Payment\RefundService($database))->requestCompensation(
@@ -452,7 +450,7 @@ final class PaymentServiceApplyVerifiedTest extends TestCase
         $fault = $this->faultPdo();
         $fault->failExecute('/INSERT INTO booking_access_tokens/', 1, 1452);
         $service = new PaymentService(
-            new Database(null, $fault),
+            LaravelConnection::reusing($fault),
             PaymentGatewayRegistry::fromConfig(['enabled_providers' => ['fake'], 'fake' => ['secret' => self::FAKE_SECRET]], 'test'),
             $this->tokenVault
         );
@@ -544,14 +542,14 @@ final class PaymentServiceApplyVerifiedTest extends TestCase
         $fault = $this->faultPdo();
         $fault->failExecute('/INSERT INTO refunds/', 1, 1213, true);
         $service = new PaymentService(
-            new Database(null, $fault),
+            LaravelConnection::reusing($fault),
             PaymentGatewayRegistry::fromConfig(['enabled_providers' => ['fake'], 'fake' => ['secret' => self::FAKE_SECRET]], 'test'),
             $this->tokenVault
         );
         $outcome = $service->applyVerified('fake', $notification, $this->rawBodyFor($notification), 'ipn');
         $this->assertSame('amount_mismatch', $outcome->outcome);
         $this->assertSame(2, $fault->executeCount('/INSERT INTO refunds/'));
-        $this->assertSame(2, $fault->executeCount('/merchant_ref =/'));
+        $this->assertSame(2, $fault->executeCount('/`merchant_ref` = \?/'));
         $this->assertSame(1, $this->countNotificationsByEventKey($notification->eventKey));
         $this->assertFinancialRows($outcome, $fx['attempt'], $notification->amountVnd, 'amount_mismatch');
         $this->assertFalse($fault->inTransaction());
@@ -565,7 +563,7 @@ final class PaymentServiceApplyVerifiedTest extends TestCase
         $fault = $this->faultPdo();
         $fault->failExecute('/INSERT INTO refunds/', $times, $code, $serverRollback);
         $service = new PaymentService(
-            new Database(null, $fault),
+            LaravelConnection::reusing($fault),
             PaymentGatewayRegistry::fromConfig(['enabled_providers' => ['fake'], 'fake' => ['secret' => self::FAKE_SECRET]], 'test'),
             $this->tokenVault
         );
@@ -604,15 +602,15 @@ final class PaymentServiceApplyVerifiedTest extends TestCase
     /** Dựng dòng legacy thuộc attempt fixture để teardown luôn dọn được. */
     private function seedDeferred(array $attempt, VerifiedNotification $notification): int
     {
-        $model = new \App\Legacy\Models\PaymentNotification(new Database(null, $this->pdo));
+        $model = new PaymentRecordQueries(LaravelConnection::on($this->pdo));
         $now = $this->at($this->dbNow());
-        $id = $model->insertReceived([
+        $id = $model->insertNotification([
             'provider' => 'fake', 'eventKey' => $notification->eventKey, 'merchantRef' => $notification->merchantRef,
             'transactionId' => (int) $attempt['id'], 'source' => 'ipn', 'observedAmountVnd' => $notification->amountVnd,
             'signatureValid' => true, 'payloadHash' => hash('sha256', $this->rawBodyFor($notification), true),
             'safePayload' => json_encode($notification->rawSafe, JSON_THROW_ON_ERROR), 'now' => $now,
         ]);
-        $model->markProcessed($id, 'deferred_review', $now);
+        $model->markNotificationProcessed($id, 'deferred_review', $now);
         return $id;
     }
 
@@ -1275,7 +1273,7 @@ final class PaymentServiceApplyVerifiedTest extends TestCase
         $this->pdo->prepare('UPDATE payment_transactions SET reconcile_locked_by=?,reconcile_locked_until=DATE_ADD(UTC_TIMESTAMP(6),INTERVAL 60 SECOND) WHERE id=?')->execute([$owner, $id]);
         $fault = $this->faultPdo();
         $fault->failExecute('/INSERT INTO payment_notifications/', $times, $code, $code === 1213);
-        $service = new PaymentService(new Database(null, $fault), PaymentGatewayRegistry::fromConfig(
+        $service = new PaymentService(LaravelConnection::reusing($fault), PaymentGatewayRegistry::fromConfig(
             ['enabled_providers' => ['fake'],'fake' => ['secret' => self::FAKE_SECRET]],'test'), $this->tokenVault);
         $caught = null;
         try { $service->applyVerified('fake', new \App\Contracts\Payment\QueryResult('captured', 75000, []),'','query', $id, $owner); }
@@ -1344,7 +1342,7 @@ final class PaymentServiceApplyVerifiedTest extends TestCase
     private function service(): PaymentService
     {
         return new PaymentService(
-            new Database(null, $this->pdo),
+            LaravelConnection::on($this->pdo),
             PaymentGatewayRegistry::fromConfig(['enabled_providers' => ['fake'], 'fake' => ['secret' => self::FAKE_SECRET]], 'test'),
             $this->tokenVault
         );

@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 /** Job đối soát từ DB, không mở HTTP endpoint hoặc tạo attempt mới; chỉ xuất bộ đếm. */
-use App\Core\Database;
+use App\Database\PdoConnection;
 use App\Services\Crypto\TokenVault;
 use App\Services\Payment\PaymentGatewayRegistry;
 use App\Services\Payment\PaymentReconciler;
@@ -24,11 +24,12 @@ foreach (array_slice($argv, 1) as $arg) {
 }
 try {
     $config = require __DIR__ . '/../config/cinema/app.php';
-    $database = new Database(require __DIR__ . '/../config/cinema/database.php');
+    // shortcut: không boot Laravel để kịp hạn của scheduler, thành lệnh artisan ở P10.
+    $connection = PdoConnection::reconnecting(require __DIR__ . '/../config/cinema/database.php');
     $registry = PaymentGatewayRegistry::fromConfig($config['payment'], $config['app_env']);
     $vault = TokenVault::fromKeySpec($config['app_keys']);
-    $service = new PaymentService($database, $registry, $vault);
-    $run = (new PaymentReconciler($database, $registry, $service))->run($options['limit'], $options['budget']);
+    $service = new PaymentService($connection, $registry, $vault);
+    $run = (new PaymentReconciler($connection, $registry, $service))->run($options['limit'], $options['budget']);
     echo implode(' ', array_map(static fn (string $key, int $value): string => $key . '=' . $value,
         array_keys($run), array_values($run))) . "\n";
     exit($run['failed'] > 0 ? 1 : 0);

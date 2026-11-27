@@ -13,16 +13,6 @@ use Illuminate\Database\MySqlConnection;
 // nên bỏ phần micro giây và không chuyển về UTC.
 final class UtcMySqlConnection extends MySqlConnection
 {
-    /**
-     * Connection mượn PDO đang mở transaction của code cũ (`PdoConnection::borrow`): bộ đếm khác 0 nên mất
-     * kết nối ném đúng lỗi driver, Laravel không nối lại hay chạy lại câu lệnh. Không commit/rollback qua
-     * connection này.
-     */
-    public function adoptOpenTransaction(): void
-    {
-        $this->transactions = 1;
-    }
-
     public function prepareBindings(array $bindings): array
     {
         foreach ($bindings as $key => $value) {

@@ -4,26 +4,23 @@ declare(strict_types=1);
 
 namespace App\Services\Payment;
 
-use App\Core\Database;
-use App\Legacy\Models\OutboxMessage;
+use Illuminate\Database\Connection;
 use App\Services\Crypto\TokenVault;
 use JsonException;
 
 /**
  * Ghi hàng chờ gửi (outbox) trong CÙNG transaction với confirm (M2b) — payload mã hóa, worker
  * gửi (M5a) chỉ giải mã, không phát token mới.
- *
- * Nhận `Database` ở constructor (D4, plan M2b) — không nhận `PDO $tx` riêng.
  */
 final class OutboxWriter
 {
-    private readonly OutboxMessage $messages;
+    private readonly PaymentRecordQueries $records;
 
     public function __construct(
-        Database $database,
+        Connection $connection,
         private readonly TokenVault $tokenVault
     ) {
-        $this->messages = new OutboxMessage($database);
+        $this->records = new PaymentRecordQueries($connection);
     }
 
     /** @param array<string,mixed> $payload */
@@ -47,7 +44,7 @@ final class OutboxWriter
         }
         ['ciphertext' => $ciphertext, 'keyId' => $keyId] = $this->tokenVault->encrypt($json);
 
-        $this->messages->insert([
+        $this->records->insertOutbox([
             'eventType' => $eventType,
             'aggregateType' => $aggregateType,
             'aggregateId' => $aggregateId,

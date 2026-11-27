@@ -40,4 +40,18 @@ final class LaravelConnection
 
         return $connection;
     }
+
+    /**
+     * Connection nối lại bằng chính PDO này sau khi service bỏ nó (deadlock, lỗi commit), để fault và bộ
+     * đếm của PDO tiêm lỗi còn tác dụng ở lần thử sau.
+     */
+    public static function reusing(PDO $pdo, string $name = 'test'): UtcMySqlConnection
+    {
+        $connection = self::on($pdo, $name);
+        $connection->setReconnector(static function (UtcMySqlConnection $connection) use ($pdo): void {
+            $connection->setPdo($pdo);
+        });
+
+        return $connection;
+    }
 }
