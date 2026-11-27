@@ -58,6 +58,11 @@ final class ShowtimeWriteTransactionTest extends TestCase
         $this->assertGreaterThan(0, $standard, 'DB verify cần loại ghế standard active.');
         $this->insert('seats', ['room_id' => $this->roomId, 'seat_type_id' => $standard, 'code' => 'A1', 'row_label' => 'A', 'row_index' => 1, 'col_index' => 1, 'is_active' => 1]);
         $this->insert('price_rules', ['cinema_id' => $cinemaId, 'seat_type_id' => $standard, 'format' => '2D', 'price_vnd' => 90000, 'priority' => 0, 'is_active' => 1]);
+        // Loại ghế thứ hai để chứng minh giá đọc theo lô (một statement cho mọi loại).
+        $vip = (int) $this->fixturePdo->query("SELECT id FROM seat_types WHERE code = 'vip' AND is_active = 1")->fetchColumn();
+        $this->assertGreaterThan(0, $vip, 'DB verify cần loại ghế vip active.');
+        $this->insert('seats', ['room_id' => $this->roomId, 'seat_type_id' => $vip, 'code' => 'A2', 'row_label' => 'A', 'row_index' => 1, 'col_index' => 2, 'is_active' => 1]);
+        $this->insert('price_rules', ['cinema_id' => $cinemaId, 'seat_type_id' => $vip, 'format' => '2D', 'price_vnd' => 130000, 'priority' => 0, 'is_active' => 1]);
         $now = new DateTimeImmutable((string) $this->fixturePdo->query('SELECT UTC_TIMESTAMP(6)')->fetchColumn(), new DateTimeZone('UTC'));
         $this->startsAt = $now->modify('+400 days')->setTime(10, 0);
         $this->usePdo();
@@ -244,7 +249,17 @@ final class ShowtimeWriteTransactionTest extends TestCase
         $result = (new ShowtimePublisher($this->connection))->publish($id);
 
         $this->assertSame(ShowtimePublisher::CREATED, $result['outcome']);
-        $this->assertSame(1, $result['totalSeats']);
+        $this->assertSame(2, $result['totalSeats']);
+        $events = $this->pdo->events();
+        $this->assertCount(1, preg_grep('/FROM price_rules/', $events), 'Giá hai loại ghế đọc bằng đúng một statement.');
+        $this->assertSame(1, count(array_keys($events, 'BEGIN', true)), 'Đúng một transaction.');
+        $this->assertSame(1, count(array_keys($events, 'COMMIT', true)));
+        $this->assertSame([], array_keys($events, 'ROLLBACK', true));
+        $begin = array_search('BEGIN', $events, true);
+        $price = array_key_first(preg_grep('/FROM price_rules/', $events));
+        $commit = array_search('COMMIT', $events, true);
+        $this->assertTrue($begin < $price && $price < $commit, 'Giá đọc trong transaction publish.');
+        $this->assertSame(['A1' => 90000, 'A2' => 130000], $this->snapshotPrices($id));
         $this->assertOrder([
             '/\Aselect `id`, `room_id` from `showtimes` where `id` = \? limit 1\z/',
             '/\ASET TRANSACTION ISOLATION LEVEL READ COMMITTED\z/',
@@ -261,7 +276,7 @@ final class ShowtimeWriteTransactionTest extends TestCase
             '/\Aupdate `showtimes` set `status` = \?, `updated_at` = UTC_TIMESTAMP\(6\) where `id` = \? and `status` = \?\z/',
             '/\ACOMMIT\z/',
         ]);
-        $this->assertSame(1, $this->inventoryCount($id));
+        $this->assertSame(2, $this->inventoryCount($id));
         $this->assertSame('open', $this->showtimeRow($id)['status']);
 
         // Replay: already_open trước mọi kiểm nguồn, không DML.
@@ -340,6 +355,54 @@ final class ShowtimeWriteTransactionTest extends TestCase
         $this->assertDisconnected();
         $this->assertSame('draft', $this->showtimeRow($id)['status']);
         $this->assertSame(0, $this->inventoryCount($id));
+        $this->assertWriteAfterFaultCommits();
+    }
+
+    public function test_begin_reconnected_is_rejected_for_publish_and_cancel(): void
+    {
+        foreach (['publish', 'cancel'] as $index => $action) {
+            $id = $this->createDraft($this->startsAt->modify('+' . (30 + $index) . ' days'));
+            $before = $this->showtimeRow($id);
+            $this->freshPdo();
+            $mark = count($this->reconnected);
+            $this->pdo->failNextBegin('MySQL server has gone away', 2006);
+
+            try {
+                $action === 'publish'
+                    ? (new ShowtimePublisher($this->connection))->publish($id)
+                    : (new ShowtimeCanceller($this->connection))->cancel($id);
+                $this->fail("{$action}: BEGIN lệch PDO phải bị từ chối.");
+            } catch (PublishException|CancelShowtimeException $e) {
+                $this->fail("{$action}: lỗi BEGIN đi ra nguyên trạng, không bọc reason {$e->reason()}.");
+            } catch (RuntimeException $e) {
+                $this->assertStringContainsString('BEGIN', $e->getMessage(), $action);
+            }
+
+            $this->assertBeginRejected($mark);
+            $this->assertSame($before, $this->showtimeRow($id), $action);
+            $this->assertSame(0, $this->inventoryCount($id), $action);
+        }
+    }
+
+    public function test_server_rollback_during_cancel_stops_dml(): void
+    {
+        $id = $this->createDraft();
+        $this->freshPdo();
+        $this->pdo->failExecute('/\Aupdate `showtimes`/', 1, 1213, serverRollback: true);
+
+        try {
+            (new ShowtimeCanceller($this->connection))->cancel($id);
+            $this->fail('Deadlock phải nổi lên.');
+        } catch (PDOException $e) {
+            $this->assertNotInstanceOf(CancelShowtimeException::class, $e);
+            $this->assertSame(['40001', 1213], [$e->errorInfo[0] ?? null, (int) ($e->errorInfo[1] ?? 0)]);
+        }
+
+        $events = $this->pdo->events();
+        $this->assertMatchesRegularExpression('/\Aupdate `showtimes`/', (string) end($events));
+        $this->assertSame(0, $this->pdo->rollbackCallCount());
+        $this->assertDisconnected();
+        $this->assertSame('draft', $this->showtimeRow($id)['status']);
         $this->assertWriteAfterFaultCommits();
     }
 
@@ -518,6 +581,15 @@ final class ShowtimeWriteTransactionTest extends TestCase
         $statement->execute([$id]);
 
         return $statement->fetch(PDO::FETCH_ASSOC);
+    }
+
+    /** @return array<string,int> giá snapshot theo mã ghế */
+    private function snapshotPrices(int $id): array
+    {
+        $statement = $this->fixturePdo->prepare('SELECT seat_code_snapshot, price_vnd FROM showtime_seats WHERE showtime_id = ? ORDER BY seat_code_snapshot');
+        $statement->execute([$id]);
+
+        return array_map('intval', $statement->fetchAll(PDO::FETCH_KEY_PAIR));
     }
 
     private function inventoryCount(int $id): int
