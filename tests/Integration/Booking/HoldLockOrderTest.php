@@ -56,6 +56,13 @@ final class HoldLockOrderTest extends TestCase
             $hold = $this->holdFor($customer['sessionId'], $fx['showtimeId'], [$fx['seats'][$seatIndex]]);
             $codes[] = (new BookingService($database))->createFromHold($customer['sessionId'], $customer['userId'], $hold)['code'];
             $payments->startAttempt(end($codes), 'fake', $customer['userId'], $customer['sessionId']);
+            if ($seatIndex === 0) {
+                // Đơn đầu có thêm một attempt đã kết thúc: vẫn phải được khóa, không bị đổi.
+                $this->pdo->prepare(
+                    "UPDATE payment_transactions SET status = 'failed' WHERE booking_id = ?"
+                )->execute([$this->bookingByCode(end($codes))['id']]);
+                $payments->startAttempt(end($codes), 'fake', $customer['userId'], $customer['sessionId']);
+            }
         }
         $stale = $this->holdFor($this->makeSession(), $fx['showtimeId'], [$fx['seats'][2]]);
         $this->forceExpired($stale);
@@ -88,6 +95,15 @@ final class HoldLockOrderTest extends TestCase
             'bookings', 'payment_transactions', 'showtime_seats', 'showtime_seats',
             'seat_holds', 'showtime_seats',
         ], $locks);
+        foreach ([
+            '/from `seat_holds` where `showtime_id` = \? and `status` = \? and `expires_at` <= \? order by `id` asc for update\z/',
+            '/from `bookings` where `showtime_id` = \? and `status` = \? and `expires_at` <= \? order by `id` asc for update\z/',
+            '/from `payment_transactions` where `booking_id` in \(\?, \?\) order by `id` asc for update\z/',
+            '/from `showtime_seats` where `showtime_id` = \? and `booking_id` = \? and `status` = \? order by `seat_id` asc for update\z/',
+            '/from `showtime_seats` where `showtime_id` = \? and `seat_id` in \(\?\) order by `seat_id` asc for update\z/',
+        ] as $pattern) {
+            $this->assertNotEmpty(preg_grep($pattern, $events), $pattern);
+        }
         $closed = array_keys(preg_grep('/\AUPDATE payment_transactions SET status = \'expired\'/', $events));
         $released = array_keys(preg_grep('/\Aupdate `showtime_seats` set `version`.*`booking_id` = \?/s', $events));
         $this->assertCount(1, $closed);
@@ -100,5 +116,11 @@ final class HoldLockOrderTest extends TestCase
         );
         $count->execute([$fx['showtimeId']]);
         $this->assertSame(2, (int) $count->fetchColumn());
+        $statuses = $this->pdo->prepare(
+            'SELECT p.status FROM payment_transactions p JOIN bookings b ON b.id = p.booking_id
+             WHERE b.showtime_id = ? ORDER BY p.id'
+        );
+        $statuses->execute([$fx['showtimeId']]);
+        $this->assertSame(['failed', 'expired', 'expired'], array_column($statuses->fetchAll(), 'status'));
     }
 }

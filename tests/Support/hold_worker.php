@@ -15,6 +15,7 @@ declare(strict_types=1);
  * Kết quả ghi JSON vào <result>.
  */
 
+use App\Core\ExceptionSummary;
 use App\Services\HoldException;
 use App\Services\HoldService;
 use App\Tests\Support\LaravelConnection;
@@ -72,6 +73,6 @@ try {
         exit(3);
     }
 } catch (Throwable $e) {
-    $write(['outcome' => 'worker_error', 'error' => get_class($e) . ': ' . $e->getMessage()]);
+    $write(['outcome' => 'worker_error', 'error' => ExceptionSummary::of($e)]);
     exit(1);
 }

@@ -15,7 +15,6 @@ use App\Tests\Support\FaultInjectingPdo;
 use App\Tests\Support\LaravelConnection;
 use App\Tests\Support\LegacyHttpDispatch;
 use Illuminate\Database\Connection;
-use Illuminate\Database\LostConnectionException;
 use PDO;
 use PDOException;
 use PHPUnit\Framework\TestCase;
@@ -375,12 +374,12 @@ final class IdempotencyServiceTest extends TestCase
         $before = $this->inventorySnapshot($fx['showtimeId']);
         $claim = $this->service->claim($scope, self::ROUTE, $key, $hash);
 
-        $this->pdo->beginTransaction();
+        $this->db->beginTransaction();
         $holdId = $this->businessWriteWithRealHold($claim, $sessionId, $fx['showtimeId'], [$fx['seats'][0], $fx['seats'][1]]);
         $this->assertSame(1, $this->holdCount($fx['showtimeId']), 'Hold tồn tại trong tx.');
         $this->assertSame('held', $this->seat($fx['showtimeId'], $fx['seats'][1])['status']);
         $this->assertSame((string) $holdId, (string) $this->seat($fx['showtimeId'], $fx['seats'][0])['hold_id']);
-        $this->assertTrue($this->pdo->rollBack(), 'Crash trước commit.');
+        $this->db->rollBack();
 
         $this->assertSame($before, $this->inventorySnapshot($fx['showtimeId']));
         $row = $this->idempotencyRow((int) $claim->id);
@@ -415,14 +414,14 @@ final class IdempotencyServiceTest extends TestCase
         $before = $this->inventorySnapshot($fx['showtimeId']);
         $claim = $this->service->claim($scope, self::ROUTE, 'complete-rb-' . bin2hex(random_bytes(4)), hash('sha256', 'p', true));
 
-        $this->pdo->beginTransaction();
+        $this->db->beginTransaction();
         $error = $this->caught(function () use ($claim, $sessionId, $fx): void {
             $this->businessWriteWithRealHold($claim, $sessionId, $fx['showtimeId'], [$fx['seats'][2], $fx['seats'][3]]);
             $this->assertSame('completed', $this->idempotencyRow((int) $claim->id)['status'], 'Trong tx đã thấy completed.');
             throw new \RuntimeException('after complete');
         });
         $this->assertSame('after complete', $error?->getMessage());
-        $this->assertTrue($this->pdo->rollBack());
+        $this->db->rollBack();
 
         $this->assertSame($before, $this->inventorySnapshot($fx['showtimeId']));
         $row = $this->idempotencyRow((int) $claim->id);
@@ -684,14 +683,15 @@ final class IdempotencyServiceTest extends TestCase
         $claim = $this->service->claim($scope, self::ROUTE, 'borrow-lost-' . bin2hex(random_bytes(4)), hash('sha256', 'p', true));
         $before = $this->idempotencyRow((int) $claim->id);
         $fault = $this->faultPdo();
+        $fault->beginTransaction();
         $borrowed = PdoConnection::borrow($fault);
         $service = new IdempotencyService($borrowed);
         $fault->failExecute(self::COMPLETE_SQL, 1, 2006, message: 'MySQL server has gone away');
-        $fault->beginTransaction();
 
         $error = $this->caught(fn () => $service->complete($borrowed, (int) $claim->id, (string) $claim->leaseToken, 'seat_hold', 4, 201));
 
-        $this->assertInstanceOf(LostConnectionException::class, $error);
+        $this->assertSame(PDOException::class, $error === null ? null : $error::class);
+        $this->assertSame(2006, $error->errorInfo[1] ?? null, 'Lỗi driver gốc, không phải lỗi nối lại.');
         $this->assertSame(1, $fault->executeCount(self::COMPLETE_SQL), 'Câu ghi chỉ chạy một lần.');
         $this->assertSame($fault, $borrowed->getRawPdo(), 'Không được đổi sang PDO khác.');
         $this->assertTrue($fault->rollBack());
@@ -743,8 +743,8 @@ final class IdempotencyServiceTest extends TestCase
             $legacy = (new Database())->pdo();
             $this->assertSame('cinema_booking_test', (string) $legacy->query('SELECT DATABASE()')->fetchColumn());
             $this->assertTrue((bool) $legacy->getAttribute(PDO::ATTR_EMULATE_PREPARES));
-            $borrowed = PdoConnection::borrow($legacy);
             $legacy->beginTransaction();
+            $borrowed = PdoConnection::borrow($legacy);
             (new IdempotencyService($borrowed))->complete($borrowed, (int) $claim->id, $token, 'seat_hold', 6, 201);
             $this->assertTrue($legacy->commit());
 
