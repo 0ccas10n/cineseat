@@ -67,7 +67,7 @@ final class CsrfCoverageTest extends TestCase
             $this->authPdo()->prepare('INSERT IGNORE INTO user_roles (user_id, role_id) VALUES (?, ?)')
                 ->execute([$user, $this->getRoleId($role)]);
         }
-        $before = $this->rowCounts();
+        $before = $this->tableChecksums();
 
         foreach (array_diff($paths, [self::IPN]) as $path) {
             $login = $this->loginCookie($user, $this->authPdo());
@@ -75,12 +75,12 @@ final class CsrfCoverageTest extends TestCase
 
             $without = $this->post($path, $login['cookie'], []);
             $this->assertSame(403, $without->getStatusCode(), $path . ' không token: ' . $without->getContent());
-            $this->assertSame($before, $this->rowCounts(), $path);
+            $this->assertSame($before, $this->tableChecksums(), $path);
 
             // Đối chứng: cùng phiên, có token thì không còn bị chặn, tức 403 ở trên là do CSRF.
             $with = $this->post($path, $login['cookie'], ['HTTP_X_CSRF_TOKEN' => $login['token']]);
             $this->assertNotContains($with->getStatusCode(), [401, 403, 419], $path . ' có token: ' . $with->getContent());
-            $this->assertSame($before, $this->rowCounts(), $path);
+            $this->assertSame($before, $this->tableChecksums(), $path);
         }
     }
 
@@ -132,14 +132,11 @@ final class CsrfCoverageTest extends TestCase
         return $response;
     }
 
-    /** @return array<string,int> */
-    private function rowCounts(): array
+    /** @return array<string,string> checksum giá trị từng bảng, để UPDATE cũng bị phát hiện */
+    private function tableChecksums(): array
     {
-        $counts = [];
-        foreach (self::TABLES as $table) {
-            $counts[$table] = (int) $this->authPdo()->query('SELECT COUNT(*) FROM ' . $table)->fetchColumn();
-        }
+        $rows = $this->authPdo()->query('CHECKSUM TABLE ' . implode(', ', self::TABLES))->fetchAll(\PDO::FETCH_NUM);
 
-        return $counts;
+        return array_column($rows, 1, 0);
     }
 }
