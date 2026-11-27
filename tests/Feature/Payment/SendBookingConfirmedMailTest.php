@@ -13,6 +13,7 @@ use App\Tests\Integration\Outbox\OutboxFixtureTrait;
 use App\Tests\Support\BookingMailJobs;
 use App\Tests\Support\LaravelConnection;
 use App\Tests\Support\MailpitClient;
+use App\Tests\Support\QueueWorkerEnvironment;
 use App\Tests\TestCase;
 use Illuminate\Mail\Events\MessageSending;
 use Illuminate\Support\Facades\DB;
@@ -398,7 +399,10 @@ final class SendBookingConfirmedMailTest extends TestCase
             [1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
             $pipes,
             base_path(),
-            $environment + ['CINEMA_APP_KEYS' => $this->tokenKeySpec, 'CINEMA_MAIL_DSN' => 'smtp://mailpit:1025'] + getenv()
+            QueueWorkerEnvironment::with($environment + [
+                'CINEMA_APP_KEYS' => $this->tokenKeySpec,
+                'CINEMA_MAIL_DSN' => 'smtp://mailpit:1025',
+            ])
         );
         $this->assertIsResource($process);
         $output = stream_get_contents($pipes[1]) . stream_get_contents($pipes[2]);

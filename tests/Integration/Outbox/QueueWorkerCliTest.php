@@ -10,6 +10,7 @@ use App\Services\Payment\BookingMailQueue;
 use App\Tests\Support\BookingMailJobs;
 use App\Tests\Support\LaravelConnection;
 use App\Tests\Support\MailpitClient;
+use App\Tests\Support\QueueWorkerEnvironment;
 use Illuminate\Container\Container;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
@@ -27,7 +28,7 @@ final class QueueWorkerCliTest extends TestCase
 
     private const MAILPIT_DSN = 'smtp://mailpit:1025';
 
-    private string $directory;
+    private ?string $directory = null;
     private string $heartbeat;
     /** @var list<string> */
     private array $recipients = [];
@@ -46,18 +47,24 @@ final class QueueWorkerCliTest extends TestCase
 
     protected function tearDown(): void
     {
-        foreach ($this->workers as $worker) {
-            if (is_resource($worker['proc'])) {
-                if (proc_get_status($worker['proc'])['running']) {
-                    proc_terminate($worker['proc'], 9);
-                }
-                array_map('fclose', $worker['pipes']);
-                proc_close($worker['proc']);
-            }
-        }
-        array_map('unlink', glob($this->directory . '/*') ?: []);
-        rmdir($this->directory);
         try {
+            foreach ($this->workers as $worker) {
+                if (is_resource($worker['proc'])) {
+                    if (proc_get_status($worker['proc'])['running']) {
+                        proc_terminate($worker['proc'], 9);
+                    }
+                    array_map('fclose', $worker['pipes']);
+                    proc_close($worker['proc']);
+                }
+            }
+            if ($this->directory !== null) {
+                // Heartbeat của ca ghi lỗi là thư mục.
+                if (is_dir($this->heartbeat)) {
+                    rmdir($this->heartbeat);
+                }
+                array_map('unlink', glob($this->directory . '/*') ?: []);
+                rmdir($this->directory);
+            }
             $mailpit = new MailpitClient();
             foreach ($this->recipients as $recipient) {
                 $mailpit->deleteByRecipient($recipient);
@@ -138,6 +145,53 @@ final class QueueWorkerCliTest extends TestCase
         $this->assertSame(0, (int) $jobs[0]['row']['attempts']);
     }
 
+    public function testUnwritableHeartbeatStopsTheWorkerBeforeTakingAJob(): void
+    {
+        $fixture = $this->confirmedBooking();
+        // Bản lỗi vẫn gửi mail: dọn thư đó.
+        $this->recipient($fixture);
+        // `touch` một thư mục vẫn thành công, nên đây là ca "không phải file thường".
+        $this->assertTrue(mkdir($this->heartbeat, 0700));
+
+        $run = $this->finish($this->start(['--stop-when-empty'], self::MAILPIT_DSN));
+
+        $this->assertSame(1, $run['exit'], $run['output']);
+        $this->assertStringContainsString('[worker] không ghi được heartbeat', $run['output']);
+        $jobs = BookingMailJobs::of($this->pdo, (int) $fixture['booking']['id']);
+        $this->assertSame(0, (int) $jobs[0]['row']['attempts']);
+    }
+
+    public function testIdleDaemonRefreshesTheHeartbeatEveryLoop(): void
+    {
+        $this->start(['--sleep=1'], self::MAILPIT_DSN);
+
+        foreach ([1, 2] as $round) {
+            $this->awaitFreshHeartbeat("vòng {$round}");
+            $this->assertTrue(touch($this->heartbeat, time() - 600));
+        }
+        $this->awaitFreshHeartbeat('sau khi làm cũ lần hai');
+    }
+
+    /** Chạy đúng lệnh healthcheck khai trong compose.yaml trên file thiếu, cũ và mới. */
+    public function testComposeHealthcheckReadsTheHeartbeatAge(): void
+    {
+        $compose = (string) file_get_contents(dirname(__DIR__, 3) . '/compose.yaml');
+        $this->assertSame(1, preg_match("/^\s+- '(f=\/tmp\/cinema-worker\.heartbeat;.*)'$/m", $compose, $matches));
+        $command = str_replace(['$$', '/tmp/cinema-worker.heartbeat'], ['$', $this->heartbeat], $matches[1]);
+        $probe = static function () use ($command): int {
+            exec('sh -c ' . escapeshellarg($command) . ' 2>/dev/null', $output, $exit);
+
+            return $exit;
+        };
+
+        $this->assertSame(1, $probe(), 'thiếu file');
+        $this->assertTrue(touch($this->heartbeat, time() - 151));
+        $this->assertSame(1, $probe(), 'file cũ');
+        $this->assertTrue(touch($this->heartbeat, time() - 100));
+        clearstatcache(true, $this->heartbeat);
+        $this->assertSame(0, $probe(), 'file mới');
+    }
+
     public function testTwoWorkersSendOneQueuedMailOnce(): void
     {
         $fixture = $this->confirmedBooking();
@@ -159,33 +213,40 @@ final class QueueWorkerCliTest extends TestCase
      */
     public function testLateReleaseByAStaleWorkerRequeuesTheJob(): void
     {
-        $encrypted = $this->tokenVault->encrypt('{}');
-        $connection = LaravelConnection::on($this->pdo);
-        try {
-            (new BookingMailQueue($connection))->push(999999, $encrypted['ciphertext'], $encrypted['keyId']);
-            $queue = new DurableDatabaseQueue($connection, 'jobs', 'default', BookingMailQueue::RETRY_AFTER_SECONDS);
-            $queue->setContainer(new Container());
-            $queue->setConnectionName('database');
+        $bookingId = (int) $this->confirmedBooking()['booking']['id'];
+        $queue = new DurableDatabaseQueue(LaravelConnection::on($this->pdo), 'jobs', 'default', BookingMailQueue::RETRY_AFTER_SECONDS);
+        $queue->setContainer(new Container());
+        $queue->setConnectionName('database');
 
-            $stale = $queue->pop();
-            $this->assertNotNull($stale);
-            $this->assertNull($queue->pop(), 'Job đang giữ trong hạn không giao cho worker khác.');
-            $this->pdo->prepare('UPDATE jobs SET reserved_at = ? WHERE id = ?')
-                ->execute([time() - BookingMailQueue::RETRY_AFTER_SECONDS - 1, $stale->getJobId()]);
-            $current = $queue->pop();
-            $this->assertNotNull($current);
-            $this->assertSame([$stale->getJobId(), 2], [$current->getJobId(), $current->attempts()]);
+        $stale = $queue->pop();
+        $this->assertNotNull($stale);
+        $this->assertNull($queue->pop(), 'Job đang giữ trong hạn không giao cho worker khác.');
+        $this->pdo->prepare('UPDATE jobs SET reserved_at = ? WHERE id = ?')
+            ->execute([time() - BookingMailQueue::RETRY_AFTER_SECONDS - 1, $stale->getJobId()]);
+        $current = $queue->pop();
+        $this->assertNotNull($current);
+        $this->assertSame([$stale->getJobId(), 2], [$current->getJobId(), $current->attempts()]);
 
-            $stale->release(60);
-            $current->delete();
+        $stale->release(60);
+        $current->delete();
 
-            $jobs = BookingMailJobs::of($this->pdo, 999999);
-            $this->assertCount(1, $jobs);
-            $this->assertNotSame((int) $stale->getJobId(), (int) $jobs[0]['row']['id']);
-            $this->assertInstanceOf(SendBookingConfirmedMail::class, $jobs[0]['job']);
-        } finally {
-            BookingMailJobs::delete($this->pdo, [999999]);
-        }
+        $jobs = BookingMailJobs::of($this->pdo, $bookingId);
+        $this->assertCount(1, $jobs);
+        $this->assertNotSame((int) $stale->getJobId(), (int) $jobs[0]['row']['id']);
+        $this->assertInstanceOf(SendBookingConfirmedMail::class, $jobs[0]['job']);
+    }
+
+    private function awaitFreshHeartbeat(string $label): void
+    {
+        $deadline = microtime(true) + 60.0;
+        do {
+            clearstatcache(true, $this->heartbeat);
+            if (is_file($this->heartbeat) && filemtime($this->heartbeat) >= time() - 5) {
+                return;
+            }
+            usleep(50000);
+        } while (microtime(true) < $deadline);
+        $this->fail('Heartbeat không được làm mới: ' . $label);
     }
 
     /** @param array<string,mixed> $fixture */
@@ -200,13 +261,13 @@ final class QueueWorkerCliTest extends TestCase
      */
     private function start(array $options, string $dsn, array $overrides = []): int
     {
-        $environment = $overrides + [
+        $environment = QueueWorkerEnvironment::with($overrides + [
             'CINEMA_APP_ENV' => 'test',
             'CINEMA_APP_KEYS' => $this->tokenKeySpec,
             'CINEMA_MAIL_DSN' => $dsn,
             'CINEMA_MAIL_FROM' => 'cinema@example.com',
             'CINEMA_WORKER_HEARTBEAT' => $this->heartbeat,
-        ] + getenv();
+        ]);
         $log = $this->directory . '/worker-' . count($this->workers) . '.log';
         $process = proc_open(
             [PHP_BINARY, 'artisan', 'queue:work', 'database', '--sleep=0', ...$options],

@@ -110,22 +110,20 @@ final class PaymentServiceApplyVerifiedTest extends TestCase
 
     public function testBookingMailQueuePushesDecryptableJob(): void
     {
-        // Booking 999999 không thuộc fixture ⇒ deleteOwned() không dọn: PHẢI try/finally.
+        $fx = $this->pendingAttempt(seatCount: 1, guest: true);
+        $bookingId = (int) $this->bookingByCode($fx['bookingCode'])['id'];
         $payload = ['bookingCode' => 'abc', 'tickets' => [['ticketId' => 1, 'rawToken' => 'raw-xyz']]];
         $encrypted = $this->tokenVault->encrypt(json_encode($payload, JSON_THROW_ON_ERROR));
 
-        try {
-            (new BookingMailQueue(LaravelConnection::on($this->pdo)))
-                ->push(999999, $encrypted['ciphertext'], $encrypted['keyId']);
+        // Đơn thuộc fixture nên deleteOwned() dọn job của nó.
+        (new BookingMailQueue(LaravelConnection::on($this->pdo)))
+            ->push($bookingId, $encrypted['ciphertext'], $encrypted['keyId']);
 
-            $jobs = BookingMailJobs::of($this->pdo, 999999);
-            $this->assertCount(1, $jobs);
-            $this->assertSame(['default', 0, null], [$jobs[0]['row']['queue'], (int) $jobs[0]['row']['attempts'], $jobs[0]['row']['reserved_at']]);
-            $this->assertSame($payload, BookingMailJobs::data($this->tokenVault, $jobs[0]['job']));
-            $this->assertStringNotContainsString('raw-xyz', $jobs[0]['row']['payload']);
-        } finally {
-            BookingMailJobs::delete($this->pdo, [999999]);
-        }
+        $jobs = BookingMailJobs::of($this->pdo, $bookingId);
+        $this->assertCount(1, $jobs);
+        $this->assertSame(['default', 0, null], [$jobs[0]['row']['queue'], (int) $jobs[0]['row']['attempts'], $jobs[0]['row']['reserved_at']]);
+        $this->assertSame($payload, BookingMailJobs::data($this->tokenVault, $jobs[0]['job']));
+        $this->assertStringNotContainsString('raw-xyz', $jobs[0]['row']['payload']);
     }
 
     // ==============================================================
