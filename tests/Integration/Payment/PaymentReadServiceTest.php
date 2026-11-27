@@ -199,11 +199,7 @@ final class PaymentReadServiceTest extends TestCase
             }
             $this->assertSame(1, $fault->executeCount($sql), 'Lỗi phải thật sự được tiêm.');
             // Đúng lỗi driver đã tiêm, không bọc thêm: không còn đường nào dẫn tới SQL hay giá trị bind.
-            $this->assertNotNull($caught);
-            $this->assertSame(PDOException::class, $caught::class);
-            $this->assertNull($caught->getPrevious());
-            $this->assertSame(1205, $caught->errorInfo[1]);
-            $this->assertStringContainsString('injected by FaultInjectingPdo', $caught->getMessage());
+            $this->assertSame($fault->lastInjected(), $caught);
             $this->assertStringNotContainsString($secret, $caught->getMessage());
         }
     }

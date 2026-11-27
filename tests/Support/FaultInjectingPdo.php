@@ -43,6 +43,8 @@ final class FaultInjectingPdo extends PDO
     /** @var array<int,array{regex:string,callback:callable}> */
     private array $afterHooks = [];
 
+    private ?PDOException $lastInjected = null;
+
     public function __construct(string $dsn, string $username, string $password)
     {
         parent::__construct($dsn, $username, $password, [
@@ -84,6 +86,12 @@ final class FaultInjectingPdo extends PDO
     public function events(): array
     {
         return $this->events;
+    }
+
+    /** Đúng đối tượng lỗi `execute()` gần nhất đã ném, để test so danh tính. */
+    public function lastInjected(): ?PDOException
+    {
+        return $this->lastInjected;
     }
 
     /** @return list<mixed> giá trị đã bind vào câu lệnh bị tiêm lỗi gần nhất */
@@ -228,7 +236,8 @@ final class FaultInjectingPdo extends PDO
                     parent::rollBack();
                 }
                 $this->injectedBindings = $bindings;
-                throw $this->injected($fault['driverCode'], $fault['message']);
+                $this->lastInjected = $this->injected($fault['driverCode'], $fault['message']);
+                throw $this->lastInjected;
             }
         }
     }
