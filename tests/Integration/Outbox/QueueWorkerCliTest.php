@@ -214,20 +214,24 @@ final class QueueWorkerCliTest extends TestCase
 
         $first = $this->start(['--stop-when-empty'], $dsn);
         $this->awaitCondition('worker đầu gửi tới SMTP', static fn (): bool => is_file($deliveries));
+        // Mọi quan sát phải xong khi hạn giữ còn hiệu lực; quá mốc này là máy chậm, không phải worker sai.
+        $observeBy = (float) ((int) BookingMailJobs::of($this->pdo, $bookingId)[0]['row']['reserved_at']
+            + BookingMailQueue::RETRY_AFTER_SECONDS - 30);
         $second = $this->directory . '/second';
         $this->start(['--sleep=1'], $dsn, ['CINEMA_WORKER_HEARTBEAT' => $second]);
         // Heartbeat ghi trước mỗi lần lấy job: hai lần làm mới nghĩa là worker sau đã lấy trọn ít nhất một lượt.
         foreach (['lượt đầu', 'lượt hai'] as $round) {
-            $this->awaitFreshHeartbeat($round, $second);
+            $this->awaitFreshHeartbeat($round, $second, $observeBy);
             $this->assertTrue(touch($second, time() - 600));
         }
-        $this->awaitFreshHeartbeat('lượt ba', $second);
+        $this->awaitFreshHeartbeat('lượt ba', $second, $observeBy);
         $held = BookingMailJobs::of($this->pdo, $bookingId);
         $this->assertCount(1, $held);
         $this->assertSame(1, (int) $held[0]['row']['attempts'], 'Worker sau không được lấy job đang giữ.');
         $this->assertNotNull($held[0]['row']['reserved_at']);
         // `pop()` lỗi thì worker vẫn lặp nhưng ghi lỗi ra output: im lặng nghĩa là mỗi lượt đã lấy được kết quả rỗng.
         $this->assertSame('', trim((string) file_get_contents($this->directory . '/worker-2.log')));
+        $this->assertLessThan($observeBy, microtime(true), 'Quan sát vượt hạn giữ job.');
 
         $this->assertTrue(touch($release));
         $run = $this->finish($first);
@@ -295,10 +299,10 @@ final class QueueWorkerCliTest extends TestCase
         }
     }
 
-    private function awaitFreshHeartbeat(string $label, ?string $path = null): void
+    private function awaitFreshHeartbeat(string $label, ?string $path = null, ?float $deadline = null): void
     {
         $path ??= $this->heartbeat;
-        $deadline = microtime(true) + 60.0;
+        $deadline ??= microtime(true) + 60.0;
         do {
             clearstatcache(true, $path);
             if (is_file($path) && filemtime($path) >= time() - 5) {
@@ -331,7 +335,7 @@ final class QueueWorkerCliTest extends TestCase
         $log = $this->directory . '/worker-' . count($this->workers) . '.log';
         $process = proc_open(
             [PHP_BINARY, 'artisan', 'queue:work', 'database', '--sleep=0', ...$options],
-            [1 => ['file', $log, 'a'], 2 => ['file', $log, 'a']],
+            [0 => ['file', '/dev/null', 'r'], 1 => ['file', $log, 'a'], 2 => ['file', $log, 'a']],
             $pipes,
             dirname(__DIR__, 3),
             $environment
