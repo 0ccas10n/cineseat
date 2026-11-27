@@ -425,7 +425,7 @@ final class AdminMovieUpdateFailingPdo extends PDO
     #[\ReturnTypeWillChange]
     public function prepare(string $query, array $options = []): PDOStatement|false
     {
-        if (str_starts_with(strtolower(ltrim($query)), 'update movies')) {
+        if (str_starts_with(strtolower(ltrim($query)), 'update `movies`')) {
             $this->triggerCount++;
             throw new PDOException(self::MESSAGE_MARKER);
         }

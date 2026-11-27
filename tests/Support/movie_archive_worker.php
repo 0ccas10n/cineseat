@@ -13,6 +13,7 @@ declare(strict_types=1);
  */
 
 use App\Core\Database;
+use App\Database\UtcMySqlConnection;
 use App\Services\AdminMovieService;
 use App\Services\CreateShowtimeException;
 use App\Services\MovieException;
@@ -44,6 +45,13 @@ try {
         [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]
     );
     $database = new Database(null, $pdo);
+    // Service phim chạy trên connection Laravel (P6 T6); Creator/Publisher còn dùng Database tới T8/T9.
+    $connection = new UtcMySqlConnection(
+        $pdo,
+        (string) $pdo->query('SELECT DATABASE()')->fetchColumn(),
+        '',
+        ['driver' => 'mysql', 'name' => 'worker']
+    );
 
     file_put_contents((string) $readyFile, json_encode([
         'role' => $role,
@@ -64,7 +72,7 @@ try {
 
     try {
         $result = match ($role) {
-            'archive' => (new AdminMovieService($database))->archive(
+            'archive' => (new AdminMovieService($connection))->archive(
                 (int) $params['movie_id'],
                 $params['expected_updated_at']
             ),
@@ -79,7 +87,7 @@ try {
                 15
             )],
             'publish' => (new ShowtimePublisher($database))->publish((int) $params['showtime_id']),
-            'create_movie' => (new AdminMovieService($database))->create($params['fields']),
+            'create_movie' => (new AdminMovieService($connection))->create($params['fields']),
             default => throw new RuntimeException('unknown worker role'),
         };
 

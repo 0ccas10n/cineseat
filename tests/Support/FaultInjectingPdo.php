@@ -24,6 +24,12 @@ final class FaultInjectingPdo extends PDO
 
     private int $rollbackCalls = 0;
 
+    /** @var list<string> SQL đã execute/exec và mốc BEGIN/COMMIT/ROLLBACK, đúng thứ tự gọi. */
+    private array $events = [];
+
+    /** @var null|array{message:string,driverCode:int} */
+    private ?array $beginFault = null;
+
     private bool $failNextRollback = false;
 
     private bool $rollbackReturnsFalse = false;
@@ -64,6 +70,38 @@ final class FaultInjectingPdo extends PDO
         return count(array_filter($this->executedSql, static fn (string $sql): bool => preg_match($sqlRegex, $sql) === 1));
     }
 
+    /** @return list<string> SQL (`prepare`+`execute` và `exec`) cùng mốc `BEGIN`/`COMMIT`/`ROLLBACK`, theo thứ tự. */
+    public function events(): array
+    {
+        return $this->events;
+    }
+
+    /** Lần `beginTransaction()` kế tiếp ném PDOException mang `$message` (vd "server has gone away" để Laravel tự nối lại). */
+    public function failNextBegin(string $message, int $driverCode): void
+    {
+        $this->beginFault = ['message' => $message, 'driverCode' => $driverCode];
+    }
+
+    #[\ReturnTypeWillChange]
+    public function exec(string $statement): int|false
+    {
+        $this->events[] = $statement;
+        return parent::exec($statement);
+    }
+
+    public function beginTransaction(): bool
+    {
+        $this->events[] = 'BEGIN';
+        $fault = $this->beginFault;
+        if ($fault !== null) {
+            $this->beginFault = null;
+            $exception = new PDOException("SQLSTATE[HY000]: {$fault['driverCode']} {$fault['message']}");
+            $exception->errorInfo = ['HY000', $fault['driverCode'], $fault['message']];
+            throw $exception;
+        }
+        return parent::beginTransaction();
+    }
+
     /** Số lần code ứng dụng gọi `rollBack()` trên connection này. */
     public function rollbackCallCount(): int
     {
@@ -100,6 +138,7 @@ final class FaultInjectingPdo extends PDO
 
     public function commit(): bool
     {
+        $this->events[] = 'COMMIT';
         $fault = $this->commitFault;
         if ($fault === null || ($fault['when'] !== null && ($fault['when'])($this) !== true)) {
             return parent::commit();
@@ -121,6 +160,7 @@ final class FaultInjectingPdo extends PDO
     public function rollBack(): bool
     {
         $this->rollbackCalls++;
+        $this->events[] = 'ROLLBACK';
         if ($this->failNextRollback) {
             $this->failNextRollback = false;
             parent::rollBack();
@@ -159,6 +199,7 @@ final class FaultInjectingPdo extends PDO
     public function beforeExecute(string $sql): void
     {
         $this->executedSql[] = $sql;
+        $this->events[] = $sql;
         foreach ($this->executeFaults as $index => $fault) {
             if ($fault['remaining'] > 0 && preg_match($fault['regex'], $sql) === 1) {
                 $this->executeFaults[$index]['remaining']--;

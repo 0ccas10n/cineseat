@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Admin;
 
-use App\Core\Database;
 use App\Core\ExceptionSummary;
 use App\Http\Requests\Admin\MovieArchiveRequest;
 use App\Http\Requests\Admin\MovieCreateRequest;
@@ -12,9 +11,9 @@ use App\Http\Requests\Admin\MovieDetailRequest;
 use App\Http\Requests\Admin\MovieUpdateRequest;
 use App\Http\Requests\Admin\PaginationRequest;
 use App\Http\Responses\AdminResponses;
-use App\Legacy\Models\Movie;
 use App\Services\AdminMovieService;
 use App\Services\MovieException;
+use Illuminate\Database\Connection;
 use Illuminate\Http\Response;
 use InvalidArgumentException;
 use PDOException;
@@ -24,13 +23,12 @@ use Throwable;
 /**
  * JSON quản trị phim. Quyền và CSRF do AdminGate kiểm; input do FormRequest parse; service sở hữu
  * transaction. Mã lỗi công khai cố định, log chỉ ghi tóm tắt đã che.
- * shortcut: còn dùng model PDO và service trên `Database`, viết lại ở Task 6 của P6.
  */
 final class MovieController
 {
     use FormatsAdminValues;
 
-    public function __construct(private readonly Database $database)
+    public function __construct(private readonly Connection $connection)
     {
     }
 
@@ -39,7 +37,7 @@ final class MovieController
         $page = $request->page();
         $perPage = $request->perPage();
         try {
-            $rows = (new Movie($this->database))->findAdminPage($perPage + 1, ($page - 1) * $perPage);
+            $rows = $this->service()->findAdminPage($perPage + 1, ($page - 1) * $perPage);
             $hasMore = count($rows) > $perPage;
             if ($hasMore) {
                 array_pop($rows);
@@ -61,7 +59,7 @@ final class MovieController
     public function detail(MovieDetailRequest $request): Response
     {
         try {
-            $row = (new Movie($this->database))->findAdminById($request->movieId());
+            $row = $this->service()->findAdminById($request->movieId());
             if ($row === null) {
                 return AdminResponses::jsonError(404, 'movie_not_found');
             }
@@ -146,7 +144,7 @@ final class MovieController
 
     private function service(): AdminMovieService
     {
-        return new AdminMovieService($this->database);
+        return new AdminMovieService($this->connection);
     }
 
     private function serviceError(string $action, MovieException $e, ?int $movieId): Response
