@@ -1,6 +1,6 @@
 # P7 — Hold, idempotency, booking, checkout, pricing trên Laravel: Implementation Plan
 
-> **Trạng thái: ĐÃ DUYỆT (27/11/2026)** — người dùng duyệt toàn bộ Q-P7-1…13 theo cột "Đề xuất" và bảng quyền một lần.
+> **Trạng thái: ĐÃ ĐÓNG (27/11/2026), chưa merge.** Đã duyệt (27/11/2026) — người dùng duyệt toàn bộ Q-P7-1…13 theo cột "Đề xuất" và bảng quyền một lần.
 > Làm theo AGENTS.md mục 6.2 và HANDOFF "Cách làm từ P5". Steps dùng checkbox.
 
 **Goal:** 8 route giữ ghế, đặt vé và checkout chạy trên Laravel; service hold, idempotency, booking, expiry, pricing viết trên connection Laravel; hành vi giữ như bộ test hiện có.
@@ -94,10 +94,10 @@ Mỗi task: RED → code → GREEN theo tầng → commit → Codex review (task
 - [x] **T3 — HTTP booking (chặn).** Code `2afa033`, thêm test `329a5a6`, `86eb82e`; Codex `APPROVED`. `Http/Requests/Booking/Booking*`, `Http/Controllers/Booking/BookingController`, route, `$movedRoutes`, xóa controller cũ.
 - [x] **T4 — `/checkout`.** Code `b366720`, `1c32fba`, test `75efa9e`, `4451a38`; T-đủ xanh; Codex `APPROVED`. Controller + Blade `booking/checkout`, dùng `bookableShowtime` và `ShowtimeIdRequest`; lỗi cấu hình cổng thanh toán vẫn 503; sửa `CheckoutPageTest.php`, `CheckoutPageTest.mjs`; xóa controller, view cũ, `findBookableById` (và ca so sánh legacy ở `PublicCatalogServiceTest`, `ShowtimeCreatorTest`). Sau đó **T-đủ** (đã đụng route/bootstrap).
 - [x] **T5 — `IdempotencyService` trên Laravel (chặn).** Code `ef0128d`, sửa finding `48d0658`, `0e1f438`; Codex `APPROVED`. `reconnecting()` dời sang T6 (chưa có nơi dùng). `PdoConnection`, service, nối `HoldService`/`BookingService` cũ, `PaymentService`, `PaymentController`; `idempotency_worker`, 2 file test; xóa model `IdempotencyKey`. Chạy cả nhóm Payment.
-- [ ] **T6 — Hold core (chặn).** T6a: `SeatAllocationQueries` (suất, hold, ghế), `HoldExpiry`, `BookingExpiry` (kèm khóa/đóng attempt), `BookingService` cũ gọi qua `PdoConnection`. T6b: `HoldService`, `bin/expire-holds.php`, `hold_worker`, fixture và test hold; thêm test biên và transaction.
-- [ ] **T7 — Booking core (chặn).** `BookingQueries`, `BookingService`, `bin/expire-bookings.php`, `booking_worker`, test booking; thêm race.
-- [ ] **T8 — Pricing.** `PriceRuleService`, `ShowtimePublisher`, 2 file test; xóa model `PriceRule`.
-- [ ] **T9 — Đóng phase.** Xóa model `SeatHold`, `Concession` và method hết caller của model còn lại (grep trước) → Codex review `main..HEAD` → sửa (skill `receiving-code-review`) → T-cuối → smoke dev → xóa dữ liệu thử → `start scheduler` → `HANDOFF.md`, `TASKS.md` (14.7), roadmap → `graphify update .` → commit docs. Merge `main`, push: chỉ khi người dùng duyệt.
+- [x] **T6 — Hold core (chặn).** Code `e44d14b`, `b956733`, sửa finding `6a18b1b`, `e3ebed1`, `cd6d077`; Codex `APPROVED`. T6a: `SeatAllocationQueries` (suất, hold, ghế), `HoldExpiry`, `BookingExpiry` (kèm khóa/đóng attempt), `BookingService` cũ gọi qua `PdoConnection`. T6b: `HoldService`, `bin/expire-holds.php`, `hold_worker`, fixture và test hold; thêm test biên và transaction.
+- [x] **T7 — Booking core (chặn).** Code `0c12c38`, test `b7a0216`; T-đủ xanh; Codex `APPROVED`. `BookingQueries`, `BookingService`, `bin/expire-bookings.php`, `booking_worker`, test booking; thêm race.
+- [x] **T8 — Pricing.** Code `9ac73f9`, test `e86b152`; Codex `APPROVED`. `PriceRuleService`, `ShowtimePublisher`, 2 file test; xóa model `PriceRule`.
+- [x] **T9 — Đóng phase.** Xong 27/11, xem "Kết quả thực thi". Xóa model `SeatHold`, `Concession` và method hết caller của model còn lại (grep trước) → Codex review `main..HEAD` → sửa (skill `receiving-code-review`) → T-cuối → smoke dev → xóa dữ liệu thử → `start scheduler` → `HANDOFF.md`, `TASKS.md` (14.7), roadmap → `graphify update .` → commit docs. Merge `main`, push: chỉ khi người dùng duyệt.
 
 ## Ca test bắt buộc thêm
 
@@ -164,7 +164,55 @@ Nguồn: `storage/logs/codex-p7-invariants.md` (gitignore; `service_tier` defaul
 ### Lệch so với Q-P7-5 (ghi khi thực thi)
 
 - `BookingQueries::closeAttempts()` giữ SQL thô: `COALESCE(local_closed_at, ?)` cần tham số, query builder không gắn binding vào biểu thức trong `update` (Codex T6-06).
-- Dự kiến cho T7 (tại T6 chưa có): `BookingQueries::insertItems()` và `insertConcessions()` giữ SQL thô: INSERT nhiều dòng phải đối chiếu số dòng đã ghi, `insert()` của builder chỉ trả `bool`.
+- `BookingQueries::insertItems()` và `insertConcessions()` giữ SQL thô: INSERT nhiều dòng phải đối chiếu số dòng đã ghi, `insert()` của builder chỉ trả `bool`.
+
+## Kết quả thực thi (27/11/2026)
+
+Nhánh `feature/laravel-p7-booking` từ `main` = `fa68c32`, code đến `4d91650`; chưa push, chưa merge.
+
+### Commit và review
+
+| Task | Commit | Codex (chỉ đọc, `storage/logs/`) |
+|---|---|---|
+| T0, T1 | `8071509`, `7f7ea34`, `e084dad` | không chặn |
+| T2 | `63b8442`, `785efbc`, `9bba80b` | `APPROVED` (`codex-p7-t2c.md`) |
+| T3 | `2afa033`, `329a5a6`, `86eb82e` | `APPROVED` (`codex-p7-t3c.md`) |
+| T4 | `b366720`, `1c32fba`, `75efa9e`, `4451a38` | `APPROVED` (`codex-p7-t4c.md`) |
+| T5 | `ef0128d`, `48d0658`, `0e1f438` | `APPROVED` (`codex-p7-t5c.md`) |
+| T6 | `e44d14b`, `b956733`, `6a18b1b`, `e3ebed1`, `cd6d077` | `APPROVED` (`codex-p7-t6d.md`) |
+| T7 | `0c12c38`, `b7a0216` | `APPROVED` (`codex-p7-t7b.md`) |
+| T8 | `9ac73f9`, `e86b152` | `APPROVED` (`codex-p7-t8c.md`) |
+| T9 | `9abd70a`, `4d91650` | toàn nhánh: `CHANGES_REQUESTED` tại `e86b152` (`codex-p7-branch.md`), `APPROVED` tại `4d91650` (`codex-p7-branch2.md`) |
+
+Review toàn nhánh: P7-01 (`_method` đổi được handler) bị bác, vì `bootstrap/app.php` đã tắt override; thêm test ghim. P7-02 (câu đọc ngoài transaction ném `QueryException` mang mã hold) và P7-03 (thiếu 4 ca `HEAD`) sửa ở `4d91650`. Reviewer rút P7-01.
+
+Các lượt T8 và review toàn nhánh chạy bằng account Codex thứ hai, không chạy được lệnh trong sandbox, nên plan, diff và source được nhúng vào đề bài.
+
+### Test cuối (T-cuối tại `4d91650`)
+
+| Bộ | Kết quả | Baseline (`918f772`) |
+|---|---|---|
+| unit | `OK (495, 1204)` | 495/1204 |
+| feature | `OK (629, 8616)` | 543/7353 |
+| integration | `OK (1541, 32907)` | 1497/31886 |
+| destructive | `OK (17, 2388)` trên `cbp7disposable20261127` (UUID `04d4a462-…`), đã `down -v` riêng project đó | 17/2388 |
+| jsdom | 9/9 | 9/9 |
+
+Số hàng 37 bảng DB test trước bằng sau.
+
+Ánh xạ ca đổi/xóa:
+- Xóa `testRollbackReturningFalseIsReported` và nhánh `rollback_then_false` của `testClaimCommitFailureIsOutcomeUnknown` (Q-P7-4).
+- `testBookableShowtimeMatchesLegacyConditions` → `testBookableShowtimeConditions`; `ShowtimeCreatorTest` dùng `PublicCatalogService`.
+- Ca `/checkout` sai path chuyển từ contract test sang `CheckoutPageTest`.
+- `HoldServiceRaceTest` → `HoldRaceTest` (thêm `test_two_processes_same_seat_exactly_one_wins`).
+- Test model legacy dùng `BookingQueries`.
+- File mới: `Feature/Booking/{BookingHttpContractTest,VisitorApiGateTest}`, `Integration/Booking/{BookingKeyRaceTest,BookingTransactionTest,HoldLockOrderTest}`, `Integration/Hold/HoldTransactionTest`, `Support/booking_http_worker.php`.
+
+### Lệch đã ghi
+
+- Q-P7-5: xem mục "Lệch so với Q-P7-5".
+- Roadmap ghi middleware `idempotent`; theo Q-P7-6 giữ ở controller + service.
+- `PdoConnection::reconnecting()` làm ở T6 thay vì T5.
 
 ## Rủi ro
 

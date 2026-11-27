@@ -178,6 +178,8 @@ Mỗi batch làm theo cùng một mẫu:
 
 **P6 đóng 27/11/2026** trên nhánh `feature/laravel-p6-admin` (code đến `918f772` + docs), đã fast-forward vào `main`. 22 route admin và 6 service ghi trên connection Laravel; xóa `Legacy\Models\{Movie,Room,Seat}`. unit 495, feature 543, integration 1497 (1500 − 3 ca bỏ theo Q-P6-4; 1 ca curl timeout, chạy lại class đạt), destructive 17/2388, jsdom 9/9. Chuyển sang P7: `PriceRuleService` còn nhận `Database`; `Legacy\Models\Showtime` còn `findAdminById`, `findBookableById`, `lockById`.
 
+**P7 đóng 27/11/2026** trên nhánh `feature/laravel-p7-booking` (code đến `4d91650` + docs), chưa merge `main`. 8 route hold/booking/checkout và service hold, idempotency, booking, expiry, pricing chạy trên connection Laravel; idempotency giữ ở controller + service, không làm middleware `idempotent` (Q-P7-6). unit 495, feature 629, integration 1541, destructive 17/2388, jsdom 9/9, smoke dev đạt. Chuyển sang P8: `PaymentService` còn PDO cũ và mượn connection qua `PdoConnection::borrow()`; `bin/expire-*` dùng `PdoConnection::reconnecting()` tới P10.
+
 ## P10 — Scheduler và command
 
 **Files:**
