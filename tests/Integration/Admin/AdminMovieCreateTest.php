@@ -403,11 +403,16 @@ JSON;
         $this->assertSame("Mất ACK {$tag}", $this->movieRow($payload['movie_id'])['title'], 'Commit thật đã ghi.');
         $this->assertStringNotContainsString(AdminMovieCommitLosesAckPdo::MESSAGE_MARKER, $response->getBody());
 
-        // Phiên được lưu trên kết nối mới (đọc bằng PDO độc lập) và vẫn dùng được: POST kế tiếp cùng cookie/CSRF.
+        // Response 503 vẫn phát cookie của đúng phiên; phiên được lưu trên kết nối mới (đọc bằng PDO độc lập)
+        // và vẫn dùng được: POST kế tiếp bằng cookie vừa nhận, cùng token CSRF.
+        $reissued = $this->lastKernelSessionCookie();
+        $this->assertNotNull($reissued, 'Response sau lỗi commit phải phát cookie cinema_session.');
+        $this->assertSame($sessionId, $this->sessionIdFromCookie($reissued));
         $saved = $this->authPdo()->prepare('SELECT last_activity FROM sessions WHERE id = ?');
         $saved->execute([$sessionId]);
         $this->assertGreaterThan($marker, (int) $saved->fetchColumn(), 'StartSession phải lưu phiên sau lỗi commit.');
-        $this->createdPayload($this->dispatch($this->post(self::PATH, $this->payload(['title' => "Sau mất ACK {$tag}"]), $auth)));
+        $next = ['secret' => $reissued, 'token' => $auth['token']];
+        $this->createdPayload($this->dispatch($this->post(self::PATH, $this->payload(['title' => "Sau mất ACK {$tag}"]), $next)));
     }
 
     // ==============================================================

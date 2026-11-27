@@ -48,6 +48,8 @@ trait LegacyHttpDispatch
     /** Router cũ trả chuỗi (handler 404/405 công khai) thay vì App\Core\Response ở lần gọi gần nhất. */
     private bool $legacyLastResultWasString = false;
     private ?Application $legacyDirectApp = null;
+    /** Response gốc của kernel ở lần gọi gần nhất (trước khi lọc header). */
+    private ?HttpResponse $legacyLastKernelResponse = null;
     /** @var array<string,true> */
     private array $legacySessionIds = [];
     /**
@@ -72,6 +74,7 @@ trait LegacyHttpDispatch
         $kernel = $app->make(HttpKernel::class);
         $response = $kernel->handle($httpRequest);
         $kernel->terminate($httpRequest, $response);
+        $this->legacyLastKernelResponse = $response;
 
         // Store::save() đặt lại cờ started; route ngoài nhóm web để ID chưa lưu, xóa sau không ảnh hưởng.
         $store = $app['session']->driver();
@@ -507,6 +510,18 @@ trait LegacyHttpDispatch
     }
 
     /** `cinema_session=<giá trị đã mã hóa, không urlencode>; path=/; …` để test gửi lại nguyên giá trị. */
+    /** Giá trị cookie phiên mà response gốc lần gọi gần nhất gửi xuống, kể cả khi phiên không đổi. */
+    private function lastKernelSessionCookie(): ?string
+    {
+        foreach ($this->legacyLastKernelResponse?->headers->getCookies() ?? [] as $cookie) {
+            if ($cookie->getName() === $this->legacyCookieName() && (string) $cookie->getValue() !== '') {
+                return (string) $cookie->getValue();
+            }
+        }
+
+        return null;
+    }
+
     private function sessionCookieHeader(HttpResponse $response): ?string
     {
         foreach ($response->headers->getCookies() as $cookie) {
