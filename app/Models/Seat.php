@@ -1,7 +1,6 @@
 <?php
 
 // Model Eloquent cho bảng seats.
-// Model PDO tương ứng: App\Legacy\Models\Seat.
 
 declare(strict_types=1);
 

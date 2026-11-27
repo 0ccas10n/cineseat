@@ -5,12 +5,13 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Core\Database;
-use App\Legacy\Models\Room;
-use App\Legacy\Models\Seat;
-use App\Legacy\Models\Showtime;
-use App\Legacy\Models\ShowtimeSeat;
+use App\Database\OwnedTransaction;
+use App\Database\TransactionCleanupFailed;
+use App\Legacy\Models\PriceRule;
 use DateTimeImmutable;
 use DateTimeZone;
+use Illuminate\Database\Connection;
+use InvalidArgumentException;
 use PDO;
 use PDOException;
 use Throwable;
@@ -54,6 +55,9 @@ use Throwable;
  * - Tuần tự hoá phòng đến từ khóa X-lock trên `rooms` trong protocol này, KHÔNG
  *   phải từ constraint của DB: writer không khóa phòng vẫn có thể chen suất
  *   trùng. Publisher không đặt quy định cho writer khác.
+ *
+ * Chạy trên connection Laravel được tiêm (P6 T9): SQL ở `ShowtimeQueries`, transaction ở
+ * `OwnedTransaction` (READ COMMITTED trên đúng PDO, lỗi nào cũng trả connection về level 0).
  */
 final class ShowtimePublisher
 {
@@ -73,27 +77,18 @@ final class ShowtimePublisher
     /** Ràng buộc consumer: mọi ghế phải có snapshot vị trí hàng hợp lệ. */
     private const MAX_ROW_INDEX = 65535;
 
-    private readonly Showtime $showtimes;
-    private readonly Room $rooms;
-    private readonly Seat $seats;
-    private readonly ShowtimeSeat $inventory;
-    private readonly PriceRuleService $pricing;
+    private readonly ShowtimeQueries $queries;
 
     /**
-     * @param Database $database Dùng chung cho MỌI dependency, kể cả
-     *                          `PriceRuleService` — publisher sở hữu
-     *                          transaction nên phải đọc trên đúng connection
-     *                          đó, không phải connection riêng.
+     * @param ?PriceRuleService $pricing Điểm tiêm cho test. Mặc định dựng mới ở mỗi lần publish trên
+     *                                   ĐÚNG PDO của transaction publish (C7), vì giá phải đọc trong
+     *                                   transaction đó.
      */
     public function __construct(
-        private readonly Database $database,
-        ?PriceRuleService $pricing = null
+        private readonly Connection $connection,
+        private readonly ?PriceRuleService $pricing = null
     ) {
-        $this->showtimes = new Showtime($database);
-        $this->rooms = new Room($database);
-        $this->seats = new Seat($database);
-        $this->inventory = new ShowtimeSeat($database);
-        $this->pricing = $pricing ?? new PriceRuleService(new \App\Legacy\Models\PriceRule($database));
+        $this->queries = new ShowtimeQueries($connection);
     }
 
     /**
@@ -109,15 +104,13 @@ final class ShowtimePublisher
     public function publish(int $showtimeId): array
     {
         if ($showtimeId <= 0) {
-            throw new \InvalidArgumentException('showtimeId phải là số nguyên dương.');
+            throw new InvalidArgumentException('showtimeId phải là số nguyên dương.');
         }
-
-        $pdo = $this->database->pdo();
 
         // (a) Kiểm tra transaction của CALLER TRƯỚC mọi SQL. Publisher cần
         //     transaction sạch: nếu caller đang giữ, mọi DML sẽ nằm trong
         //     transaction của họ và rollback của publisher sẽ xoá cả việc họ.
-        if ($pdo->inTransaction()) {
+        if (OwnedTransaction::callerHasTransaction($this->connection)) {
             throw PublishException::of(
                 PublishException::CALLER_TRANSACTION,
                 'ShowtimePublisher sở hữu transaction nên không chạy được trong transaction của caller.',
@@ -127,7 +120,7 @@ final class ShowtimePublisher
 
         // (b) Pre-read NGOÀI transaction để tìm roomId và xử lý not_found —
         //     không mở transaction cho một suất không tồn tại.
-        $pre = $this->showtimes->findRoomId($showtimeId);
+        $pre = $this->queries->findRoomId($showtimeId);
         if ($pre === null) {
             throw PublishException::of(
                 PublishException::NOT_FOUND,
@@ -137,20 +130,17 @@ final class ShowtimePublisher
         }
         $initialRoomId = (int) $pre['room_id'];
 
-        // (c) SET TRANSACTION chỉ có tác dụng cho transaction KẾ TIẾP ⇒ phải
-        //     đặt ngay trước BEGIN. Đây là isolation của transaction này, KHÔNG
-        //     phải của hệ thống.
-        $pdo->exec('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
+        // (c) READ COMMITTED cho riêng transaction này, trên đúng PDO mở transaction. Lỗi BEGIN đi ra
+        //     nguyên trạng như bản PDO cũ.
+        $pdo = $this->begin($showtimeId);
 
-        $opened = false;
+        $opened = true;
         try {
-            $pdo->beginTransaction();
-            $opened = true;
 
             // (d) Khóa phòng và khóa suất bằng HAI truy vấn riêng, đúng thứ tự
             //     chuẩn room → showtime. Không JOIN khóa thêm bảng nào.
-            $room = $this->rooms->lockById($initialRoomId);
-            $showtime = $this->showtimes->lockById($showtimeId);
+            $room = $this->queries->lockRoom($initialRoomId);
+            $showtime = $this->queries->lockShowtime($showtimeId);
 
             if ($showtime === null) {
                 // Bị xoá giữa pre-read và lúc khóa (FK RESTRICt thực tế chặn
@@ -179,7 +169,7 @@ final class ShowtimePublisher
             }
 
             // (f) PHÂN NHÁNH REPLAY/STATE trước mọi validation dành cho tạo mới.
-            $inventoryCount = $this->showtimes->countInventory($showtimeId);
+            $inventoryCount = $this->queries->countInventory($showtimeId);
             $status = (string) $showtime['status'];
 
             if ($status === self::openStatus()) {
@@ -238,14 +228,17 @@ final class ShowtimePublisher
             $movie = $this->lockMovie((int) $showtime['movie_id']);
             $this->assertMoviePublished($movie, $showtimeId);
 
-            $seatRows = $this->seats->findByRoom($initialRoomId);
+            $seatRows = $this->queries->seatsOfRoom($initialRoomId);
             $this->assertRoomHasSellableSeats($seatRows, $showtimeId);
             $this->assertRowMappingConsistent($seatRows, $showtimeId);
 
             // Một lần cho cả chốt nhãn lẫn chốt giá: cùng tập loại ghế ACTIVE.
             $activeTypeIds = $this->activeSeatTypeIds($seatRows);
             $typeLabels = $this->seatTypeLabels($seatRows, $activeTypeIds);
-            $prices = $this->pricing->resolveForSeatTypes(
+            // shortcut: PriceRuleService còn chạy trên `Database` bọc PDO của transaction này (Q-P6-11),
+            // chuyển sang connection ở P7.
+            $pricing = $this->pricing ?? new PriceRuleService(new PriceRule(new Database(null, $pdo)));
+            $prices = $pricing->resolveForSeatTypes(
                 (int) $room['cinema_id'],
                 $activeTypeIds,
                 (string) $showtime['format'],
@@ -254,7 +247,7 @@ final class ShowtimePublisher
             );
 
             // (i) Insert inventory rồi đổi status — CÙNG transaction.
-            $this->inventory->insertSnapshot($this->snapshotRows(
+            $this->queries->insertInventory($this->snapshotRows(
                 $seatRows,
                 $initialRoomId,
                 $showtimeId,
@@ -268,7 +261,7 @@ final class ShowtimePublisher
             // `draft` nhưng ĐÃ có inventory ⇒ lần publish sau rơi vào nhánh
             // `draft` + inventory > 0 và bị từ chối vĩnh viễn. Phải ném để
             // rollback cả inventory.
-            if ($this->showtimes->markOpen($showtimeId) !== 1) {
+            if ($this->queries->markOpen($showtimeId) !== 1) {
                 throw PublishException::of(
                     PublishException::INCONSISTENT_STATE,
                     "Suất {$showtimeId} không còn ở trạng thái draft khi chuyển open "
@@ -292,7 +285,7 @@ final class ShowtimePublisher
         } catch (Throwable $e) {
             // Chỉ rollback transaction MÌNH ĐÃ MỞ và còn active. Transaction
             // của caller đã bị từ chối ở (a) nên không có khả năng này.
-            if ($opened && $pdo->inTransaction()) {
+            if ($opened) {
                 $this->rollback($pdo, $e, $showtimeId);
             }
 
@@ -381,7 +374,7 @@ final class ShowtimePublisher
      */
     private function assertRoomFree(array $showtime, int $showtimeId, array $room): void
     {
-        $conflicts = $this->showtimes->findOverlapping(
+        $conflicts = $this->queries->findOverlapping(
             $showtimeId,
             (int) $room['id'],
             (string) $showtime['occupied_until'],
@@ -434,9 +427,7 @@ final class ShowtimePublisher
      */
     private function databaseNow(): string
     {
-        $row = $this->database->pdo()->query('SELECT UTC_TIMESTAMP(6) AS now_utc')->fetch();
-
-        return (string) $row['now_utc'];
+        return $this->queries->dbNow();
     }
 
     // ==============================================================
@@ -459,17 +450,9 @@ final class ShowtimePublisher
      */
     private function lockCinema(int $cinemaId): ?array
     {
-        $stmt = $this->database->pdo()->prepare(
-            'SELECT id, timezone, is_active
-             FROM cinemas
-             WHERE id = ?
-             LIMIT 1
-             FOR UPDATE'
-        );
-        $stmt->execute([$cinemaId]);
-        $row = $stmt->fetch();
+        $row = $this->queries->lockCinema($cinemaId);
 
-        if ($row === false) {
+        if ($row === null) {
             return null;
         }
 
@@ -509,17 +492,9 @@ final class ShowtimePublisher
      */
     private function lockMovie(int $movieId): ?array
     {
-        $stmt = $this->database->pdo()->prepare(
-            'SELECT id, status
-             FROM movies
-             WHERE id = ?
-             LIMIT 1
-             FOR UPDATE'
-        );
-        $stmt->execute([$movieId]);
-        $row = $stmt->fetch();
+        $row = $this->queries->lockMovie($movieId);
 
-        return $row === false ? null : ['id' => (int) $row['id'], 'status' => (string) $row['status']];
+        return $row === null ? null : ['id' => (int) $row['id'], 'status' => (string) $row['status']];
     }
 
     /** @param array{id:int,status:string}|null $movie */
@@ -571,16 +546,8 @@ final class ShowtimePublisher
             return [];
         }
 
-        $placeholders = implode(', ', array_fill(0, count($ids), '?'));
-        $stmt = $this->database->pdo()->prepare(
-            "SELECT id, name, is_active
-             FROM seat_types
-             WHERE id IN ({$placeholders})"
-        );
-        $stmt->execute($ids);
-
         $labels = [];
-        foreach ($stmt->fetchAll() as $row) {
+        foreach ($this->queries->seatTypes($ids) as $row) {
             $labels[(int) $row['id']] = ['name' => (string) $row['name'], 'is_active' => (int) $row['is_active']];
         }
 
@@ -777,6 +744,29 @@ final class ShowtimePublisher
     // ==============================================================
 
     /**
+     * Mở transaction. Lỗi BEGIN đi ra nguyên trạng (bản PDO cũ không bọc reason); BEGIN lỡ mở rồi
+     * không rollback được ⇒ cùng nhãn "không biết trạng thái cuối" như `rollback()`.
+     */
+    private function begin(int $showtimeId): PDO
+    {
+        try {
+            return OwnedTransaction::begin($this->connection);
+        } catch (TransactionCleanupFailed $cleanup) {
+            throw PublishException::of(
+                PublishException::COMMIT_OUTCOME_UNKNOWN,
+                'Rollback thất bại: trạng thái transaction không còn xác định. '
+                . 'KHÔNG retry và KHÔNG dùng lại connection này để phân giải.',
+                [
+                    'showtime_id' => $showtimeId,
+                    'rollback_error' => $cleanup->getPrevious()?->getMessage(),
+                ],
+                $cleanup->getPrevious(),
+                $cleanup->original
+            );
+        }
+    }
+
+    /**
      * Commit, và nếu commit lỗi thì báo `COMMIT_OUTCOME_UNKNOWN`.
      *
      * Vì sao không để `PDOException` nổi nguyên vẹn: lỗi commit **không**
@@ -802,7 +792,7 @@ final class ShowtimePublisher
     private function commitOrReportUnknown(PDO $pdo, int $showtimeId, bool $hasWrites): void
     {
         try {
-            $pdo->commit();
+            OwnedTransaction::commit($this->connection, $pdo);
         } catch (Throwable $commitFailure) {
             throw PublishException::of(
                 PublishException::COMMIT_OUTCOME_UNKNOWN,
@@ -837,7 +827,8 @@ final class ShowtimePublisher
     private function rollback(PDO $pdo, Throwable $original, int $showtimeId): void
     {
         try {
-            $pdo->rollBack();
+            // DB đã tự rollback (vd deadlock) ⇒ chỉ bỏ connection, lỗi gốc đi tiếp.
+            OwnedTransaction::rollBack($this->connection, $pdo);
         } catch (Throwable $rollbackFailure) {
             throw PublishException::of(
                 PublishException::COMMIT_OUTCOME_UNKNOWN,

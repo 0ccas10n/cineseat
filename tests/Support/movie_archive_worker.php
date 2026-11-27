@@ -12,7 +12,6 @@ declare(strict_types=1);
  * argv: dsn user role params_json barrier_file ready_file result_file
  */
 
-use App\Core\Database;
 use App\Database\UtcMySqlConnection;
 use App\Services\AdminMovieService;
 use App\Services\CreateShowtimeException;
@@ -44,8 +43,7 @@ try {
         (string) (getenv('CINEMA_DB_PASSWORD') ?: ''),
         [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]
     );
-    $database = new Database(null, $pdo);
-    // Service phim và Creator chạy trên connection Laravel (P6 T6, T8); Publisher còn dùng Database tới T9.
+    // Service chạy trên connection Laravel (P6 T6–T9).
     $connection = new UtcMySqlConnection(
         $pdo,
         (string) $pdo->query('SELECT DATABASE()')->fetchColumn(),
@@ -86,7 +84,7 @@ try {
                 'vi',
                 15
             )],
-            'publish' => (new ShowtimePublisher($database))->publish((int) $params['showtime_id']),
+            'publish' => (new ShowtimePublisher($connection))->publish((int) $params['showtime_id']),
             'create_movie' => (new AdminMovieService($connection))->create($params['fields']),
             default => throw new RuntimeException('unknown worker role'),
         };

@@ -475,7 +475,7 @@ final class AdminShowtimeDetailFailingPdo extends PDO
     public function prepare(string $query, array $options = []): PDOStatement|false
     {
         $sql = strtolower(preg_replace('/\s+/', ' ', trim($query)) ?? $query);
-        if (str_starts_with($sql, 'select s.id, s.movie_id, s.movie_title_snapshot')) {
+        if (str_starts_with($sql, 'select `s`.`id`, `s`.`movie_id`, `s`.`movie_title_snapshot`')) {
             $this->triggerCount++;
             throw new PDOException(self::MESSAGE_MARKER . ': SELECT showtime detail');
         }

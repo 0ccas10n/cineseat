@@ -665,7 +665,7 @@ final class ShowtimeUpdaterTest extends TestCase
     public function testUpdateAfterPublishIsNotEditableAndInventoryUntouched(): void
     {
         $fixture = $this->makeFixture('draft', true);
-        $published = (new ShowtimePublisher(new Database(null, $this->pdo)))->publish($fixture['showtimeId']);
+        $published = (new ShowtimePublisher(LaravelConnection::on($this->pdo)))->publish($fixture['showtimeId']);
         $this->assertSame(ShowtimePublisher::CREATED, $published['outcome']);
         $before = $this->showtimeRow($fixture['showtimeId']);
         $beforeProtected = $this->protectedRows();
@@ -683,7 +683,7 @@ final class ShowtimeUpdaterTest extends TestCase
         $args = $this->args($fixture);
         $this->update($args);
 
-        $published = (new ShowtimePublisher(new Database(null, $this->pdo)))->publish($fixture['showtimeId']);
+        $published = (new ShowtimePublisher(LaravelConnection::on($this->pdo)))->publish($fixture['showtimeId']);
 
         $this->assertSame(ShowtimePublisher::CREATED, $published['outcome']);
         $this->assertSame(1, $published['totalSeats']);
@@ -696,7 +696,7 @@ final class ShowtimeUpdaterTest extends TestCase
     public function testUpdateAfterCancelIsNotEditable(): void
     {
         $fixture = $this->makeFixture();
-        (new ShowtimeCanceller(new Database(null, $this->pdo)))->cancel($fixture['showtimeId']);
+        (new ShowtimeCanceller(LaravelConnection::on($this->pdo)))->cancel($fixture['showtimeId']);
         $before = $this->showtimeRow($fixture['showtimeId']);
 
         $exception = $this->rejected($this->args($fixture, ['expectedUpdatedAt' => $before['updated_at']]));
@@ -711,7 +711,7 @@ final class ShowtimeUpdaterTest extends TestCase
         $args = $this->args($fixture);
         $this->update($args);
 
-        $cancelled = (new ShowtimeCanceller(new Database(null, $this->pdo)))->cancel($fixture['showtimeId']);
+        $cancelled = (new ShowtimeCanceller(LaravelConnection::on($this->pdo)))->cancel($fixture['showtimeId']);
 
         $this->assertSame(ShowtimeCanceller::CANCELLED, $cancelled['outcome']);
         $row = $this->showtimeRow($fixture['showtimeId']);

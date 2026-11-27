@@ -7,8 +7,6 @@ namespace App\Legacy\Models;
 use App\Core\Model;
 use DateTimeImmutable;
 use DateTimeZone;
-use InvalidArgumentException;
-use PDO;
 
 /**
  * Showtime — truy vấn suất chiếu.
@@ -30,42 +28,6 @@ final class Showtime extends Model
 {
     /** Format bind cho cột DATETIME(6). */
     private const SQL_DATETIME = 'Y-m-d H:i:s.u';
-
-    /**
-     * Trang danh sách quản trị, không áp dụng điều kiện bán/public.
-     *
-     * `$limit` có thể lớn hơn `per_page` một đơn vị để controller dò
-     * `has_more`. Bind LIMIT/OFFSET bằng PDO::PARAM_INT để MySQL không nhận
-     * chúng như chuỗi và để giữ toàn bộ input ngoài câu SQL.
-     *
-     * @return list<array<string,mixed>>
-     */
-    public function findAdminPage(int $limit, int $offset): array
-    {
-        if ($limit < 1 || $offset < 0) {
-            throw new InvalidArgumentException('Admin showtime pagination is outside the supported range.');
-        }
-
-        $statement = $this->pdo()->prepare(
-            'SELECT s.id, s.movie_id, s.movie_title_snapshot, s.room_id,
-                    c.name AS cinema_name, r.code AS room_code,
-                    s.starts_at, s.ends_at, s.occupied_until,
-                    s.sales_open_at, s.sales_close_at,
-                    s.format, s.language, s.status, s.updated_at
-             FROM showtimes s
-             JOIN rooms r ON r.id = s.room_id
-             JOIN cinemas c ON c.id = r.cinema_id
-             ORDER BY s.starts_at DESC, s.id DESC
-             LIMIT :limit OFFSET :offset'
-        );
-        $statement->bindValue(':limit', $limit, PDO::PARAM_INT);
-        $statement->bindValue(':offset', $offset, PDO::PARAM_INT);
-        $statement->execute();
-
-        /** @var list<array<string,mixed>> $rows */
-        $rows = $statement->fetchAll();
-        return $rows;
-    }
 
     /**
      * Chi tiết một suất cho quản trị, không áp dụng điều kiện bán/public.
@@ -126,29 +88,8 @@ final class Showtime extends Model
     }
 
     // ==============================================================
-    // Publisher / Canceller
+    // Khóa suất (hold, booking, thanh toán)
     // ==============================================================
-
-    /**
-     * Pre-read suất: chỉ cần `room_id` để biết khóa phòng nào.
-     *
-     * Cố ý đọc TỐI THIỂU và KHÔNG khóa: bước này chạy TRƯỚC `SET TRANSACTION`
-     * / `BEGIN` để xử lý `NOT_FOUND` mà không mở transaction, và để không giữ
-     * khóa nào vô ích. Đây chỉ là dữ kiện định vị; mọi quyết định thật đều đọc
-     * lại dưới khóa ở `lockById()`.
-     *
-     * @return array<string,mixed>|null
-     */
-    public function findRoomId(int $showtimeId): ?array
-    {
-        return $this->fetchOne(
-            'SELECT id, room_id
-             FROM showtimes
-             WHERE id = ?
-             LIMIT 1',
-            [$showtimeId]
-        );
-    }
 
     /**
      * Khóa dòng suất và đọc lại nguồn cần validate + dùng cho overlap.
@@ -177,84 +118,6 @@ final class Showtime extends Model
              LIMIT 1
              FOR UPDATE',
             [$showtimeId]
-        );
-    }
-
-    /**
-     * Số dòng inventory đã có của suất.
-     *
-     * Dùng cho nhánh replay: `draft` có dòng là dữ liệu bất nhất (lần publish
-     * trước đã chết giữa chừng), `open` không có dòng thì cũng bất nhất.
-     */
-    public function countInventory(int $showtimeId): int
-    {
-        return (int) $this->fetchOne(
-            'SELECT COUNT(*) AS n
-             FROM showtime_seats
-             WHERE showtime_id = ?',
-            [$showtimeId]
-        )['n'];
-    }
-
-    /**
-     * Suất khác TRÙNG khoảng chiếm trong cùng phòng.
-     *
-     * Công thức nửa mở đúng hợp đồng (`docs/database-design.md` mục A.2):
-     * `other.starts_at < current.occupied_until AND other.occupied_until > current.starts_at`.
-     * ⇒ Hai khoảng TIẾP GIÁP (`current.ends_at == other.starts_at`, hoặc
-     * `current.occupied_until == other.starts_at`) KHÔNG trùng.
-     *
-     * `status <> 'cancelled'` — `closed`/`completed`/`open`/`draft` đều vẫn
-     * chiếm phòng. Bỏ chính showtime đang publish khỏi tập ứng viên.
-     *
-     * Đây là **plain consistent SELECT**, KHÔNG phải locking read: đọc dưới
-     * READ COMMITTED nên thấy đúng trạng thái commit mới nhất tại thời điểm
-     * statement chạy. Tuần tự hoá tới đâu là do khóa phòng bên ngoài quyết
-     * định, KHÔNG phải do câu này. Vì vậy writer không tuân thủ protocol
-     * (không khóa phòng) vẫn có thể chen một suất trùng giữa lần đọc này và
-     * lúc commit — đó là giới hạn đã biết, ghi ở docblock publisher.
-     *
-     * @return list<array<string,mixed>>
-     */
-    public function findOverlapping(int $showtimeId, int $roomId, string $occupiedUntil, string $startsAt): array
-    {
-        return $this->fetchAll(
-            'SELECT id, status, starts_at, occupied_until
-             FROM showtimes
-             WHERE room_id = ?
-               AND id <> ?
-               AND status <> ?
-               AND starts_at < ?
-               AND occupied_until > ?
-             ORDER BY starts_at ASC, id ASC',
-            [$roomId, $showtimeId, 'cancelled', $occupiedUntil, $startsAt]
-        );
-    }
-
-    /**
-     * Chuyển `draft` → `open`. Trả số dòng bị ảnh hưởng (0 = không còn draft).
-     *
-     * KHÔNG `FOR UPDATE` ở đây: dòng đã bị khóa X bởi `lockById()` trong
-     * cùng transaction, khóa lần nữa là thừa.
-     */
-    public function markOpen(int $showtimeId): int
-    {
-        return $this->execute(
-            'UPDATE showtimes
-             SET status = ?, updated_at = UTC_TIMESTAMP(6)
-             WHERE id = ? AND status = ?',
-            ['open', $showtimeId, 'draft']
-        );
-    }
-
-    /** Chuyển đúng một suất `draft` sang `cancelled`. */
-    public function markCancelled(int $showtimeId): int
-    {
-        return $this->execute(
-            'UPDATE showtimes
-             SET status = ?, updated_at = UTC_TIMESTAMP(6)
-             WHERE id = ? AND status = ?',
-            ['cancelled', $showtimeId, 'draft']
         );
     }
 }

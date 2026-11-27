@@ -11,11 +11,11 @@ declare(strict_types=1);
  * phòng trước khi nhả khóa.
  */
 
-use App\Core\Database;
 use App\Services\CancelShowtimeException;
 use App\Services\PublishException;
 use App\Services\ShowtimeCanceller;
 use App\Services\ShowtimePublisher;
+use App\Tests\Support\LaravelConnection;
 
 require __DIR__ . '/../../vendor/autoload.php';
 
@@ -43,7 +43,7 @@ try {
         $password,
         [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]
     );
-    $database = new Database(null, $pdo);
+    $connection = LaravelConnection::on($pdo, 'worker');
 
     file_put_contents((string) $readyFile, json_encode([
         'role' => $role,
@@ -64,9 +64,9 @@ try {
 
     try {
         if ($role === 'cancel') {
-            $result = (new ShowtimeCanceller($database))->cancel($showtimeId);
+            $result = (new ShowtimeCanceller($connection))->cancel($showtimeId);
         } elseif ($role === 'publish') {
-            $result = (new ShowtimePublisher($database))->publish($showtimeId);
+            $result = (new ShowtimePublisher($connection))->publish($showtimeId);
         } else {
             throw new RuntimeException('unknown worker role');
         }

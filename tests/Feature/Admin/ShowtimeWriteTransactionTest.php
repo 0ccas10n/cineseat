@@ -5,8 +5,12 @@ declare(strict_types=1);
 namespace App\Tests\Feature\Admin;
 
 use App\Database\UtcMySqlConnection;
+use App\Services\CancelShowtimeException;
 use App\Services\CreateShowtimeException;
+use App\Services\PublishException;
+use App\Services\ShowtimeCanceller;
 use App\Services\ShowtimeCreator;
+use App\Services\ShowtimePublisher;
 use App\Services\ShowtimeUpdater;
 use App\Services\UpdateShowtimeException;
 use App\Tests\Support\FaultInjectingPdo;
@@ -38,17 +42,22 @@ final class ShowtimeWriteTransactionTest extends TestCase
     private int $otherRoomId;
     private int $movieId;
     private DateTimeImmutable $startsAt;
+    private int $cinemaId;
 
     protected function setUp(): void
     {
         $this->fixturePdo = self::plainPdo();
         VerifyDatabaseIdentity::assert($this->fixturePdo);
         $tag = bin2hex(random_bytes(6));
-        $cinemaId = $this->insert('cinemas', ['code' => 'p6-st-' . $tag, 'name' => 'Rạp st ' . $tag, 'address' => 'addr', 'timezone' => 'Asia/Ho_Chi_Minh', 'is_active' => 1]);
+        $cinemaId = $this->cinemaId = $this->insert('cinemas', ['code' => 'p6-st-' . $tag, 'name' => 'Rạp st ' . $tag, 'address' => 'addr', 'timezone' => 'Asia/Ho_Chi_Minh', 'is_active' => 1]);
         $room = ['cinema_id' => $cinemaId, 'name' => 'Phòng st', 'row_count' => 1, 'col_count' => 1, 'layout_version' => 1, 'is_active' => 1];
         $this->roomId = $this->insert('rooms', ['code' => 'ST-A-' . $tag] + $room);
         $this->otherRoomId = $this->insert('rooms', ['code' => 'ST-B-' . $tag] + $room);
         $this->movieId = $this->insert('movies', ['slug' => 'p6-st-' . $tag, 'title' => 'Phim st', 'duration_minutes' => 100, 'status' => 'published']);
+        $standard = (int) $this->fixturePdo->query("SELECT id FROM seat_types WHERE code = 'standard' AND is_active = 1")->fetchColumn();
+        $this->assertGreaterThan(0, $standard, 'DB verify cần loại ghế standard active.');
+        $this->insert('seats', ['room_id' => $this->roomId, 'seat_type_id' => $standard, 'code' => 'A1', 'row_label' => 'A', 'row_index' => 1, 'col_index' => 1, 'is_active' => 1]);
+        $this->insert('price_rules', ['cinema_id' => $cinemaId, 'seat_type_id' => $standard, 'format' => '2D', 'price_vnd' => 90000, 'priority' => 0, 'is_active' => 1]);
         $now = new DateTimeImmutable((string) $this->fixturePdo->query('SELECT UTC_TIMESTAMP(6)')->fetchColumn(), new DateTimeZone('UTC'));
         $this->startsAt = $now->modify('+400 days')->setTime(10, 0);
         $this->usePdo();
@@ -56,7 +65,10 @@ final class ShowtimeWriteTransactionTest extends TestCase
 
     protected function tearDown(): void
     {
-        foreach (['showtimes', 'movies', 'rooms', 'cinemas'] as $table) {
+        foreach ($this->ids['showtimes'] ?? [] as $id) {
+            $this->fixturePdo->prepare('DELETE FROM showtime_seats WHERE showtime_id = ?')->execute([$id]);
+        }
+        foreach (['showtimes', 'price_rules', 'seats', 'movies', 'rooms', 'cinemas'] as $table) {
             foreach ($this->ids[$table] ?? [] as $id) {
                 $this->fixturePdo->prepare("DELETE FROM {$table} WHERE id = ?")->execute([$id]);
             }
@@ -224,6 +236,141 @@ final class ShowtimeWriteTransactionTest extends TestCase
         $this->assertSame($before, $this->showtimeRow($id));
     }
 
+    public function test_publish_keeps_lock_order_and_reads_price_in_same_transaction(): void
+    {
+        $id = $this->createDraft();
+        $this->freshPdo();
+
+        $result = (new ShowtimePublisher($this->connection))->publish($id);
+
+        $this->assertSame(ShowtimePublisher::CREATED, $result['outcome']);
+        $this->assertSame(1, $result['totalSeats']);
+        $this->assertOrder([
+            '/\Aselect `id`, `room_id` from `showtimes` where `id` = \? limit 1\z/',
+            '/\ASET TRANSACTION ISOLATION LEVEL READ COMMITTED\z/',
+            '/\ABEGIN\z/',
+            '/from `rooms` where `id` = \? limit 1 for update\z/',
+            '/from `showtimes` where `id` = \? limit 1 for update\z/',
+            '/from `showtime_seats` where `showtime_id` = \?\z/',
+            '/from `cinemas` where `id` = \? limit 1 for update\z/',
+            '/\Aselect `id`, `status` from `movies` where `id` = \? limit 1 for update\z/',
+            '/from `seats` where `room_id` = \? order by `id` asc\z/',
+            '/from `seat_types` where `id` in/',
+            '/FROM price_rules/',
+            '/\Ainsert into `showtime_seats` /',
+            '/\Aupdate `showtimes` set `status` = \?, `updated_at` = UTC_TIMESTAMP\(6\) where `id` = \? and `status` = \?\z/',
+            '/\ACOMMIT\z/',
+        ]);
+        $this->assertSame(1, $this->inventoryCount($id));
+        $this->assertSame('open', $this->showtimeRow($id)['status']);
+
+        // Replay: already_open trước mọi kiểm nguồn, không DML.
+        $this->freshPdo();
+        $again = (new ShowtimePublisher($this->connection))->publish($id);
+        $this->assertSame(ShowtimePublisher::ALREADY_OPEN, $again['outcome']);
+        $this->assertSame([], $this->dmlEvents($this->pdo));
+        $this->assertSame([], preg_grep('/price_rules|`seats`|`cinemas`|`movies`/', $this->pdo->events()));
+    }
+
+    public function test_cancel_keeps_lock_order(): void
+    {
+        $id = $this->createDraft();
+        $this->freshPdo();
+
+        $result = (new ShowtimeCanceller($this->connection))->cancel($id);
+
+        $this->assertSame(ShowtimeCanceller::CANCELLED, $result['outcome']);
+        $this->assertEvents([
+            '/\Aselect `id`, `room_id` from `showtimes` where `id` = \? limit 1\z/',
+            self::SET_RC, 'BEGIN',
+            '/from `rooms` where `id` = \? limit 1 for update\z/',
+            '/from `showtimes` where `id` = \? limit 1 for update\z/',
+            '/\Aselect count\(\*\) as `aggregate` from `showtime_seats` where `showtime_id` = \?\z/',
+            '/\Aupdate `showtimes` set `status` = \?, `updated_at` = UTC_TIMESTAMP\(6\) where `id` = \? and `status` = \?\z/',
+            'COMMIT',
+        ]);
+        $this->assertSame('cancelled', $this->showtimeRow($id)['status']);
+    }
+
+    public function test_room_changed_before_publish_or_cancel_is_rejected_before_dml(): void
+    {
+        foreach (['publish', 'cancel'] as $action) {
+            $id = $this->createDraft($this->startsAt->modify($action === 'publish' ? '+10 days' : '+11 days'));
+            $this->freshPdo();
+            $this->pdo->afterExecute('/\Aselect `id`, `room_id` from `showtimes`/', function () use ($id): void {
+                $this->fixturePdo->prepare('UPDATE showtimes SET room_id = ? WHERE id = ?')->execute([$this->otherRoomId, $id]);
+            });
+            $before = $this->showtimeRow($id);
+
+            try {
+                $action === 'publish'
+                    ? (new ShowtimePublisher($this->connection))->publish($id)
+                    : (new ShowtimeCanceller($this->connection))->cancel($id);
+                $this->fail("{$action}: cần ROOM_CHANGED.");
+            } catch (PublishException|CancelShowtimeException $e) {
+                $this->assertSame('ROOM_CHANGED', $e->reason(), $action);
+            }
+
+            $this->assertSame([], $this->dmlEvents($this->pdo), $action);
+            $after = $this->showtimeRow($id);
+            $this->assertSame(['room_id' => $after['room_id']] + $before, $after, $action);
+            $this->assertSame((string) $this->otherRoomId, (string) $after['room_id']);
+            $this->assertSame(0, $this->inventoryCount($id), $action);
+            $this->assertSame(0, $this->connection->transactionLevel());
+        }
+    }
+
+    public function test_server_rollback_during_publish_stops_dml(): void
+    {
+        $id = $this->createDraft();
+        $this->freshPdo();
+        $this->pdo->failExecute('/\Ainsert into `showtime_seats`/', 1, 1213, serverRollback: true);
+
+        try {
+            (new ShowtimePublisher($this->connection))->publish($id);
+            $this->fail('Deadlock phải nổi lên.');
+        } catch (PDOException $e) {
+            $this->assertNotInstanceOf(PublishException::class, $e);
+            $this->assertSame(['40001', 1213], [$e->errorInfo[0] ?? null, (int) ($e->errorInfo[1] ?? 0)]);
+        }
+
+        $events = $this->pdo->events();
+        $this->assertMatchesRegularExpression('/\Ainsert into `showtime_seats`/', (string) end($events));
+        $this->assertSame(0, $this->pdo->rollbackCallCount());
+        $this->assertDisconnected();
+        $this->assertSame('draft', $this->showtimeRow($id)['status']);
+        $this->assertSame(0, $this->inventoryCount($id));
+        $this->assertWriteAfterFaultCommits();
+    }
+
+    public function test_publish_and_cancel_commit_failures_disconnect(): void
+    {
+        $id = $this->createDraft();
+        $this->freshPdo();
+        $this->pdo->failNextCommit('commit_then_throw');
+        try {
+            (new ShowtimePublisher($this->connection))->publish($id);
+            $this->fail('Cần COMMIT_OUTCOME_UNKNOWN.');
+        } catch (PublishException $e) {
+            $this->assertSame(PublishException::COMMIT_OUTCOME_UNKNOWN, $e->reason());
+        }
+        $this->assertDisconnected();
+        $this->assertWriteAfterFaultCommits();
+
+        $cancelled = $this->createDraft($this->startsAt->modify('+20 days'));
+        (new ShowtimeCanceller($this->connection))->cancel($cancelled);
+        $this->freshPdo();
+        $this->pdo->failNextCommit('rollback_then_throw');
+        try {
+            (new ShowtimeCanceller($this->connection))->cancel($cancelled);
+            $this->fail('Cần TRANSACTION_CLOSE_FAILED.');
+        } catch (CancelShowtimeException $e) {
+            $this->assertSame(CancelShowtimeException::TRANSACTION_CLOSE_FAILED, $e->reason());
+        }
+        $this->assertDisconnected();
+        $this->assertWriteAfterFaultCommits();
+    }
+
     public function test_update_commit_failure_disconnects(): void
     {
         $id = $this->createDraft();
@@ -330,6 +477,24 @@ final class ShowtimeWriteTransactionTest extends TestCase
         $this->assertSame(0, $this->connection->transactionLevel());
         $this->assertNull($this->connection->getRawPdo(), 'Connection phải bị ngắt.');
         $this->assertFalse($this->pdo->inTransaction());
+    }
+
+    /** Các regex xuất hiện trong log theo đúng thứ tự (có thể xen câu khác ở giữa). */
+    private function assertOrder(array $patterns): void
+    {
+        $events = $this->pdo->events();
+        $position = -1;
+        foreach ($patterns as $pattern) {
+            $found = null;
+            foreach ($events as $index => $event) {
+                if ($index > $position && preg_match($pattern, $event) === 1) {
+                    $found = $index;
+                    break;
+                }
+            }
+            $this->assertNotNull($found, "Thiếu hoặc sai thứ tự {$pattern}:\n" . implode("\n", $events));
+            $position = $found;
+        }
     }
 
     /** @param list<string> $expected chuỗi nguyên văn hoặc regex `/…/` */

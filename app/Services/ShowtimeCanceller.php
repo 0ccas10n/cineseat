@@ -4,37 +4,38 @@ declare(strict_types=1);
 
 namespace App\Services;
 
-use App\Core\Database;
-use App\Legacy\Models\Room;
-use App\Legacy\Models\Showtime;
+use App\Database\OwnedTransaction;
+use App\Database\TransactionCleanupFailed;
+use Illuminate\Database\Connection;
+use InvalidArgumentException;
 use PDO;
-use PDOException;
 use Throwable;
 
-/** Chuyển một suất draft chưa có inventory sang cancelled. */
+/**
+ * Chuyển một suất draft chưa có inventory sang cancelled. Khóa room → showtime, READ COMMITTED,
+ * service sở hữu transaction; chạy trên connection Laravel được tiêm (P6 T9, `ShowtimeQueries`,
+ * `OwnedTransaction`).
+ */
 final class ShowtimeCanceller
 {
     public const CANCELLED = 'cancelled';
     public const ALREADY_CANCELLED = 'already_cancelled';
 
-    private readonly Showtime $showtimes;
-    private readonly Room $rooms;
+    private readonly ShowtimeQueries $queries;
 
-    public function __construct(private readonly Database $database)
+    public function __construct(private readonly Connection $connection)
     {
-        $this->showtimes = new Showtime($database);
-        $this->rooms = new Room($database);
+        $this->queries = new ShowtimeQueries($connection);
     }
 
     /** @return array{outcome:string,showtimeId:int} */
     public function cancel(int $showtimeId): array
     {
         if ($showtimeId <= 0) {
-            throw new \InvalidArgumentException('showtimeId phải là số nguyên dương.');
+            throw new InvalidArgumentException('showtimeId phải là số nguyên dương.');
         }
 
-        $pdo = $this->database->pdo();
-        if ($pdo->inTransaction()) {
+        if (OwnedTransaction::callerHasTransaction($this->connection)) {
             throw CancelShowtimeException::of(
                 CancelShowtimeException::CALLER_TRANSACTION,
                 'ShowtimeCanceller sở hữu transaction nên không chạy được trong transaction của caller.',
@@ -42,7 +43,7 @@ final class ShowtimeCanceller
             );
         }
 
-        $pre = $this->showtimes->findRoomId($showtimeId);
+        $pre = $this->queries->findRoomId($showtimeId);
         if ($pre === null) {
             throw CancelShowtimeException::of(
                 CancelShowtimeException::NOT_FOUND,
@@ -52,16 +53,14 @@ final class ShowtimeCanceller
         }
         $initialRoomId = (int) $pre['room_id'];
 
-        $pdo->exec('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
+        $pdo = $this->begin($showtimeId);
 
-        $opened = false;
+        $opened = true;
         $dmlAttempted = false;
         try {
-            $pdo->beginTransaction();
-            $opened = true;
 
-            $room = $this->rooms->lockById($initialRoomId);
-            $showtime = $this->showtimes->lockById($showtimeId);
+            $room = $this->queries->lockRoom($initialRoomId);
+            $showtime = $this->queries->lockShowtime($showtimeId);
 
             if ($showtime === null) {
                 throw CancelShowtimeException::of(
@@ -92,7 +91,7 @@ final class ShowtimeCanceller
                 );
             }
 
-            $inventoryCount = $this->showtimes->countInventory($showtimeId);
+            $inventoryCount = $this->queries->countInventory($showtimeId);
             if ($inventoryCount > 0) {
                 throw CancelShowtimeException::of(
                     CancelShowtimeException::INCONSISTENT_STATE,
@@ -110,7 +109,7 @@ final class ShowtimeCanceller
 
             // Ghi nhận TRƯỚC lời gọi DML vì execute() có thể đã gửi UPDATE rồi mới ném lỗi.
             $dmlAttempted = true;
-            if ($this->showtimes->markCancelled($showtimeId) !== 1) {
+            if ($this->queries->markCancelled($showtimeId) !== 1) {
                 throw CancelShowtimeException::of(
                     CancelShowtimeException::INCONSISTENT_STATE,
                     "Suất {$showtimeId} không chuyển được chính xác một dòng từ draft sang cancelled.",
@@ -123,7 +122,7 @@ final class ShowtimeCanceller
 
             return ['outcome' => self::CANCELLED, 'showtimeId' => $showtimeId];
         } catch (Throwable $e) {
-            if ($opened && $pdo->inTransaction()) {
+            if ($opened) {
                 $this->rollbackOrReportFailure($pdo, $e, $showtimeId, $dmlAttempted);
             }
 
@@ -131,12 +130,34 @@ final class ShowtimeCanceller
         }
     }
 
+    /**
+     * Mở transaction. Lỗi BEGIN đi ra nguyên trạng như bản PDO cũ; BEGIN lỡ mở rồi không rollback được
+     * ⇒ `ROLLBACK_FAILED` như mọi rollback hỏng của service này.
+     */
+    private function begin(int $showtimeId): PDO
+    {
+        try {
+            return OwnedTransaction::begin($this->connection);
+        } catch (TransactionCleanupFailed $cleanup) {
+            throw CancelShowtimeException::of(
+                CancelShowtimeException::ROLLBACK_FAILED,
+                'Rollback hủy suất thất bại. Commit chưa được gọi; loại bỏ connection và kiểm tra bằng connection khác.',
+                [
+                    'showtime_id' => $showtimeId,
+                    'dml_attempted' => false,
+                    'rollback_error' => $cleanup->getPrevious()?->getMessage(),
+                    'original_error' => $cleanup->original->getMessage(),
+                ],
+                $cleanup->getPrevious(),
+                $cleanup->original
+            );
+        }
+    }
+
     private function commitOrReportFailure(PDO $pdo, int $showtimeId, bool $hasWrites): void
     {
         try {
-            if ($pdo->commit() !== true) {
-                throw new PDOException('PDO::commit() returned false.');
-            }
+            OwnedTransaction::commit($this->connection, $pdo);
         } catch (Throwable $commitFailure) {
             throw CancelShowtimeException::of(
                 $hasWrites
@@ -165,9 +186,8 @@ final class ShowtimeCanceller
         bool $dmlAttempted
     ): void {
         try {
-            if ($pdo->rollBack() !== true) {
-                throw new PDOException('PDO::rollBack() returned false.');
-            }
+            // DB đã tự rollback (vd deadlock) ⇒ chỉ bỏ connection, lỗi gốc đi tiếp.
+            OwnedTransaction::rollBack($this->connection, $pdo);
         } catch (Throwable $rollbackFailure) {
             throw CancelShowtimeException::of(
                 CancelShowtimeException::ROLLBACK_FAILED,
