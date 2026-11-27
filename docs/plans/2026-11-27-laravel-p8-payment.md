@@ -203,3 +203,23 @@ Baseline (code `4d91650`, không chạy lại đầu phase): unit 495/1204, feat
 - **Cutover:** hàng outbox còn lại không được gửi (Q-P8-10); worker cũ và mới không được chạy cùng lúc.
 - **Worker dài hạn** giữ code cũ trong bộ nhớ: sau khi sửa code phải khởi động lại worker.
 - **Thời lượng:** roadmap ước 7 ngày công; full suite khoảng 40 phút, T-đủ chạy ba lần. Điểm dừng an toàn: sau T2 hoặc sau T4 đã `APPROVED` (email vẫn đi qua outbox cũ). Dừng thì ghi HANDOFF, phiên mới xin lại quyền.
+
+## r2 — Bổ sung sau Codex đầu phase (27/11/2026)
+
+Nguồn: `storage/logs/codex-p8-invariants.md` (gitignore; account một, `service_tier` default, chỉ đọc, 5h 7%, tuần 27%). Mục r2 **thắng** phần trên khi khác nhau. T0: verify UUID `ac980b57-…`, D8, 37 bảng khớp cuối P7; dev `outbox_messages` 7 hàng đều `sent`, `jobs` 0 ⇒ không cần rút outbox, không chạy worker cũ.
+
+| Mã | Task | Xử lý |
+|---|---|---|
+| A1, B2 | T2 | **Bác:** route bridge hiện nay đã ở nhóm `web` nên `ValidateVisitorSession` gia hạn visitor trước controller y như sau khi chuyển; `pay` giữ thêm bước kiểm và gia hạn sau validate |
+| A2–A9 | T2–T4 | Giữ như mã hiện tại: scope/hash idempotency, snapshot một câu SQL và thứ tự chọn attempt, audit `transaction_not_found` (ngoại lệ của V1), phân biệt theo tên unique index và `deferred_review`, ghi tiền trước khi phân loại, quarantine trước và trừ vào limit, fence owner + lease còn hạn, hạn token `ends_at + 24h` |
+| A10 | T6 | `WorkerStarting` kiểm cả `TokenVault` (khóa) lẫn cấu hình mail trước khi lấy job |
+| A11 | T5 | `BookingMailQueue` gọi `setContainer()` để chạy được ở CLI không boot Laravel |
+| A12, B9 | T5, T6 | Queue `database` không có fence: worker giữ job quá `retry_after` rồi xóa/release muộn có thể xóa hàng của worker mới hoặc chèn thêm job (image chưa kiểm `pcntl` cho `--timeout`). **Lệch đã ghi** trong phạm vi at-least-once (Q-P8-7), ghim bằng ca hai worker |
+| A13 | T6 | `--once` không bắn `WorkerStarting`/`Looping`: ca startup và heartbeat chạy daemon `--max-jobs=1`/`--stop-when-empty`; job cũng tự kiểm cấu hình mail |
+| B1 | T1, T2 | Assert response gốc của kernel; IPN khi cổng giả tắt không phát cookie |
+| B3 | T3 | Attempt active ID thấp hơn attempt terminal; review mở ở attempt không được chọn; replay khi riêng `sales_close_at` đã qua |
+| B4 | T2 | Ca commit lỗi, mất ACK, hết retry đi qua route thật (override `PaymentGatewayRegistry` trong container) |
+| B5, B6 | T4 | Fault và bộ đếm theo từng PDO (reconnector trả PDO thường); ít nhất một ca qua connector thật; hook theo SQL mới phải assert đã chạy |
+| B7 | T4 | Ca dùng `borrow()` chuyển sang transaction Laravel, giữ assert không ghi lại trên PDO mới |
+| B8 | T4 | Hai request pay đồng thời cùng key: một attempt, một lần `createPayment()` |
+| B10 | T5 | Port assertion ngoài `OutboxFixtureTrait` (job thực sự failed; snapshot theo dõi `jobs`/`failed_jobs`; dọn theo UUID) |
