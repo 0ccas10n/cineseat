@@ -34,6 +34,16 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 
 ## Công việc hiện tại (snapshot)
 
+**28/11/2026 — P8 (14.8 Payment core, vé, access token, queue email) ĐÓNG ✅ trên `feature/laravel-p8-payment` (từ `main` = `83ea15e`, code đến `ae44c17` + docs). CHƯA merge `main`, chưa push (chờ người dùng duyệt).**
+- 5 route thanh toán chạy trên Laravel; payment core, reconciler trên connection Laravel; email xác nhận là job `queue:work database` đẩy trong transaction confirm, gửi bằng Mailable. Xóa outbox worker, mailer cũ, `PdoConnection::borrow()`, năm model legacy payment.
+- Commit, review (Codex `APPROVED` T2–T6 và toàn nhánh), số test, ánh xạ test, **lệch và giới hạn**, smoke, danh sách dữ liệu đã xóa: mục "Kết quả thực thi" của plan `docs/plans/2026-11-27-laravel-p8-payment.md`.
+- **Baseline cho P9:** unit 495/1203, feature 702/10006, integration 1539/32424, destructive 17/2388, jsdom 9/9; 37 bảng DB test sạch.
+- **Vận hành:** sau khi sửa code phải khởi động lại `worker` (process dài hạn). Thư hết lượt nằm ở `failed_jobs`, gửi lại bằng `php artisan queue:retry <uuid>`. Môi trường khác phải gửi hết outbox cũ trước khi triển khai. Chưa bật `config:cache`/`optimize` (P10 phải tách cache theo service).
+- **Stack:** verify `cbcancelapiverify20261030a` và dev chạy đủ (`scheduler`, `worker` healthy); disposable P8 đã gỡ. Sau khi tắt máy: `docker compose ... start`, không `up`, không `down -v`.
+- **Account Codex:** `.codex-acc2` báo quota trùng từng giây với account một (nhiều khả năng cùng account), nên không thêm quota dự phòng.
+- File rỗng ``fail()`` + backtick ở gốc repo vẫn còn (chưa được duyệt xóa).
+- **Tiếp:** người dùng quyết merge/push; P9 mở phiên mới, tách nhánh từ `main` sau khi merge (quyền xin lại).
+
 **27/11/2026 21:31 — P7 (14.7 Hold, idempotency, booking, checkout, pricing) ĐÓNG ✅ trên `feature/laravel-p7-booking` (từ `main` = `fa68c32`, code đến `4d91650` + docs), đã fast-forward vào `main` theo yêu cầu người dùng ngày 27/11, chưa push.**
 - 8 route (`/api/holds*`, `/api/bookings{,/current,/cancel}`, `/checkout`) chạy trên Laravel; `HoldService`, `BookingService`, `IdempotencyService`, `PriceRuleService`, expiry chạy trên connection Laravel. Mới: `app/Database/PdoConnection.php`, `app/Services/{SeatAllocationQueries,BookingQueries}.php`, `VisitorApiGate`, `routes/booking.php`.
 - Commit, review, số test, ánh xạ test, lệch đã ghi: mục "Kết quả thực thi" của plan `docs/plans/2026-11-27-laravel-p7-hold-booking.md`. Codex `APPROVED` T2–T8 và toàn nhánh.
