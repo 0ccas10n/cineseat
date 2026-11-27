@@ -250,13 +250,15 @@ final class HoldService
     {
         $this->assertPositive($sessionId, 'sessionId');
         $this->assertPositive($showtimeId, 'showtimeId');
-        $now = $this->dbNow();
-        $hold = $this->queries->currentHold($sessionId, $showtimeId, $now);
-        if ($hold === null) {
-            return null;
-        }
+        return OwnedTransaction::read(function () use ($sessionId, $showtimeId): ?array {
+            $now = $this->dbNow();
+            $hold = $this->queries->currentHold($sessionId, $showtimeId, $now);
+            if ($hold === null) {
+                return null;
+            }
 
-        return $this->view($hold, $this->queries->seatIdsOfHold($showtimeId, (int) $hold['id']), $now, self::CURRENT);
+            return $this->view($hold, $this->queries->seatIdsOfHold($showtimeId, (int) $hold['id']), $now, self::CURRENT);
+        });
     }
 
     /**
@@ -279,7 +281,7 @@ final class HoldService
         };
         // Một statement duy nhất ⇒ hold, DB now, trạng thái hiệu lực và ghế cùng một snapshot (không bị xé
         // khi release/expiry commit đồng thời).
-        $snapshot = $this->queries->holdReplaySnapshot($holdId, $sessionId);
+        $snapshot = OwnedTransaction::read(fn (): ?array => $this->queries->holdReplaySnapshot($holdId, $sessionId));
         if ($snapshot === null) {
             throw HoldException::of(
                 HoldException::INCONSISTENT_STATE,
@@ -321,7 +323,7 @@ final class HoldService
     /** DB now dạng `Y-m-d H:i:s.u` UTC, để caller ngoài service chọn ứng viên cùng đồng hồ. */
     public function serverNow(): string
     {
-        return $this->dbNow();
+        return OwnedTransaction::read(fn (): string => $this->dbNow());
     }
 
     /**
@@ -333,7 +335,7 @@ final class HoldService
     private function ownedHold(int $sessionId, string $publicCode): array
     {
         $hold = preg_match(self::PUBLIC_CODE_PATTERN, $publicCode) === 1
-            ? $this->queries->findHold($publicCode)
+            ? OwnedTransaction::read(fn (): ?array => $this->queries->findHold($publicCode))
             : null;
         if ($hold === null || (int) $hold['session_id'] !== $sessionId) {
             throw $this->notFound();

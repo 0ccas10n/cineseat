@@ -190,6 +190,23 @@ final class HoldTransactionTest extends TestCase
         $this->assertSame($before, $this->inventorySnapshot($fx['showtimeId']));
     }
 
+    /** Câu đọc trước transaction lỗi ⇒ lỗi driver, message không mang mã công khai đã bind. */
+    public function testLookupFailureOutsideTransactionKeepsCodeOutOfMessage(): void
+    {
+        $code = bin2hex(random_bytes(24));
+        [$fault, $connection] = $this->faultConnection();
+        $lookup = '/from `seat_holds` where `public_code`/';
+        $fault->failExecute($lookup, 1, 1205);
+
+        $error = $this->caught(fn () => (new HoldService($connection))->release($this->makeSession(), $code));
+
+        $this->assertSame(1, $fault->executeCount($lookup), 'Lỗi phải được tiêm đúng một lần.');
+        $this->assertContains($code, $fault->injectedBindings());
+        $this->assertNotNull($error);
+        $this->assertSame(PDOException::class, $error::class, $error->getMessage());
+        $this->assertStringNotContainsString($code, $error->getMessage());
+    }
+
     /** @return array{0:FaultInjectingPdo,1:Connection} */
     private function faultConnection(): array
     {
