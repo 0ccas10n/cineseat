@@ -304,7 +304,7 @@ final class HoldIdempotencyApiTest extends TestCase
     public function testClaimFailure503DoesNotLogRequestSecrets(): void
     {
         $fx = $this->makeFixture();
-        [$secret, $token] = $this->startGuest($fx['showtimeId']);
+        [$secret, $token, $sessionId] = $this->startGuest($fx['showtimeId']);
         $key = $this->newKey();
         $fault = $this->faultPdo();
         $fault->failExecute(self::CLAIM_SQL, 1, 1213);
@@ -322,9 +322,55 @@ final class HoldIdempotencyApiTest extends TestCase
 
         $this->assertError($response, 503, 'service_unavailable');
         $this->assertStringContainsString('[holds.create.claim] unavailable: class=', $log);
-        foreach (['idempotency key' => $key, 'session secret' => $secret, 'csrf token' => $token] as $what => $value) {
+        $scope = IdempotencyService::sessionScope($sessionId);
+        foreach ([
+            'idempotency key' => $key,
+            'session secret' => $secret,
+            'csrf token' => $token,
+            'key hash' => hash('sha256', $key, true),
+            'key hash hex' => hash('sha256', $key),
+            'actor scope hash' => hash('sha256', $scope, true),
+            'câu SQL kèm binding' => 'idempotency_keys',
+        ] as $what => $value) {
             $this->assertStringNotContainsString($value, $log, "{$what} lộ trong error log");
         }
+    }
+
+    /** Commit claim hỏng ⇒ 503, connection chung bị bỏ; bước lưu phiên sau đó nối lại và ghi được. */
+    public function testClaimCommitFailureStillSavesSession(): void
+    {
+        $fx = $this->makeFixture();
+        [$secret, $token, $sessionId] = $this->startGuest($fx['showtimeId']);
+        $laravelSession = (string) $this->sessionIdFromCookie($secret);
+        $this->pdo->prepare('UPDATE sessions SET last_activity = last_activity - 100 WHERE id = ?')->execute([$laravelSession]);
+        $activity = function () use ($laravelSession): int {
+            $statement = $this->pdo->prepare('SELECT last_activity FROM sessions WHERE id = ?');
+            $statement->execute([$laravelSession]);
+            return (int) $statement->fetchColumn();
+        };
+        $before = $activity();
+        $this->assertGreaterThan(0, $before);
+        $key = $this->newKey();
+        $hex = bin2hex(hash('sha256', $key, true));
+        $fired = false;
+        $fault = $this->faultPdo();
+        // Commit đầu tiên thấy hàng key `processing` trong tx là commit của claim.
+        $fault->failNextCommit('throw_keep_open', static function (PDO $pdo) use ($hex, &$fired): bool {
+            $claiming = (int) $pdo->query(
+                "SELECT COUNT(*) FROM idempotency_keys WHERE key_hash = UNHEX('{$hex}') AND status = 'processing'"
+            )->fetchColumn() === 1;
+            $fired = $fired || $claiming;
+            return $claiming;
+        });
+
+        $response = $this->dispatchOn($fault, $this->createRequest($fx['showtimeId'], [$fx['seats'][2]], $secret, $token, $key));
+
+        $this->assertTrue($fired, 'Lỗi commit phải thật sự được tiêm.');
+        $this->assertError($response, 503, 'service_unavailable');
+        $this->assertFalse($fault->inTransaction());
+        $this->assertGreaterThan($before, $activity(), 'Phiên phải được ghi trên kết nối mới, ngoài tx hỏng.');
+        $this->assertSame(0, $this->keyCount($sessionId));
+        $this->assertSame(0, $this->holdCount($fx['showtimeId']));
     }
 
     public function testInvalidIdempotencyKeyIs422(): void

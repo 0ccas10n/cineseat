@@ -140,13 +140,17 @@ final class IdempotencyService
         if ($tx !== $this->connection || !$pdo instanceof PDO || !$pdo->inTransaction()) {
             throw new LogicException('complete() phải chạy trong business transaction đang mở trên cùng connection của service.');
         }
-        $completed = $this->connection->affectingStatement(
-            "UPDATE idempotency_keys
-             SET status = 'completed', resource_type = ?, resource_id = ?, http_status = ?,
-                 lease_token = NULL, updated_at = UTC_TIMESTAMP(6)
-             WHERE id = ? AND status = 'processing' AND lease_token = ?",
-            [$resourceType, $resourceId, $httpStatus, $id, $leaseToken]
-        );
+        try {
+            $completed = $this->connection->affectingStatement(
+                "UPDATE idempotency_keys
+                 SET status = 'completed', resource_type = ?, resource_id = ?, http_status = ?,
+                     lease_token = NULL, updated_at = UTC_TIMESTAMP(6)
+                 WHERE id = ? AND status = 'processing' AND lease_token = ?",
+                [$resourceType, $resourceId, $httpStatus, $id, $leaseToken]
+            );
+        } catch (QueryException $e) {
+            throw self::driverError($e);
+        }
         if ($completed !== 1) {
             throw new StaleIdempotencyLease("Lease idempotency {$id} không còn thuộc caller; không hoàn tất được.");
         }
@@ -206,14 +210,15 @@ final class IdempotencyService
      */
     private function lockById(int $id): ?array
     {
-        $row = $this->connection->selectOne(
-            'SELECT id, actor_scope_hash, route, key_hash, request_hash, status,
-                    resource_type, resource_id, lease_until, lease_token, expires_at, http_status,
-                    created_at, updated_at, UTC_TIMESTAMP(6) AS db_now
-             FROM idempotency_keys WHERE id = ? FOR UPDATE',
-            [$id],
-            false
-        );
+        $row = $this->connection->table('idempotency_keys')
+            ->select([
+                'id', 'actor_scope_hash', 'route', 'key_hash', 'request_hash', 'status', 'resource_type',
+                'resource_id', 'lease_until', 'lease_token', 'expires_at', 'http_status', 'created_at', 'updated_at',
+            ])
+            ->selectRaw('UTC_TIMESTAMP(6) AS db_now')
+            ->where('id', $id)
+            ->lockForUpdate()
+            ->first();
 
         return $row === null ? null : (array) $row;
     }
@@ -278,6 +283,7 @@ final class IdempotencyService
         try {
             $result = $work();
         } catch (Throwable $error) {
+            $error = self::driverError($error);
             try {
                 OwnedTransaction::rollBack($this->connection, $pdo);
             } catch (Throwable $rollbackFailure) {
@@ -295,6 +301,15 @@ final class IdempotencyService
         return $result;
     }
 
+    /**
+     * QueryException của Laravel chèn SQL và binding (token, hash) vào message, mà caller cũ chép message
+     * vào lỗi nghiệp vụ và context: trả lỗi driver bên trong như bản PDO trước đây.
+     */
+    private static function driverError(Throwable $error): Throwable
+    {
+        return $error instanceof QueryException ? ($error->getPrevious() ?? $error) : $error;
+    }
+
     private function commitOutcomeUnknown(Throwable $commitFailure): IdempotencyException
     {
         return IdempotencyException::of(
@@ -309,16 +324,13 @@ final class IdempotencyService
     /** Rollback không xác nhận được: previous = lỗi rollback, context giữ lỗi work gốc. */
     private function rollbackFailed(Throwable $original, Throwable $rollbackFailure): IdempotencyException
     {
-        // QueryException của Laravel chèn SQL và binding (token, hash) vào message: giữ lỗi PDO bên trong.
-        $root = $original instanceof QueryException ? ($original->getPrevious() ?? $original) : $original;
-
         return IdempotencyException::of(
             IdempotencyException::ROLLBACK_FAILED,
             'Rollback transaction idempotency không xác nhận được; KHÔNG dùng lại connection này.',
             [
-                'original_class' => $root::class,
-                'original_message' => $root->getMessage(),
-                'original_error_info' => $root instanceof PDOException ? $root->errorInfo : null,
+                'original_class' => $original::class,
+                'original_message' => $original->getMessage(),
+                'original_error_info' => $original instanceof PDOException ? $original->errorInfo : null,
             ],
             $rollbackFailure
         );
