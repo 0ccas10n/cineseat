@@ -24,6 +24,9 @@ final class FaultInjectingPdo extends PDO
 
     private int $rollbackCalls = 0;
 
+    /** @var list<mixed> binding của câu lệnh bị tiêm lỗi gần nhất */
+    private array $injectedBindings = [];
+
     /** @var list<string> SQL đã execute/exec và mốc BEGIN/COMMIT/ROLLBACK, đúng thứ tự gọi. */
     private array $events = [];
 
@@ -81,6 +84,12 @@ final class FaultInjectingPdo extends PDO
     public function events(): array
     {
         return $this->events;
+    }
+
+    /** @return list<mixed> giá trị đã bind vào câu lệnh bị tiêm lỗi gần nhất */
+    public function injectedBindings(): array
+    {
+        return $this->injectedBindings;
     }
 
     /** Lần `beginTransaction()` kế tiếp ném PDOException mang `$message` (vd "server has gone away" để Laravel tự nối lại). */
@@ -203,8 +212,12 @@ final class FaultInjectingPdo extends PDO
         }
     }
 
-    /** @internal Chỉ FaultInjectingStatement gọi, ngay trước `parent::execute()`. */
-    public function beforeExecute(string $sql): void
+    /**
+     * @internal Chỉ FaultInjectingStatement gọi, ngay trước `parent::execute()`.
+     *
+     * @param list<mixed> $bindings
+     */
+    public function beforeExecute(string $sql, array $bindings = []): void
     {
         $this->executedSql[] = $sql;
         $this->events[] = $sql;
@@ -214,6 +227,7 @@ final class FaultInjectingPdo extends PDO
                 if ($fault['serverRollback'] && $this->inTransaction()) {
                     parent::rollBack();
                 }
+                $this->injectedBindings = $bindings;
                 throw $this->injected($fault['driverCode'], $fault['message']);
             }
         }

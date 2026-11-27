@@ -322,7 +322,13 @@ final class HoldIdempotencyApiTest extends TestCase
 
         $this->assertError($response, 503, 'service_unavailable');
         $this->assertStringContainsString('[holds.create.claim] unavailable: class=', $log);
+        $this->assertSame(1, $fault->executeCount(self::CLAIM_SQL), 'Lỗi phải được tiêm đúng một lần.');
         $scope = IdempotencyService::sessionScope($sessionId);
+        // IODKU bind: scope hash, route, key hash, request hash, lease, lease token, TTL.
+        $bound = $fault->injectedBindings();
+        $this->assertCount(7, $bound);
+        $this->assertSame(hash('sha256', $key, true), $bound[2]);
+        $this->assertSame([32, 16], [strlen($bound[3]), strlen($bound[5])]);
         foreach ([
             'idempotency key' => $key,
             'session secret' => $secret,
@@ -330,6 +336,10 @@ final class HoldIdempotencyApiTest extends TestCase
             'key hash' => hash('sha256', $key, true),
             'key hash hex' => hash('sha256', $key),
             'actor scope hash' => hash('sha256', $scope, true),
+            'request hash đã bind' => $bound[3],
+            'request hash đã bind (hex)' => bin2hex($bound[3]),
+            'lease token đã bind' => $bound[5],
+            'lease token đã bind (hex)' => bin2hex($bound[5]),
             'câu SQL kèm binding' => 'idempotency_keys',
         ] as $what => $value) {
             $this->assertStringNotContainsString($value, $log, "{$what} lộ trong error log");
@@ -368,6 +378,15 @@ final class HoldIdempotencyApiTest extends TestCase
         $this->assertTrue($fired, 'Lỗi commit phải thật sự được tiêm.');
         $this->assertError($response, 503, 'service_unavailable');
         $this->assertFalse($fault->inTransaction());
+        $events = $fault->events();
+        $commits = array_keys($events, 'COMMIT', true);
+        $this->assertNotEmpty($commits);
+        $failed = end($commits);
+        $this->assertNotEmpty(
+            preg_grep('/\Aselect .* from `sessions`/i', array_slice($events, 0, $failed)),
+            'Trước claim, phiên được đọc trên chính PDO bị tiêm lỗi.'
+        );
+        $this->assertSame(['ROLLBACK'], array_slice($events, $failed + 1), 'PDO hỏng không được dùng lại để ghi phiên.');
         $this->assertGreaterThan($before, $activity(), 'Phiên phải được ghi trên kết nối mới, ngoài tx hỏng.');
         $this->assertSame(0, $this->keyCount($sessionId));
         $this->assertSame(0, $this->holdCount($fx['showtimeId']));
