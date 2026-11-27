@@ -161,6 +161,11 @@ Nguồn: `storage/logs/codex-p7-invariants.md` (gitignore; `service_tier` defaul
 | B7, B8 | T3, T7 | Replay HTTP sau hủy/hết hạn và sau khi đổi giá combo; mất ACK commit ở `POST /api/bookings` có key |
 | B9 | T8 | Matcher đếm query pricing theo SQL mới, có đối chứng đúng 1 SELECT |
 
+### Lệch so với Q-P7-5 (ghi khi thực thi)
+
+- `BookingQueries::closeAttempts()` giữ SQL thô: `COALESCE(local_closed_at, ?)` cần tham số, query builder không gắn binding vào biểu thức trong `update` (Codex T6-06).
+- `BookingQueries::insertItems()` và `insertConcessions()` giữ SQL thô: INSERT nhiều dòng phải đối chiếu số dòng đã ghi, `insert()` của builder chỉ trả `bool`.
+
 ## Rủi ro
 
 - **Khóa ghế:** đổi tầng truy vấn dễ lệch thứ tự khóa hoặc mất điều kiện trạng thái cũ; chặn bằng log SQL, so số dòng, race process thật và review chặn.

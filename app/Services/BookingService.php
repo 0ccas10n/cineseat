@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Core\Database;
+use App\Database\OwnedTransaction;
 use App\Database\PdoConnection;
 use App\Legacy\Models\Booking;
 use App\Legacy\Models\BookingConcession;
@@ -545,6 +546,8 @@ final class BookingService
         try {
             $result = $work();
         } catch (Throwable $e) {
+            // Expiry chạy trên connection mượn: lỗi truy vấn mang binding phải về lỗi driver.
+            $e = OwnedTransaction::driverError($e);
             if ($pdo->inTransaction()) {
                 $this->rollbackOrReport($pdo, $e, $context);
             }

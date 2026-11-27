@@ -9,6 +9,7 @@ use App\Legacy\Models\User;
 use App\Services\BookingException;
 use App\Services\BookingService;
 use App\Services\HoldService;
+use App\Tests\Support\FaultInjectingPdo;
 use App\Tests\Support\LaravelConnection;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -659,6 +660,37 @@ final class BookingServiceTest extends TestCase
         $this->assertSame($before, $this->databaseState());
         $row = $this->bookingByCode($booking['code']);
         $this->assertSame('pending_payment', $row['status']);
+    }
+
+    /** Lỗi truy vấn ở bước thu hồi rồi rollback cũng lỗi ⇒ message và context không mang SQL, binding. */
+    public function testExpiryQueryFailureKeepsBindingsOutOfMessages(): void
+    {
+        $fx = $this->makeFixture();
+        $customer = $this->makeCustomer();
+        $hold = $this->holdFor($customer['sessionId'], $fx['showtimeId'], [$fx['seats'][0]]);
+        $fault = new FaultInjectingPdo(
+            sprintf('mysql:host=%s;port=%s;dbname=cinema_booking_test;charset=utf8mb4', getenv('CINEMA_DB_HOST') ?: 'db', getenv('CINEMA_DB_PORT') ?: '3306'),
+            getenv('CINEMA_DB_USER') ?: 'cinema_app',
+            getenv('CINEMA_DB_PASSWORD') ?: ''
+        );
+        $this->assertSame('cinema_booking_test', (string) $fault->query('SELECT DATABASE()')->fetchColumn());
+        $expiry = '/from `seat_holds` where `showtime_id`/';
+        $fault->failExecute($expiry, 1, 1205);
+        $fault->failNextRollback();
+        $error = null;
+        try {
+            (new BookingService(new Database(null, $fault)))->createFromHold($customer['sessionId'], $customer['userId'], $hold);
+        } catch (BookingException $caught) {
+            $error = $caught;
+        }
+
+        $this->assertSame(1, $fault->executeCount($expiry), 'Lỗi phải được tiêm đúng một lần.');
+        $this->assertFalse($fault->inTransaction());
+        $this->assertSame(BookingException::ROLLBACK_FAILED, $error?->reason());
+        $this->assertStringContainsString('1205', $error->context()['original_error']);
+        $text = $error->getMessage() . ' ' . $error->context()['original_error'];
+        $this->assertStringNotContainsString('seat_holds', $text);
+        $this->assertSame('active', $this->holdByCode($hold)['status']);
     }
 
     public function testReplayRejectsForeignSession(): void
