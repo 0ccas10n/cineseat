@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Booking;
 
-use App\Core\Database;
 use App\Core\ExceptionSummary;
 use App\Http\Requests\Booking\HoldCreateRequest;
 use App\Http\Requests\Booking\HoldCurrentRequest;
@@ -41,14 +40,11 @@ final class HoldController
     private const IDEMPOTENCY_ROUTE = 'POST /api/holds';
     private const CSRF_HEADER = 'X-CSRF-Token';
 
-    private readonly HoldService $holds;
-
     public function __construct(
-        Database $database,
+        private readonly HoldService $holds,
         private readonly VisitorService $visitors,
         private readonly IdempotencyService $idempotency
     ) {
-        $this->holds = new HoldService($database);
     }
 
     public function current(HoldCurrentRequest $request): Response

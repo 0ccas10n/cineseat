@@ -18,11 +18,8 @@ declare(strict_types=1);
  *   KHÔNG commit (connection đóng ⇒ InnoDB rollback).
  */
 
-use App\Core\Database;
-use App\Legacy\Models\SeatHold;
-use App\Legacy\Models\Showtime;
-use App\Legacy\Models\ShowtimeSeat;
 use App\Services\IdempotencyService;
+use App\Services\SeatAllocationQueries;
 use App\Tests\Support\LaravelConnection;
 
 require __DIR__ . '/../../vendor/autoload.php';
@@ -62,7 +59,6 @@ try {
         (string) (getenv('CINEMA_DB_PASSWORD') ?: ''),
         [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]
     );
-    $database = new Database(null, $pdo);
     $connection = LaravelConnection::on($pdo);
     $service = new IdempotencyService($connection);
     $requestHash = (string) hex2bin((string) $hashHex);
@@ -98,12 +94,13 @@ try {
 
     $seatIds = array_map('intval', explode(',', (string) $seatCsv));
     $pdo->beginTransaction();
-    if ((new Showtime($database))->lockById((int) $showtimeId) === null) {
+    $queries = new SeatAllocationQueries($connection);
+    if ($queries->lockShowtime((int) $showtimeId) === null) {
         throw new RuntimeException('không thấy suất');
     }
     $now = (string) $pdo->query('SELECT UTC_TIMESTAMP(6)')->fetchColumn();
     $expires = (string) $pdo->query('SELECT UTC_TIMESTAMP(6) + INTERVAL 300 SECOND')->fetchColumn();
-    $holdId = (new SeatHold($database))->insertActive([
+    $holdId = $queries->insertActiveHold([
         'publicCode' => bin2hex(random_bytes(24)),
         'sessionId' => (int) $sessionId,
         'showtimeId' => (int) $showtimeId,
@@ -111,7 +108,7 @@ try {
         'hardExpiresAt' => $expires,
         'now' => $now,
     ]);
-    $assigned = (new ShowtimeSeat($database))->assignHeld((int) $showtimeId, $seatIds, $holdId, $expires, $now);
+    $assigned = $queries->assignHeld((int) $showtimeId, $seatIds, $holdId, $expires, $now);
     if ($assigned !== count($seatIds)) {
         throw new RuntimeException("chỉ gán {$assigned} ghế");
     }

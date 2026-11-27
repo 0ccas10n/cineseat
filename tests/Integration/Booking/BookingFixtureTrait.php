@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace App\Tests\Integration\Booking;
 
-use App\Core\Database;
 use App\Services\HoldService;
 use App\Tests\Integration\Hold\HoldFixtureTrait;
+use App\Tests\Support\LaravelConnection;
 
 /**
  * Dùng chung ownership, guard và cleanup của hold để booking không để lại FK tới fixture.
@@ -35,7 +35,7 @@ trait BookingFixtureTrait
     /** @param list<int> $seatIds */
     private function holdFor(int $sessionId, int $showtimeId, array $seatIds): string
     {
-        $view = (new HoldService(new Database(null, $this->pdo)))->create($sessionId, $showtimeId, $seatIds);
+        $view = (new HoldService(LaravelConnection::on($this->pdo)))->create($sessionId, $showtimeId, $seatIds);
         return $view['publicCode'];
     }
 

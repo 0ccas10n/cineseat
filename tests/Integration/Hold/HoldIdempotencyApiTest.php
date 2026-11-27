@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Tests\Integration\Hold;
 
-use App\Core\Database;
 use App\Core\Request;
 use App\Core\Response;
 use App\Services\HoldService;
@@ -43,7 +42,7 @@ final class HoldIdempotencyApiTest extends TestCase
     {
         $this->setUpHoldFixture();
         $this->appConfig = require dirname(__DIR__, 3) . '/config/cinema/app.php';
-        $this->service = new HoldService(new Database(null, $this->pdo));
+        $this->service = new HoldService(LaravelConnection::on($this->pdo));
         $this->lockAndSnapshot();
     }
 

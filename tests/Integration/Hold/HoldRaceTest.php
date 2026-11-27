@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace App\Tests\Integration\Hold;
 
-use App\Core\Database;
 use App\Services\HoldException;
 use App\Services\HoldService;
+use App\Tests\Support\LaravelConnection;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use Throwable;
@@ -22,7 +22,7 @@ use Throwable;
  *
  * @group integration
  */
-final class HoldServiceRaceTest extends TestCase
+final class HoldRaceTest extends TestCase
 {
     use HoldFixtureTrait;
 
@@ -31,13 +31,34 @@ final class HoldServiceRaceTest extends TestCase
     protected function setUp(): void
     {
         $this->setUpHoldFixture();
-        $this->service = new HoldService(new Database(null, $this->pdo));
+        $this->service = new HoldService(LaravelConnection::on($this->pdo));
         $this->lockAndSnapshot();
     }
 
     protected function tearDown(): void
     {
-        $this->tearDownHoldFixture('HoldServiceRaceTest');
+        $this->tearDownHoldFixture('HoldRaceTest');
+    }
+
+    /** Roadmap P7: hai process cùng giữ một ghế ⇒ đúng một bên thắng, chỉ một hold active. */
+    public function test_two_processes_same_seat_exactly_one_wins(): void
+    {
+        $fx = $this->makeFixture();
+        $seat = $fx['seats'][6];
+
+        $outcomes = $this->runRace($fx['showtimeId'], [
+            ['role' => 'a', 'op' => 'create', 'session' => $this->makeSession(), 'seats' => [$seat], 'code' => '-'],
+            ['role' => 'b', 'op' => 'create', 'session' => $this->makeSession(), 'seats' => [$seat], 'code' => '-'],
+        ]);
+
+        $results = array_map(static fn (array $o): string => $o['reason'] ?? $o['outcome'], array_values($outcomes));
+        sort($results);
+        $this->assertSame([HoldException::SEATS_UNAVAILABLE, 'created'], $results, json_encode($outcomes));
+        $this->assertSame(1, $this->holdCount($fx['showtimeId']));
+        $winner = $outcomes['a']['outcome'] === 'created' ? 'a' : 'b';
+        $hold = $this->holdByCode($outcomes[$winner]['publicCode']);
+        $this->assertSame('active', $hold['status']);
+        $this->assertSame((string) $hold['id'], (string) $this->seat($fx['showtimeId'], $seat)['hold_id']);
     }
 
     /** H01: 20 session khác nhau cùng giữ một ghế ⇒ đúng một chủ. */

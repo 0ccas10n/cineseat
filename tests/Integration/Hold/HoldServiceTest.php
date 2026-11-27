@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace App\Tests\Integration\Hold;
 
-use App\Core\Database;
 use App\Services\HoldException;
 use App\Services\HoldService;
+use App\Tests\Support\LaravelConnection;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -25,7 +25,7 @@ final class HoldServiceTest extends TestCase
     protected function setUp(): void
     {
         $this->setUpHoldFixture();
-        $this->service = new HoldService(new Database(null, $this->pdo));
+        $this->service = new HoldService(LaravelConnection::on($this->pdo));
         $this->lockAndSnapshot();
     }
 

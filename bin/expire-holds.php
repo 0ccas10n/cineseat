@@ -18,9 +18,9 @@ declare(strict_types=1);
  * Không in thông tin kết nối/mật khẩu.
  */
 
-use App\Core\Database;
-use App\Legacy\Models\SeatHold;
+use App\Database\PdoConnection;
 use App\Services\HoldService;
+use App\Services\SeatAllocationQueries;
 
 require __DIR__ . '/../vendor/autoload.php';
 
@@ -35,9 +35,9 @@ foreach (array_slice($argv, 1) as $arg) {
 }
 
 try {
-    $database = new Database(require __DIR__ . '/../config/cinema/database.php');
-    $service = new HoldService($database);
-    $showtimeIds = (new SeatHold($database))->findShowtimesWithDueHolds($service->serverNow(), $limit);
+    $connection = PdoConnection::reconnecting(require __DIR__ . '/../config/cinema/database.php');
+    $service = new HoldService($connection);
+    $showtimeIds = (new SeatAllocationQueries($connection))->showtimesWithDueHolds($service->serverNow(), $limit);
 } catch (Throwable $e) {
     fwrite(STDERR, '[expire-holds] Không đọc được danh sách suất: ' . get_class($e) . "\n");
     exit(1);

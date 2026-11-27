@@ -4,10 +4,11 @@ declare(strict_types=1);
 
 namespace App\Tests\Integration\Hold;
 
-use App\Core\Database;
 use App\Core\Request;
 use App\Core\Response;
 use App\Services\HoldService;
+use App\Tests\Support\FaultInjectingPdo;
+use App\Tests\Support\LaravelConnection;
 use App\Tests\Support\LegacyHttpDispatch;
 use PHPUnit\Framework\TestCase;
 
@@ -33,7 +34,7 @@ final class HoldApiTest extends TestCase
     {
         $this->setUpHoldFixture();
         $this->appConfig = require dirname(__DIR__, 3) . '/config/cinema/app.php';
-        $this->service = new HoldService(new Database(null, $this->pdo));
+        $this->service = new HoldService(LaravelConnection::on($this->pdo));
         $this->lockAndSnapshot();
     }
 
@@ -279,6 +280,41 @@ final class HoldApiTest extends TestCase
     // ==============================================================
     // Helpers
     // ==============================================================
+
+    /** Lỗi truy vấn mang mã hold trong binding: 503 và log không chứa mã. */
+    public function testQueryFailureDoesNotLogHoldCode(): void
+    {
+        $fx = $this->makeFixture();
+        [$secret, $token] = $this->startGuest($fx['showtimeId']);
+        $code = $this->json($this->dispatch($this->post('/api/holds', [
+            'showtime_id' => (string) $fx['showtimeId'], 'seat_ids' => [(string) $fx['seats'][0]],
+        ], $secret, $token)), 201)['hold']['code'];
+        $fault = new FaultInjectingPdo(
+            sprintf('mysql:host=%s;port=%s;dbname=cinema_booking_test;charset=utf8mb4', getenv('CINEMA_DB_HOST') ?: 'db', getenv('CINEMA_DB_PORT') ?: '3306'),
+            getenv('CINEMA_DB_USER') ?: 'cinema_app',
+            getenv('CINEMA_DB_PASSWORD') ?: ''
+        );
+        $this->assertSame('cinema_booking_test', (string) $fault->query('SELECT DATABASE()')->fetchColumn());
+        $lookup = '/from `seat_holds` where `public_code`/';
+        $fault->failExecute($lookup, 1, 1205);
+        $log = (string) tempnam(sys_get_temp_dir(), 'hold-log-');
+        $previous = ini_set('error_log', $log);
+        try {
+            $response = $this->dispatchLegacy($this->post('/api/holds/release', ['code' => $code], $secret, $token), $fault);
+            $logged = (string) file_get_contents($log);
+        } finally {
+            ini_set('error_log', (string) $previous);
+            @unlink($log);
+        }
+
+        $this->assertError($response, 503, 'service_unavailable');
+        $this->assertSame(1, $fault->executeCount($lookup), 'Lỗi phải được tiêm đúng một lần.');
+        $this->assertContains($code, $fault->injectedBindings());
+        $this->assertStringContainsString('[holds.', $logged);
+        $this->assertStringNotContainsString($code, $logged);
+        $this->assertFalse($fault->inTransaction());
+        $this->assertSame('active', $this->holdByCode($code)['status']);
+    }
 
     /** @return array{0:string,1:string} secret cookie và CSRF token của guest mới */
     private function startGuest(int $showtimeId): array
