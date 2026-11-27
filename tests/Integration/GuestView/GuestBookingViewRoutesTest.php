@@ -15,6 +15,7 @@ use App\Services\Crypto\TokenVaultException;
 use App\Services\Ticket\TicketQrRenderer;
 use App\Tests\Integration\Outbox\OutboxFixtureTrait;
 use App\Tests\Support\FaultInjectingPdo;
+use App\Tests\Support\LaravelConnection;
 use App\Tests\Support\LegacyHttpDispatch;
 use DOMDocument;
 use DOMXPath;
@@ -307,7 +308,7 @@ final class GuestBookingViewRoutesTest extends TestCase
         $showtime = $this->makeFixture();
         $hold = $this->holdFor($owner['id'], $showtime['showtimeId'], [$showtime['seats'][0]]);
         $database = new Database(null, $this->pdo);
-        $service = new BookingService($database);
+        $service = new BookingService(LaravelConnection::on($database->pdo()));
         $created = $service->createFromHold($owner['id'], null, $hold, [
             'name' => 'Khách vãng lai',
             'email' => 'guest@example.test',

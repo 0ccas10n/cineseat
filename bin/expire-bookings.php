@@ -19,8 +19,8 @@ declare(strict_types=1);
  * Không in thông tin kết nối/mật khẩu.
  */
 
-use App\Core\Database;
-use App\Legacy\Models\Booking;
+use App\Database\PdoConnection;
+use App\Services\BookingQueries;
 use App\Services\BookingService;
 
 require __DIR__ . '/../vendor/autoload.php';
@@ -36,9 +36,9 @@ foreach (array_slice($argv, 1) as $arg) {
 }
 
 try {
-    $database = new Database(require __DIR__ . '/../config/cinema/database.php');
-    $service = new BookingService($database);
-    $showtimeIds = (new Booking($database))->findShowtimesWithDuePending($service->serverNow(), $limit);
+    $connection = PdoConnection::reconnecting(require __DIR__ . '/../config/cinema/database.php');
+    $service = new BookingService($connection);
+    $showtimeIds = (new BookingQueries($connection))->showtimesWithDuePending($service->serverNow(), $limit);
 } catch (Throwable $e) {
     fwrite(STDERR, '[expire-bookings] Không đọc được danh sách suất: ' . get_class($e) . "\n");
     exit(1);

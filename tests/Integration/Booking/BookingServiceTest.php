@@ -28,7 +28,7 @@ final class BookingServiceTest extends TestCase
     protected function setUp(): void
     {
         $this->setUpHoldFixture();
-        $this->service = new BookingService(new Database(null, $this->pdo));
+        $this->service = new BookingService(LaravelConnection::on($this->pdo));
         $this->lockAndSnapshot();
     }
 
@@ -679,7 +679,7 @@ final class BookingServiceTest extends TestCase
         $fault->failNextRollback();
         $error = null;
         try {
-            (new BookingService(new Database(null, $fault)))->createFromHold($customer['sessionId'], $customer['userId'], $hold);
+            (new BookingService(LaravelConnection::on($fault)))->createFromHold($customer['sessionId'], $customer['userId'], $hold);
         } catch (BookingException $caught) {
             $error = $caught;
         }

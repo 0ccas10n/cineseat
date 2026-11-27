@@ -12,6 +12,7 @@ use App\Services\Crypto\TokenVaultException;
 use App\Services\Ticket\BookingTicketReadService;
 use App\Services\Ticket\TicketQrRenderer;
 use App\Tests\Integration\Outbox\OutboxFixtureTrait;
+use App\Tests\Support\LaravelConnection;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -189,7 +190,7 @@ final class BookingTicketReadServiceTest extends TestCase
     {
         $showtime = $this->makeFixture();
         $hold = $this->holdFor($customer['sessionId'], $showtime['showtimeId'], [$showtime['seats'][0]]);
-        $view = (new BookingService(new Database(null, $this->pdo)))->createFromHold(
+        $view = (new BookingService(LaravelConnection::on($this->pdo)))->createFromHold(
             $customer['sessionId'],
             $customer['userId'],
             $hold,

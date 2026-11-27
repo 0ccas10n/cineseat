@@ -4,24 +4,14 @@ declare(strict_types=1);
 
 namespace App\Services;
 
-use App\Core\Database;
 use App\Database\OwnedTransaction;
-use App\Database\PdoConnection;
-use App\Legacy\Models\Booking;
-use App\Legacy\Models\BookingConcession;
-use App\Legacy\Models\BookingItem;
-use App\Legacy\Models\Concession;
-use App\Legacy\Models\SeatHold;
-use App\Legacy\Models\Showtime;
-use App\Legacy\Models\ShowtimeSeat;
-use App\Legacy\Models\User;
-use App\Legacy\Models\PaymentTransaction;
+use App\Database\TransactionCleanupFailed;
 use DateTimeImmutable;
 use DateTimeZone;
+use Illuminate\Database\Connection;
 use InvalidArgumentException;
 use LogicException;
 use PDO;
-use PDOException;
 use Throwable;
 
 /** Mutex suất bảo vệ chuyển allocation từ hold sang booking trong một transaction. */
@@ -38,27 +28,19 @@ final class BookingService
     private const MAX_CONCESSION_LINES = 10;
     private const EMAIL_PATTERN_MAX = 254;
 
-    private readonly Booking $bookings;
-    private readonly BookingItem $items;
-    private readonly BookingConcession $bookingConcessions;
-    private readonly Concession $concessions;
-    private readonly SeatHold $holds;
-    private readonly Showtime $showtimes;
-    private readonly ShowtimeSeat $seats;
-    private readonly User $users;
+    private readonly BookingQueries $bookings;
+    private readonly SeatAllocationQueries $seats;
+    private readonly HoldExpiry $holdExpiry;
+    private readonly BookingExpiry $bookingExpiry;
     /** Ghi trước execute(): lỗi có thể xảy ra sau khi server đã nhận lệnh. */
     private bool $writesAttempted = false;
 
-    public function __construct(private readonly Database $database)
+    public function __construct(private readonly Connection $connection)
     {
-        $this->bookings = new Booking($database);
-        $this->items = new BookingItem($database);
-        $this->bookingConcessions = new BookingConcession($database);
-        $this->concessions = new Concession($database);
-        $this->holds = new SeatHold($database);
-        $this->showtimes = new Showtime($database);
-        $this->seats = new ShowtimeSeat($database);
-        $this->users = new User($database);
+        $this->bookings = new BookingQueries($connection);
+        $this->seats = new SeatAllocationQueries($connection);
+        $this->holdExpiry = new HoldExpiry($connection);
+        $this->bookingExpiry = new BookingExpiry($connection);
     }
 
     /**
@@ -81,14 +63,14 @@ final class BookingService
             throw new InvalidArgumentException('sessionId và userId phải dương.');
         }
         $pre = preg_match(self::PUBLIC_CODE_PATTERN, $holdCode) === 1
-            ? $this->holds->findByPublicCode($holdCode)
+            ? $this->seats->findHold($holdCode)
             : null;
         if ($pre === null || (int) $pre['session_id'] !== $sessionId) {
             throw $this->notFound();
         }
         $user = null;
         if ($userId !== null) {
-            $user = $this->users->findById($userId);
+            $user = $this->bookings->findContactDefaults($userId);
             if ($user === null) {
                 throw BookingException::of(BookingException::LOGIN_REQUIRED, 'Cần đăng nhập để tạo đơn.');
             }
@@ -110,18 +92,18 @@ final class BookingService
             [$showtime, $now] = $this->lockOnSaleShowtime($showtimeId);
             $this->writesAttempted = true;
             try {
-                $this->holdExpiry()->expireDue($showtimeId, $now);
+                $this->holdExpiry->expireDue($showtimeId, $now);
             } catch (HoldException $e) {
                 throw BookingException::of(BookingException::INCONSISTENT_STATE, 'Thu hồi hold không nhất quán.', $e->context(), $e);
             }
-            $this->bookingExpiry()->expireDue($showtimeId, $now);
-            $hold = $this->holds->lockByPublicCode($holdCode);
+            $this->bookingExpiry->expireDue($showtimeId, $now);
+            $hold = $this->seats->lockHold($holdCode);
             if ($hold === null || (int) $hold['session_id'] !== $sessionId || (int) $hold['showtime_id'] !== $showtimeId) {
                 throw $this->notFound();
             }
             $holdId = (int) $hold['id'];
             if ($hold['status'] === 'consumed') {
-                $booking = $this->bookings->lockByHoldId($holdId);
+                $booking = $this->bookings->lockByHold($holdId);
                 if ($booking === null) {
                     throw BookingException::of(BookingException::INCONSISTENT_STATE, 'Hold consumed không có booking.');
                 }
@@ -139,7 +121,7 @@ final class BookingService
                 throw BookingException::of(BookingException::HOLD_NOT_ACTIVE, 'Hold không còn active.');
             }
 
-            $rows = $this->seats->lockHeldDetailsByHold($showtimeId, $holdId);
+            $rows = $this->seats->lockHeldSeatDetails($showtimeId, $holdId);
             if ($rows === []) {
                 throw BookingException::of(BookingException::INCONSISTENT_STATE, 'Hold active không có ghế held.');
             }
@@ -168,17 +150,17 @@ final class BookingService
             $this->writesAttempted = true;
             $bookingId = $this->bookings->insertPending($row);
             $count = count($rows);
-            if ($this->items->insertMany($bookingId, $showtimeId, $rows, $now) !== $count) {
+            if ($this->bookings->insertItems($bookingId, $showtimeId, $rows, $now) !== $count) {
                 throw BookingException::of(BookingException::INCONSISTENT_STATE, 'Không ghi đủ booking items.');
             }
-            if ($concessionRows !== [] && $this->bookingConcessions->insertMany($bookingId, $concessionRows, $now) !== count($concessionRows)) {
+            if ($concessionRows !== [] && $this->bookings->insertConcessions($bookingId, $concessionRows, $now) !== count($concessionRows)) {
                 throw BookingException::of(BookingException::INCONSISTENT_STATE, 'Không ghi đủ booking concessions.');
             }
             $seatIds = array_column($rows, 'seat_id');
             if ($this->seats->markPendingPayment($showtimeId, $seatIds, $holdId, $bookingId, $expiresAt, $now) !== $count) {
                 throw BookingException::of(BookingException::INCONSISTENT_STATE, 'Không chuyển đủ ghế sang pending_payment.');
             }
-            if ($this->holds->markStatus($holdId, 'active', 'consumed', $now) !== 1) {
+            if ($this->seats->markHold($holdId, 'active', 'consumed', $now) !== 1) {
                 throw BookingException::of(BookingException::INCONSISTENT_STATE, 'Không chuyển được hold sang consumed.');
             }
             $this->completeClaim($claim, $bookingId, self::CREATED);
@@ -210,29 +192,19 @@ final class BookingService
             200 => self::EXISTING,
             default => throw new LogicException("Replay booking không hỗ trợ http_status {$httpStatus}."),
         };
-        $booking = $this->bookings->findById($bookingId);
+        $booking = $this->bookings->find($bookingId);
         if ($booking === null || !BookingAccessPolicy::canAccess($booking, $userId, $sessionId)) {
             throw BookingException::of(
                 BookingException::INCONSISTENT_STATE,
                 "Key idempotency trỏ tới booking {$bookingId} không thuộc session {$sessionId}."
             );
         }
-        $now = (string) $this->database->pdo()->query('SELECT UTC_TIMESTAMP(6)')->fetchColumn();
+        $now = $this->seats->dbNow();
         // Trạng thái hiệu lực như current(): retry sau expires_at không được báo lại pending_payment.
         if ($booking['status'] === 'pending_payment' && (string) $booking['expires_at'] <= $now) {
             $booking['status'] = 'expired';
         }
         return $this->view($booking, $now, $outcome);
-    }
-
-    private function holdExpiry(): HoldExpiry
-    {
-        return new HoldExpiry(PdoConnection::borrow($this->database->pdo()));
-    }
-
-    private function bookingExpiry(): BookingExpiry
-    {
-        return new BookingExpiry(PdoConnection::borrow($this->database->pdo()));
     }
 
     /** Câu ghi cuối của create khi có claim: hoàn tất key trong cùng transaction (khóa key sau mọi khóa nghiệp vụ). */
@@ -242,10 +214,9 @@ final class BookingService
             return;
         }
         $this->writesAttempted = true;
-        // Cùng PDO với service ⇒ completion nằm trong cùng commit với resource.
-        $connection = PdoConnection::borrow($this->database->pdo());
-        (new IdempotencyService($connection))->complete(
-            $connection,
+        // Cùng connection với service ⇒ completion nằm trong cùng commit với đơn.
+        (new IdempotencyService($this->connection))->complete(
+            $this->connection,
             (int) $claim->id,
             (string) $claim->leaseToken,
             'booking',
@@ -262,7 +233,7 @@ final class BookingService
     public function current(?int $userId, int $sessionId, string $bookingCode): array
     {
         $booking = $this->ownedBooking($userId, $sessionId, $bookingCode);
-        $now = (string) $this->database->pdo()->query('SELECT UTC_TIMESTAMP(6)')->fetchColumn();
+        $now = $this->seats->dbNow();
         // Trạng thái hiệu lực chỉ phục vụ đọc; thu hồi allocation thuộc transaction create/cancel.
         if ($booking['status'] === 'pending_payment' && (string) $booking['expires_at'] <= $now) {
             $booking['status'] = 'expired';
@@ -279,18 +250,18 @@ final class BookingService
 
         return $this->transaction($context, function () use ($userId, $sessionId, $bookingCode, $showtimeId): array|BookingException {
             // Khách vẫn phải hủy được sau khi đóng bán: chỉ khóa suất, không kiểm đang bán.
-            if ($this->showtimes->lockById($showtimeId) === null) {
+            if ($this->seats->lockShowtime($showtimeId) === null) {
                 throw BookingException::of(BookingException::INCONSISTENT_STATE, 'Không tìm thấy suất của booking.');
             }
-            $now = (string) $this->database->pdo()->query('SELECT UTC_TIMESTAMP(6)')->fetchColumn();
+            $now = $this->seats->dbNow();
             $this->writesAttempted = true;
             try {
-                $this->holdExpiry()->expireDue($showtimeId, $now);
+                $this->holdExpiry->expireDue($showtimeId, $now);
             } catch (HoldException $e) {
                 throw BookingException::of(BookingException::INCONSISTENT_STATE, 'Thu hồi hold không nhất quán.', $e->context(), $e);
             }
-            $this->bookingExpiry()->expireDue($showtimeId, $now);
-            $booking = $this->bookings->lockByPublicCode($bookingCode);
+            $this->bookingExpiry->expireDue($showtimeId, $now);
+            $booking = $this->bookings->lockByCode($bookingCode);
             if ($booking === null || !BookingAccessPolicy::canAccess($booking, $userId, $sessionId)) {
                 throw BookingException::of(BookingException::BOOKING_NOT_FOUND, 'Không tìm thấy booking.');
             }
@@ -311,17 +282,16 @@ final class BookingService
                 throw BookingException::of(BookingException::INCONSISTENT_STATE, 'Trạng thái booking không hợp lệ.');
             }
             $bookingId = (int) $booking['id'];
-            $payments = new PaymentTransaction($this->database);
             $activeIds = [];
-            foreach ($payments->lockByBookingId($bookingId) as $attempt) {
+            foreach ($this->bookings->lockAttempts([$bookingId]) as $attempt) {
                 if (in_array($attempt['status'], ['creating', 'pending', 'unknown'], true)) {
-                    $activeIds[] = (int) $attempt['id'];
+                    $activeIds[] = $attempt['id'];
                 }
             }
-            if ($payments->closeActive($activeIds, $now) !== count($activeIds)) {
+            if ($this->bookings->closeAttempts($activeIds, $now) !== count($activeIds)) {
                 throw BookingException::of(BookingException::INCONSISTENT_STATE, 'Không đóng đủ attempt khi hủy đơn.');
             }
-            $seatIds = $this->seats->lockByBooking($showtimeId, $bookingId);
+            $seatIds = $this->seats->lockSeatIdsOfBooking($showtimeId, $bookingId);
             if ($seatIds === [] || $this->seats->releasePending($showtimeId, $seatIds, $bookingId, $now) !== count($seatIds)) {
                 throw BookingException::of(BookingException::INCONSISTENT_STATE, 'Không thả đủ ghế khi hủy booking.');
             }
@@ -340,26 +310,26 @@ final class BookingService
         }
 
         return $this->transaction(['showtime_id' => $showtimeId], function () use ($showtimeId): int {
-            if ($this->showtimes->lockById($showtimeId) === null) {
+            if ($this->seats->lockShowtime($showtimeId) === null) {
                 return 0;
             }
-            $now = (string) $this->database->pdo()->query('SELECT UTC_TIMESTAMP(6)')->fetchColumn();
+            $now = $this->seats->dbNow();
             $this->writesAttempted = true;
-            return $this->bookingExpiry()->expireDue($showtimeId, $now);
+            return $this->bookingExpiry->expireDue($showtimeId, $now);
         });
     }
 
     /** DB now dạng `Y-m-d H:i:s.u` UTC, để caller ngoài service (CLI) chọn ứng viên cùng đồng hồ. */
     public function serverNow(): string
     {
-        return (string) $this->database->pdo()->query('SELECT UTC_TIMESTAMP(6)')->fetchColumn();
+        return $this->seats->dbNow();
     }
 
     /** @return array<string,mixed> */
     private function ownedBooking(?int $userId, int $sessionId, string $bookingCode): array
     {
         $booking = $sessionId > 0 && preg_match(self::PUBLIC_CODE_PATTERN, $bookingCode) === 1
-            ? $this->bookings->findByPublicCode($bookingCode)
+            ? $this->bookings->findByCode($bookingCode)
             : null;
         if ($booking === null || !BookingAccessPolicy::canAccess($booking, $userId, $sessionId)) {
             throw BookingException::of(BookingException::BOOKING_NOT_FOUND, 'Không tìm thấy booking.');
@@ -370,8 +340,8 @@ final class BookingService
     /** @return array{0:array<string,mixed>,1:string} */
     private function lockOnSaleShowtime(int $showtimeId): array
     {
-        $showtime = $this->showtimes->lockById($showtimeId);
-        $now = (string) $this->database->pdo()->query('SELECT UTC_TIMESTAMP(6)')->fetchColumn();
+        $showtime = $this->seats->lockShowtime($showtimeId);
+        $now = $this->seats->dbNow();
         if (
             $showtime === null || $showtime['status'] !== 'open'
             || $showtime['sales_open_at'] === null || $showtime['sales_close_at'] === null
@@ -475,7 +445,7 @@ final class BookingService
         }
         $ids = array_column($normalized, 'concessionId');
         $locked = [];
-        foreach ($this->concessions->lockByIds($ids) as $row) {
+        foreach ($this->bookings->lockConcessions($ids) as $row) {
             $locked[$row['id']] = $row;
         }
         $priced = [];
@@ -516,8 +486,8 @@ final class BookingService
             'subtotalVnd' => (int) $booking['subtotal_vnd'],
             'discountVnd' => (int) $booking['discount_vnd'],
             'totalVnd' => (int) $booking['total_vnd'],
-            'items' => $this->items->findByBooking((int) $booking['id']),
-            'concessions' => $this->bookingConcessions->findByBooking((int) $booking['id']),
+            'items' => $this->bookings->itemsOf((int) $booking['id']),
+            'concessions' => $this->bookings->concessionsOf((int) $booking['id']),
             'serverNow' => $now,
         ];
         if ($outcome !== null) {
@@ -536,20 +506,23 @@ final class BookingService
      */
     private function transaction(array $context, callable $work): mixed
     {
-        $pdo = $this->database->pdo();
-        if ($pdo->inTransaction()) {
+        if (OwnedTransaction::callerHasTransaction($this->connection)) {
             throw BookingException::of(BookingException::CALLER_TRANSACTION, 'BookingService phải sở hữu transaction.', $context);
         }
-        $pdo->exec('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
         $this->writesAttempted = false;
-        $pdo->beginTransaction();
+        try {
+            $pdo = OwnedTransaction::begin($this->connection);
+        } catch (TransactionCleanupFailed $cleanup) {
+            throw $this->rollbackFailed($context, $cleanup->original, $cleanup->getPrevious() ?? $cleanup);
+        }
         try {
             $result = $work();
         } catch (Throwable $e) {
-            // Expiry chạy trên connection mượn: lỗi truy vấn mang binding phải về lỗi driver.
             $e = OwnedTransaction::driverError($e);
-            if ($pdo->inTransaction()) {
-                $this->rollbackOrReport($pdo, $e, $context);
+            try {
+                OwnedTransaction::rollBack($this->connection, $pdo);
+            } catch (Throwable $rollbackFailure) {
+                throw $this->rollbackFailed($context, $e, $rollbackFailure);
             }
             throw $e;
         }
@@ -564,9 +537,7 @@ final class BookingService
     private function commitOrReport(PDO $pdo, array $context): void
     {
         try {
-            if ($pdo->commit() !== true) {
-                throw new PDOException('PDO::commit() returned false.');
-            }
+            OwnedTransaction::commit($this->connection, $pdo);
         } catch (Throwable $commitFailure) {
             $writes = $this->writesAttempted;
             throw BookingException::of(
@@ -581,25 +552,19 @@ final class BookingService
     }
 
     /** @param array<string,mixed> $context */
-    private function rollbackOrReport(PDO $pdo, Throwable $original, array $context): void
+    private function rollbackFailed(array $context, Throwable $original, Throwable $rollbackFailure): BookingException
     {
-        try {
-            if ($pdo->rollBack() !== true) {
-                throw new PDOException('PDO::rollBack() returned false.');
-            }
-        } catch (Throwable $rollbackFailure) {
-            throw BookingException::of(
-                BookingException::ROLLBACK_FAILED,
-                'Rollback booking thất bại; loại bỏ connection và kiểm tra bằng connection khác.',
-                $context + [
-                    'writes_attempted' => $this->writesAttempted,
-                    'rollback_error' => $rollbackFailure->getMessage(),
-                    'original_error' => $original->getMessage(),
-                ],
-                $rollbackFailure,
-                $original
-            );
-        }
+        return BookingException::of(
+            BookingException::ROLLBACK_FAILED,
+            'Rollback booking thất bại; loại bỏ connection và kiểm tra bằng connection khác.',
+            $context + [
+                'writes_attempted' => $this->writesAttempted,
+                'rollback_error' => $rollbackFailure->getMessage(),
+                'original_error' => $original->getMessage(),
+            ],
+            $rollbackFailure,
+            $original
+        );
     }
 
     private function utc(string $value): DateTimeImmutable

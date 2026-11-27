@@ -13,6 +13,7 @@ use App\Services\Payment\PaymentGatewayRegistry;
 use App\Services\Payment\PaymentReadService;
 use App\Services\Payment\PaymentService;
 use App\Tests\Integration\Booking\BookingFixtureTrait;
+use App\Tests\Support\LaravelConnection;
 use PHPUnit\Framework\TestCase;
 
 /** Kiểm snapshot đọc, quyền owner và replay ciphertext bằng fixture tự sở hữu. */
@@ -127,7 +128,7 @@ final class PaymentReadServiceTest extends TestCase
         $fx = $this->makeFixture();
         $customer = $this->makeCustomer();
         $hold = $this->holdFor($customer['sessionId'], $fx['showtimeId'], [$fx['seats'][0]]);
-        $view = (new BookingService($this->database))->createFromHold($customer['sessionId'], $customer['userId'], $hold);
+        $view = (new BookingService(LaravelConnection::on($this->database->pdo())))->createFromHold($customer['sessionId'], $customer['userId'], $hold);
         $booking = $this->bookingByCode($view['code']);
         return [$customer, $booking, $this->payments->startAttempt($view['code'], 'fake', $customer['userId'], $customer['sessionId'])];
     }

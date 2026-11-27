@@ -4,13 +4,13 @@ declare(strict_types=1);
 
 namespace App\Tests\Integration\Account;
 
-use App\Core\Database;
 use App\Core\Request;
 use App\Core\Response;
 use App\Core\View;
 use App\Services\BookingService;
 use App\Tests\Integration\Outbox\OutboxFixtureTrait;
 use App\Tests\Support\FaultInjectingPdo;
+use App\Tests\Support\LaravelConnection;
 use App\Tests\Support\LegacyHttpDispatch;
 use PDO;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -286,7 +286,7 @@ final class AccountBookingRoutesTest extends TestCase
     {
         $showtime = $this->makeFixture();
         $hold = $this->holdFor($session['id'], $showtime['showtimeId'], [$showtime['seats'][0]]);
-        return (new BookingService(new Database(null, $this->pdo)))
+        return (new BookingService(LaravelConnection::on($this->pdo)))
             ->createFromHold($session['id'], $session['userId'], $hold, []);
     }
 

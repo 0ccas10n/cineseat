@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Booking;
 
-use App\Core\Database;
 use App\Core\ExceptionSummary;
 use App\Http\Requests\Booking\BookingCancelRequest;
 use App\Http\Requests\Booking\BookingCreateRequest;
@@ -33,14 +32,11 @@ final class BookingController
 
     private const IDEMPOTENCY_ROUTE = 'POST /api/bookings';
 
-    private readonly BookingService $bookings;
-
     public function __construct(
-        Database $database,
+        private readonly BookingService $bookings,
         private readonly VisitorService $visitors,
         private readonly IdempotencyService $idempotency
     ) {
-        $this->bookings = new BookingService($database);
     }
 
     public function create(BookingCreateRequest $request): Response

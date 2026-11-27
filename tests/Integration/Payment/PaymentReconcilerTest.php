@@ -17,6 +17,7 @@ use App\Services\Payment\PaymentService;
 use App\Legacy\Models\PaymentNotification;
 use App\Tests\Support\FaultInjectingPdo;
 use App\Tests\Integration\Booking\BookingFixtureTrait;
+use App\Tests\Support\LaravelConnection;
 use PHPUnit\Framework\TestCase;
 
 /** Test consumer thật với fixture sở hữu; không coi fake not_found là bằng chứng thất bại. */
@@ -276,7 +277,7 @@ final class PaymentReconcilerTest extends TestCase
     {
         $fx = $this->attempt();
         $this->pdo->prepare('UPDATE bookings SET expires_at=UTC_TIMESTAMP(6) WHERE id=?')->execute([$fx['booking_id']]);
-        $this->assertSame(1, (new BookingService($this->database))->expireDueBookings($fx['showtimeId']));
+        $this->assertSame(1, (new BookingService(LaravelConnection::on($this->database->pdo())))->expireDueBookings($fx['showtimeId']));
         $this->assertSame('expired', $this->bookingByCode($fx['bookingCode'])['status']);
         $run = $this->reconciler(static fn (): QueryResult => new QueryResult('captured', 75000, []))->run();
         $this->assertSame(1, $run['resolved']);
@@ -337,7 +338,7 @@ final class PaymentReconcilerTest extends TestCase
     public function testQueryCapturedAfterSeatsResoldLeavesNewOwnersTicketsUntouched(): void
     {
         $fx = $this->attempt();
-        $bookingService = new BookingService($this->database);
+        $bookingService = new BookingService(LaravelConnection::on($this->database->pdo()));
         $bookingService->cancelPending($fx['customer']['userId'], $fx['customer']['sessionId'], $fx['bookingCode']);
         $customer = $this->makeCustomer();
         $hold = $this->holdFor($customer['sessionId'], $fx['showtimeId'], [$fx['seats'][0]]);
@@ -835,7 +836,7 @@ final class PaymentReconcilerTest extends TestCase
         $fx = $this->makeFixture();
         $customer = $this->makeCustomer();
         $hold = $this->holdFor($customer['sessionId'], $fx['showtimeId'], [$fx['seats'][0]]);
-        $booking = (new BookingService($this->database))->createFromHold($customer['sessionId'], $customer['userId'], $hold);
+        $booking = (new BookingService(LaravelConnection::on($this->database->pdo())))->createFromHold($customer['sessionId'], $customer['userId'], $hold);
         $registry = $this->registry();
         $view = (new PaymentService($this->database, $registry, $this->vault))->startAttempt($booking['code'], 'fake', $customer['userId'], $customer['sessionId']);
         $statement = $this->pdo->prepare('SELECT * FROM payment_transactions WHERE public_code=?');

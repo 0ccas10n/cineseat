@@ -17,6 +17,7 @@ use App\Services\Payment\PaymentService;
 use App\Services\Payment\TicketIssuer;
 use App\Tests\Integration\Booking\BookingFixtureTrait;
 use App\Tests\Support\FaultInjectingPdo;
+use App\Tests\Support\LaravelConnection;
 use PDO;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
@@ -45,7 +46,7 @@ final class PaymentServiceApplyVerifiedTest extends TestCase
     protected function setUp(): void
     {
         $this->setUpHoldFixture();
-        $this->bookingService = new BookingService(new Database(null, $this->pdo));
+        $this->bookingService = new BookingService(LaravelConnection::on($this->pdo));
         $this->tokenVault = TokenVault::fromKeySpec('k1:' . base64_encode(random_bytes(32)));
         $this->lockAndSnapshot();
     }

@@ -300,6 +300,63 @@ final class BookingApiTest extends TestCase
         $this->assertSame(1, $this->bookingCountForShowtime($fx['showtimeId']));
     }
 
+    /** Roadmap P7: gửi lại cùng key trả đúng ảnh chụp đơn của lần đầu. */
+    public function test_idempotent_replay_same_snapshot(): void
+    {
+        $fx = $this->makeFixture();
+        [$secret, $token] = $this->loginCustomer($fx['showtimeId']);
+        $hold = $this->createHold($fx, $secret, $token);
+        $key = 'idem-' . bin2hex(random_bytes(8));
+        $post = [
+            'hold_code' => $hold['code'],
+            'concessions' => [['concession_id' => (string) $this->seedConcession(), 'quantity' => '2']],
+        ];
+
+        $first = $this->json($this->dispatch($this->postWithIdempotencyKey($post, $secret, $token, $key)), 201);
+        $response = $this->dispatch($this->postWithIdempotencyKey($post, $secret, $token, $key));
+        $replay = $this->json($response, 200);
+
+        $this->assertSame('true', $response->getHeaders()['Idempotent-Replayed'] ?? null);
+        $this->assertSame($first['booking'], $replay['booking']);
+        $this->assertSame(1, $this->bookingCountForShowtime($fx['showtimeId']));
+    }
+
+    /** Lỗi ghi đơn mang email khách trong binding: 503 và log không chứa email. */
+    public function testInsertFailureDoesNotLogContact(): void
+    {
+        $fx = $this->makeFixture();
+        [$secret, $token] = $this->startGuest($fx['showtimeId']);
+        $this->trackSessionBySecret($secret);
+        $hold = $this->createHold($fx, $secret, $token);
+        $email = 'binding-' . bin2hex(random_bytes(6)) . '@example.com';
+        $fault = $this->faultPdo = new FaultInjectingPdo(
+            sprintf('mysql:host=%s;port=%s;dbname=cinema_booking_test;charset=utf8mb4', getenv('CINEMA_DB_HOST') ?: 'db', getenv('CINEMA_DB_PORT') ?: '3306'),
+            getenv('CINEMA_DB_USER') ?: 'cinema_app',
+            getenv('CINEMA_DB_PASSWORD') ?: ''
+        );
+        $this->assertSame('cinema_booking_test', (string) $fault->query('SELECT DATABASE()')->fetchColumn());
+        $insert = '/\Ainsert into `bookings`/';
+        $fault->failExecute($insert, 1, 1205);
+        $log = (string) tempnam(sys_get_temp_dir(), 'booking-log-');
+        $previous = ini_set('error_log', $log);
+        try {
+            $response = $this->dispatchLegacy($this->post('/api/bookings', [
+                'hold_code' => $hold['code'], 'contact' => ['name' => 'Khách log', 'email' => $email],
+            ], $secret, $token), $fault);
+            $logged = (string) file_get_contents($log);
+        } finally {
+            ini_set('error_log', (string) $previous);
+            @unlink($log);
+        }
+
+        $this->assertError($response, 503, 'service_unavailable');
+        $this->assertSame(1, $fault->executeCount($insert), 'Lỗi phải được tiêm đúng một lần.');
+        $this->assertContains($email, $fault->injectedBindings());
+        $this->assertStringContainsString('[bookings.', $logged);
+        $this->assertStringNotContainsString($email, $logged);
+        $this->assertSame(0, $this->bookingCountForShowtime($fx['showtimeId']));
+    }
+
     public function testInvalidIdempotencyKeyFormatIs422(): void
     {
         $fx = $this->makeFixture();

@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace App\Tests\Integration\Booking;
 
-use App\Core\Database;
 use App\Services\BookingService;
+use App\Tests\Support\LaravelConnection;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -23,7 +23,7 @@ final class ExpireBookingsCliTest extends TestCase
     protected function setUp(): void
     {
         $this->setUpHoldFixture();
-        $this->service = new BookingService(new Database(null, $this->pdo));
+        $this->service = new BookingService(LaravelConnection::on($this->pdo));
         $this->lockAndSnapshot();
     }
 

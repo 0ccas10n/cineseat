@@ -38,6 +38,7 @@ use App\Services\Payment\PaymentGatewayRegistry;
 use App\Services\Payment\PaymentService;
 use App\Services\Payment\PaymentReconciler;
 use App\Services\Payment\FakeGateway;
+use App\Tests\Support\LaravelConnection;
 
 require __DIR__ . '/../../vendor/autoload.php';
 
@@ -166,12 +167,12 @@ try {
             exit(0);
         }
         if ($job['action'] === 'expire_bookings') {
-            $expired = (new BookingService($database))->expireDueBookings((int) $job['showtimeId']);
+            $expired = (new BookingService(LaravelConnection::on($database->pdo())))->expireDueBookings((int) $job['showtimeId']);
             $write(['outcome' => 'expired', 'expiredBookings' => $expired]);
             exit(0);
         }
         if ($job['action'] === 'cancel_pending') {
-            $view = (new BookingService($database))->cancelPending(
+            $view = (new BookingService(LaravelConnection::on($database->pdo())))->cancelPending(
                 $job['userId'] === null ? null : (int) $job['userId'],
                 (int) $job['sessionId'],
                 (string) $job['bookingCode']

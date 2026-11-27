@@ -88,7 +88,7 @@ final class SchedulerCliTest extends TestCase
         $fx = $this->makeFixture();
         $customer = $this->makeCustomer();
         $holdCode = $this->holdFor($customer['sessionId'], $fx['showtimeId'], [$fx['seats'][0]]);
-        $bookingService = new BookingService(new Database(null, $this->pdo));
+        $bookingService = new BookingService(LaravelConnection::on($this->pdo));
         $booking = $bookingService->createFromHold($customer['sessionId'], $customer['userId'], $holdCode);
         $this->forceBookingExpired($booking['code']);
 
@@ -129,7 +129,7 @@ final class SchedulerCliTest extends TestCase
         $customer = $this->makeCustomer();
         $hold = $this->holdFor($customer['sessionId'], $fx['showtimeId'], [$fx['seats'][0]]);
         $database = new Database(null, $this->pdo);
-        $booking = (new BookingService($database))->createFromHold($customer['sessionId'], $customer['userId'], $hold);
+        $booking = (new BookingService(LaravelConnection::on($database->pdo())))->createFromHold($customer['sessionId'], $customer['userId'], $hold);
         $registry = PaymentGatewayRegistry::fromConfig(require dirname(__DIR__, 3) . '/config/cinema/payment.php', 'test');
         $vault = TokenVault::fromKeySpec('k1:' . base64_encode(str_repeat('a', 32)));
         $payment = (new PaymentService($database, $registry, $vault))->startAttempt(
