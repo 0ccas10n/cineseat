@@ -34,20 +34,15 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 
 ## Công việc hiện tại (snapshot)
 
-**27/11/2026 11:00 — P6 TẠM DỪNG theo người dùng, giữa T10 (nhánh `feature/laravel-p6-admin`, code đỉnh `b20898a`). T6–T9 ✅. Chưa merge, chưa push.**
-- T6 `8a9f496` + `a563062`; T7 `15ab7ca` + `37ae4fd`; T8 `0b856f2`, `a79ed45`, `8f983c3`, `7a1ebf7` (Codex **APPROVED**); T9 `dfe1c5f`, `c3b687a`, `2f4c8a3` (Codex **APPROVED**); sửa review toàn nhánh `b20898a` (P6-01…05).
-- Mới: `app/Database/{OwnedTransaction,TransactionCleanupFailed}.php` (transaction của service trên connection chung), `app/Services/ShowtimeQueries.php`; xóa `Legacy\Models\{Movie,Room,Seat}`.
-- **Full suite tại `b20898a` (verify):** unit 495/1204 đạt; feature 543/7353 đạt; integration 1497/31886 **1 ca đỏ** (1497 = 1500 − 3 ca "commit/rollback trả false" xóa theo Q-P6-4: Updater 1, Canceller 2). jsdom 9/9 file đạt.
-  - Ca đỏ: `LogLeakTest::testPaymentRoutesDoNotLogPaymentUrlSignatureRefOrSecret` data set `pay`, `curl` timeout 10s ở request Apache đầu ca. Nghi do chậm khởi động (P6 không sửa test này), **chưa chạy lại nên chưa xác nhận**.
-  - Sau suite thừa 1 hàng `sessions` (khách, `127.0.0.1`, tạo trong lượt chạy), đã xóa theo id; 37 bảng khớp trước lượt chạy. Log: `storage/logs/p6-tools/tcuoi-integration-b20898a.log`.
-- **Còn lại, theo thứ tự:**
-  1. `python storage/logs/p6-tools/p6_02b.py` (chạy từ gốc repo; siết ca lưu phiên, Codex re-review `b20898a` còn đòi đúng điểm này, bốn điểm kia đã đóng: `storage/logs/codex-p6-fix.md`) → chạy `AdminMovieCreateTest` → commit → Codex xác nhận.
-  2. Chạy lại `tests/Integration/Security/LogLeakTest.php` để phân định ca đỏ.
-  3. Destructive trên `cbp6disposable<ngày>` (`compose.verify.yaml`, `up -d --wait --no-build db app`), rồi `down -v` chỉ project đó.
-  4. Smoke dev `localhost:8080`: admin tạm, 1 phim, 1 phòng, 2 suất (hủy 1 nháp, publish 1), `curl -i` header `Allow` trên 405, console không lỗi, xóa đúng id và phiên, ghi vào đây.
-  5. HANDOFF, `TASKS.md` 14.6, roadmap, tick plan → `graphify update .` → commit docs. Merge `main` chỉ khi người dùng duyệt.
-- **Lệch đã ghi:** không kiểm `PDO::commit()/rollBack()` trả `false` (Q-P6-4); callback `afterRollBack` ném lỗi để lại bản ghi trong transaction manager (`shortcut:` trong `OwnedTransaction`); commit T9 23 file không tách; `Allow` của trang HTML 405 còn do Router cũ gửi qua SAPI (P11); `PriceRuleService` còn trên `Database` bọc PDO transaction (P7).
-- Quyền phiên này người dùng duyệt "toàn bộ" ngày 27/11; phiên khác phải xin lại. Stack verify và dev đang chạy. Codex lượt cuối: `service_tier` default, quota 5h 9%, tuần 1% (đọc số mới nhất trong `~/.codex/sessions/`, đừng dùng số cũ).
+**27/11/2026 12:00 — P6 (14.6 Admin catalog) ĐÓNG ✅ trên `feature/laravel-p6-admin` (từ `main` = `58e842b`, code đến `918f772` + docs). Chưa merge `main`, chưa push.**
+- 22 route admin và service ghi (`AdminMovieService`, `AdminRoomService`, `ShowtimeCreator/Updater/Publisher/Canceller`) chạy trên connection Laravel. Mới: `app/Database/{OwnedTransaction,TransactionCleanupFailed}.php`, `app/Services/ShowtimeQueries.php`; xóa `Legacy\Models\{Movie,Room,Seat}`.
+- Commit, review, số test, ánh xạ test, lệch đã ghi: mục "Kết quả thực thi" của plan `docs/plans/2026-11-27-laravel-p6-admin.md`.
+- **Baseline cho P7 (code `918f772`):** unit 495/1204, feature 543/7353, integration 1497/31886, destructive 17/2388, jsdom 9/9; 37 bảng DB test sạch. Full integration chạy tại `b20898a` có 1 ca đỏ (`LogLeakTest` data set `pay`, curl timeout 10s); chạy lại class đạt 13/450. Sau đó chỉ đổi test (`918f772`), chạy lại `AdminMovieCreateTest` 99/2006.
+- **Smoke dev `localhost:8080` (đạt, console trình duyệt không lỗi ở 3 trang admin, trang tạo và chi tiết suất):** admin tạm tạo phim, phòng 2×3, 2 suất; sửa lịch + hủy 1 nháp; publish 1 (6 ghế 75.000đ). `curl` thật: 405 có `Allow: GET, POST` (`PUT /api/admin/movies`), `Allow: POST` (`GET …/publish`), `Allow: GET` (`PUT /admin/movies`, `PUT /admin/showtimes/create`). Hộp `confirm()` bị browser pane tự đóng nên đã thay `window.confirm` trong trang để bấm publish/hủy.
+- **Đã xóa dữ liệu smoke trên dev, số dòng mọi bảng khớp trước smoke:** user 6 (2 `user_roles`, `user_sessions` 22–23), phim 4, phòng 2 (ghế 81–86), suất 6–7, 6 `showtime_seats`, 13 `sessions`, 14 key `cache` (rate limit register/login). Suất thử id 5 của P5 còn nguyên (không xóa).
+- Trang dev phản hồi chậm (khoảng 10–30 giây mỗi trang, Windows bind mount); liên quan ca timeout, xem nháp tăng tốc test.
+- File rỗng lạ ở gốc repo tên ``fail()` `` (tạo 10:02 lúc chạy Codex review, nguyên nhân chưa rõ), chưa xóa.
+- **Tiếp:** người dùng duyệt merge `main`; P7 mở phiên mới (quyền xin lại). Stack verify và dev đang chạy; disposable P6 đã gỡ.
 
 **27/11/2026 — P6 (14.6 Admin catalog), phiên trước: T0–T5 ✅.**
 - T2–T5: `d9157c5`, `d830d93`, `dc3e281`, `bb6316c`, `902e787`, `dd2d35c`, rồi commit sửa finding T4–T5. **22 route admin chạy trên Laravel**, service và model PDO cũ giữ nguyên. Controller ở `app/Http/Controllers/Admin`, input ở `app/Http/Requests/Admin`, route ở `routes/admin.php`; Router cũ chỉ còn lo 403/405 cho path admin (`$movedRoutes`).
