@@ -7,7 +7,9 @@ namespace App\Tests\Integration\Showtime;
 use App\Core\Database;
 use App\Services\CancelShowtimeException;
 use App\Services\PublishException;
+use App\Database\UtcMySqlConnection;
 use App\Services\ShowtimeCanceller;
+use App\Tests\Support\LaravelConnection;
 use App\Services\ShowtimePublisher;
 use DateTimeImmutable;
 use DateTimeZone;
@@ -47,7 +49,7 @@ final class ShowtimeCancellerTest extends TestCase
         $actual = (string) $this->pdo->query('SELECT DATABASE()')->fetchColumn();
         $this->assertSame(self::TEST_DB, $actual, "Phải chạy trên " . self::TEST_DB . ", đang ở '{$actual}'");
 
-        $this->canceller = new ShowtimeCanceller(new Database($config, $this->pdo));
+        $this->canceller = new ShowtimeCanceller(LaravelConnection::on($this->pdo));
         $this->ids = [];
         $this->createdTriggers = [];
         $this->raceCleanupBlock = null;
@@ -223,8 +225,13 @@ final class ShowtimeCancellerTest extends TestCase
 
     public function testRejectsInvalidIdBeforeObtainingConnection(): void
     {
-        $database = new Database(null, new UnusablePdo());
-        $canceller = new ShowtimeCanceller($database);
+        // Connection chỉ mở PDO khi được dùng: id sai phải bị từ chối trước đó.
+        $canceller = new ShowtimeCanceller(new UtcMySqlConnection(
+            static fn () => throw new \LogicException('không được mở connection'),
+            self::TEST_DB,
+            '',
+            ['driver' => 'mysql', 'name' => 'unusable']
+        ));
 
         $this->expectException(\InvalidArgumentException::class);
         $canceller->cancel(0);
@@ -298,7 +305,7 @@ final class ShowtimeCancellerTest extends TestCase
     {
         $fixture = $this->makeFixture();
         $pdo = $this->newAckLosingPdo();
-        $canceller = new ShowtimeCanceller(new Database($this->databaseConfig(), $pdo));
+        $canceller = new ShowtimeCanceller(LaravelConnection::on($pdo));
 
         try {
             $canceller->cancel($fixture['showtimeId']);
@@ -319,7 +326,7 @@ final class ShowtimeCancellerTest extends TestCase
         $beforeShowtime = $this->showtimeRow($fixture['showtimeId']);
         $beforeInventory = $this->inventoryRows([$fixture['showtimeId']]);
         $pdo = $this->newAckLosingPdo();
-        $canceller = new ShowtimeCanceller(new Database($this->databaseConfig(), $pdo));
+        $canceller = new ShowtimeCanceller(LaravelConnection::on($pdo));
 
         try {
             $canceller->cancel($fixture['showtimeId']);
@@ -335,26 +342,13 @@ final class ShowtimeCancellerTest extends TestCase
         $this->assertSame($beforeInventory, $this->inventoryRows([$fixture['showtimeId']]));
     }
 
-    public function testCommitReturningFalseIsNotTreatedAsAcknowledged(): void
-    {
-        $fixture = $this->makeFixture();
-        $pdo = $this->newCommitFalsePdo();
-        $canceller = new ShowtimeCanceller(new Database($this->databaseConfig(), $pdo));
-
-        $exception = $this->captureCancelException($canceller, $fixture['showtimeId']);
-
-        $this->assertSame(CancelShowtimeException::COMMIT_OUTCOME_UNKNOWN, $exception->reason());
-        $this->assertTrue($pdo->realCommitSucceeded);
-        $this->assertSame('cancelled', $this->statusOf($fixture['showtimeId']));
-    }
-
     /** @dataProvider rollbackFailureModeProvider */
     public function testRollbackFailureIsDistinctAndKeepsBothErrors(string $mode): void
     {
         $fixture = $this->makeFixture();
         $this->installFailUpdateTrigger($fixture['showtimeId']);
-        $pdo = $mode === 'throw' ? $this->newRollbackLosingAckPdo() : $this->newRollbackFalsePdo();
-        $canceller = new ShowtimeCanceller(new Database($this->databaseConfig(), $pdo));
+        $pdo = $this->newRollbackLosingAckPdo();
+        $canceller = new ShowtimeCanceller(LaravelConnection::on($pdo));
 
         $exception = $this->captureCancelException($canceller, $fixture['showtimeId']);
 
@@ -368,14 +362,15 @@ final class ShowtimeCancellerTest extends TestCase
     /** @return array<string,array{0:string}> */
     public static function rollbackFailureModeProvider(): array
     {
-        return ['throws' => ['throw'], 'returns false' => ['false']];
+        // Q-P6-4: bỏ ca rollback trả false (Laravel ép ERRMODE_EXCEPTION).
+        return ['throws' => ['throw']];
     }
 
     public function testRollbackFailureBeforeAnyDmlRecordsThatNothingWasAttempted(): void
     {
         $fixture = $this->makeFixture('open');
         $pdo = $this->newRollbackLosingAckPdo();
-        $canceller = new ShowtimeCanceller(new Database($this->databaseConfig(), $pdo));
+        $canceller = new ShowtimeCanceller(LaravelConnection::on($pdo));
 
         $exception = $this->captureCancelException($canceller, $fixture['showtimeId']);
 
@@ -1003,32 +998,10 @@ final class ShowtimeCancellerTest extends TestCase
         );
     }
 
-    private function newCommitFalsePdo(): CancellerCommitSucceedsThenReturnsFalsePdo
-    {
-        $config = $this->databaseConfig();
-        return new CancellerCommitSucceedsThenReturnsFalsePdo(
-            $this->dsn($config),
-            (string) $config['user'],
-            (string) $config['password'],
-            [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]
-        );
-    }
-
     private function newRollbackLosingAckPdo(): CancellerRollbackSucceedsThenLosesAckPdo
     {
         $config = $this->databaseConfig();
         return new CancellerRollbackSucceedsThenLosesAckPdo(
-            $this->dsn($config),
-            (string) $config['user'],
-            (string) $config['password'],
-            [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]
-        );
-    }
-
-    private function newRollbackFalsePdo(): CancellerRollbackSucceedsThenReturnsFalsePdo
-    {
-        $config = $this->databaseConfig();
-        return new CancellerRollbackSucceedsThenReturnsFalsePdo(
             $this->dsn($config),
             (string) $config['user'],
             (string) $config['password'],
@@ -1172,13 +1145,6 @@ final class ShowtimeCancellerTest extends TestCase
     }
 }
 
-final class UnusablePdo extends PDO
-{
-    public function __construct()
-    {
-    }
-}
-
 final class CancellerCommitSucceedsThenLosesAckPdo extends PDO
 {
     public bool $realCommitSucceeded = false;
@@ -1194,19 +1160,6 @@ final class CancellerCommitSucceedsThenLosesAckPdo extends PDO
     }
 }
 
-final class CancellerCommitSucceedsThenReturnsFalsePdo extends PDO
-{
-    public bool $realCommitSucceeded = false;
-
-    #[\ReturnTypeWillChange]
-    public function commit(): bool
-    {
-        parent::commit();
-        $this->realCommitSucceeded = true;
-        return false;
-    }
-}
-
 final class CancellerRollbackSucceedsThenLosesAckPdo extends PDO
 {
     #[\ReturnTypeWillChange]
@@ -1214,15 +1167,5 @@ final class CancellerRollbackSucceedsThenLosesAckPdo extends PDO
     {
         parent::rollBack();
         throw new PDOException('simulated lost rollback acknowledgement');
-    }
-}
-
-final class CancellerRollbackSucceedsThenReturnsFalsePdo extends PDO
-{
-    #[\ReturnTypeWillChange]
-    public function rollBack(): bool
-    {
-        parent::rollBack();
-        return false;
     }
 }

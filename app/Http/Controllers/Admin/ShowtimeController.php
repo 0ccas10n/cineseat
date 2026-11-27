@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Admin;
 
-use App\Core\Database;
 use App\Core\ExceptionSummary;
 use App\Http\Requests\Admin\PaginationRequest;
 use App\Http\Requests\Admin\ShowtimeCreateRequest;
@@ -12,7 +11,6 @@ use App\Http\Requests\Admin\ShowtimeDetailRequest;
 use App\Http\Requests\Admin\ShowtimeTargetRequest;
 use App\Http\Requests\Admin\ShowtimeUpdateRequest;
 use App\Http\Responses\AdminResponses;
-use App\Legacy\Models\Showtime;
 use App\Services\CancelShowtimeException;
 use App\Services\CreateShowtimeException;
 use App\Services\Pricing\IndeterminatePriceException;
@@ -20,6 +18,7 @@ use App\Services\PublishException;
 use App\Services\ShowtimeCanceller;
 use App\Services\ShowtimeCreator;
 use App\Services\ShowtimePublisher;
+use App\Services\ShowtimeQueries;
 use App\Services\ShowtimeUpdater;
 use App\Services\UpdateShowtimeException;
 use Illuminate\Database\Connection;
@@ -32,16 +31,13 @@ use Throwable;
 /**
  * JSON quản trị suất chiếu. Quyền và CSRF do AdminGate kiểm; input do FormRequest parse; nghiệp vụ
  * nằm ở service. Mã lỗi công khai cố định, log chỉ ghi tóm tắt đã che.
- * shortcut: đọc, Publisher và Canceller còn dùng model PDO trên `Database`, viết lại ở Task 9 của P6.
  */
 final class ShowtimeController
 {
     use FormatsAdminValues;
 
-    public function __construct(
-        private readonly Database $database,
-        private readonly Connection $connection,
-    ) {
+    public function __construct(private readonly Connection $connection)
+    {
     }
 
     public function index(PaginationRequest $request): Response
@@ -49,7 +45,7 @@ final class ShowtimeController
         $page = $request->page();
         $perPage = $request->perPage();
         try {
-            $rows = (new Showtime($this->database))->findAdminPage($perPage + 1, ($page - 1) * $perPage);
+            $rows = (new ShowtimeQueries($this->connection))->adminPage($perPage + 1, ($page - 1) * $perPage);
             $hasMore = count($rows) > $perPage;
             if ($hasMore) {
                 array_pop($rows);
@@ -71,7 +67,7 @@ final class ShowtimeController
     public function detail(ShowtimeDetailRequest $request): Response
     {
         try {
-            $row = (new Showtime($this->database))->findAdminById($request->showtimeId());
+            $row = (new ShowtimeQueries($this->connection))->adminDetail($request->showtimeId());
             if ($row === null) {
                 return AdminResponses::jsonError(404, 'showtime_not_found');
             }
@@ -112,7 +108,7 @@ final class ShowtimeController
     public function publish(ShowtimeTargetRequest $request): Response
     {
         try {
-            $result = (new ShowtimePublisher($this->database))->publish($request->showtimeId());
+            $result = (new ShowtimePublisher($this->connection))->publish($request->showtimeId());
         } catch (InvalidArgumentException) {
             return AdminResponses::jsonError(422, 'invalid_request');
         } catch (PublishException $e) {
@@ -136,7 +132,7 @@ final class ShowtimeController
     {
         $showtimeId = $request->showtimeId();
         try {
-            $result = (new ShowtimeCanceller($this->database))->cancel($showtimeId);
+            $result = (new ShowtimeCanceller($this->connection))->cancel($showtimeId);
         } catch (InvalidArgumentException) {
             return AdminResponses::jsonError(422, 'invalid_request');
         } catch (CancelShowtimeException $e) {

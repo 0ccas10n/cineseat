@@ -4,11 +4,10 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Admin;
 
-use App\Core\Database;
 use App\Core\ExceptionSummary;
 use App\Http\Responses\AdminResponses;
-use App\Legacy\Models\Movie;
-use App\Legacy\Models\Room;
+use App\Services\ShowtimeQueries;
+use Illuminate\Database\Connection;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Throwable;
@@ -25,7 +24,7 @@ final class ShowtimePageController
     private const MAX_PAGE = 9007199254740991;
     private const CANONICAL_POSITIVE_INTEGER = '/\A[1-9][0-9]*\z/D';
 
-    public function __construct(private readonly Database $database)
+    public function __construct(private readonly Connection $connection)
     {
     }
 
@@ -63,8 +62,9 @@ final class ShowtimePageController
     public function create(Request $request): Response
     {
         try {
-            $movies = (new Movie($this->database))->listPublishedForAdmin();
-            $rooms = (new Room($this->database))->listActiveForAdmin();
+            $queries = new ShowtimeQueries($this->connection);
+            $movies = $queries->publishedMoviesForAdmin();
+            $rooms = $queries->activeRoomsForAdmin();
         } catch (Throwable $e) {
             error_log('[admin.showtimes.page] create form unavailable: ' . ExceptionSummary::of($e));
 

@@ -74,7 +74,7 @@ final class ShowtimeCreatorTest extends TestCase
 
         $database = new Database($config, $this->pdo);
         $this->creator = new ShowtimeCreator(LaravelConnection::on($this->pdo));
-        $this->publisher = new ShowtimePublisher($database);
+        $this->publisher = new ShowtimePublisher(LaravelConnection::on($this->pdo));
         $this->ids = [];
     }
 

@@ -8,6 +8,7 @@ use App\Core\Database;
 use App\Services\Pricing\IndeterminatePriceException;
 use App\Services\PublishException;
 use App\Services\ShowtimePublisher;
+use App\Tests\Support\LaravelConnection;
 use DateTimeImmutable;
 use DateTimeZone;
 use PDO;
@@ -69,7 +70,7 @@ final class ShowtimePublisherTest extends TestCase
         $actual = (string) $this->pdo->query('SELECT DATABASE()')->fetchColumn();
         $this->assertSame(self::TEST_DB, $actual, "Phải chạy trên " . self::TEST_DB . ", đang ở '{$actual}'");
 
-        $this->publisher = new ShowtimePublisher(new Database($config, $this->pdo));
+        $this->publisher = new ShowtimePublisher(LaravelConnection::on($this->pdo));
         $this->ids = [];
     }
 
@@ -1022,7 +1023,7 @@ final class ShowtimePublisherTest extends TestCase
             [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]
         );
 
-        $ackPublisher = new ShowtimePublisher(new Database($config, $ackPdo));
+        $ackPublisher = new ShowtimePublisher(LaravelConnection::on($ackPdo));
 
         try {
             $ackPublisher->publish($fixture['showtimeId']);

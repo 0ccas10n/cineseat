@@ -1,7 +1,6 @@
 <?php
 
 // Model Eloquent cho bảng movies.
-// Model PDO tương ứng: App\Legacy\Models\Movie.
 
 declare(strict_types=1);
 

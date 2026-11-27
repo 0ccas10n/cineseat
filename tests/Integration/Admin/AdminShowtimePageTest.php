@@ -992,7 +992,7 @@ final class AdminPageProbePdo extends PDO
         }
         if ($this->mode === self::FAIL_CATALOG
             && str_starts_with($sql, 'select')
-            && str_contains($sql, 'from movies')
+            && str_contains($sql, 'from `movies`')
         ) {
             $this->catalogFailures++;
             throw new PDOException(self::MESSAGE_MARKER);
