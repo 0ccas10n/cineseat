@@ -15,7 +15,6 @@ use App\Services\Payment\PaymentService;
 use App\Tests\Integration\Booking\BookingFixtureTrait;
 use App\Tests\Support\FaultInjectingPdo;
 use App\Tests\Support\LaravelConnection;
-use Illuminate\Database\QueryException;
 use PDO;
 use PDOException;
 use PHPUnit\Framework\TestCase;
@@ -199,8 +198,12 @@ final class PaymentReadServiceTest extends TestCase
                 $caught = $e;
             }
             $this->assertSame(1, $fault->executeCount($sql), 'Lỗi phải thật sự được tiêm.');
+            // Đúng lỗi driver đã tiêm, không bọc thêm: không còn đường nào dẫn tới SQL hay giá trị bind.
             $this->assertNotNull($caught);
-            $this->assertNotInstanceOf(QueryException::class, $caught);
+            $this->assertSame(PDOException::class, $caught::class);
+            $this->assertNull($caught->getPrevious());
+            $this->assertSame(1205, $caught->errorInfo[1]);
+            $this->assertStringContainsString('injected by FaultInjectingPdo', $caught->getMessage());
             $this->assertStringNotContainsString($secret, $caught->getMessage());
         }
     }
@@ -223,8 +226,21 @@ final class PaymentReadServiceTest extends TestCase
         );
         (new PaymentReview($this->database))->insert(['transactionId' => $row['id'], 'reason' => 'unknown_outcome', 'notes' => '{}', 'now' => $this->at($this->dbNow())]);
         $this->assertTrue($reads->status($customer['userId'], $customer['sessionId'], $booking['public_code'])['requires_review']);
-        $this->expectException(PaymentException::class);
-        $reads->status(null, $this->makeSession(), $booking['public_code']);
+
+        $other = $this->makeCustomer();
+        $denied = [
+            'khách lạ' => fn () => $reads->status(null, $this->makeSession(), $booking['public_code']),
+            'user khác xem trạng thái' => fn () => $reads->status($other['userId'], $other['sessionId'], $booking['public_code']),
+            'user khác mở cổng giả' => fn () => $reads->fakePayment($other['userId'], $other['sessionId'], $row['merchant_ref']),
+        ];
+        foreach ($denied as $case => $call) {
+            try {
+                $call();
+                $this->fail($case . ' phải bị từ chối.');
+            } catch (PaymentException $e) {
+                $this->assertSame(PaymentException::BOOKING_NOT_FOUND, $e->reason(), $case);
+            }
+        }
     }
 
     /**
