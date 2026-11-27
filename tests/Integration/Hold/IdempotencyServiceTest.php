@@ -15,8 +15,10 @@ use App\Services\IdempotencyService;
 use App\Services\StaleIdempotencyLease;
 use App\Tests\Support\FaultInjectingPdo;
 use App\Tests\Support\LaravelConnection;
+use App\Tests\Support\LegacyHttpDispatch;
 use Illuminate\Database\Connection;
 use Illuminate\Database\LostConnectionException;
+use PDO;
 use PDOException;
 use PHPUnit\Framework\TestCase;
 use Throwable;
@@ -31,6 +33,7 @@ use Throwable;
 final class IdempotencyServiceTest extends TestCase
 {
     use HoldFixtureTrait;
+    use LegacyHttpDispatch;
 
     private const ROUTE = 'POST /api/holds';
     /** Câu IODKU của claim(). */
@@ -139,7 +142,8 @@ final class IdempotencyServiceTest extends TestCase
         $sessionId = $this->makeSession();
         $scope = IdempotencyService::sessionScope($sessionId);
         $fault = $this->faultPdo();
-        $service = new IdempotencyService(LaravelConnection::on($fault));
+        $connection = LaravelConnection::on($fault);
+        $service = new IdempotencyService($connection);
         $fault->failExecute(self::IODKU, 1, 1213, serverRollback: true);
 
         try {
@@ -151,6 +155,8 @@ final class IdempotencyServiceTest extends TestCase
 
         $this->assertSame(1, $fault->executeCount(self::IODKU), 'IODKU chỉ được execute đúng một lần (không retry).');
         $this->assertSame(0, $fault->rollbackCallCount(), 'Không được gọi rollBack() khi connection đã hết transaction.');
+        $this->assertSame(0, $connection->transactionLevel());
+        $this->assertNull($connection->getRawPdo(), 'Connection DB đã tự rollback phải bị bỏ.');
         $this->assertFalse($fault->inTransaction(), 'Connection không được còn transaction mở.');
         $this->assertSame(0, $this->keyCountForScope($scope), 'Không được tạo hàng idempotency.');
     }
@@ -692,6 +698,65 @@ final class IdempotencyServiceTest extends TestCase
         $this->assertSame($fault, $borrowed->getRawPdo(), 'Không được đổi sang PDO khác.');
         $this->assertTrue($fault->rollBack());
         $this->assertSame($before, $this->idempotencyRow((int) $claim->id));
+    }
+
+    /** Lỗi truy vấn ra khỏi service là lỗi driver: message không mang SQL và binding (token, hash). */
+    public function testQueryFailuresSurfaceAsDriverExceptions(): void
+    {
+        $scope = IdempotencyService::sessionScope($this->makeSession());
+        $claim = $this->service->claim($scope, self::ROUTE, 'driver-err-' . bin2hex(random_bytes(4)), hash('sha256', 'p', true));
+        $fault = $this->faultPdo();
+        $connection = LaravelConnection::on($fault);
+        $service = new IdempotencyService($connection);
+        $fault->failExecute(self::COMPLETE_SQL, 1, 1205);
+        $fault->failExecute(self::IODKU, 1, 1205);
+
+        $fault->beginTransaction();
+        $complete = $this->caught(fn () => $service->complete($connection, (int) $claim->id, (string) $claim->leaseToken, 'seat_hold', 8, 201));
+        $this->assertTrue($fault->rollBack());
+        $claimError = $this->caught(fn () => $service->claim($scope, self::ROUTE, 'driver-err-' . bin2hex(random_bytes(4)), hash('sha256', 'p', true)));
+
+        foreach (['complete' => $complete, 'claim' => $claimError] as $operation => $error) {
+            $this->assertNotNull($error, $operation);
+            $this->assertSame(PDOException::class, $error::class, $operation);
+            $this->assertSame(1205, $error->errorInfo[1] ?? null, $operation);
+            $this->assertStringNotContainsString('idempotency_keys', $error->getMessage(), $operation);
+        }
+    }
+
+    /** Byte khó (NUL, nháy, gạch chéo, UTF-8 sai) đi nguyên qua native prepare của app và PDO cũ giả lập. */
+    public function testBinaryBindingsRoundTripOnAppAndLegacyPdo(): void
+    {
+        $scope = IdempotencyService::sessionScope($this->makeSession());
+        $key = 'binary-' . bin2hex(random_bytes(4));
+        $hash = str_repeat("\x00'\\\"\x1a\xff\xc3\x28", 4);
+        $token = str_repeat("\x00'\\\"", 4);
+        $this->assertSame([32, 16], [strlen($hash), strlen($token)]);
+        $app = $this->bootLegacyApp(null);
+        try {
+            $connection = $app['db']->connection('mysql');
+            $this->assertSame('cinema_booking_test', $connection->selectOne('SELECT DATABASE() AS name')->name);
+            $this->assertFalse((bool) $connection->getPdo()->getAttribute(PDO::ATTR_EMULATE_PREPARES));
+            $native = new IdempotencyService($connection);
+            $claim = $native->claim($scope, self::ROUTE, $key, $hash);
+            $this->assertSame($hash, $this->idempotencyRow((int) $claim->id)['request_hash']);
+            $this->pdo->prepare('UPDATE idempotency_keys SET lease_token = ? WHERE id = ?')->execute([$token, $claim->id]);
+
+            $legacy = (new Database())->pdo();
+            $this->assertSame('cinema_booking_test', (string) $legacy->query('SELECT DATABASE()')->fetchColumn());
+            $this->assertTrue((bool) $legacy->getAttribute(PDO::ATTR_EMULATE_PREPARES));
+            $borrowed = PdoConnection::borrow($legacy);
+            $legacy->beginTransaction();
+            (new IdempotencyService($borrowed))->complete($borrowed, (int) $claim->id, $token, 'seat_hold', 6, 201);
+            $this->assertTrue($legacy->commit());
+
+            $replay = $native->claim($scope, self::ROUTE, $key, $hash);
+        } finally {
+            $this->releaseLegacyApp($app);
+        }
+
+        $this->assertSame(IdempotencyClaim::REPLAY, $replay->outcome);
+        $this->assertSame(6, $replay->resourceId);
     }
 
     /**

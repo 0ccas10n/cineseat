@@ -134,6 +134,34 @@ final class HoldIdempotencyServiceTest extends TestCase
         $this->assertSame((int) $this->holdByCode($viewB['publicCode'])['id'], (int) $row['resource_id']);
     }
 
+    /** F1: complete() lỗi rồi rollback cũng lỗi ⇒ message và context không mang SQL hay lease token. */
+    public function testDoubleFaultAroundCompleteKeepsBindingsOutOfMessages(): void
+    {
+        $fx = $this->makeFixture();
+        $session = $this->makeSession();
+        $seats = [$fx['seats'][1], $fx['seats'][2]];
+        $claim = $this->claimFor($this->idempotency, $session, 'svc-double-' . bin2hex(random_bytes(4)), $fx['showtimeId'], $seats);
+        $fault = new FaultInjectingPdo(
+            sprintf('mysql:host=%s;port=%s;dbname=cinema_booking_test;charset=utf8mb4', getenv('CINEMA_DB_HOST') ?: 'db', getenv('CINEMA_DB_PORT') ?: '3306'),
+            getenv('CINEMA_DB_USER') ?: 'cinema_app',
+            getenv('CINEMA_DB_PASSWORD') ?: ''
+        );
+        $this->assertSame('cinema_booking_test', (string) $fault->query('SELECT DATABASE()')->fetchColumn());
+        $this->extraPdos[] = $fault;
+        $fault->failExecute("/SET\\s+status\\s*=\\s*'completed'/", 1, 1205);
+        $fault->failNextRollback();
+
+        $error = $this->caught(fn () => (new HoldService(new Database(null, $fault)))->create($session, $fx['showtimeId'], $seats, $claim));
+
+        $this->assertInstanceOf(HoldException::class, $error);
+        $this->assertSame(HoldException::ROLLBACK_FAILED, $error->reason());
+        $this->assertStringContainsString('1205', $error->context()['original_error']);
+        $text = $error->getMessage() . ' ' . implode(' ', array_map('strval', $error->context()));
+        $this->assertStringNotContainsString('idempotency_keys', $text);
+        $this->assertStringNotContainsString((string) $claim->leaseToken, $text);
+        $this->assertSame(0, $this->holdCount($fx['showtimeId']));
+    }
+
     /** Lỗi nghiệp vụ trong create ⇒ rollback; service KHÔNG fail key (đó là việc controller). */
     public function testHoldErrorRollsBackAndKeepsKeyProcessing(): void
     {
