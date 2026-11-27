@@ -188,6 +188,7 @@ final class AdminRoomServiceTransactionTest extends TestCase
         $this->assertCount(1, $this->reconnected);
         $this->assertFalse($this->reconnected[0]->inTransaction());
         $this->assertSame([self::SET_RC, 'BEGIN'], $this->pdo->events());
+        $this->assertSame([], $this->dmlEvents($this->reconnected[0]), 'Không DML trên PDO Laravel vừa nối lại.');
         $this->assertDisconnected();
         $this->assertSame($before, $this->roomCount());
         $this->assertWriteAfterFaultCommits();
@@ -307,10 +308,26 @@ final class AdminRoomServiceTransactionTest extends TestCase
         $this->pdo = $pdo;
         $this->connection = new UtcMySqlConnection($pdo, 'cinema_booking_test', '', ['driver' => 'mysql', 'name' => 'p6-room-test']);
         $this->connection->setReconnector(function (UtcMySqlConnection $connection): void {
-            $fresh = self::plainPdo();
+            $fresh = new FaultInjectingPdo(self::dsn(), (string) getenv('CINEMA_DB_USER'), (string) getenv('CINEMA_DB_PASSWORD'));
             $this->reconnected[] = $fresh;
             $connection->setPdo($fresh);
         });
+    }
+
+    /** Sự kiện ngoài danh sách được phép (đọc, đặt isolation, mốc transaction), cả `execute` lẫn `exec`. @return list<string> */
+    private function dmlEvents(PDO $pdo): array
+    {
+        if (!$pdo instanceof FaultInjectingPdo) {
+            return ['PDO không ghi log'];
+        }
+
+        return array_values(array_filter(
+            $pdo->events(),
+            static fn (string $event): bool => preg_match(
+                '/\A(?:select [^;]+|SET TRANSACTION ISOLATION LEVEL READ COMMITTED|BEGIN|COMMIT|ROLLBACK)\z/s',
+                $event
+            ) !== 1
+        ));
     }
 
     private static function dsn(): string

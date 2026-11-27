@@ -247,13 +247,20 @@ final class ShowtimePublisher
             );
 
             // (i) Insert inventory rồi đổi status — CÙNG transaction.
-            $this->queries->insertInventory($this->snapshotRows(
+            $inserted = $this->queries->insertInventory($this->snapshotRows(
                 $seatRows,
                 $initialRoomId,
                 $showtimeId,
                 $typeLabels,
                 $prices
             ));
+            if ($inserted !== count($seatRows)) {
+                throw PublishException::of(
+                    PublishException::INCONSISTENT_STATE,
+                    "Suất {$showtimeId}: chèn {$inserted} dòng inventory, cần đúng " . count($seatRows) . '.',
+                    ['showtime_id' => $showtimeId, 'status' => $status, 'inventory' => $inserted]
+                );
+            }
 
             // `markOpen()` trả số dòng bị ảnh hưởng. 0 ⇒ không còn `draft`
             // (writer lạ đã đổi status, hoặc dòng biến mất). Bỏ qua số này

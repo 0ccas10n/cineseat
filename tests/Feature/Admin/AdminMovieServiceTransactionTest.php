@@ -41,7 +41,7 @@ final class AdminMovieServiceTransactionTest extends TestCase
         $this->pdo = new FaultInjectingPdo(self::dsn(), (string) getenv('CINEMA_DB_USER'), (string) getenv('CINEMA_DB_PASSWORD'));
         $this->connection = new UtcMySqlConnection($this->pdo, 'cinema_booking_test', '', ['driver' => 'mysql', 'name' => 'p6-movie-test']);
         $this->connection->setReconnector(function (UtcMySqlConnection $connection): void {
-            $fresh = $this->nextReconnect ?? self::plainPdo();
+            $fresh = $this->nextReconnect ?? new FaultInjectingPdo(self::dsn(), (string) getenv('CINEMA_DB_USER'), (string) getenv('CINEMA_DB_PASSWORD'));
             $this->nextReconnect = null;
             $this->reconnected[] = $fresh;
             $connection->setPdo($fresh);
@@ -244,6 +244,7 @@ final class AdminMovieServiceTransactionTest extends TestCase
         $this->assertFalse($this->reconnected[0]->inTransaction(), 'BEGIN trên PDO mới đã được đóng.');
         $this->assertDisconnected();
         $this->assertSame([self::SET_RC, 'BEGIN'], $this->pdo->events(), 'Không DML sau BEGIN lệch PDO.');
+        $this->assertSame([], $this->dmlEvents($this->reconnected[0]), 'Không DML trên PDO Laravel vừa nối lại.');
         $this->assertNotSame('Nối lại', $this->titleOf($movieId));
         $this->assertWriteAfterFaultCommits($movieId);
     }
@@ -382,6 +383,22 @@ final class AdminMovieServiceTransactionTest extends TestCase
         $value = $this->rowOf($movieId)['updated_at'];
 
         return $value === null ? null : (string) $value;
+    }
+
+    /** Sự kiện ngoài danh sách được phép (đọc, đặt isolation, mốc transaction), cả `execute` lẫn `exec`. @return list<string> */
+    private function dmlEvents(PDO $pdo): array
+    {
+        if (!$pdo instanceof FaultInjectingPdo) {
+            return ['PDO không ghi log'];
+        }
+
+        return array_values(array_filter(
+            $pdo->events(),
+            static fn (string $event): bool => preg_match(
+                '/\A(?:select [^;]+|SET TRANSACTION ISOLATION LEVEL READ COMMITTED|BEGIN|COMMIT|ROLLBACK)\z/s',
+                $event
+            ) !== 1
+        ));
     }
 
     private static function dsn(): string

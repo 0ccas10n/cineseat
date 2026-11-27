@@ -28,6 +28,9 @@ final class ShowtimeQueries
         'updated_at',
     ];
 
+    /** 11 tham số mỗi dòng inventory ⇒ 11.000 placeholder mỗi câu, dưới giới hạn 65.535 của native prepare. */
+    public const INVENTORY_CHUNK_ROWS = 1000;
+
     public function __construct(private readonly Connection $connection)
     {
     }
@@ -256,7 +259,7 @@ final class ShowtimeQueries
     }
 
     /**
-     * Chèn inventory bằng MỘT câu INSERT nhiều dòng. available/blocked: `hold_id`/`booking_id`/`expires_at`
+     * Chèn inventory bằng câu INSERT nhiều dòng, chia lô `INVENTORY_CHUNK_ROWS`; trả tổng số dòng đã chèn. available/blocked: `hold_id`/`booking_id`/`expires_at`
      * NULL và `version` 1 ghi literal trong mỗi tuple. Đọc theo TÊN cột nên lệch thứ tự key không làm lệch cột.
      *
      * @param list<array<string,mixed>> $rows
@@ -273,21 +276,24 @@ final class ShowtimeQueries
             'row_index_snapshot', 'seat_type_snapshot', 'price_vnd', 'status',
         ];
         $tuple = '(' . implode(', ', array_fill(0, count($columns), '?')) . ', 1, NULL, NULL, NULL, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))';
-        $params = [];
-        foreach ($rows as $row) {
-            foreach ($columns as $column) {
-                if (!array_key_exists($column, $row)) {
-                    throw new InvalidArgumentException("insertInventory thiếu cột '{$column}'.");
+        $sql = 'insert into `showtime_seats` (`' . implode('`, `', $columns) . '`, `version`, `hold_id`, `booking_id`, `expires_at`, `created_at`, `updated_at`) values ';
+
+        // Native prepare giới hạn 65.535 placeholder mỗi câu: chia lô, vẫn trong transaction của caller.
+        $inserted = 0;
+        foreach (array_chunk($rows, self::INVENTORY_CHUNK_ROWS) as $chunk) {
+            $params = [];
+            foreach ($chunk as $row) {
+                foreach ($columns as $column) {
+                    if (!array_key_exists($column, $row)) {
+                        throw new InvalidArgumentException("insertInventory thiếu cột '{$column}'.");
+                    }
+                    $params[] = $row[$column];
                 }
-                $params[] = $row[$column];
             }
+            $inserted += $this->connection->affectingStatement($sql . implode(', ', array_fill(0, count($chunk), $tuple)), $params);
         }
 
-        return $this->connection->affectingStatement(
-            'insert into `showtime_seats` (`' . implode('`, `', $columns) . '`, `version`, `hold_id`, `booking_id`, `expires_at`, `created_at`, `updated_at`) values '
-            . implode(', ', array_fill(0, count($rows), $tuple)),
-            $params
-        );
+        return $inserted;
     }
 
     /** `draft` → `open`; số dòng bị ảnh hưởng (0 = không còn draft). Dòng đã khóa X ở `lockShowtime()`. */

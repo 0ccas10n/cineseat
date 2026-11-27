@@ -697,7 +697,7 @@ final class ShowtimePublisherTest extends TestCase
      * minh "publisher rollback được cả khi statement ghi đã xong 100%".
      *
      * Test này đóng đúng lỗ hổng đó: fault nằm ở bước **SAU** khi
-     * `insertSnapshot()` đã trả về — tức là statement INSERT đã hoàn tất
+     * `insertInventory()` đã trả về — tức là statement INSERT đã hoàn tất
      * thành công, mọi dòng ghế đã nằm trong transaction. Điểm nổ là
      * `UPDATE showtimes` (chuyển `draft` → `open`), nên nó chứng minh được
      * **rollback toàn transaction** của publisher, không chỉ rollback của

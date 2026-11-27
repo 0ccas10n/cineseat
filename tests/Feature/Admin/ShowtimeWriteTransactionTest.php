@@ -11,6 +11,7 @@ use App\Services\PublishException;
 use App\Services\ShowtimeCanceller;
 use App\Services\ShowtimeCreator;
 use App\Services\ShowtimePublisher;
+use App\Services\ShowtimeQueries;
 use App\Services\ShowtimeUpdater;
 use App\Services\UpdateShowtimeException;
 use App\Tests\Support\FaultInjectingPdo;
@@ -289,6 +290,40 @@ final class ShowtimeWriteTransactionTest extends TestCase
         $this->assertSame([], preg_grep('/price_rules|`seats`|`cinemas`|`movies`/', $this->pdo->events()));
     }
 
+    public function test_publish_large_room_chunks_inventory_under_native_prepares(): void
+    {
+        // Phòng legacy lớn: một câu INSERT duy nhất sẽ vượt 65.535 placeholder của native prepare khi đủ lớn.
+        $standard = (int) $this->fixturePdo->query("SELECT id FROM seat_types WHERE code = 'standard' AND is_active = 1")->fetchColumn();
+        $values = [];
+        $params = [];
+        for ($row = 1; $row <= 35; $row++) {
+            for ($col = 1; $col <= 30; $col++) {
+                $values[] = '(?, ?, ?, ?, ?, ?, 1)';
+                array_push($params, $this->otherRoomId, $standard, "R{$row}-{$col}", "R{$row}", $row, $col);
+            }
+        }
+        $this->fixturePdo->prepare(
+            'INSERT INTO seats (room_id, seat_type_id, code, row_label, row_index, col_index, is_active) VALUES ' . implode(', ', $values)
+        )->execute($params);
+        $ids = $this->fixturePdo->prepare('SELECT id FROM seats WHERE room_id = ?');
+        $ids->execute([$this->otherRoomId]);
+        foreach ($ids->fetchAll(PDO::FETCH_COLUMN) as $seatId) {
+            $this->ids['seats'][] = (int) $seatId;
+        }
+
+        $id = $this->createDraft($this->startsAt->modify('+40 days'), $this->otherRoomId);
+        $this->freshPdo();
+        $this->pdo->setAttribute(PDO::ATTR_EMULATE_PREPARES, false);
+
+        $result = (new ShowtimePublisher($this->connection))->publish($id);
+
+        $this->assertSame(ShowtimePublisher::CREATED, $result['outcome']);
+        $this->assertSame(1050, $result['totalSeats']);
+        $this->assertSame(1050, $this->inventoryCount($id));
+        $this->assertCount(2, preg_grep('/\Ainsert into `showtime_seats`/', $this->pdo->events()), 'Chia lô ' . ShowtimeQueries::INVENTORY_CHUNK_ROWS . ' dòng.');
+        $this->assertSame('open', $this->showtimeRow($id)['status']);
+    }
+
     public function test_cancel_keeps_lock_order(): void
     {
         $id = $this->createDraft();
@@ -473,12 +508,12 @@ final class ShowtimeWriteTransactionTest extends TestCase
 
     // ==============================================================
 
-    private function createDraft(?DateTimeImmutable $startsAt = null): int
+    private function createDraft(?DateTimeImmutable $startsAt = null, ?int $roomId = null): int
     {
         $startsAt ??= $this->startsAt;
         $id = (new ShowtimeCreator($this->connection))->createDraft(
             $this->movieId,
-            $this->roomId,
+            $roomId ?? $this->roomId,
             $startsAt,
             $startsAt->modify('-30 days'),
             $startsAt->modify('-30 minutes'),
