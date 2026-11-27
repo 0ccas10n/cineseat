@@ -27,6 +27,7 @@ use App\Tests\Support\FaultInjectingPdo;
 use App\Tests\Support\LaravelConnection;
 use App\Tests\Support\LegacyHttpDispatch;
 use App\Http\LegacyBridge;
+use App\Http\Middleware\RequireFakeGateway;
 use Illuminate\Foundation\Application;
 use Illuminate\Http\Request as HttpRequest;
 use PDO;
@@ -310,7 +311,8 @@ final class PaymentRoutesTest extends TestCase
             $app = $this->bootLegacyApp($this->pdo);
             foreach ([['GET', '/payments/fake/pay'], ['POST', '/api/payments/fake/ipn']] as [$method, $path]) {
                 $route = $app['router']->getRoutes()->match(HttpRequest::create($path, $method));
-                $this->assertSame(LegacyBridge::class, $route->getControllerClass(), $path);
+                // Route luôn đăng ký; cổng tắt thì middleware chuyển request cho Router cũ.
+                $this->assertContains(RequireFakeGateway::class, $route->gatherMiddleware(), $path);
             }
             $this->releaseLegacyApp($app);
         });

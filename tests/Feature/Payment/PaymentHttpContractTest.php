@@ -367,6 +367,39 @@ final class PaymentHttpContractTest extends TestCase
         $this->assertSame($before, $this->databaseState());
     }
 
+    /** @return array<string,array{array<string,string>,array<string,string>,int,int}> */
+    public static function togglesAfterRegistration(): array
+    {
+        $on = ['CINEMA_PAYMENT_PROVIDERS' => 'fake'];
+        $off = ['CINEMA_PAYMENT_PROVIDERS' => ''];
+
+        return [
+            'tắt cổng sau khi đăng ký route' => [$on, $off, 404, 404],
+            'sang production sau khi đăng ký route' => [$on, ['CINEMA_APP_ENV' => 'production'] + $off, 404, 404],
+            // Cổng bật: IPN rỗng tới được controller và bị từ chối vì thiếu chữ ký.
+            'bật cổng sau khi đăng ký lúc tắt' => [$off, $on, 400, 401],
+        ];
+    }
+
+    /**
+     * Route đăng ký theo một cấu hình (như `route:cache`) vẫn phải trả lời theo cấu hình lúc chạy.
+     *
+     * @param array<string,string> $atBoot
+     * @param array<string,string> $atRuntime
+     */
+    #[DataProvider('togglesAfterRegistration')]
+    public function test_fake_gateway_follows_the_runtime_configuration(array $atBoot, array $atRuntime, int $ipn, int $page): void
+    {
+        $before = $this->databaseState();
+
+        $response = $this->send('POST', '/api/payments/fake/ipn', env: $atBoot, envAfterBoot: $atRuntime);
+        $this->assertSame($ipn, $response->getStatusCode(), (string) $response->getContent());
+        $this->assertSame([], $response->headers->getCookies());
+        $response = $this->send('GET', '/payments/fake/pay?code=x', env: $atBoot, envAfterBoot: $atRuntime);
+        $this->assertSame($page, $response->getStatusCode(), (string) $response->getContent());
+        $this->assertSame($before, $this->databaseState());
+    }
+
     // ==============================================================
     // Helpers
     // ==============================================================
@@ -399,6 +432,7 @@ final class PaymentHttpContractTest extends TestCase
      * @param array<string,mixed> $post
      * @param array<string,string> $server
      * @param array<string,string> $env đè cấu hình mặc định của ca
+     * @param array<string,string> $envAfterBoot đổi sau khi app đã đăng ký route
      */
     private function send(
         string $method,
@@ -407,7 +441,8 @@ final class PaymentHttpContractTest extends TestCase
         array $server = [],
         ?string $cookie = null,
         ?string $content = null,
-        array $env = []
+        array $env = [],
+        array $envAfterBoot = []
     ): Response {
         $env += [
             'CINEMA_APP_ENV' => 'test',
@@ -416,8 +451,20 @@ final class PaymentHttpContractTest extends TestCase
             'CINEMA_PAYMENT_FAKE_SECRET' => self::SECRET,
         ];
 
-        return $this->withLegacyEnv($env, function () use ($method, $uri, $post, $server, $cookie, $content): Response {
+        return $this->withLegacyEnv($env, function () use ($method, $uri, $post, $server, $cookie, $content, $env, $envAfterBoot): Response {
             $app = $this->bootLegacyApp($this->pdo);
+            if ($envAfterBoot !== []) {
+                // Router cũ đọc env, controller đọc config của app: đổi cả hai.
+                $runtime = $envAfterBoot + $env;
+                foreach ($runtime as $name => $value) {
+                    putenv("{$name}={$value}");
+                }
+                $app['config']->set('cinema.app.app_env', $runtime['CINEMA_APP_ENV']);
+                $app['config']->set(
+                    'cinema.app.payment.enabled_providers',
+                    array_values(array_filter(explode(',', $runtime['CINEMA_PAYMENT_PROVIDERS'])))
+                );
+            }
             // Dựng như front controller (`Request::capture()`): body JSON được nạp vào bag input của Laravel.
             $request = Request::createFromBase(SymfonyRequest::create(
                 $uri,
