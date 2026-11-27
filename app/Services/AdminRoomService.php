@@ -4,11 +4,13 @@ declare(strict_types=1);
 
 namespace App\Services;
 
-use App\Core\Database;
-use App\Legacy\Models\Room;
-use App\Legacy\Models\Seat;
+use App\Database\OwnedTransaction;
+use App\Database\TransactionCleanupFailed;
 use DateTimeImmutable;
 use DateTimeZone;
+use Illuminate\Database\Connection;
+use Illuminate\Database\Query\Builder;
+use InvalidArgumentException;
 use PDO;
 use PDOException;
 use Throwable;
@@ -25,6 +27,9 @@ use Throwable;
  * ShowtimeCreator/Publisher nên không tạo vòng chờ), so token trên dòng ĐÃ KHÓA trước khi xét
  * no-op; UPDATE còn ràng `updated_at <=> token`. No-op không DML nên `updated_at` giữ nguyên.
  * Suất chiếu không chụp mã/tên phòng, nên đổi tên/mã hiển thị ngay ở mọi suất của phòng.
+ *
+ * Truy vấn chỉ đi qua connection được tiêm; ghi bằng query builder cơ sở để Laravel không tự đặt
+ * `updated_at`. Transaction: `OwnedTransaction` (READ COMMITTED, lỗi nào cũng về level 0).
  */
 final class AdminRoomService
 {
@@ -56,13 +61,125 @@ final class AdminRoomService
     private const CODE_INDEX = 'uq_rooms_cinema_code';
     private const MYSQL_DUPLICATE_KEY = 1062;
 
-    private readonly Room $rooms;
-    private readonly Seat $seats;
+    /** Cột của dòng phòng đã khóa: đủ cho token và kiểm cột ngoài form không đổi. */
+    private const LOCK_COLUMNS = ['id', 'cinema_id', 'code', 'name', 'row_count', 'col_count', 'layout_version', 'is_active', 'updated_at'];
 
-    public function __construct(private readonly Database $database)
+    /** Token mới luôn lớn hơn token cũ (kể cả khi đồng hồ DB lùi); NULL cũ thì lấy giờ DB. Cùng công thức phim. */
+    private const NEXT_UPDATED_AT = 'COALESCE(GREATEST(UTC_TIMESTAMP(6), updated_at + INTERVAL 1 MICROSECOND), UTC_TIMESTAMP(6))';
+
+    public function __construct(private readonly Connection $connection)
     {
-        $this->rooms = new Room($database);
-        $this->seats = new Seat($database);
+    }
+
+    // ==============================================================
+    // Đọc cho trang/API quản trị (không khóa)
+    // ==============================================================
+
+    /**
+     * Trang danh sách quản trị (mọi phòng, kể cả inactive), mới tạo trước.
+     *
+     * @return list<array<string,mixed>>
+     */
+    public function findAdminPage(int $limit, int $offset): array
+    {
+        if ($limit < 1 || $offset < 0) {
+            throw new InvalidArgumentException('Admin room pagination is outside the supported range.');
+        }
+
+        return $this->rows($this->connection->table('rooms as r')
+            ->join('cinemas as c', 'c.id', '=', 'r.cinema_id')
+            ->select(['r.id', 'r.code', 'r.name', 'r.row_count', 'r.col_count', 'r.is_active', 'r.updated_at', 'c.name as cinema_name'])
+            ->selectSub($this->seatCount(false), 'seat_count')
+            ->orderByDesc('r.id')
+            ->limit($limit)
+            ->offset($offset));
+    }
+
+    /**
+     * Chi tiết quản trị kèm rạp và số ghế (tổng / đang hoạt động).
+     *
+     * @return array<string,mixed>|null
+     */
+    public function findAdminById(int $roomId): ?array
+    {
+        $row = $this->connection->table('rooms as r')
+            ->join('cinemas as c', 'c.id', '=', 'r.cinema_id')
+            ->select([
+                'r.id', 'r.cinema_id', 'c.code as cinema_code', 'c.name as cinema_name',
+                'r.code', 'r.name', 'r.row_count', 'r.col_count', 'r.layout_version', 'r.is_active',
+                'r.created_at', 'r.updated_at',
+            ])
+            ->selectSub($this->seatCount(false), 'seat_count')
+            ->selectSub($this->seatCount(true), 'active_seat_count')
+            ->where('r.id', $roomId)
+            ->first();
+
+        return $row === null ? null : (array) $row;
+    }
+
+    /**
+     * Rạp đang hoạt động cho dropdown tạo phòng.
+     * shortcut: không phân trang, cần nâng cấp khi số rạp lên vài trăm.
+     *
+     * @return list<array<string,mixed>>
+     */
+    public function listActiveCinemasForAdmin(): array
+    {
+        return $this->rows($this->connection->table('cinemas')
+            ->select(['id', 'code', 'name'])
+            ->where('is_active', 1)
+            ->orderBy('name')
+            ->orderBy('id'));
+    }
+
+    /**
+     * Sơ đồ ghế: mọi ghế (kể cả inactive) kèm mã loại ghế, theo hàng rồi cột.
+     *
+     * @return list<array{id:int,code:string,row_label:string,row_index:int,col_index:int,seat_type_code:string,is_active:int}>
+     */
+    public function findSeatMap(int $roomId): array
+    {
+        $rows = $this->rows($this->connection->table('seats as s')
+            ->join('seat_types as t', 't.id', '=', 's.seat_type_id')
+            ->select(['s.id', 's.code', 's.row_label', 's.row_index', 's.col_index', 't.code as seat_type_code', 's.is_active'])
+            ->where('s.room_id', $roomId)
+            ->orderBy('s.row_index')
+            ->orderBy('s.col_index')
+            ->orderBy('s.id'));
+
+        return array_map(static fn (array $row): array => [
+            'id' => (int) $row['id'],
+            'code' => (string) $row['code'],
+            'row_label' => (string) $row['row_label'],
+            'row_index' => (int) $row['row_index'],
+            'col_index' => (int) $row['col_index'],
+            'seat_type_code' => (string) $row['seat_type_code'],
+            'is_active' => (int) $row['is_active'],
+        ], $rows);
+    }
+
+    /**
+     * Loại ghế admin gán được và đang hoạt động, giữ đúng thứ tự `ASSIGNABLE_SEAT_TYPE_CODES`.
+     *
+     * @return list<array{code:string,name:string}>
+     */
+    public function listAssignableSeatTypes(): array
+    {
+        $byCode = [];
+        foreach ($this->rows($this->connection->table('seat_types')
+            ->select(['code', 'name'])
+            ->where('is_active', 1)
+            ->whereIn('code', self::ASSIGNABLE_SEAT_TYPE_CODES)) as $row) {
+            $byCode[(string) $row['code']] = ['code' => (string) $row['code'], 'name' => (string) $row['name']];
+        }
+
+        $ordered = [];
+        foreach (self::ASSIGNABLE_SEAT_TYPE_CODES as $code) {
+            if (isset($byCode[$code])) {
+                $ordered[] = $byCode[$code];
+            }
+        }
+        return $ordered;
     }
 
     /**
@@ -77,18 +194,17 @@ final class AdminRoomService
         $row = $this->normalizeCreate($fields);
         $expectedSeats = $row['row_count'] * $row['col_count'];
 
-        $pdo = $this->database->pdo();
-        $this->assertNoCallerTransaction($pdo, null);
-        $this->begin($pdo, null);
+        $this->assertNoCallerTransaction(null);
+        $pdo = $this->begin(null);
 
         $roomId = null;
         $opened = true;
         $dmlAttempted = false;
         try {
-            if ($this->rooms->lockActiveCinema($row['cinema_id']) === null) {
+            if (!$this->lockActiveCinema($row['cinema_id'])) {
                 throw $this->invalid('cinema_id', 'Rạp không tồn tại hoặc không còn hoạt động.');
             }
-            $seatTypeId = $this->seats->lockActiveSeatTypeId(self::DEFAULT_SEAT_TYPE_CODE);
+            $seatTypeId = $this->lockActiveSeatTypeId(self::DEFAULT_SEAT_TYPE_CODE);
             if ($seatTypeId === null) {
                 throw RoomException::of(
                     RoomException::SEAT_TYPE_UNAVAILABLE,
@@ -99,20 +215,14 @@ final class AdminRoomService
             // Ghi nhận TRƯỚC lời gọi DML vì execute() có thể đã gửi INSERT rồi mới ném lỗi.
             $dmlAttempted = true;
             try {
-                $roomId = $this->rooms->insertAdmin(
-                    $row['cinema_id'],
-                    $row['code'],
-                    $row['name'],
-                    $row['row_count'],
-                    $row['col_count']
-                );
+                $roomId = $this->insertRoom($row);
             } catch (PDOException $e) {
                 throw $this->codeConflictOr($e, null);
             }
 
-            $inserted = $this->seats->insertGrid($roomId, $seatTypeId, $row['row_count'], $row['col_count']);
-            $counted = $this->seats->countByRoom($roomId);
-            $written = $this->rooms->lockAdminById($roomId);
+            $inserted = $this->insertGrid($roomId, $seatTypeId, $row['row_count'], $row['col_count']);
+            $counted = $this->connection->table('seats')->where('room_id', $roomId)->count();
+            $written = $this->lockRoom($roomId);
             $token = $written === null ? null : $this->storedMoment($written['updated_at'], $roomId);
             if ($inserted !== $expectedSeats || $counted !== $expectedSeats || $token === null) {
                 throw RoomException::of(
@@ -132,7 +242,7 @@ final class AdminRoomService
                 'updatedAt' => $token,
             ];
         } catch (Throwable $e) {
-            if ($opened && $pdo->inTransaction()) {
+            if ($opened) {
                 $this->rollbackOrReport($pdo, $e, $roomId, $dmlAttempted);
             }
             throw $e;
@@ -150,19 +260,18 @@ final class AdminRoomService
     public function update(int $roomId, ?string $expectedUpdatedAt, array $fields): array
     {
         if ($roomId <= 0) {
-            throw new \InvalidArgumentException('roomId phải là số nguyên dương.');
+            throw new InvalidArgumentException('roomId phải là số nguyên dương.');
         }
         $this->assertToken($expectedUpdatedAt);
         $row = $this->normalizeUpdate($fields);
 
-        $pdo = $this->database->pdo();
-        $this->assertNoCallerTransaction($pdo, $roomId);
-        $this->begin($pdo, $roomId);
+        $this->assertNoCallerTransaction($roomId);
+        $pdo = $this->begin($roomId);
 
         $opened = true;
         $dmlAttempted = false;
         try {
-            $current = $this->rooms->lockAdminById($roomId);
+            $current = $this->lockRoom($roomId);
             if ($current === null) {
                 throw RoomException::of(RoomException::NOT_FOUND, "Phòng {$roomId} không tồn tại.", ['room_id' => $roomId]);
             }
@@ -190,7 +299,7 @@ final class AdminRoomService
 
             $dmlAttempted = true;
             try {
-                $affected = $this->rooms->updateAdminNames($roomId, $expectedUpdatedAt, $row['code'], $row['name']);
+                $affected = $this->updateRoom($roomId, $expectedUpdatedAt, ['code' => $row['code'], 'name' => $row['name']]);
             } catch (PDOException $e) {
                 throw $this->codeConflictOr($e, $roomId);
             }
@@ -201,7 +310,7 @@ final class AdminRoomService
 
             return ['outcome' => self::UPDATED, 'roomId' => $roomId, 'updatedAt' => $newToken];
         } catch (Throwable $e) {
-            if ($opened && $pdo->inTransaction()) {
+            if ($opened) {
                 $this->rollbackOrReport($pdo, $e, $roomId, $dmlAttempted);
             }
             throw $e;
@@ -223,13 +332,13 @@ final class AdminRoomService
     {
         // Validate toàn bộ input trước mọi SQL.
         if ($roomId <= 0 || !in_array($action, self::SEAT_ACTIONS, true) || $seatIds === []) {
-            throw new \InvalidArgumentException('roomId, action hoặc seatIds không hợp lệ.');
+            throw new InvalidArgumentException('roomId, action hoặc seatIds không hợp lệ.');
         }
         $this->assertToken($expectedUpdatedAt);
         $setType = $action === 'set_type';
         // `seat_type_code` bắt buộc với set_type và bị cấm với khóa/mở (controller đã chặn ⇒ 400).
         if (!$setType && $seatTypeCode !== null) {
-            throw new \InvalidArgumentException('seat_type_code chỉ dùng với set_type.');
+            throw new InvalidArgumentException('seat_type_code chỉ dùng với set_type.');
         }
         if ($setType && ($seatTypeCode === null || !in_array($seatTypeCode, self::ASSIGNABLE_SEAT_TYPE_CODES, true))) {
             throw $this->invalid('seat_type_code', 'seat_type_code phải là một trong: '
@@ -240,14 +349,13 @@ final class AdminRoomService
             throw $this->invalid('seat_ids', 'seat_ids phải là các ghế khác nhau thuộc phòng này.');
         }
 
-        $pdo = $this->database->pdo();
-        $this->assertNoCallerTransaction($pdo, $roomId);
-        $this->begin($pdo, $roomId);
+        $this->assertNoCallerTransaction($roomId);
+        $pdo = $this->begin($roomId);
 
         $opened = true;
         $dmlAttempted = false;
         try {
-            $current = $this->rooms->lockAdminById($roomId);
+            $current = $this->lockRoom($roomId);
             if ($current === null) {
                 throw RoomException::of(RoomException::NOT_FOUND, "Phòng {$roomId} không tồn tại.", ['room_id' => $roomId]);
             }
@@ -262,7 +370,7 @@ final class AdminRoomService
             // Chỉ set_type cần (và khóa) loại ghế; khóa/mở không chạm seat_types.
             $seatTypeId = null;
             if ($setType) {
-                $seatTypeId = $this->seats->lockActiveSeatTypeId((string) $seatTypeCode);
+                $seatTypeId = $this->lockActiveSeatTypeId((string) $seatTypeCode);
                 if ($seatTypeId === null) {
                     throw RoomException::of(
                         RoomException::SEAT_TYPE_UNAVAILABLE,
@@ -271,7 +379,7 @@ final class AdminRoomService
                     );
                 }
             }
-            $locked = $this->seats->lockByRoomAndIds($roomId, $seatIds);
+            $locked = $this->lockSeats($roomId, $seatIds);
             // Mọi id phải là ghế của ĐÚNG phòng này; thiếu một ⇒ từ chối cả lô, không nói id nào sai.
             if (count($locked) !== count($seatIds)) {
                 throw $this->invalid('seat_ids', 'seat_ids phải là các ghế khác nhau thuộc phòng này.');
@@ -296,8 +404,8 @@ final class AdminRoomService
 
             $dmlAttempted = true;
             $affected = $setType
-                ? $this->seats->updateSeatType($roomId, $toChange, (int) $seatTypeId)
-                : $this->seats->updateActive($roomId, $toChange, $targetActive === 1);
+                ? $this->updateSeatColumns($roomId, $toChange, ['seat_type_id' => (int) $seatTypeId])
+                : $this->updateSeatColumns($roomId, $toChange, ['is_active' => $targetActive]);
             if ($affected !== count($toChange)) {
                 throw RoomException::of(
                     RoomException::INCONSISTENT_STATE,
@@ -305,7 +413,7 @@ final class AdminRoomService
                     ['room_id' => $roomId]
                 );
             }
-            $touched = $this->rooms->touchAdmin($roomId, $expectedUpdatedAt);
+            $touched = $this->updateRoom($roomId, $expectedUpdatedAt, []);
             $newToken = $this->assertWritten($roomId, $touched, $expectedUpdatedAt, $current);
 
             $opened = false;
@@ -313,7 +421,7 @@ final class AdminRoomService
 
             return ['outcome' => self::UPDATED, 'roomId' => $roomId, 'changedCount' => count($toChange), 'updatedAt' => $newToken];
         } catch (Throwable $e) {
-            if ($opened && $pdo->inTransaction()) {
+            if ($opened) {
                 $this->rollbackOrReport($pdo, $e, $roomId, $dmlAttempted);
             }
             throw $e;
@@ -340,7 +448,7 @@ final class AdminRoomService
             );
         }
 
-        $written = $this->rooms->lockAdminById($roomId);
+        $written = $this->lockRoom($roomId);
         $token = $written === null ? null : $this->storedMoment($written['updated_at'], $roomId);
         $unchanged = ['cinema_id', 'row_count', 'col_count', 'layout_version', 'is_active'];
         $kept = $written !== null
@@ -366,6 +474,153 @@ final class AdminRoomService
         return $isCodeConflict
             ? RoomException::of(RoomException::CODE_CONFLICT, 'Mã phòng đã dùng trong rạp này.', ['room_id' => $roomId], $e)
             : $e;
+    }
+
+    // ==============================================================
+    // SQL dưới transaction (chỉ qua connection được tiêm)
+    // ==============================================================
+
+    /** @return array<string,mixed>|null Dòng phòng khóa `FOR UPDATE`. */
+    private function lockRoom(int $roomId): ?array
+    {
+        $row = $this->connection->table('rooms')
+            ->select(self::LOCK_COLUMNS)
+            ->where('id', $roomId)
+            ->lockForUpdate()
+            ->first();
+
+        return $row === null ? null : (array) $row;
+    }
+
+    /** Khóa chia sẻ rạp đang hoạt động; `false` = không có hoặc inactive. */
+    private function lockActiveCinema(int $cinemaId): bool
+    {
+        return $this->connection->table('cinemas')
+            ->select('id')
+            ->where('id', $cinemaId)
+            ->where('is_active', 1)
+            ->sharedLock()
+            ->first() !== null;
+    }
+
+    /** Id loại ghế đang hoạt động theo mã, khóa chia sẻ. `null` = không có. */
+    private function lockActiveSeatTypeId(string $code): ?int
+    {
+        $row = $this->connection->table('seat_types')
+            ->select('id')
+            ->where('code', $code)
+            ->where('is_active', 1)
+            ->sharedLock()
+            ->first();
+
+        return $row === null ? null : (int) $row->id;
+    }
+
+    /**
+     * Phòng mới active, layout_version 1. Trùng `uq_rooms_cinema_code` nổi lên dạng PDOException 1062.
+     *
+     * @param array{cinema_id:int,code:string,name:string,row_count:int,col_count:int} $row
+     */
+    private function insertRoom(array $row): int
+    {
+        $now = $this->connection->raw('UTC_TIMESTAMP(6)');
+
+        return (int) $this->connection->table('rooms')->insertGetId($row + [
+            'layout_version' => 1,
+            'is_active' => 1,
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+    }
+
+    /**
+     * Sinh lưới `$rowCount × $colCount` ghế active cùng một loại bằng MỘT câu INSERT nhiều dòng.
+     * Hàng 1..N có nhãn A..; mã ghế `<nhãn><cột>`. Dùng `affectingStatement()` để biết đúng số dòng
+     * đã chèn (builder `insert()` chỉ trả bool).
+     */
+    private function insertGrid(int $roomId, int $seatTypeId, int $rowCount, int $colCount): int
+    {
+        if ($rowCount < 1 || $rowCount > self::MAX_ROWS || $colCount < 1) {
+            throw new InvalidArgumentException('Seat grid is outside the supported range.');
+        }
+
+        $values = [];
+        $params = [];
+        for ($row = 1; $row <= $rowCount; $row++) {
+            $label = chr(ord('A') + $row - 1);
+            for ($col = 1; $col <= $colCount; $col++) {
+                $values[] = '(?, ?, ?, ?, ?, ?, 1, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))';
+                array_push($params, $roomId, $seatTypeId, $label . $col, $label, $row, $col);
+            }
+        }
+
+        return $this->connection->affectingStatement(
+            'insert into `seats` (`room_id`, `seat_type_id`, `code`, `row_label`, `row_index`, `col_index`, '
+            . '`is_active`, `created_at`, `updated_at`) values ' . implode(', ', $values),
+            $params
+        );
+    }
+
+    /**
+     * Ghi `code`/`name` (hoặc không cột nào: chỉ tăng token sau khi sơ đồ ghế đổi); kích thước,
+     * layout_version, is_active và rạp không có trong SET. Ràng `updated_at <=> token`.
+     *
+     * @param array<string,string> $columns
+     */
+    private function updateRoom(int $roomId, ?string $expectedUpdatedAt, array $columns): int
+    {
+        return $this->connection->table('rooms')
+            ->where('id', $roomId)
+            ->whereRaw('`updated_at` <=> ?', [$expectedUpdatedAt])
+            ->update($columns + ['updated_at' => $this->connection->raw(self::NEXT_UPDATED_AT)]);
+    }
+
+    /**
+     * Khóa `FOR UPDATE` các ghế được chọn CỦA ĐÚNG phòng, id tăng dần; id lạ không có trong kết quả.
+     *
+     * @param list<int> $seatIds
+     * @return list<array{id:int,seat_type_id:int,is_active:int}>
+     */
+    private function lockSeats(int $roomId, array $seatIds): array
+    {
+        return array_map(static fn (array $row): array => [
+            'id' => (int) $row['id'],
+            'seat_type_id' => (int) $row['seat_type_id'],
+            'is_active' => (int) $row['is_active'],
+        ], $this->rows($this->connection->table('seats')
+            ->select(['id', 'seat_type_id', 'is_active'])
+            ->where('room_id', $roomId)
+            ->whereIn('id', $seatIds)
+            ->orderBy('id')
+            ->lockForUpdate()));
+    }
+
+    /**
+     * Đổi loại hoặc khóa/mở các ghế đã khóa; ràng `room_id` để id lạ không ghi sang phòng khác.
+     *
+     * @param list<int> $seatIds
+     * @param array<string,int> $columns
+     */
+    private function updateSeatColumns(int $roomId, array $seatIds, array $columns): int
+    {
+        return $this->connection->table('seats')
+            ->where('room_id', $roomId)
+            ->whereIn('id', $seatIds)
+            ->update($columns + ['updated_at' => $this->connection->raw('UTC_TIMESTAMP(6)')]);
+    }
+
+    /** Subquery đếm ghế của `r.id` (chỉ ghế active nếu `$activeOnly`). */
+    private function seatCount(bool $activeOnly): Builder
+    {
+        $query = $this->connection->table('seats as s')->selectRaw('COUNT(*)')->whereColumn('s.room_id', 'r.id');
+
+        return $activeOnly ? $query->where('s.is_active', 1) : $query;
+    }
+
+    /** @return list<array<string,mixed>> */
+    private function rows(Builder $query): array
+    {
+        return array_map(static fn (object $row): array => (array) $row, $query->get()->all());
     }
 
     // ==============================================================
@@ -460,7 +715,7 @@ final class AdminRoomService
             ? DateTimeImmutable::createFromFormat('!' . self::SQL_DATETIME, $token, new DateTimeZone('UTC'))
             : false;
         if ($parsed === false || $parsed->format(self::SQL_DATETIME) !== $token) {
-            throw new \InvalidArgumentException('expected_updated_at phải là DATETIME(6) UTC dạng Y-m-d H:i:s.uuuuuu.');
+            throw new InvalidArgumentException('expected_updated_at phải là DATETIME(6) UTC dạng Y-m-d H:i:s.uuuuuu.');
         }
     }
 
@@ -500,9 +755,9 @@ final class AdminRoomService
     // Transaction
     // ==============================================================
 
-    private function assertNoCallerTransaction(PDO $pdo, ?int $roomId): void
+    private function assertNoCallerTransaction(?int $roomId): void
     {
-        if ($pdo->inTransaction()) {
+        if (OwnedTransaction::callerHasTransaction($this->connection)) {
             throw RoomException::of(
                 RoomException::CALLER_TRANSACTION,
                 'AdminRoomService sở hữu transaction nên không chạy được trong transaction của caller.',
@@ -511,17 +766,23 @@ final class AdminRoomService
         }
     }
 
-    private function begin(PDO $pdo, ?int $roomId): void
+    private function begin(?int $roomId): PDO
     {
         try {
-            $pdo->exec('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
-            if ($pdo->beginTransaction() !== true) {
-                throw new PDOException('PDO::beginTransaction() returned false.');
-            }
+            return OwnedTransaction::begin($this->connection);
+        } catch (TransactionCleanupFailed $cleanup) {
+            throw RoomException::of(
+                RoomException::ROLLBACK_FAILED,
+                'Rollback ghi phòng thất bại. Commit chưa được gọi; loại bỏ connection và kiểm tra bằng connection khác.',
+                [
+                    'room_id' => $roomId,
+                    'dml_attempted' => false,
+                    'rollback_error' => $cleanup->getPrevious()?->getMessage(),
+                    'original_error' => $cleanup->original->getMessage(),
+                ],
+                $cleanup->getPrevious()
+            );
         } catch (Throwable $beginFailure) {
-            if ($pdo->inTransaction()) {
-                $this->rollbackOrReport($pdo, $beginFailure, $roomId, false);
-            }
             throw RoomException::of(
                 RoomException::TRANSACTION_BEGIN_FAILED,
                 'Không mở được transaction ghi phòng; dữ liệu không đổi.',
@@ -533,14 +794,12 @@ final class AdminRoomService
 
     /**
      * Commit lỗi khi đã ghi ⇒ CHƯA BIẾT dữ liệu đã lưu hay chưa (không retry); commit lỗi
-     * khi không ghi gì ⇒ dữ liệu chắc chắn không đổi.
+     * khi không ghi gì ⇒ dữ liệu chắc chắn không đổi. Cả hai trường hợp connection đã bị ngắt.
      */
     private function commitOrReport(PDO $pdo, ?int $roomId, bool $hasWrites): void
     {
         try {
-            if ($pdo->commit() !== true) {
-                throw new PDOException('PDO::commit() returned false.');
-            }
+            OwnedTransaction::commit($this->connection, $pdo);
         } catch (Throwable $commitFailure) {
             throw RoomException::of(
                 $hasWrites ? RoomException::COMMIT_OUTCOME_UNKNOWN : RoomException::TRANSACTION_CLOSE_FAILED,
@@ -557,12 +816,11 @@ final class AdminRoomService
         }
     }
 
+    /** DB đã tự rollback (vd deadlock) thì chỉ ngắt connection và để lỗi gốc đi tiếp. */
     private function rollbackOrReport(PDO $pdo, Throwable $original, ?int $roomId, bool $dmlAttempted): void
     {
         try {
-            if ($pdo->rollBack() !== true) {
-                throw new PDOException('PDO::rollBack() returned false.');
-            }
+            OwnedTransaction::rollBack($this->connection, $pdo);
         } catch (Throwable $rollbackFailure) {
             throw RoomException::of(
                 RoomException::ROLLBACK_FAILED,
