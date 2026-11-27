@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace App\Tests\Integration\Booking;
 
-use App\Core\Database;
-use App\Legacy\Models\Concession;
+use App\Services\BookingQueries;
+use App\Tests\Support\LaravelConnection;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -18,12 +18,12 @@ final class ConcessionModelTest extends TestCase
 {
     use BookingFixtureTrait;
 
-    private Concession $concessions;
+    private BookingQueries $concessions;
 
     protected function setUp(): void
     {
         $this->setUpHoldFixture();
-        $this->concessions = new Concession(new Database(null, $this->pdo));
+        $this->concessions = new BookingQueries(LaravelConnection::on($this->pdo));
         $this->lockAndSnapshot();
     }
 
@@ -38,7 +38,7 @@ final class ConcessionModelTest extends TestCase
         $inactiveId = $this->seedConcession(['is_active' => 0]);
         $missingId = $activeId + $inactiveId + 999999;
 
-        $rows = $this->concessions->lockByIds([$activeId, $inactiveId, $missingId]);
+        $rows = $this->concessions->lockConcessions([$activeId, $inactiveId, $missingId]);
 
         $byId = [];
         foreach ($rows as $row) {
@@ -52,6 +52,6 @@ final class ConcessionModelTest extends TestCase
 
     public function testLockByIdsWithEmptyListDoesNotQuery(): void
     {
-        $this->assertSame([], $this->concessions->lockByIds([]));
+        $this->assertSame([], $this->concessions->lockConcessions([]));
     }
 }

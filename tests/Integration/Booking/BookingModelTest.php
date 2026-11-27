@@ -5,8 +5,9 @@ declare(strict_types=1);
 namespace App\Tests\Integration\Booking;
 
 use App\Core\Database;
-use App\Legacy\Models\Booking;
 use App\Legacy\Models\BookingItem;
+use App\Services\BookingQueries;
+use App\Tests\Support\LaravelConnection;
 use PDOException;
 use PHPUnit\Framework\TestCase;
 
@@ -19,7 +20,7 @@ final class BookingModelTest extends TestCase
 {
     use BookingFixtureTrait;
 
-    private Booking $bookings;
+    private BookingQueries $bookings;
     private BookingItem $items;
     /** @var array{showtimeId:int,roomId:int,seats:list<int>} */
     private array $fixture;
@@ -30,7 +31,7 @@ final class BookingModelTest extends TestCase
     {
         $this->setUpHoldFixture();
         $database = new Database(null, $this->pdo);
-        $this->bookings = new Booking($database);
+        $this->bookings = new BookingQueries(LaravelConnection::on($this->pdo));
         $this->items = new BookingItem($database);
         $this->lockAndSnapshot();
         $this->fixture = $this->makeFixture();
@@ -68,13 +69,14 @@ final class BookingModelTest extends TestCase
             ['seat_id' => $this->fixture['seats'][1], 'seat_code' => 'A2', 'seat_type' => 'Ghế hold test', 'price_vnd' => 120000],
             ['seat_id' => $this->fixture['seats'][0], 'seat_code' => 'A1', 'seat_type' => 'Ghế hold test', 'price_vnd' => 75000],
         ];
-        $this->assertSame(2, $this->items->insertMany($id, $this->fixture['showtimeId'], $rows, $this->pending['now']));
+        $this->assertSame(2, $this->bookings->insertItems($id, $this->fixture['showtimeId'], $rows, $this->pending['now']));
         $this->assertSame([
             ['seatCode' => 'A1', 'seatType' => 'Ghế hold test', 'priceVnd' => 75000],
             ['seatCode' => 'A2', 'seatType' => 'Ghế hold test', 'priceVnd' => 120000],
         ], $this->items->findByBooking($id));
+        $this->assertSame($this->items->findByBooking($id), $this->bookings->itemsOf($id));
 
-        $row = $this->bookings->findByPublicCode($this->pending['publicCode']);
+        $row = $this->bookings->findByCode($this->pending['publicCode']);
         $this->assertNotNull($row);
         $this->assertSame($id, (int) $row['id']);
         $this->assertSame('pending_payment', $row['status']);
@@ -85,8 +87,8 @@ final class BookingModelTest extends TestCase
         $this->assertSame(1, (int) $row['version']);
         $this->assertSame($this->pending['now'], $row['created_at']);
         $this->assertSame($this->pending['now'], $row['updated_at']);
-        $this->assertSame($row, $this->bookings->lockByHoldId($this->pending['holdId']));
-        $this->assertSame($row, $this->bookings->lockByPublicCode($this->pending['publicCode']));
+        $this->assertSame($row, $this->bookings->lockByHold($this->pending['holdId']));
+        $this->assertSame($row, $this->bookings->lockByCode($this->pending['publicCode']));
         foreach ($this->itemsOf($id) as $item) {
             $this->assertSame(0, (int) $item['discount_vnd']);
             $this->assertSame((int) $item['unit_price_vnd'], (int) $item['final_price_vnd']);

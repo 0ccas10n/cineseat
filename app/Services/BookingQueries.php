@@ -125,11 +125,14 @@ final class BookingQueries
     /**
      * Giá và nhãn ghế là snapshot từ inventory đã khóa, không tra layout hiện tại.
      *
-     * @param list<array{seat_id:int,seat_code:string,seat_type:string,price_vnd:int}> $seats không rỗng
+     * @param list<array{seat_id:int,seat_code:string,seat_type:string,price_vnd:int}> $seats
      * @return int số dòng đã ghi
      */
     public function insertItems(int $bookingId, int $showtimeId, array $seats, string $now): int
     {
+        if ($seats === []) {
+            return 0;
+        }
         $bindings = [];
         foreach ($seats as $seat) {
             array_push(
@@ -174,11 +177,15 @@ final class BookingQueries
      * Khóa FOR SHARE để giá không đổi trong lúc tính tổng; không lọc `is_active` (service phân biệt id
      * thiếu/ngừng bán để trả lỗi đúng field).
      *
-     * @param list<int> $ids không rỗng
+     * @param list<int> $ids
      * @return list<array{id:int,sku:string,name:string,priceVnd:int,isActive:bool}>
      */
     public function lockConcessions(array $ids): array
     {
+        if ($ids === []) {
+            return [];
+        }
+
         return array_values(array_map(static fn (object $row): array => [
             'id' => (int) $row->id,
             'sku' => (string) $row->sku,
@@ -196,11 +203,14 @@ final class BookingQueries
     /**
      * Snapshot sku/tên/giá tại lúc đặt; không tra lại danh mục hiện tại.
      *
-     * @param list<array{concessionId:int,sku:string,name:string,quantity:int,unitPriceVnd:int,lineTotalVnd:int}> $lines không rỗng
+     * @param list<array{concessionId:int,sku:string,name:string,quantity:int,unitPriceVnd:int,lineTotalVnd:int}> $lines
      * @return int số dòng đã ghi
      */
     public function insertConcessions(int $bookingId, array $lines, string $now): int
     {
+        if ($lines === []) {
+            return 0;
+        }
         $bindings = [];
         foreach ($lines as $line) {
             array_push(

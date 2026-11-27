@@ -1,7 +1,7 @@
 <?php
 
 // Model Eloquent cho bảng price_rules.
-// Model PDO tương ứng: App\Legacy\Models\PriceRule.
+// Truy vấn rule ứng viên nằm ở App\Services\PriceRuleService.
 
 declare(strict_types=1);
 
