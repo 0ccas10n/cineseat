@@ -222,6 +222,8 @@ final class ShowtimeWriteTransactionTest extends TestCase
         } catch (CreateShowtimeException $e) {
             $this->fail('Creator không bọc lỗi BEGIN: ' . $e->reason());
         } catch (RuntimeException $e) {
+            // Lỗi của `fail()` cũng là RuntimeException: chỉ nhận đúng lỗi BEGIN của OwnedTransaction.
+            $this->assertSame(RuntimeException::class, $e::class, $e->getMessage());
             $this->assertStringContainsString('BEGIN', $e->getMessage());
         }
         $this->assertBeginRejected($mark);
@@ -251,12 +253,12 @@ final class ShowtimeWriteTransactionTest extends TestCase
         $this->assertSame(ShowtimePublisher::CREATED, $result['outcome']);
         $this->assertSame(2, $result['totalSeats']);
         $events = $this->pdo->events();
-        $this->assertCount(1, preg_grep('/FROM price_rules/', $events), 'Giá hai loại ghế đọc bằng đúng một statement.');
+        $this->assertCount(1, preg_grep('/from\s+`?price_rules`?/i', $events), 'Giá hai loại ghế đọc bằng đúng một statement.');
         $this->assertSame(1, count(array_keys($events, 'BEGIN', true)), 'Đúng một transaction.');
         $this->assertSame(1, count(array_keys($events, 'COMMIT', true)));
         $this->assertSame([], array_keys($events, 'ROLLBACK', true));
         $begin = array_search('BEGIN', $events, true);
-        $price = array_key_first(preg_grep('/FROM price_rules/', $events));
+        $price = array_key_first(preg_grep('/from\s+`?price_rules`?/i', $events));
         $commit = array_search('COMMIT', $events, true);
         $this->assertTrue($begin < $price && $price < $commit, 'Giá đọc trong transaction publish.');
         $this->assertSame(['A1' => 90000, 'A2' => 130000], $this->snapshotPrices($id));
@@ -271,7 +273,7 @@ final class ShowtimeWriteTransactionTest extends TestCase
             '/\Aselect `id`, `status` from `movies` where `id` = \? limit 1 for update\z/',
             '/from `seats` where `room_id` = \? order by `id` asc\z/',
             '/from `seat_types` where `id` in/',
-            '/FROM price_rules/',
+            '/from\s+`?price_rules`?/i',
             '/\Ainsert into `showtime_seats` /',
             '/\Aupdate `showtimes` set `status` = \?, `updated_at` = UTC_TIMESTAMP\(6\) where `id` = \? and `status` = \?\z/',
             '/\ACOMMIT\z/',
@@ -375,6 +377,8 @@ final class ShowtimeWriteTransactionTest extends TestCase
             } catch (PublishException|CancelShowtimeException $e) {
                 $this->fail("{$action}: lỗi BEGIN đi ra nguyên trạng, không bọc reason {$e->reason()}.");
             } catch (RuntimeException $e) {
+                // Lỗi của `fail()` cũng là RuntimeException: chỉ nhận đúng lỗi BEGIN của OwnedTransaction.
+                $this->assertSame(RuntimeException::class, $e::class, $e->getMessage());
                 $this->assertStringContainsString('BEGIN', $e->getMessage(), $action);
             }
 
