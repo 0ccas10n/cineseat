@@ -371,11 +371,11 @@ final class AdminRoomSeatInsertFailingPdo extends AdminRoomVerifyPdo
     public function prepare(string $query, array $options = []): PDOStatement|false
     {
         $normalized = strtolower(ltrim($query));
-        if (str_starts_with($normalized, 'insert into seats')) {
+        if (str_starts_with($normalized, 'insert into `seats`')) {
             $this->seatInserts++;
             throw new PDOException(self::MESSAGE_MARKER);
         }
-        if (str_starts_with($normalized, 'insert into rooms')) {
+        if (str_starts_with($normalized, 'insert into `rooms`')) {
             $this->roomInserts++;
         }
         return parent::prepare($query, $options);
@@ -396,9 +396,9 @@ final class AdminRoomNoSeatTypePdo extends AdminRoomVerifyPdo
     #[\ReturnTypeWillChange]
     public function prepare(string $query, array $options = []): PDOStatement|false
     {
-        if (str_contains($query, 'FROM seat_types WHERE code = ?')) {
+        if (str_contains($query, 'from `seat_types` where `code` = ?')) {
             $this->lookups++;
-            $query = str_replace('WHERE code = ?', 'WHERE 1 = 0 AND code = ?', $query);
+            $query = str_replace('where `code` = ?', 'where 1 = 0 and `code` = ?', $query);
         }
         return parent::prepare($query, $options);
     }

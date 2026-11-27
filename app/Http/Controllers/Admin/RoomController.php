@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Admin;
 
-use App\Core\Database;
 use App\Core\ExceptionSummary;
 use App\Http\Requests\Admin\PaginationRequest;
 use App\Http\Requests\Admin\RoomCreateRequest;
@@ -12,10 +11,9 @@ use App\Http\Requests\Admin\RoomDetailRequest;
 use App\Http\Requests\Admin\RoomSeatUpdateRequest;
 use App\Http\Requests\Admin\RoomUpdateRequest;
 use App\Http\Responses\AdminResponses;
-use App\Legacy\Models\Room;
-use App\Legacy\Models\Seat;
 use App\Services\AdminRoomService;
 use App\Services\RoomException;
+use Illuminate\Database\Connection;
 use Illuminate\Http\Response;
 use InvalidArgumentException;
 use PDOException;
@@ -24,13 +22,12 @@ use Throwable;
 /**
  * JSON quản trị phòng và sơ đồ ghế. Quyền và CSRF do AdminGate kiểm; input do FormRequest parse;
  * service sở hữu transaction. Mã lỗi công khai cố định, log chỉ ghi tóm tắt đã che.
- * shortcut: còn dùng model PDO và service trên `Database`, viết lại ở Task 7 của P6.
  */
 final class RoomController
 {
     use FormatsAdminValues;
 
-    public function __construct(private readonly Database $database)
+    public function __construct(private readonly Connection $connection)
     {
     }
 
@@ -39,7 +36,7 @@ final class RoomController
         $page = $request->page();
         $perPage = $request->perPage();
         try {
-            $rows = (new Room($this->database))->findAdminPage($perPage + 1, ($page - 1) * $perPage);
+            $rows = $this->service()->findAdminPage($perPage + 1, ($page - 1) * $perPage);
             $hasMore = count($rows) > $perPage;
             if ($hasMore) {
                 array_pop($rows);
@@ -61,7 +58,7 @@ final class RoomController
     public function detail(RoomDetailRequest $request): Response
     {
         try {
-            $row = (new Room($this->database))->findAdminById($request->roomId());
+            $row = $this->service()->findAdminById($request->roomId());
             if ($row === null) {
                 return AdminResponses::jsonError(404, 'room_not_found');
             }
@@ -80,7 +77,7 @@ final class RoomController
     {
         $roomId = $request->roomId();
         try {
-            $row = (new Room($this->database))->findAdminById($roomId);
+            $row = $this->service()->findAdminById($roomId);
             if ($row === null) {
                 return AdminResponses::jsonError(404, 'room_not_found');
             }
@@ -93,8 +90,7 @@ final class RoomController
                 'layout_version' => (int) $row['layout_version'],
                 'updated_at' => $this->nullableUtcDateTime($row['updated_at']),
             ];
-            $seatModel = new Seat($this->database);
-            $seatTypes = $seatModel->listSeatTypesByCodes(AdminRoomService::ASSIGNABLE_SEAT_TYPE_CODES);
+            $seatTypes = $this->service()->listAssignableSeatTypes();
             $seats = array_map(static fn (array $seat): array => [
                 'id' => $seat['id'],
                 'code' => $seat['code'],
@@ -103,7 +99,7 @@ final class RoomController
                 'col_index' => $seat['col_index'],
                 'seat_type_code' => $seat['seat_type_code'],
                 'is_active' => $seat['is_active'] === 1,
-            ], $seatModel->findMapByRoom($roomId));
+            ], $this->service()->findSeatMap($roomId));
         } catch (InvalidArgumentException) {
             return AdminResponses::jsonError(400, 'invalid_request');
         } catch (Throwable $e) {
@@ -189,7 +185,7 @@ final class RoomController
 
     private function service(): AdminRoomService
     {
-        return new AdminRoomService($this->database);
+        return new AdminRoomService($this->connection);
     }
 
     private function serviceError(string $action, RoomException $e, ?int $roomId): Response
