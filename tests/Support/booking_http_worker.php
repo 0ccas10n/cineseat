@@ -11,6 +11,7 @@ declare(strict_types=1);
  */
 
 use App\Core\ExceptionSummary;
+use App\Tests\Support\VerifyDatabaseIdentity;
 use Illuminate\Contracts\Http\Kernel;
 use Illuminate\Http\Request;
 
@@ -29,6 +30,8 @@ try {
     $kernel->bootstrap();
     // Không để dọn phiên theo xác suất xóa hàng ngoài fixture.
     $app['config']->set('session.lottery', [0, 100]);
+    // Cấu hình Laravel có thể trỏ nơi khác env (cache cấu hình): kiểm trên đúng PDO sẽ ghi.
+    VerifyDatabaseIdentity::assert($app['db']->connection()->getPdo());
     $connectionId = (int) $app['db']->connection()->selectOne('SELECT CONNECTION_ID() AS id')->id;
     file_put_contents((string) $readyFile, json_encode(['connection_id' => $connectionId]));
 

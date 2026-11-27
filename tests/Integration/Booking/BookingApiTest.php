@@ -275,6 +275,7 @@ final class BookingApiTest extends TestCase
         $previous = ini_set('error_log', $log);
         try {
             $lost = $this->dispatchLegacy($this->postWithIdempotencyKey($post, $secret, $token, $key), $fault);
+            $logged = (string) file_get_contents($log);
         } finally {
             ini_set('error_log', (string) $previous);
             @unlink($log);
@@ -283,6 +284,8 @@ final class BookingApiTest extends TestCase
         $this->assertTrue($fired, 'Lỗi commit phải thật sự được tiêm.');
         $this->assertError($lost, 503, 'commit_outcome_unknown');
         $this->assertFalse($fault->inTransaction());
+        $this->assertStringContainsString('[bookings.', $logged);
+        $this->assertStringNotContainsString('idempotency fail()', $logged, 'Không được gọi fail().');
         $stored = $this->pdo->prepare('SELECT status FROM idempotency_keys WHERE actor_scope_hash = ? AND route = ? AND key_hash = ?');
         $stored->execute([
             hash('sha256', IdempotencyService::sessionScope($sessionId), true),
@@ -355,6 +358,48 @@ final class BookingApiTest extends TestCase
         $this->assertStringContainsString('[bookings.', $logged);
         $this->assertStringNotContainsString($email, $logged);
         $this->assertSame(0, $this->bookingCountForShowtime($fx['showtimeId']));
+    }
+
+    /** Commit đơn hỏng khi transaction còn mở ⇒ PDO đó chỉ được rollback, phiên ghi ở kết nối mới. */
+    public function testBusinessCommitFailureStillSavesSession(): void
+    {
+        $fx = $this->makeFixture();
+        [$secret, $token] = $this->loginCustomer($fx['showtimeId']);
+        $hold = $this->createHold($fx, $secret, $token);
+        $laravelSession = (string) $this->sessionIdFromCookie($secret);
+        $this->pdo->prepare('UPDATE sessions SET last_activity = last_activity - 100 WHERE id = ?')->execute([$laravelSession]);
+        $activity = function () use ($laravelSession): int {
+            $statement = $this->pdo->prepare('SELECT last_activity FROM sessions WHERE id = ?');
+            $statement->execute([$laravelSession]);
+            return (int) $statement->fetchColumn();
+        };
+        $before = $activity();
+        $this->assertGreaterThan(0, $before);
+        $showtimeId = $fx['showtimeId'];
+        $fault = $this->faultPdo = new FaultInjectingPdo(
+            sprintf('mysql:host=%s;port=%s;dbname=cinema_booking_test;charset=utf8mb4', getenv('CINEMA_DB_HOST') ?: 'db', getenv('CINEMA_DB_PORT') ?: '3306'),
+            getenv('CINEMA_DB_USER') ?: 'cinema_app',
+            getenv('CINEMA_DB_PASSWORD') ?: ''
+        );
+        $this->assertSame('cinema_booking_test', (string) $fault->query('SELECT DATABASE()')->fetchColumn());
+        $fired = false;
+        $fault->failNextCommit('throw_keep_open', static function (PDO $pdo) use ($showtimeId, &$fired): bool {
+            $booking = (int) $pdo->query("SELECT COUNT(*) FROM bookings WHERE showtime_id = {$showtimeId}")->fetchColumn() === 1;
+            $fired = $fired || $booking;
+            return $booking;
+        });
+
+        $response = $this->dispatchLegacy($this->post('/api/bookings', ['hold_code' => $hold['code']], $secret, $token), $fault);
+
+        $this->assertTrue($fired, 'Lỗi commit phải thật sự được tiêm.');
+        $this->assertError($response, 503, 'commit_outcome_unknown');
+        $this->assertFalse($fault->inTransaction());
+        $events = $fault->events();
+        $commits = array_keys($events, 'COMMIT', true);
+        $this->assertNotEmpty($commits);
+        $this->assertSame(['ROLLBACK'], array_slice($events, end($commits) + 1));
+        $this->assertGreaterThan($before, $activity(), 'Phiên phải được ghi trên kết nối mới.');
+        $this->assertSame(0, $this->bookingCountForShowtime($showtimeId));
     }
 
     public function testInvalidIdempotencyKeyFormatIs422(): void
