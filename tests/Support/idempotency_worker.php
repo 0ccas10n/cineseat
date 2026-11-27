@@ -18,6 +18,7 @@ declare(strict_types=1);
  *   KHÔNG commit (connection đóng ⇒ InnoDB rollback).
  */
 
+use App\Core\ExceptionSummary;
 use App\Services\IdempotencyService;
 use App\Services\SeatAllocationQueries;
 use App\Tests\Support\LaravelConnection;
@@ -72,7 +73,7 @@ try {
     try {
         $claim = $service->claim((string) $actorScope, (string) $route, (string) $key, $requestHash);
     } catch (PDOException $e) {
-        $write(['outcome' => 'exception', 'driverCode' => $e->errorInfo[1] ?? null, 'message' => $e->getMessage()]);
+        $write(['outcome' => 'exception', 'driverCode' => $e->errorInfo[1] ?? null, 'message' => ExceptionSummary::of($e)]);
         exit(3);
     }
     $claimed = [
@@ -93,7 +94,7 @@ try {
     }
 
     $seatIds = array_map('intval', explode(',', (string) $seatCsv));
-    $pdo->beginTransaction();
+    $connection->beginTransaction();
     $queries = new SeatAllocationQueries($connection);
     if ($queries->lockShowtime((int) $showtimeId) === null) {
         throw new RuntimeException('không thấy suất');
@@ -118,6 +119,6 @@ try {
     $waitFor($barrierFile . '.die', null);
     exit(9);
 } catch (Throwable $e) {
-    $write(['outcome' => 'worker_error', 'error' => get_class($e) . ': ' . $e->getMessage()]);
+    $write(['outcome' => 'worker_error', 'error' => ExceptionSummary::of($e)]);
     exit(1);
 }

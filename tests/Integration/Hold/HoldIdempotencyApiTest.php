@@ -391,6 +391,43 @@ final class HoldIdempotencyApiTest extends TestCase
         $this->assertSame(0, $this->holdCount($fx['showtimeId']));
     }
 
+    /** Commit nghiệp vụ hỏng khi transaction còn mở ⇒ PDO đó chỉ được rollback, phiên ghi ở kết nối mới. */
+    public function testBusinessCommitFailureStillSavesSession(): void
+    {
+        $fx = $this->makeFixture();
+        [$secret, $token] = $this->startGuest($fx['showtimeId']);
+        $laravelSession = (string) $this->sessionIdFromCookie($secret);
+        $this->pdo->prepare('UPDATE sessions SET last_activity = last_activity - 100 WHERE id = ?')->execute([$laravelSession]);
+        $activity = function () use ($laravelSession): int {
+            $statement = $this->pdo->prepare('SELECT last_activity FROM sessions WHERE id = ?');
+            $statement->execute([$laravelSession]);
+            return (int) $statement->fetchColumn();
+        };
+        $before = $activity();
+        $showtimeId = $fx['showtimeId'];
+        $fired = false;
+        $fault = $this->faultPdo();
+        // Commit đầu tiên thấy hold trong tx là commit của business tx.
+        $fault->failNextCommit('throw_keep_open', static function (PDO $pdo) use ($showtimeId, &$fired): bool {
+            $holding = (int) $pdo->query("SELECT COUNT(*) FROM seat_holds WHERE showtime_id = {$showtimeId}")->fetchColumn() === 1;
+            $fired = $fired || $holding;
+            return $holding;
+        });
+
+        $response = $this->dispatchOn($fault, $this->createRequest($showtimeId, [$fx['seats'][4]], $secret, $token));
+
+        $this->assertTrue($fired, 'Lỗi commit phải thật sự được tiêm.');
+        $this->assertError($response, 503, 'commit_outcome_unknown');
+        $this->assertFalse($fault->inTransaction());
+        $events = $fault->events();
+        $commits = array_keys($events, 'COMMIT', true);
+        $this->assertNotEmpty($commits);
+        $this->assertSame(['ROLLBACK'], array_slice($events, end($commits) + 1));
+        $this->assertGreaterThan($before, $activity(), 'Phiên phải được ghi trên kết nối mới.');
+        $this->assertSame(0, $this->holdCount($showtimeId));
+        $this->assertSame('available', $this->seat($showtimeId, $fx['seats'][4])['status']);
+    }
+
     public function testInvalidIdempotencyKeyIs422(): void
     {
         $fx = $this->makeFixture();

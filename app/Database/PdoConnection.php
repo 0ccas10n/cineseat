@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Database;
 
 use App\Core\Database;
+use LogicException;
 use PDO;
 
 /**
@@ -16,12 +17,18 @@ use PDO;
 final class PdoConnection
 {
     /**
-     * Mượn đúng PDO đang mở transaction của code cũ. Không có reconnector: mất kết nối thì ném, không
-     * chạy lại câu ghi trên PDO khác (Laravel tự chạy lại khi bộ đếm transaction của nó bằng 0).
+     * Mượn đúng PDO đang mở transaction của code cũ. Mất kết nối thì ném lỗi driver, không chạy lại câu
+     * ghi trên PDO khác (không có reconnector, và connection mang theo transaction đang mở).
      */
     public static function borrow(PDO $pdo): UtcMySqlConnection
     {
-        return new UtcMySqlConnection($pdo, '', '', ['driver' => 'mysql', 'name' => 'legacy-pdo']);
+        if (!$pdo->inTransaction()) {
+            throw new LogicException('PdoConnection::borrow() chỉ mượn PDO đang mở transaction.');
+        }
+        $connection = new UtcMySqlConnection($pdo, '', '', ['driver' => 'mysql', 'name' => 'legacy-pdo']);
+        $connection->adoptOpenTransaction();
+
+        return $connection;
     }
 
     /**
