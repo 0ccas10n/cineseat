@@ -8,16 +8,16 @@ function check(name,actual,expected){checks++;if(JSON.stringify(actual)!==JSON.s
 const flush=async()=>{for(let i=0;i<20;i++)await Promise.resolve();};
 async function main(){
     const {JSDOM}=createRequire(import.meta.url)('jsdom');
-    let html=fs.readFileSync(here('../../app/Views/payment/fake.php'),'utf8').replace(/^\uFEFF?<\?php[\s\S]*?\?>\s*/,'');
+    let html=fs.readFileSync(here('../../resources/views/payments/fake.blade.php'),'utf8').match(/@section\('content'\)([\s\S]*?)@endsection/)[1];
     const returnUrl='/payments/return?provider=fake&code='+'b'.repeat(48);
-    html=html.replace(/<\?= \$this->e\(([^)]+)\) \?>/g,(_,key)=>{
+    html=html.replace(/\{\{ (.+?) \}\}/g,(_,key)=>{
         if(key==='$returnUrl')return returnUrl.replaceAll('&','&amp;');
         if(key==="$payment['amountVnd']")return '75000';
         const m=key.match(/^\$fields\['(success|fail)'\]\['(merchant_ref|amount_vnd|result|sig)'\]$/);
         if(!m)throw Error('Unknown variable '+key);
         return {merchant_ref:'ref-page',amount_vnd:'75000',result:m[1],sig:'signed-'+m[1]}[m[2]];
     });
-    if(html.includes('<?'))throw Error('PHP control flow remains in fake view');
+    if(/\{\{|\{!!|@\w/.test(html))throw Error('Blade control flow remains in fake view');
     const path=process.env.FAKE_PAYMENT_JS||here('../../public/assets/js/fake-payment.js');
     const source=fs.existsSync(path)?fs.readFileSync(path,'utf8'):'';
     async function boot(){

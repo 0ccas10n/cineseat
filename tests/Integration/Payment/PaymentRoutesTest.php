@@ -13,10 +13,7 @@ use App\Services\BookingService;
 use App\Services\Crypto\TokenVault;
 use App\Services\Payment\PaymentGatewayRegistry;
 use App\Services\Payment\PaymentService;
-use App\Controllers\PaymentController;
-use App\Core\View;
 use App\Services\IdempotencyService;
-use App\Services\Payment\PaymentReadService;
 use App\Contracts\PaymentGateway;
 use App\Contracts\Payment\CreateResult;
 use App\Contracts\Payment\PaymentRequest;
@@ -29,6 +26,10 @@ use App\Services\Payment\FakeGateway;
 use App\Tests\Support\FaultInjectingPdo;
 use App\Tests\Support\LaravelConnection;
 use App\Tests\Support\LegacyHttpDispatch;
+use App\Http\LegacyBridge;
+use Illuminate\Foundation\Application;
+use Illuminate\Http\Request as HttpRequest;
+use PDO;
 use PHPUnit\Framework\Attributes\DataProvider;
 use App\Tests\Integration\Booking\BookingFixtureTrait;
 use PHPUnit\Framework\TestCase;
@@ -37,17 +38,17 @@ use PHPUnit\Framework\TestCase;
 final class PaymentRoutesTest extends TestCase
 {
     use BookingFixtureTrait;
-    use LegacyHttpDispatch;
+    use LegacyHttpDispatch {
+        bootLegacyApp as private bootBaseLegacyApp;
+    }
 
+    private ?PaymentGateway $gatewayOverride = null;
     private Database $database;
     private array $config;
 
     #[DataProvider('sessionStorageFailureRoutes')]
-    public function testPaymentHookSessionStorageFailurePreservesResponseFormat(
-        string $method,
-        string $path,
-        bool $html
-    ): void {
+    public function testPaymentSessionStorageFailureIsSharedHtml503(string $method, string $path): void
+    {
         $session = $this->session();
         $before = $this->databaseState();
         $fault = $this->faultConnection();
@@ -56,35 +57,24 @@ final class PaymentRoutesTest extends TestCase
 
         $response = $this->withLegacyEnv($this->legacyEnv(), fn (): Response => $this->dispatchLegacy($request, $fault));
 
+        // Q-P8-6: lỗi lưu trữ phiên ra trang 503 chung cho cả API lẫn trang.
         $this->assertSame(503, $response->getStatus());
         $this->assertSame('no-store', $response->getHeaders()['Cache-Control'] ?? null);
         $this->assertArrayNotHasKey('Set-Cookie', $response->getHeaders());
         $this->assertSame(1, $fault->executeCount('/from `user_sessions`/i'));
-        if ($html) {
-            $this->assertSame('text/html; charset=utf-8', $response->getHeaders()['Content-Type'] ?? null);
-            $expected = (new View())->setLayout('')->render('health/unavailable', [
-                'page_title' => '503 — Service Unavailable',
-            ]);
-            $this->assertSame($expected, $response->getBody());
-        } else {
-            $this->assertSame('application/json; charset=utf-8', $response->getHeaders()['Content-Type'] ?? null);
-            $this->assertSame('{"ok":false}', $response->getBody());
-        }
-        if ($path === '/payments/fake/pay') {
-            $this->assertSame('no-referrer', $response->getHeaders()['Referrer-Policy'] ?? null);
-        } else {
-            $this->assertArrayNotHasKey('Referrer-Policy', $response->getHeaders());
-        }
+        $this->assertSame('text/html; charset=utf-8', $response->getHeaders()['Content-Type'] ?? null);
+        $this->assertSame(LegacyBridge::UNAVAILABLE_HTML, $response->getBody());
+        $this->assertSame('no-referrer', $response->getHeaders()['Referrer-Policy'] ?? null);
         $this->assertSame($before, $this->databaseState());
     }
 
     public static function sessionStorageFailureRoutes(): array
     {
         return [
-            'return HTML' => ['GET', '/payments/return', true],
-            'fake page HTML' => ['GET', '/payments/fake/pay', true],
-            'pay API JSON' => ['POST', '/api/bookings/pay', false],
-            'status API JSON' => ['GET', '/api/bookings/payment-status', false],
+            'return HTML' => ['GET', '/payments/return'],
+            'fake page HTML' => ['GET', '/payments/fake/pay'],
+            'pay API' => ['POST', '/api/bookings/pay'],
+            'status API' => ['GET', '/api/bookings/payment-status'],
         ];
     }
 
@@ -196,7 +186,8 @@ final class PaymentRoutesTest extends TestCase
         $request = $this->get('/payments/fake/pay', $query, $session);
         $fault = $this->faultConnection();
         $fault->failExecute('/FROM payment_transactions/', 1, 1205);
-        $response = $this->controller($request, $this->gateway(), new Database(null, $fault))->fakePay($request);
+        $response = $this->dispatchWith($request, $this->gateway(), $fault);
+        $this->assertSame(1, $fault->executeCount('/FROM payment_transactions/'));
         $this->assertHtmlError($response, 503);
         $this->assertStringContainsString('Service Unavailable', $response->getBody());
         $this->assertSame('no-referrer', $response->getHeaders()['Referrer-Policy']);
@@ -314,6 +305,15 @@ final class PaymentRoutesTest extends TestCase
         $this->assertSame(404, http_response_code());
         $router->dispatch(Request::forTest('POST', '/api/payments/fake/ipn'));
         $this->assertSame(404, http_response_code());
+        $this->stopLegacySession();
+        $this->withLegacyEnv($this->legacyEnv(), function (): void {
+            $app = $this->bootLegacyApp($this->pdo);
+            foreach ([['GET', '/payments/fake/pay'], ['POST', '/api/payments/fake/ipn']] as [$method, $path]) {
+                $route = $app['router']->getRoutes()->match(HttpRequest::create($path, $method));
+                $this->assertSame(LegacyBridge::class, $route->getControllerClass(), $path);
+            }
+            $this->releaseLegacyApp($app);
+        });
     }
 
     public function testPayRequiresSessionCsrfAndOwner(): void
@@ -382,8 +382,8 @@ final class PaymentRoutesTest extends TestCase
             return (new FakeGateway('http-secret'))->createPayment($request);
         });
         $request = $this->post(['booking_code' => $booking['code'], 'provider' => 'fake'], $session, 'lost-create-key');
-        $this->json($this->controller($request, $gateway, new Database(null, $fault))->pay($request), 503);
-        $second = $this->json($this->controller($request, $gateway)->pay($request), 200);
+        $this->json($this->dispatchWith($request, $gateway, $fault), 503);
+        $second = $this->json($this->dispatchWith($request, $gateway), 200);
         $this->assertSame('creating', $second['payment']['status']);
         $this->assertNull($second['payment']['redirect_url']);
         $this->assertSame(1, $calls);
@@ -411,7 +411,7 @@ final class PaymentRoutesTest extends TestCase
         [$session, $booking] = $this->fixture();
         $gateway = $this->gateway(static fn(): CreateResult => new CreateResult('https://evil.example/steal', null, [], 'accepted'));
         $request = $this->post(['booking_code' => $booking['code'], 'provider' => 'fake'], $session);
-        $body = $this->json($this->controller($request, $gateway)->pay($request), 201);
+        $body = $this->json($this->dispatchWith($request, $gateway), 201);
         $this->assertSame('unknown', $body['payment']['status']);
         $this->assertNull($body['payment']['redirect_url']);
     }
@@ -525,7 +525,7 @@ final class PaymentRoutesTest extends TestCase
             $this->assertFalse($this->pdo->inTransaction(), 'ACK chỉ sau commit.');
         });
         $request = $this->ipn($fields);
-        $response = $this->controller($request, $gateway)->fakeIpn($request);
+        $response = $this->dispatchWith($request, $gateway);
         $this->assertSame(['ok' => true], $this->json($response, 200));
         $this->assertSame(1, $ackCalls);
         $this->assertSame(in_array($outcome, ['confirmed', 'replayed', 'unknown_outcome', 'duplicate_capture'], true) ? 1 : 0, $this->countRows('tickets'));
@@ -548,7 +548,7 @@ final class PaymentRoutesTest extends TestCase
         $gateway = $this->gateway(ack: static function () use (&$calls): void {
             $calls++;
         });
-        $this->json($this->controller($request, $gateway, new Database(null, $fault))->fakeIpn($request), 503);
+        $this->json($this->dispatchWith($request, $gateway, $fault), 503);
         $this->assertSame(0, $calls);
         $this->assertSame('pending', $this->attemptById($row['id'])['status']);
         $this->assertSame(0, $this->countRows('tickets'));
@@ -561,7 +561,7 @@ final class PaymentRoutesTest extends TestCase
         $fault = $this->faultConnection();
         $fault->failNextCommit('commit_then_throw');
         $request = $this->ipn($this->fields($row));
-        $this->json($this->controller($request, $this->gateway(), new Database(null, $fault))->fakeIpn($request), 503);
+        $this->json($this->dispatchWith($request, $this->gateway(), $fault), 503);
         $this->assertSame(1, $this->countRows('tickets'));
         $this->json($this->dispatch($request), 200);
         $this->assertSame(1, $this->countRows('tickets'));
@@ -576,7 +576,7 @@ final class PaymentRoutesTest extends TestCase
             $fault = $this->faultConnection();
             $fault->failExecute('/FROM showtimes.*FOR UPDATE/s', 2, $code, $code === 1213);
             $request = $this->ipn($this->fields($row));
-            $response = $this->controller($request, $this->gateway(), new Database(null, $fault))->fakeIpn($request);
+            $response = $this->dispatchWith($request, $this->gateway(), $fault);
             $this->json($response, 503);
             $this->assertSame('1', $response->getHeaders()['Retry-After'] ?? null);
             $this->assertSame(2, $fault->executeCount('/FROM showtimes.*FOR UPDATE/s'));
@@ -592,7 +592,7 @@ final class PaymentRoutesTest extends TestCase
             throw new \RuntimeException('sensitive raw notification');
         });
         $before = $this->databaseState();
-        $this->assertFalse($this->json($this->controller($request, $gateway)->fakeIpn($request), 503)['ok']);
+        $this->assertFalse($this->json($this->dispatchWith($request, $gateway), 503)['ok']);
         $this->assertSame($before, $this->databaseState());
     }
 
@@ -614,7 +614,7 @@ final class PaymentRoutesTest extends TestCase
         $fault->failExecute('/FROM showtimes.*FOR UPDATE/s', 1, 1205);
         $fault->failNextRollback();
         $request = $this->ipn($this->fields($row));
-        $this->json($this->controller($request, $this->gateway(), new Database(null, $fault))->fakeIpn($request), 503);
+        $this->json($this->dispatchWith($request, $this->gateway(), $fault), 503);
         $this->assertSame(1, $fault->executeCount('/FROM showtimes.*FOR UPDATE/s'));
         $this->assertSame(1, $fault->rollbackCallCount());
         $this->assertSame(0, $this->countRows('tickets'));
@@ -678,15 +678,26 @@ final class PaymentRoutesTest extends TestCase
         ]), cookies: $session ? ['cinema_session' => $session['secret']] : []);
     }
 
-    private function controller(Request $request, PaymentGateway $gateway, ?Database $database = null): PaymentController
+    /** Request qua route thật với cổng `fake` thay bằng test double (và PDO tiêm lỗi nếu có). */
+    private function dispatchWith(Request $request, PaymentGateway $gateway, ?PDO $pdo = null): Response
     {
-        $database ??= $this->database;
-        $this->startLegacySession($request->getCookie('cinema_session'), $database->pdo());
-        $context = new AppContext($this->config, $database);
-        $context->loadSession($request);
-        $registry = $this->registry(['fake' => $gateway]);
-        return new PaymentController($context, new PaymentReadService($database, $registry), new IdempotencyService(LaravelConnection::on($database->pdo())), $registry, new View(),
-            fn(): PaymentService => new PaymentService($database, $registry, TokenVault::fromKeySpec($this->config['app_keys'])));
+        $this->gatewayOverride = $gateway;
+        try {
+            return $this->withLegacyEnv($this->legacyEnv(), fn (): Response => $this->dispatchLegacy($request, $pdo ?? $this->pdo));
+        } finally {
+            $this->gatewayOverride = null;
+        }
+    }
+
+    private function bootLegacyApp(?PDO $pdo): Application
+    {
+        $app = $this->bootBaseLegacyApp($pdo);
+        if ($this->gatewayOverride !== null) {
+            $gateway = $this->gatewayOverride;
+            $app->bind(PaymentGatewayRegistry::class, fn (): PaymentGatewayRegistry => $this->registry(['fake' => $gateway]));
+        }
+
+        return $app;
     }
 
     private function gateway(?\Closure $create = null, ?\Closure $verify = null, ?\Closure $ack = null): PaymentGateway

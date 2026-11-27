@@ -9,6 +9,7 @@ use App\Console\Commands\GuardedDumpCommand;
 use App\Console\Commands\GuardedMigrateCommand;
 use App\Database\AppendLegacyMigrationRows;
 use App\Database\UtcMySqlConnection;
+use App\Services\Payment\PaymentGatewayRegistry;
 use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\Database\Connection;
 use Illuminate\Database\Console\DumpCommand;
@@ -31,6 +32,12 @@ class AppServiceProvider extends ServiceProvider
 
         // Route cũ lấy Database qua container để test chuyển đổi bind PDO của mình.
         $this->app->bind(Database::class, static fn () => new Database());
+
+        // Test thanh toán thay registry (cổng giả) bằng instance trong container.
+        $this->app->bind(PaymentGatewayRegistry::class, static fn () => PaymentGatewayRegistry::fromConfig(
+            (array) config('cinema.app.payment'),
+            (string) config('cinema.app.app_env', 'development')
+        ));
 
         $this->app->extend(
             MigrateCommand::class,
