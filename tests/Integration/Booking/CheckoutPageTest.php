@@ -124,19 +124,20 @@ final class CheckoutPageTest extends TestCase
 
         foreach (['GET', 'HEAD'] as $method) {
             $this->assertSame(200, $this->dispatch($method, '/checkout', $query)->getStatus());
+            $this->assertHeadHasNoBody($method);
             $this->assertNull($this->visitorIdFromCookie((string) $this->lastKernelSessionCookie()));
 
             $this->pdo->sessionQueryCount = 0;
             $response = $this->dispatch($method, '/checkout', $query, ['cinema_session' => $guest['cookie']]);
 
             $this->assertSame(200, $response->getStatus());
+            $this->assertHeadHasNoBody($method);
             $this->assertGreaterThan(0, $this->pdo->sessionQueryCount, 'Visitor của cookie phải được đọc.');
             $this->assertSame(
                 $guest['visitorId'],
                 $this->visitorIdFromCookie((string) $this->lastKernelSessionCookie())
             );
         }
-        $this->assertSame('', (string) $this->legacyLastKernelResponse->getContent(), 'HEAD không có body.');
         $this->assertSame($sessions, $this->countSessions(), 'Không được tạo visitor mới.');
     }
 
@@ -150,6 +151,11 @@ final class CheckoutPageTest extends TestCase
             $response = $this->dispatch('GET', $path, $query);
 
             $this->assertSame(404, $response->getStatus(), $path);
+            $this->assertStringContainsStringIgnoringCase(
+                'text/html',
+                (string) $this->legacyLastKernelResponse->headers->get('Content-Type'),
+                $path
+            );
             $this->assertStringContainsString('404', $response->getBody(), $path);
             $this->assertStringNotContainsString('data-showtime-id', $response->getBody(), $path);
         }
@@ -255,6 +261,13 @@ final class CheckoutPageTest extends TestCase
             'CINEMA_PAYMENT_PROVIDERS' => implode(',', $this->paymentConfig['enabled_providers']),
             'CINEMA_PAYMENT_FAKE_SECRET' => $this->paymentConfig['fake']['secret'],
         ], fn (): Response => $this->dispatchLegacy(Request::forTest($method, $path, $query, [], [], $cookies), $this->pdo));
+    }
+
+    private function assertHeadHasNoBody(string $method): void
+    {
+        if ($method === 'HEAD') {
+            $this->assertSame('', (string) $this->legacyLastKernelResponse->getContent(), 'HEAD không có body.');
+        }
     }
 
     private function countSessions(): int
