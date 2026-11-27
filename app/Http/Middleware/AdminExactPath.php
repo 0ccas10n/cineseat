@@ -11,8 +11,8 @@ use Symfony\Component\HttpFoundation\Response;
 
 /**
  * Laravel giải mã percent-encoding và bỏ `/` cuối trước khi khớp route, Router cũ so path thô.
- * Route quản trị chỉ nhận path thô trùng đúng URI đã khai báo; mọi dạng khác trả về Router cũ
- * để giữ 403/405 như trước.
+ * Route quản trị và API giữ ghế/đặt vé chỉ nhận path thô trùng đúng URI đã khai báo; mọi dạng khác
+ * trả về Router cũ để giữ 401/403/404/405 như trước.
  * shortcut: giao lại cho bridge, xóa cùng Router cũ ở P11.
  */
 final class AdminExactPath

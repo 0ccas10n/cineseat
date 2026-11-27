@@ -8,7 +8,6 @@ use App\Controllers\BookingController;
 use App\Controllers\CheckoutController;
 use App\Controllers\GuestBookingController;
 use App\Controllers\HealthController;
-use App\Controllers\HoldController;
 use App\Controllers\PaymentController;
 use App\Controllers\StaffCheckinController;
 use App\Core\AppContext;
@@ -22,7 +21,6 @@ use App\Legacy\Models\BookingAccessToken;
 use App\Legacy\Models\HealthModel;
 use App\Legacy\Models\Showtime;
 use App\Services\BookingService;
-use App\Services\HoldService;
 use App\Services\IdempotencyService;
 use App\Services\Payment\PaymentGatewayRegistry;
 use App\Services\Payment\PaymentReadService;
@@ -71,11 +69,6 @@ $database = $context->database();
     $healthControllerFactory = static fn(): HealthController => new HealthController(
         $view,
         new HealthModel($database)
-    );
-    $holdControllerFactory = static fn(): HoldController => new HoldController(
-        $context,
-        new HoldService($database),
-        new IdempotencyService($database)
     );
     $bookingControllerFactory = static fn(): BookingController => new BookingController(
         $context,
@@ -152,6 +145,12 @@ $database = $context->database();
         && $request->getPath() !== '/health'
         && !str_starts_with($request->getPath(), '/api/');
 
+    $visitorError = static fn(int $status, string $error): Response => new Response(
+        $status,
+        ['Content-Type' => 'application/json; charset=utf-8'],
+        json_encode(['ok' => false, 'error' => $error], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE)
+    );
+
     $router->before(static function (Request $request) use (
         $context,
         $view,
@@ -161,7 +160,7 @@ $database = $context->database();
         $accountBookingControllerFactory,
         $guestBookingControllerFactory,
         $guardFailurePage,
-        $holdControllerFactory,
+        $visitorError,
         $bookingControllerFactory
     ): ?Response {
         // Guard quản trị chạy đúng một lần và không rơi xuống chuỗi Identity.
@@ -204,8 +203,8 @@ $database = $context->database();
             return $code === null ? null : $guardFailurePage->response($code);
         }
 
-        // API giữ ghế: load → refresh session; POST cần session (401) + CSRF (403) và chỉ
-        // tạo hold mới tính rate limit. GET không tạo session ở đây (controller quyết theo `start`).
+        // Route giữ ghế đã chuyển sang Laravel; hook này chỉ còn phục vụ path chưa khai báo, path không
+        // đúng nguyên văn và sai method: load → refresh session; POST cần session (401) + CSRF (403).
         if ($path === '/api/holds' || str_starts_with($path, '/api/holds/')) {
             $session = $context->loadSession($request);
             if ($session !== null && !$context->refreshSession()) {
@@ -215,16 +214,12 @@ $database = $context->database();
                 return null;
             }
             if ($session === null) {
-                return $holdControllerFactory()->error(401, 'no_session');
+                return $visitorError(401, 'no_session');
             }
             $token = $request->getPost($context->csrf->fieldName())
                 ?? $request->getHeader($context->csrf->headerName());
             if (!$context->csrf->validateToken((int) $session['id'], is_scalar($token) ? (string) $token : null)) {
-                return $holdControllerFactory()->error(403, 'invalid_csrf');
-            }
-            if ($path === '/api/holds') {
-                $limited = $context->rateLimit->handle($request, 'hold', $session);
-                return $limited?->withHeader('Content-Type', 'application/json; charset=utf-8');
+                return $visitorError(403, 'invalid_csrf');
             }
             return null;
         }
@@ -336,6 +331,10 @@ $database = $context->database();
         '/api/admin/showtimes/publish' => ['post'],
         '/api/admin/showtimes/update' => ['post'],
         '/api/admin/showtimes/cancel' => ['post'],
+        '/api/holds/current' => ['get'],
+        '/api/holds' => ['post'],
+        '/api/holds/replace' => ['post'],
+        '/api/holds/release' => ['post'],
     ];
     foreach ($movedRoutes as $movedPath => $methods) {
         foreach ($methods as $method) {
@@ -346,12 +345,6 @@ $database = $context->database();
     // GET /checkout?showtime_id=N — khung trang thanh toán (Task 8.3).
     // Route public chỉ đọc session cho menu; checkout.js tải dữ liệu động qua API.
     $router->get('/checkout', static fn(Request $request): Response => $checkoutControllerFactory()->index($request));
-
-    // API giữ ghế (Task 4.3 bước 6); session/CSRF/rate limit ở before-hook `/api/holds`.
-    $router->get('/api/holds/current', static fn(Request $request): Response => $holdControllerFactory()->current($request));
-    $router->post('/api/holds', static fn(Request $request): Response => $holdControllerFactory()->create($request));
-    $router->post('/api/holds/replace', static fn(Request $request): Response => $holdControllerFactory()->replace($request));
-    $router->post('/api/holds/release', static fn(Request $request): Response => $holdControllerFactory()->release($request));
 
     $router->get('/api/bookings/current', static fn(Request $request): Response => $bookingControllerFactory()->current($request));
     $router->post('/api/bookings', static fn(Request $request): Response => $bookingControllerFactory()->create($request));

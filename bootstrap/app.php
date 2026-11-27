@@ -10,6 +10,7 @@ use App\Http\Middleware\AuthRateLimit;
 use App\Http\Middleware\EnforceAuthAbsoluteLifetime;
 use App\Http\Middleware\EnsureVisitor;
 use App\Http\Middleware\ValidateVisitorSession;
+use App\Http\Middleware\VisitorApiGate;
 use App\Services\Auth\AccountLockedException;
 use App\Services\Auth\AlreadyAuthenticatedException;
 use App\Services\Auth\AuthException;
@@ -49,6 +50,11 @@ $app = Application::configure(basePath: dirname(__DIR__))
             Route::middleware(['web', AdminExactPath::class, AdminGate::class])
                 ->withoutMiddleware(PreventRequestForgery::class)
                 ->group(base_path('routes/admin.php'));
+
+            // Giữ ghế/đặt vé: VisitorApiGate kiểm phiên → CSRF → rate limit theo thứ tự cũ.
+            Route::middleware(['web', AdminExactPath::class, VisitorApiGate::class])
+                ->withoutMiddleware(PreventRequestForgery::class)
+                ->group(base_path('routes/booking.php'));
 
             $bridge = base_path('routes/bridge.php');
             if (is_file($bridge)) {

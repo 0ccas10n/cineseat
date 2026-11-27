@@ -2,82 +2,80 @@
 
 declare(strict_types=1);
 
-namespace App\Controllers;
+namespace App\Http\Controllers\Booking;
 
+use App\Core\Database;
 use App\Core\ExceptionSummary;
-use App\Core\AppContext;
-use App\Core\Request;
-use App\Core\Response;
+use App\Http\Requests\Booking\HoldCreateRequest;
+use App\Http\Requests\Booking\HoldCurrentRequest;
+use App\Http\Requests\Booking\HoldReleaseRequest;
+use App\Http\Requests\Booking\HoldReplaceRequest;
 use App\Services\HoldException;
 use App\Services\HoldService;
 use App\Services\IdempotencyClaim;
 use App\Services\IdempotencyService;
 use App\Services\StaleIdempotencyLease;
-use DateTimeImmutable;
-use DateTimeZone;
-use InvalidArgumentException;
+use App\Services\VisitorService;
+use Illuminate\Http\Request;
+use Illuminate\Http\Response;
+use LogicException;
 use Throwable;
 
 /**
- * API giữ ghế (Task 4.3, bước 6 integration plan) — JSON qua front controller.
+ * API giữ ghế (JSON).
  *
- * - `GET  /api/holds/current?showtime_id=N[&start=1]` — hold hiện tại + CSRF token.
- *   Không có session thì chỉ tạo guest khi `start=1` (khách bấm "Giữ ghế"), để người
- *   chỉ xem sơ đồ không sinh hàng `user_sessions`.
- * - `POST /api/holds` (`showtime_id`, `seat_ids[]`), `POST /api/holds/replace`
- *   (`code`, `seat_ids[]`), `POST /api/holds/release` (`code`).
- * - `POST /api/holds` nhận header tuỳ chọn `Idempotency-Key` (F1a): gửi lại cùng key + payload
- *   trả lại hold cũ (`Idempotent-Replayed: true`), khác payload/đang xử lý ⇒ 409.
+ * - `GET  /api/holds/current?showtime_id=N[&start=1]` — hold hiện tại + CSRF token. Không có visitor
+ *   thì chỉ tạo khi `start=1` (khách bấm "Giữ ghế"), để người chỉ xem sơ đồ không sinh `user_sessions`.
+ * - `POST /api/holds` (`showtime_id`, `seat_ids[]`), `POST /api/holds/replace` (`code`, `seat_ids[]`),
+ *   `POST /api/holds/release` (`code`).
+ * - `POST /api/holds` nhận header tuỳ chọn `Idempotency-Key` (F1a): gửi lại cùng key + payload trả lại
+ *   hold cũ (`Idempotent-Replayed: true`), khác payload/đang xử lý ⇒ 409.
  *
- * Session, CSRF và rate limit do before-hook `/api/holds` kiểm trước handler; owner
- * luôn là session server, không đọc từ body. Response không chứa id nội bộ.
+ * Phiên, CSRF và rate limit do VisitorApiGate kiểm trước; owner luôn là visitor của phiên server,
+ * không đọc từ body. Response không chứa id nội bộ.
  */
 final class HoldController
 {
-    private const JSON = 'application/json; charset=utf-8';
-    private const CANONICAL_ID = '/\A[1-9][0-9]{0,18}\z/D';
-    private const IDEMPOTENCY_ROUTE = 'POST /api/holds';
+    use FormatsBookingResponses;
 
-    public function __construct(
-        private readonly AppContext $context,
-        private readonly HoldService $holds,
-        private readonly IdempotencyService $idempotency
-    ) {
+    private const IDEMPOTENCY_ROUTE = 'POST /api/holds';
+    private const CSRF_HEADER = 'X-CSRF-Token';
+
+    private readonly HoldService $holds;
+    private readonly IdempotencyService $idempotency;
+
+    public function __construct(Database $database, private readonly VisitorService $visitors)
+    {
+        // Cùng một Database để completion idempotency nằm trong transaction của hold.
+        $this->holds = new HoldService($database);
+        $this->idempotency = new IdempotencyService($database);
     }
 
-    public function current(Request $request): Response
+    public function current(HoldCurrentRequest $request): Response
     {
+        $showtimeId = $request->showtimeId();
         try {
-            $showtimeId = $this->id($request->getQuery('showtime_id'));
-            $start = $request->getQuery('start');
-            if ($start !== null && $start !== '1') {
-                throw new InvalidArgumentException('start chỉ nhận 1.');
-            }
-        } catch (InvalidArgumentException) {
-            return $this->error(422, 'invalid_request');
-        }
-
-        try {
-            $sessionId = $this->sessionId();
-            if ($sessionId === null && $start === '1') {
-                $sessionId = (int) $this->context->createGuestSession($request)['id'];
+            $sessionId = $this->visitorId();
+            if ($sessionId === null && $request->startRequested()) {
+                $sessionId = (int) $this->visitors->ensure()->id;
             }
             if ($sessionId === null) {
                 return $this->json(200, [
                     'ok' => true,
                     'csrf_token' => null,
-                    'csrf_header' => $this->context->csrf->headerName(),
+                    'csrf_header' => self::CSRF_HEADER,
                     'hold' => null,
                     'server_now' => $this->rfc3339($this->holds->serverNow()),
                 ]);
             }
 
             $hold = $this->holds->current($sessionId, $showtimeId);
+
             return $this->json(200, [
                 'ok' => true,
-                'csrf_token' => $this->context->csrf->getOrCreateToken($sessionId),
-                // Tên header do server cấu hình, để JS không tự đoán.
-                'csrf_header' => $this->context->csrf->headerName(),
+                'csrf_token' => (string) $request->session()->token(),
+                // Tên header do server cấp, để JS không tự đoán.
+                'csrf_header' => self::CSRF_HEADER,
                 'hold' => $hold === null ? null : $this->holdJson($hold),
                 'server_now' => $this->rfc3339($hold['serverNow'] ?? $this->holds->serverNow()),
             ]);
@@ -86,67 +84,41 @@ final class HoldController
         }
     }
 
-    public function create(Request $request): Response
+    public function create(HoldCreateRequest $request): Response
     {
-        try {
-            $showtimeId = $this->id($request->getPost('showtime_id'));
-            $seatIds = $this->seatIds($request->getPost('seat_ids'));
-        } catch (InvalidArgumentException) {
-            return $this->error(422, 'invalid_request');
-        } catch (HoldException $e) {
-            return $this->holdError('create', $e);
-        }
+        $showtimeId = $request->showtimeId();
+        $seatIds = $request->seatIds();
 
         // D1: header tuỳ chọn; có mà sai dạng ⇒ 422 trước khi chạm DB idempotency.
-        $idempotencyKey = $request->getHeader('Idempotency-Key');
-        if ($idempotencyKey !== null && preg_match(IdempotencyService::KEY_PATTERN, $idempotencyKey) !== 1) {
+        $key = $this->idempotencyKey($request);
+        if ($key === false) {
             return $this->error(422, 'invalid_idempotency_key');
         }
-        if ($idempotencyKey === null) {
+        if ($key === null) {
             return $this->run('create', function () use ($showtimeId, $seatIds): Response {
-                $view = $this->holds->create($this->requireSession(), $showtimeId, $seatIds);
+                $view = $this->holds->create($this->requireVisitorId(), $showtimeId, $seatIds);
+
                 return $this->json($view['outcome'] === HoldService::CREATED ? 201 : 200, $this->viewPayload($view));
             });
         }
 
-        return $this->createIdempotent($showtimeId, $seatIds, $idempotencyKey);
+        return $this->createIdempotent($showtimeId, $seatIds, $key);
     }
 
-    public function replace(Request $request): Response
+    public function replace(HoldReplaceRequest $request): Response
     {
-        try {
-            $code = $this->code($request->getPost('code'));
-            $seatIds = $this->seatIds($request->getPost('seat_ids'));
-        } catch (InvalidArgumentException) {
-            return $this->error(422, 'invalid_request');
-        } catch (HoldException $e) {
-            return $this->holdError('replace', $e);
-        }
-
-        return $this->run('replace', fn (): Response => $this->json(
-            200,
-            $this->viewPayload($this->holds->replace($this->requireSession(), $code, $seatIds))
-        ));
+        return $this->run('replace', fn (): Response => $this->json(200, $this->viewPayload(
+            $this->holds->replace($this->requireVisitorId(), $request->holdCode(), $request->seatIds())
+        )));
     }
 
-    public function release(Request $request): Response
+    public function release(HoldReleaseRequest $request): Response
     {
-        try {
-            $code = $this->code($request->getPost('code'));
-        } catch (InvalidArgumentException) {
-            return $this->error(422, 'invalid_request');
-        }
+        return $this->run('release', function () use ($request): Response {
+            $result = $this->holds->release($this->requireVisitorId(), $request->holdCode());
 
-        return $this->run('release', function () use ($code): Response {
-            $result = $this->holds->release($this->requireSession(), $code);
             return $this->json(200, ['ok' => true, 'status' => $result['status'], 'code' => $result['publicCode']]);
         });
-    }
-
-    /** Phản hồi lỗi JSON dùng chung cho before-hook `/api/holds`. */
-    public function error(int $status, string $error, array $extra = []): Response
-    {
-        return $this->json($status, ['ok' => false, 'error' => $error] + $extra);
     }
 
     /**
@@ -162,7 +134,7 @@ final class HoldController
         $canonicalSeats = $seatIds;
         sort($canonicalSeats);
         try {
-            $sessionId = $this->requireSession();
+            $sessionId = $this->requireVisitorId();
             $claim = $this->idempotency->claim(
                 IdempotencyService::sessionScope($sessionId),
                 self::IDEMPOTENCY_ROUTE,
@@ -186,6 +158,7 @@ final class HoldController
     {
         try {
             $view = $this->holds->create($sessionId, $showtimeId, $seatIds, $claim);
+
             return $this->json($view['outcome'] === HoldService::CREATED ? 201 : 200, $this->viewPayload($view));
         } catch (StaleIdempotencyLease) {
             // D6: request khác đã tiếp quản key; không fail (key không còn của mình).
@@ -193,8 +166,9 @@ final class HoldController
         } catch (HoldException $e) {
             $response = $this->holdError('create', $e);
             if ($e->isClientError()) {
-                $this->releaseKey($claim, $response->getStatus());
+                $this->releaseKey($claim, $response->getStatusCode());
             }
+
             return $response;
         } catch (Throwable $e) {
             return $this->unavailable('create', $e);
@@ -216,7 +190,7 @@ final class HoldController
     {
         try {
             if ($claim->resourceType !== 'seat_hold') {
-                throw new \LogicException("Key idempotency của hold trỏ tới resource '{$claim->resourceType}'.");
+                throw new LogicException("Key idempotency của hold trỏ tới resource '{$claim->resourceType}'.");
             }
             $view = $this->holds->replay($sessionId, (int) $claim->resourceId, (int) $claim->httpStatus);
         } catch (Throwable $e) {
@@ -229,7 +203,8 @@ final class HoldController
             'active' => $this->json((int) $claim->httpStatus, $this->viewPayload($view)),
             default => $this->json(200, $this->viewPayload($view)),
         };
-        return $response->withHeader('Idempotent-Replayed', 'true');
+
+        return $response->header('Idempotent-Replayed', 'true');
     }
 
     /** @param callable():Response $work */
@@ -265,62 +240,28 @@ final class HoldController
     private function commitUnknown(string $operation, HoldException $e): Response
     {
         error_log("[holds.{$operation}] commit outcome unknown: " . ExceptionSummary::of($e));
+
         return $this->error(503, 'commit_outcome_unknown');
     }
 
     private function unavailable(string $operation, Throwable $e): Response
     {
         error_log("[holds.{$operation}] unavailable: " . ExceptionSummary::of($e));
+
         return $this->error(503, 'service_unavailable');
     }
 
-    private function sessionId(): ?int
+    private function visitorId(): ?int
     {
-        $session = $this->context->currentSessionRow();
-        return $session === null ? null : (int) $session['id'];
+        $visitor = $this->visitors->current();
+
+        return $visitor === null ? null : (int) $visitor->id;
     }
 
-    private function requireSession(): int
+    private function requireVisitorId(): int
     {
-        // Before-hook đã trả 401 cho POST không session; thiếu ở đây là route bị gọi ngoài hook.
-        return $this->sessionId() ?? throw new \LogicException('Thiếu session cho thao tác giữ ghế.');
-    }
-
-    private function id(mixed $value): int
-    {
-        if (!is_string($value) || preg_match(self::CANONICAL_ID, $value) !== 1) {
-            throw new InvalidArgumentException('id phải là số nguyên dương.');
-        }
-        $parsed = filter_var($value, FILTER_VALIDATE_INT);
-        if ($parsed === false) {
-            throw new InvalidArgumentException('id vượt miền số nguyên.');
-        }
-        return $parsed;
-    }
-
-    /**
-     * `seat_ids[]` là mảng chuỗi id. Quá MAX_SEATS phần tử bị chặn ở đây (không chuyển
-     * mảng lớn xuống service); số lượng/trùng còn lại do service kiểm.
-     *
-     * @return list<int>
-     */
-    private function seatIds(mixed $value): array
-    {
-        if (!is_array($value) || !array_is_list($value)) {
-            throw new InvalidArgumentException('seat_ids phải là mảng.');
-        }
-        if (count($value) > HoldService::MAX_SEATS) {
-            throw HoldException::of(HoldException::INVALID_SEATS, 'Quá số ghế tối đa.', ['count' => count($value)]);
-        }
-        return array_map(fn (mixed $id): int => $this->id($id), $value);
-    }
-
-    private function code(mixed $value): string
-    {
-        if (!is_string($value)) {
-            throw new InvalidArgumentException('code phải là chuỗi.');
-        }
-        return $value;
+        // VisitorApiGate đã trả 401 cho POST không phiên; thiếu ở đây là route bị gọi ngoài guard.
+        return $this->visitorId() ?? throw new LogicException('Thiếu phiên cho thao tác giữ ghế.');
     }
 
     /** @param array<string,mixed> $view */
@@ -345,17 +286,5 @@ final class HoldController
             'expires_at' => $this->rfc3339($view['expiresAt']),
             'hard_expires_at' => $this->rfc3339($view['hardExpiresAt']),
         ];
-    }
-
-    /** `Y-m-d H:i:s[.u]` UTC từ DB → RFC 3339 microsecond `…Z` như API admin. */
-    private function rfc3339(string $value): string
-    {
-        return (new DateTimeImmutable($value, new DateTimeZone('UTC')))->format('Y-m-d\TH:i:s.u\Z');
-    }
-
-    /** @param array<string,mixed> $payload */
-    private function json(int $status, array $payload): Response
-    {
-        return new Response($status, ['Content-Type' => self::JSON], json_encode($payload, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE));
     }
 }
