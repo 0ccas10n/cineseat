@@ -104,6 +104,11 @@ final class BookingHttpContractTest extends TestCase
         $this->assertStringContainsString('GET', (string) $response->getContent());
     }
 
+    public function test_head_checkout_is_405(): void
+    {
+        $this->assertSame(405, $this->send('HEAD', '/checkout?showtime_id=1')->getStatusCode());
+    }
+
     // ==============================================================
     // Guard: phiên → CSRF → định tuyến, kể cả path không khai báo
     // ==============================================================
