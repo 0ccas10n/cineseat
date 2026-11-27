@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Database\OwnedTransaction;
+use App\Database\TransactionCleanupFailed;
 use DateTimeImmutable;
 use DateTimeZone;
 use Illuminate\Database\Connection;
@@ -710,6 +711,18 @@ final class AdminMovieService
     {
         try {
             return OwnedTransaction::begin($this->connection);
+        } catch (TransactionCleanupFailed $cleanup) {
+            throw MovieException::of(
+                MovieException::ROLLBACK_FAILED,
+                'Rollback ghi phim thất bại. Commit chưa được gọi; loại bỏ connection và kiểm tra bằng connection khác.',
+                [
+                    'movie_id' => $movieId,
+                    'dml_attempted' => false,
+                    'rollback_error' => $cleanup->getPrevious()?->getMessage(),
+                    'original_error' => $cleanup->original->getMessage(),
+                ],
+                $cleanup->getPrevious()
+            );
         } catch (Throwable $beginFailure) {
             throw MovieException::of(
                 MovieException::TRANSACTION_BEGIN_FAILED,
