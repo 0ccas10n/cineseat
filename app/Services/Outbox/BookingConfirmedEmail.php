@@ -12,6 +12,7 @@ use DateTimeImmutable;
 use DateTimeZone;
 use DomainException;
 use Illuminate\Database\Connection;
+use RuntimeException;
 use Throwable;
 
 /** Kiểm payload job với đơn hiện tại và dựng email xác nhận (HTML và text). */
@@ -85,9 +86,10 @@ final class BookingConfirmedEmail
                 'link' => $link,
                 'appName' => $this->appName,
             ], $this->appName);
-            // Lỗi view phải lộ ở đây với mã riêng, không lẫn vào lỗi gửi mail.
-            $mail->htmlBody();
-            $mail->textBody();
+            // Lỗi view phải lộ ở đây với mã riêng, không lẫn vào lỗi gửi mail; thân thư rỗng cũng không gửi.
+            if ($mail->htmlBody() === '' || $mail->textBody() === '') {
+                throw new RuntimeException('empty mail body');
+            }
 
             return $mail;
         } catch (Throwable) {

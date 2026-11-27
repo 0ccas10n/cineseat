@@ -465,8 +465,9 @@ final class GuestBookingViewRoutesTest extends TestCase
     private function viewTableSnapshot(): array
     {
         $snapshot = [];
-        foreach (['bookings', 'tickets', 'booking_access_tokens', 'jobs', 'audit_logs'] as $table) {
-            $snapshot[$table] = $this->pdo->query("SELECT COUNT(*), MAX(created_at) FROM $table")->fetch(PDO::FETCH_NUM);
+        foreach (['bookings', 'tickets', 'booking_access_tokens', 'jobs', 'failed_jobs', 'audit_logs'] as $table) {
+            $column = $table === 'failed_jobs' ? 'failed_at' : 'created_at';
+            $snapshot[$table] = $this->pdo->query("SELECT COUNT(*), MAX($column) FROM $table")->fetch(PDO::FETCH_NUM);
         }
         return $snapshot;
     }

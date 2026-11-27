@@ -50,11 +50,12 @@ final class BookingMailJobs
     /** @param list<int> $bookingIds chỉ xóa job của đúng các đơn test sở hữu */
     public static function delete(PDO $pdo, array $bookingIds): void
     {
-        foreach (['jobs', 'failed_jobs'] as $table) {
-            foreach ($bookingIds as $bookingId) {
-                foreach (self::of($pdo, $bookingId, $table) as $found) {
-                    $pdo->prepare("DELETE FROM {$table} WHERE id = ?")->execute([$found['row']['id']]);
-                }
+        foreach ($bookingIds as $bookingId) {
+            foreach (self::of($pdo, $bookingId) as $found) {
+                $pdo->prepare('DELETE FROM jobs WHERE id = ?')->execute([$found['row']['id']]);
+            }
+            foreach (self::of($pdo, $bookingId, 'failed_jobs') as $found) {
+                $pdo->prepare('DELETE FROM failed_jobs WHERE uuid = ?')->execute([$found['row']['uuid']]);
             }
         }
     }
