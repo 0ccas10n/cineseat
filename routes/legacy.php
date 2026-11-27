@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 use App\Controllers\AccountBookingController;
 use App\Controllers\GuardFailurePage;
-use App\Controllers\BookingController;
 use App\Controllers\CheckoutController;
 use App\Controllers\GuestBookingController;
 use App\Controllers\HealthController;
@@ -20,7 +19,6 @@ use App\Legacy\Models\Booking;
 use App\Legacy\Models\BookingAccessToken;
 use App\Legacy\Models\HealthModel;
 use App\Legacy\Models\Showtime;
-use App\Services\BookingService;
 use App\Services\IdempotencyService;
 use App\Services\Payment\PaymentGatewayRegistry;
 use App\Services\Payment\PaymentReadService;
@@ -69,11 +67,6 @@ $database = $context->database();
     $healthControllerFactory = static fn(): HealthController => new HealthController(
         $view,
         new HealthModel($database)
-    );
-    $bookingControllerFactory = static fn(): BookingController => new BookingController(
-        $context,
-        new BookingService($database),
-        new IdempotencyService($database)
     );
     $checkoutControllerFactory = static fn(): CheckoutController => new CheckoutController(
         $view,
@@ -160,8 +153,7 @@ $database = $context->database();
         $accountBookingControllerFactory,
         $guestBookingControllerFactory,
         $guardFailurePage,
-        $visitorError,
-        $bookingControllerFactory
+        $visitorError
     ): ?Response {
         // Guard quản trị chạy đúng một lần và không rơi xuống chuỗi Identity.
         $path = $request->getPath();
@@ -259,7 +251,8 @@ $database = $context->database();
             return null;
         }
 
-        // API đặt vé dùng session/CSRF riêng để không rơi xuống chuỗi Identity hay tính rate limit hold.
+        // Route đặt vé đã chuyển sang Laravel; hook này chỉ còn phục vụ path chưa khai báo, path không
+        // đúng nguyên văn và sai method, không rơi xuống chuỗi Identity.
         if ($path === '/api/bookings' || str_starts_with($path, '/api/bookings/')) {
             $session = $context->loadSession($request);
             if ($session !== null && !$context->refreshSession()) {
@@ -269,12 +262,12 @@ $database = $context->database();
                 return null;
             }
             if ($session === null) {
-                return $bookingControllerFactory()->error(401, 'no_session');
+                return $visitorError(401, 'no_session');
             }
             $token = $request->getPost($context->csrf->fieldName())
                 ?? $request->getHeader($context->csrf->headerName());
             if (!$context->csrf->validateToken((int) $session['id'], is_scalar($token) ? (string) $token : null)) {
-                return $bookingControllerFactory()->error(403, 'invalid_csrf');
+                return $visitorError(403, 'invalid_csrf');
             }
             return null;
         }
@@ -335,6 +328,9 @@ $database = $context->database();
         '/api/holds' => ['post'],
         '/api/holds/replace' => ['post'],
         '/api/holds/release' => ['post'],
+        '/api/bookings/current' => ['get'],
+        '/api/bookings' => ['post'],
+        '/api/bookings/cancel' => ['post'],
     ];
     foreach ($movedRoutes as $movedPath => $methods) {
         foreach ($methods as $method) {
@@ -345,10 +341,6 @@ $database = $context->database();
     // GET /checkout?showtime_id=N — khung trang thanh toán (Task 8.3).
     // Route public chỉ đọc session cho menu; checkout.js tải dữ liệu động qua API.
     $router->get('/checkout', static fn(Request $request): Response => $checkoutControllerFactory()->index($request));
-
-    $router->get('/api/bookings/current', static fn(Request $request): Response => $bookingControllerFactory()->current($request));
-    $router->post('/api/bookings', static fn(Request $request): Response => $bookingControllerFactory()->create($request));
-    $router->post('/api/bookings/cancel', static fn(Request $request): Response => $bookingControllerFactory()->cancel($request));
 
     // GET /health: Router → HealthController → HealthModel → View.
     // Model thực hiện SELECT NOW(); controller và view không truy vấn DB.

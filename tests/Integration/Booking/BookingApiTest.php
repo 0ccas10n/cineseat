@@ -176,6 +176,38 @@ final class BookingApiTest extends TestCase
         $this->assertError($this->dispatch($conflict), 409, 'idempotency_key_reused');
     }
 
+    /** Replay theo key đọc trạng thái hiện tại (kể cả hết hạn chưa quét), giữ snapshot ghế/combo và không ghi. */
+    public function testReplayAfterExpiryAndCatalogChangeKeepsSnapshot(): void
+    {
+        $fx = $this->makeFixture();
+        [$secret, $token] = $this->loginCustomer($fx['showtimeId']);
+        $hold = $this->createHold($fx, $secret, $token);
+        $concession = $this->seedConcession(['price_vnd' => 20000]);
+        $key = 'idem-' . bin2hex(random_bytes(8));
+        $post = [
+            'hold_code' => $hold['code'],
+            'concessions' => [['concession_id' => (string) $concession, 'quantity' => '2']],
+        ];
+        $first = $this->json($this->dispatch($this->postWithIdempotencyKey($post, $secret, $token, $key)), 201);
+
+        $this->pdo->prepare("UPDATE concessions SET name = 'Combo đã đổi', price_vnd = 99000 WHERE id = ?")
+            ->execute([$concession]);
+        $this->forceBookingExpired($first['booking']['code']);
+        $sessionId = (int) $this->visitorIdFromCookie($secret);
+        $before = $this->httpDatabaseState($sessionId);
+
+        $response = $this->dispatch($this->postWithIdempotencyKey($post, $secret, $token, $key));
+        $replayed = $this->json($response, 200);
+
+        $this->assertSame('true', $response->getHeaders()['Idempotent-Replayed'] ?? null);
+        $this->assertSame('created', $replayed['outcome']);
+        $this->assertSame('expired', $replayed['booking']['status']);
+        $this->assertSame($first['booking']['items'], $replayed['booking']['items']);
+        $this->assertSame($first['booking']['concessions'], $replayed['booking']['concessions']);
+        $this->assertSame($first['booking']['total_vnd'], $replayed['booking']['total_vnd']);
+        $this->assertSame($before, $this->httpDatabaseState($sessionId), 'Replay không ghi gì.');
+    }
+
     public function testInvalidIdempotencyKeyFormatIs422(): void
     {
         $fx = $this->makeFixture();
