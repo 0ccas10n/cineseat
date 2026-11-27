@@ -1,0 +1,151 @@
+# P7 — Hold, idempotency, booking, checkout, pricing trên Laravel: Implementation Plan
+
+> **Trạng thái: ĐÃ DUYỆT (27/11/2026)** — người dùng duyệt toàn bộ Q-P7-1…13 theo cột "Đề xuất" và bảng quyền một lần.
+> Làm theo AGENTS.md mục 6.2 và HANDOFF "Cách làm từ P5". Steps dùng checkbox.
+
+**Goal:** 8 route giữ ghế, đặt vé và checkout chạy trên Laravel; service hold, idempotency, booking, expiry, pricing viết trên connection Laravel; hành vi giữ như bộ test hiện có.
+
+| Nhóm | Route |
+|---|---|
+| Hold (4) | `GET /api/holds/current`; `POST /api/holds`, `/api/holds/replace`, `/api/holds/release` |
+| Booking (3) | `GET /api/bookings/current`; `POST /api/bookings`, `/api/bookings/cancel` |
+| Trang (1) | `GET /checkout` |
+
+Không thuộc P7: `/api/bookings/pay`, `/api/bookings/payment-status`, `/payments/*` (P8); account, guest, staff (P9); lệnh `artisan` cho expiry (P10); xóa Router cũ (P11).
+
+## Đã xác minh trong source (`SOURCE_INSPECTION`, tại `fa68c32`)
+
+| # | Nội dung |
+|---|---|
+| V1 | Mỗi thao tác hold/booking: khóa `showtimes` → đọc `UTC_TIMESTAMP(6)` → thu hồi hold rồi đơn tới hạn → khóa hold/đơn → ghế theo `seat_id` tăng; hoàn tất idempotency là câu ghi cuối. "Trả exception" thì commit phần thu hồi, "ném" thì rollback |
+| V2 | Before-hook `/api/holds*`, `/api/bookings*`: đọc visitor → gia hạn → không phải POST thì qua → 401 `no_session` → CSRF (`_token` trong body nếu có, không thì header) 403 `invalid_csrf` → rate limit chỉ ở `POST /api/holds`. Hook chạy cả với path chưa khai báo (POST không phiên ⇒ 401 trước 404) |
+| V3 | `PaymentService::createAttempt` (P8, PDO cũ) gọi `IdempotencyService::complete()` trong transaction của nó; `PaymentController` gọi `claim()`/`fail()` |
+| V4 | `HoldExpiry`, `BookingExpiry` chỉ có `HoldService`, `BookingService` gọi. `BookingExpiry` khóa và đóng `payment_transactions` trong cùng transaction |
+| V5 | Sau P7 các model cũ còn caller ở P8/P9: `Booking`, `BookingItem`, `BookingConcession`, `Showtime`, `ShowtimeSeat`, `PaymentTransaction`, `User`. Chỉ thuộc P7: `SeatHold`, `Concession`, `PriceRule`, `IdempotencyKey` |
+| V6 | `bin/expire-{holds,bookings}.php` dựng service từ `App\Core\Database`, không boot Laravel. Scheduler cho mỗi job 25 s; boot Laravel trên máy này khoảng 10 s. Service `scheduler` trong `compose.yaml` không có profile và chạy code trong working tree |
+| V7 | `App\Database\OwnedTransaction` (P6) dùng được cho transaction của service; Laravel bỏ qua giá trị trả về của `commit()` |
+| V8 | `IdempotencyServiceTest` có 2 chỗ dựa vào `commit()`/`rollBack()` trả `false`. `HoldIdempotencyServiceTest` khớp SQL `/FROM\s+seat_holds/` (phân biệt hoa thường). Khoảng 25 file test/worker dựng service từ `new Database(null, $pdo)` |
+| V9 | `ShowtimeIdRequest` (P5) cùng regex, giới hạn int64 và fragment 404 như `CheckoutController`; `PublicCatalogService::bookableShowtime` cùng điều kiện với `findBookableById` |
+| V10 | `PriceRuleServiceTest` unit chạy trên SQLite in-memory qua PDO đếm query |
+| V11 | Model P3 cast `status` thành enum, thời gian thành Carbon; `app.timezone` là giờ VN. Service so chuỗi `Y-m-d H:i:s.u` UTC |
+
+## Quyết định cần duyệt
+
+| # | Câu hỏi | Đề xuất | Phương án khác / hệ quả |
+|---|---|---|---|
+| Q-P7-1 | Phạm vi, nhánh | Một phiên, nhánh `feature/laravel-p7-booking` từ `main` = `fa68c32`; 8 route ở Goal | Cắt đôi (P7a: HTTP, P7b: service) |
+| Q-P7-2 | Thứ tự | Như P6: (1) test đặc tả trên code cũ, (2) chuyển HTTP, controller gọi service cũ, (3) viết lại service, lấy test HTTP làm lưới an toàn | Viết lại service trước: ít commit hơn, mất lưới an toàn |
+| Q-P7-3 | Transaction | `OwnedTransaction` cho từng transaction (`SET TRANSACTION … READ COMMITTED` mỗi lần), **không** `DB::transaction`, **không** đặt `isolation_level` cho cả connection. Mapping lỗi giữ riêng từng service; `TransactionCleanupFailed` ⇒ `ROLLBACK_FAILED` | `isolation_level` toàn connection: đổi luôn session, cache, queue |
+| Q-P7-4 | Test "commit/rollback trả `false`" | **Xóa** `testRollbackReturningFalseIsReported` và nhánh `rollback_then_false` của `testClaimCommitFailureIsOutcomeUnknown` (như Q-P6-4; ca ném lỗi giữ nguyên). Đây là chỗ duy nhất bỏ assertion | Override `commit()`/`rollBack()` trong `UtcMySqlConnection` |
+| Q-P7-5 | Truy vấn | Query builder trên connection được tiêm (`$connection->table()`), `lockForUpdate()`/`sharedLock()` đúng thứ tự cũ, đọc chuỗi thô (không `Model::query()`, không cast), ghi bằng builder cơ sở có điều kiện trạng thái cũ và so số dòng. Câu IODKU, UPDATE dùng `UTC_TIMESTAMP(6)` và ảnh chụp replay giữ SQL thô qua connection. Matcher test sửa theo SQL mới, mỗi ca phải assert lỗi/hook đã chạy | Giữ toàn bộ SQL thô (ít rủi ro hơn, lệch roadmap) |
+| Q-P7-6 | Idempotency | **Không** làm middleware `idempotent` như roadmap ghi: claim commit trước, `complete()` nằm trong transaction nghiệp vụ, `fail()` chỉ khi 4xx xác định, nên giữ ở controller + service | Middleware: phải truyền claim xuống service và phân loại exception ở tầng giữa |
+| Q-P7-7 | Cầu nối tạm | Lớp nhỏ `App\Database\PdoConnection` bọc một PDO có sẵn thành connection (có reconnector), dùng cho: `PaymentService::complete` (tới P8), `bin/expire-*` (tới P10), và `BookingService` cũ trong lúc chuyển. `PaymentController` claim/fail trên connection Laravel mặc định. `shortcut:` ghi hạn xóa | Giữ bản sao `markCompleted` cho P8 và cho CLI boot Laravel (chậm, sát hạn 25 s) |
+| Q-P7-8 | Guard API visitor | Middleware `VisitorApiGate` làm đúng chuỗi V2; nhóm route bỏ `PreventRequestForgery` (không tin `Sec-Fetch-Site`). Path thô lệch URI (`/` cuối, percent-encoded) giao bridge (`AdminExactPath`). Router cũ giữ hook cho path chưa khai báo và 404/405; route đã chuyển thêm vào `$movedRoutes` | CSRF của Laravel: nới kiểm tra và đổi thứ tự lỗi |
+| Q-P7-9 | Khác biệt do Laravel | `HEAD` trên 2 API `current` giữ 405 (giao bridge, tránh `?start=1` tạo visitor); `HEAD /checkout` đi như GET (200). Lỗi lưu trữ ở phiên/visitor: giữ body HTML 503 chung như hiện nay, chấp nhận thêm `Cache-Control: no-store`, `Referrer-Policy` | Hoãn lỗi để giữ y header cũ (sửa `ValidateVisitorSession`) |
+| Q-P7-10 | Validate | FormRequest chứa nguyên văn parser cũ, đọc body theo `FormBody` (JSON bị bỏ qua), giữ thứ tự lỗi và mã (`invalid_request`, `invalid_seats`, `forbidden_field`, `invalid_idempotency_key`) | Rule `integer`/`array` của Laravel (đổi hành vi) |
+| Q-P7-11 | Pricing | Port ở P7: `PriceRuleService` nhận `Connection`, xóa model cũ `PriceRule`, `ShowtimePublisher` truyền connection của transaction publish; unit test dùng `SQLiteConnection` bọc PDO cũ; `format` vẫn so trong PHP | Để P8 |
+| Q-P7-12 | Test, worker | File test giữ ở `tests/Integration/{Hold,Booking,Pricing}`, chỉ đổi cách dựng; test mới ở `tests/Feature/Booking/`. Worker dùng `LaravelConnection::on($pdo)` như P6, không boot Laravel (lệch chữ E10). Test của method model bị xóa: bỏ cùng method, ghi ánh xạ ca sang test service | Chuyển thư mục ngay; worker boot Laravel |
+| Q-P7-13 | Review, Codex | Chặn task kế: T2, T3 (guard, CSRF, idempotency HTTP), T5, T6, T7 (khóa ghế, tiền). T4, T8 không chặn. Claude viết, `codex exec -s read-only` (tắt fast) review theo commit và toàn nhánh; nội dung repo gửi tới OpenAI, sandbox vẫn đọc được `.env`, prompt cấm nhưng không chặn được kỹ thuật | Review bằng subagent Claude; người dùng tự chạy Codex |
+
+## Quyền xin duyệt một lần (cả phase P7)
+
+Chỉ hiệu lực cho phiên thực thi P7.
+
+| Nhóm | Được tự chạy | Vẫn hỏi riêng |
+|---|---|---|
+| Git | `git switch -c feature/laravel-p7-booking main`; `git add <path>`; commit plan, commit mỗi task **trước** review, commit sửa finding, commit docs | push, merge, reset/restore/stash/clean/rebase, xóa nhánh |
+| Docker verify `cbcancelapiverify20261030a` | `exec -T app` cho PHPUnit, `php -l`, `artisan route:list`; `start`/`--profile mail start` nếu đang dừng; `--profile scheduler ps -a` (Cổng D8) | `up`/recreate, `down`, `down -v`, đổi compose |
+| Docker disposable `cbp7disposable<ngày>` | Tạo từ `compose.verify.yaml` (`db app`), chạy destructive, `down -v` **chính project đó**; kiểm UUID khác `ac980b57-…` | Project/volume khác |
+| Docker dev `cinema_booking` | `ps`; `stop scheduler` trong lúc sửa code (nó chạy `bin/expire-*` của working tree lên DB dev) và `start scheduler` lại cuối phase; `start` nếu đang dừng; `exec app php artisan route:list`; smoke `curl`/trình duyệt `localhost:8080`; `exec app php bin/expire-{holds,bookings}.php` chỉ khi mọi hàng tới hạn là dữ liệu smoke | `up`, `down -v`, migrate có ghi, `.env` |
+| DB | Chỉ đọc trên verify/dev (precheck `BINARY` status, đếm 37 bảng). Verify: `DELETE` theo id hàng thừa do test P7. Dev smoke: tạo admin thử + role, 1 phim, 1 phòng, 1 suất publish, hold/đơn/1 attempt fake **không xác nhận**, 1 user khách; rồi **xóa đúng các id đó** (kể cả `showtime_seats`, `idempotency_keys`, audit log, phiên, cache của smoke), ghi danh sách vào HANDOFF. Không đụng suất thử id 5 | Mọi ghi khác |
+| Codex | `codex exec -s read-only -c service_tier=default --disable fast_mode --disable ultrafast_mode -C <repo> -o <file> "<prompt>" < /dev/null`; không `resume` phiên fast; kiểm `service_tier` và quota trong `~/.codex/sessions/` | Quyền ghi, `--dangerously-*` |
+| Khác | `graphify update .`; ghi plan, `TASKS.md`, `HANDOFF.md`, roadmap | Dependency, skill, hook, MCP mới |
+
+## Global Constraints
+
+- Không đổi schema. Không ghi pivot. Không đụng file untracked có sẵn.
+- Giữ tên class service, method public, reason code, exception, thông điệp tiếng Việt, tiền tố `error_log` qua `ExceptionSummary::of()`.
+- JSON: `JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE`, `Content-Type: application/json; charset=utf-8`; không `response()->json()`. Header `Idempotent-Replayed: true`. Body 429/503 của rate limit giữ nguyên.
+- Thứ tự khóa V1 giữ nguyên; đọc trước transaction chỉ để biết suất cần khóa, đọc lại và kiểm chủ dưới khóa. Concessions `sharedLock()`.
+- "Bây giờ" là `UTC_TIMESTAMP(6)` đọc sau khi khóa suất; không dùng đồng hồ PHP trong service. `/checkout` giữ `asOf` UTC như hiện nay.
+- Hold 300 s, trần 900 s, đơn 600 s, tối đa 8 ghế, 10 dòng đồ ăn; VND số nguyên; giá ghế lấy từ snapshot.
+- `Idempotency-Key`: scope `session:<visitor id>` (không phải id phiên Laravel); hash canonical giữ nguyên; không gọi `fail()` khi commit không xác định hoặc lease bị tiếp quản; không chạy thêm câu ghi nghiệp vụ sau `COMMIT_OUTCOME_UNKNOWN`.
+- Truy vấn trong service chỉ qua connection được tiêm; mọi đường lỗi kết thúc ở transaction level 0 trước khi session lưu.
+- Blade chỉ `{{ }}`; giữ markup, id, `data-*`, `aria-*`; `checkout.js` không đổi.
+- Task dưới khoảng 10 file, vượt thì tách commit. Cổng D8 trước mọi lượt PHPUnit; không chạy hai suite đè nhau; không sửa file khi suite đang chạy; 37 bảng trước bằng sau.
+
+### Bẫy đã gặp, áp dụng cho P7
+
+1. Route `any()` cùng URI ghi đè route Laravel: ca duyệt đủ 8 route.
+2. Test client Laravel cắt `/` cuối: ca trailing slash đi qua kernel (`LegacyHttpDispatch`).
+3. Quên path trong `$movedRoutes` làm 405 thành 404: ma trận 405 phủ mọi path.
+4. SQL đổi chuỗi làm matcher tiêm lỗi không khớp ⇒ xanh giả.
+5. `fail()` trong `try` bắt `RuntimeException` ⇒ xanh giả.
+6. Native prepare và query builder trả kiểu qua driver: ép kiểu như model cũ.
+7. Ca `runner timeout 15s`, `curl timeout 10s` chập chờn: chạy riêng class và báo cả hai kết quả.
+
+## Tasks
+
+Mỗi task: RED → code → GREEN theo tầng → commit → Codex review (task chặn phải `APPROVED`).
+
+- [ ] **T0 — Precheck.** Tạo nhánh, commit plan. Verify: UUID, D8, 37 bảng; đếm `status` lệch hoa thường ở `seat_holds`, `showtime_seats`, `bookings`, `payment_transactions`, `idempotency_keys` (verify và dev). `ps` dev, dừng `scheduler` nếu đang chạy. Codex liệt kê bất biến và ca thiếu ⇒ mục r2 của plan.
+- [ ] **T1 — Test đặc tả trên code cũ (phải xanh ngay).** `tests/Feature/Booking/BookingHttpContractTest.php`: 8 route × `HEAD`, sai method + `Allow`, `/` cuối, percent-encoded, path con chưa khai báo (401/403/404), nguồn token CSRF, JSON body bị bỏ qua, 429/503 rate limit, lỗi lưu trữ phiên, header `Cache-Control`. Commit `test(booking): pin hold and booking http contract`.
+- [ ] **T2 — Guard + HTTP hold (chặn).** `VisitorApiGate`, `routes/booking.php`, `bootstrap/app.php`, `Http/Requests/Booking/Hold*`, `Http/Controllers/Booking/HoldController`, `routes/legacy.php`, xóa controller cũ; test guard trong `tests/Feature/Booking/`.
+- [ ] **T3 — HTTP booking (chặn).** `Http/Requests/Booking/Booking*`, `Http/Controllers/Booking/BookingController`, route, `$movedRoutes`, xóa controller cũ.
+- [ ] **T4 — `/checkout`.** Controller + Blade `booking/checkout`, dùng `bookableShowtime` và `ShowtimeIdRequest`; lỗi cấu hình cổng thanh toán vẫn 503; sửa `CheckoutPageTest.php`, `CheckoutPageTest.mjs`; xóa controller, view cũ, `findBookableById` (và ca so sánh legacy ở `PublicCatalogServiceTest`, `ShowtimeCreatorTest`). Sau đó **T-đủ** (đã đụng route/bootstrap).
+- [ ] **T5 — `IdempotencyService` trên Laravel (chặn).** `PdoConnection`, service, nối `HoldService`/`BookingService` cũ, `PaymentService`, `PaymentController`; `idempotency_worker`, 2 file test; xóa model `IdempotencyKey`. Chạy cả nhóm Payment.
+- [ ] **T6 — Hold core (chặn).** T6a: `SeatAllocationQueries` (suất, hold, ghế), `HoldExpiry`, `BookingExpiry` (kèm khóa/đóng attempt), `BookingService` cũ gọi qua `PdoConnection`. T6b: `HoldService`, `bin/expire-holds.php`, `hold_worker`, fixture và test hold; thêm test biên và transaction.
+- [ ] **T7 — Booking core (chặn).** `BookingQueries`, `BookingService`, `bin/expire-bookings.php`, `booking_worker`, test booking; thêm race.
+- [ ] **T8 — Pricing.** `PriceRuleService`, `ShowtimePublisher`, 2 file test; xóa model `PriceRule`.
+- [ ] **T9 — Đóng phase.** Xóa model `SeatHold`, `Concession` và method hết caller của model còn lại (grep trước) → Codex review `main..HEAD` → sửa (skill `receiving-code-review`) → T-cuối → smoke dev → xóa dữ liệu thử → `start scheduler` → `HANDOFF.md`, `TASKS.md` (14.7), roadmap → `graphify update .` → commit docs. Merge `main`, push: chỉ khi người dùng duyệt.
+
+## Ca test bắt buộc thêm
+
+| Ca | Task |
+|---|---|
+| Mọi route chuyển có `VisitorApiGate`, không qua bridge; thứ tự 401 → 403 → 429; `Sec-Fetch-Site: same-origin` không thay token; token ở query bị từ chối; rate limit chỉ tính `POST /api/holds` sau CSRF; bị chặn thì không ghi bảng nghiệp vụ | T2, T3 |
+| Commit lỗi ⇒ bỏ connection trước khi session lưu; BEGIN nối sang PDO khác; deadlock DB tự rollback ⇒ không DML sau đó, level 0; caller đang có transaction (Laravel hoặc PDO) bị từ chối | T5–T7 |
+| `READ COMMITTED` thật: commit từ connection khác giữa hai lần đọc trong transaction phải thấy được; log SQL đúng thứ tự khóa | T6, T7 |
+| `HoldRaceTest` roadmap: `test_two_processes_same_seat_exactly_one_wins`; hold tới hạn đúng micro giây (`expires_at == now`) | T6 |
+| `test_idempotent_replay_same_snapshot`; hai `POST /api/bookings` song song cùng key; tạo đơn đua với hold của phiên khác trên ghế vừa hết hạn (process thật) | T7 |
+| `PaymentService` hoàn tất key qua `PdoConnection` trong transaction cũ: lease lệch ⇒ rollback cả attempt | T5 |
+| `status` lệch hoa thường ở hold/đơn/ghế không thành 500 ngoài hành vi hiện có | T6, T7 |
+| Lỗi truy vấn không đưa binding (token, email) vào log | T6, T7 |
+| Giữ nguyên: 20 phiên tranh 1 ghế, hai tập chồng nhau, replace đồng thời, race idempotency, race booking, publish/pricing | T5–T8 |
+
+Không dùng `RefreshDatabase`/`DatabaseTransactions` cho test race.
+
+## Test theo tầng
+
+| Tầng | Khi nào | Phạm vi |
+|---|---|---|
+| T-nhóm | Mỗi RED/GREEN | Test mới + `Integration/{Hold,Booking}` hoặc module của task; jsdom `CheckoutPageTest.mjs`, `SeatMapCheckoutLinkTest.mjs` khi đổi view |
+| T-chung | Task chạm `routes/*`, `bootstrap/app.php`, service dùng chung | T-nhóm + unit, feature + `Integration/{Payment,Security,Routing,Auth}` |
+| T-đủ | Sau T4; sau T7 | unit, feature, integration đầy đủ |
+| T-cuối | Một lần, sau review toàn nhánh và sửa xong | unit, feature, integration, destructive (disposable), jsdom |
+
+Baseline (code `918f772`, không chạy lại đầu phase): unit 495/1204, feature 543/7353, integration 1497/31886 (full có 1 ca `LogLeakTest` curl timeout 10 s, chạy lại class đạt; sau thay đổi test cuối chưa chạy lại full), destructive 17/2388, jsdom 9/9. Cuối phase báo chênh lệch kèm ánh xạ ca thêm/xóa.
+
+## File Structure
+
+| File | Trách nhiệm |
+|---|---|
+| `app/Http/Middleware/VisitorApiGate.php` | Visitor → 401 → CSRF → rate limit |
+| `routes/booking.php`, `bootstrap/app.php` | 8 route (checkout thuộc nhóm `web` thường), nạp trước bridge |
+| `app/Http/Controllers/Booking/{Hold,Booking,Checkout}Controller.php` | Điều phối, map reason → mã HTTP, replay |
+| `app/Http/Requests/Booking/*` | Parser input cũ |
+| `app/Database/PdoConnection.php` | Cầu nối tạm cho PDO cũ |
+| `app/Services/{SeatAllocationQueries,BookingQueries}.php` | Câu truy vấn khóa/ghi trên `Connection` |
+| `app/Services/{HoldService,HoldExpiry,BookingService,BookingExpiry,IdempotencyService,PriceRuleService}.php` | Viết lại tại chỗ |
+| `resources/views/booking/checkout.blade.php` | Markup chép từ view cũ |
+| `tests/Feature/Booking/*` | Ca mới |
+
+## Rủi ro
+
+- **Khóa ghế:** đổi tầng truy vấn dễ lệch thứ tự khóa hoặc mất điều kiện trạng thái cũ; chặn bằng log SQL, so số dòng, race process thật và review chặn.
+- **Hai connection trong lúc chuyển** (T5–T8, và payment tới P8): đúng đắn nhờ khóa ở DB, nhưng mọi câu trong **một** transaction phải trên cùng PDO.
+- **Connection chung với session:** commit lỗi không `disconnect()` làm session ghi trong transaction treo.
+- **`QueryException`** mang SQL và binding trong message; log chỉ được qua `ExceptionSummary`.
+- **Scheduler dev** chạy code đang sửa; đã đưa việc dừng/bật vào bảng quyền.
+- **Thời lượng:** roadmap ước 7 ngày công. Nếu một phiên không đủ, dừng sau T4 (app chạy được, service cũ) hoặc sau một task service đã `APPROVED`, ghi HANDOFF, phiên mới xin lại quyền.
+- Thời gian chạy test dài (integration khoảng 25 phút).
