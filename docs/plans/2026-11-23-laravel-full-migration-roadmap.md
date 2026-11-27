@@ -176,7 +176,7 @@ Mỗi batch làm theo cùng một mẫu:
 
 **P5 đóng 27/11/2026** trên nhánh `feature/laravel-p5-public` (đến `55fe2ff` + docs), đã fast-forward vào `main`. unit 495, feature 432, integration 1500 (2 ca quá 15s, chạy riêng đạt), destructive 17/2388, jsdom 9/9. So baseline P4: unit −39, feature +182, integration −31. Chi tiết và ánh xạ test: `docs/plans/2026-11-26-laravel-p5-public.md`.
 
-**P6 đóng 27/11/2026** trên nhánh `feature/laravel-p6-admin` (code đến `918f772` + docs), chưa merge `main`. 22 route admin và 6 service ghi trên connection Laravel; xóa `Legacy\Models\{Movie,Room,Seat}`. unit 495, feature 543, integration 1497 (1500 − 3 ca bỏ theo Q-P6-4; 1 ca curl timeout, chạy lại class đạt), destructive 17/2388, jsdom 9/9. Chuyển sang P7: `PriceRuleService` còn nhận `Database`; `Legacy\Models\Showtime` còn `findAdminById`, `findBookableById`, `lockById`.
+**P6 đóng 27/11/2026** trên nhánh `feature/laravel-p6-admin` (code đến `918f772` + docs), đã fast-forward vào `main`. 22 route admin và 6 service ghi trên connection Laravel; xóa `Legacy\Models\{Movie,Room,Seat}`. unit 495, feature 543, integration 1497 (1500 − 3 ca bỏ theo Q-P6-4; 1 ca curl timeout, chạy lại class đạt), destructive 17/2388, jsdom 9/9. Chuyển sang P7: `PriceRuleService` còn nhận `Database`; `Legacy\Models\Showtime` còn `findAdminById`, `findBookableById`, `lockById`.
 
 ## P10 — Scheduler và command
 

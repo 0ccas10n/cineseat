@@ -34,7 +34,7 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 
 ## Công việc hiện tại (snapshot)
 
-**27/11/2026 12:00 — P6 (14.6 Admin catalog) ĐÓNG ✅ trên `feature/laravel-p6-admin` (từ `main` = `58e842b`, code đến `918f772` + docs). Chưa merge `main`, chưa push.**
+**27/11/2026 12:00 — P6 (14.6 Admin catalog) ĐÓNG ✅ trên `feature/laravel-p6-admin` (từ `main` = `58e842b`, code đến `918f772` + docs), đã fast-forward vào `main` theo yêu cầu người dùng ngày 27/11, chưa push.**
 - 22 route admin và service ghi (`AdminMovieService`, `AdminRoomService`, `ShowtimeCreator/Updater/Publisher/Canceller`) chạy trên connection Laravel. Mới: `app/Database/{OwnedTransaction,TransactionCleanupFailed}.php`, `app/Services/ShowtimeQueries.php`; xóa `Legacy\Models\{Movie,Room,Seat}`.
 - Commit, review, số test, ánh xạ test, lệch đã ghi: mục "Kết quả thực thi" của plan `docs/plans/2026-11-27-laravel-p6-admin.md`.
 - **Baseline cho P7 (code `918f772`):** unit 495/1204, feature 543/7353, integration 1497/31886, destructive 17/2388, jsdom 9/9; 37 bảng DB test sạch. Full integration chạy tại `b20898a` có 1 ca đỏ (`LogLeakTest` data set `pay`, curl timeout 10s); chạy lại class đạt 13/450. Sau đó chỉ đổi test (`918f772`), chạy lại `AdminMovieCreateTest` 99/2006.
@@ -42,7 +42,7 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 - **Đã xóa dữ liệu smoke trên dev, số dòng mọi bảng khớp trước smoke:** user 6 (2 `user_roles`, `user_sessions` 22–23), phim 4, phòng 2 (ghế 81–86), suất 6–7, 6 `showtime_seats`, 13 `sessions`, 14 key `cache` (rate limit register/login). Suất thử id 5 của P5 còn nguyên (không xóa).
 - Trang dev phản hồi chậm (khoảng 10–30 giây mỗi trang, Windows bind mount); liên quan ca timeout, xem nháp tăng tốc test.
 - File rỗng lạ ở gốc repo tên ``fail()` `` (tạo 10:02 lúc chạy Codex review, nguyên nhân chưa rõ), chưa xóa.
-- **Tiếp:** người dùng duyệt merge `main`; P7 mở phiên mới (quyền xin lại). Stack verify và dev đang chạy; disposable P6 đã gỡ.
+- **Tiếp:** P7 mở phiên mới, tách nhánh từ `main` (quyền xin lại). Stack verify và dev đang chạy; disposable P6 đã gỡ.
 
 **27/11/2026 — P6 (14.6 Admin catalog), phiên trước: T0–T5 ✅.**
 - T2–T5: `d9157c5`, `d830d93`, `dc3e281`, `bb6316c`, `902e787`, `dd2d35c`, rồi commit sửa finding T4–T5. **22 route admin chạy trên Laravel**, service và model PDO cũ giữ nguyên. Controller ở `app/Http/Controllers/Admin`, input ở `app/Http/Requests/Admin`, route ở `routes/admin.php`; Router cũ chỉ còn lo 403/405 cho path admin (`$movedRoutes`).
