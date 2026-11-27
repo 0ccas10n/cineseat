@@ -128,7 +128,7 @@ Mỗi task: RED → code → GREEN theo tầng → commit → review (Codex gố
 - [x] **T7 — `AdminRoomService` trên Laravel** (gồm đọc phòng, ghế). `15ab7ca`, `37ae4fd`.
 - [x] **T8 — `ShowtimeCreator`, `ShowtimeUpdater` (chặn).** Worker `showtime_create_worker`. `0b856f2`…`7a1ebf7`; Codex APPROVED.
 - [x] **T9 — `ShowtimePublisher`, `ShowtimeCanceller` (chặn).** Worker publish, cancel–publish; đọc admin của suất; xóa `Legacy\Models\{Movie,Room,Seat}` và method hết caller của `Legacy\Models\Showtime`. `dfe1c5f`…`2f4c8a3`; Codex APPROVED.
-- [ ] **T10 — Đóng phase.** Codex review toàn nhánh `main..HEAD` → sửa (skill `receiving-code-review`) → T-cuối → smoke dev (admin: tạo phim, tạo phòng, tạo/sửa/publish/hủy suất, 3 trang không lỗi console) → dọn dữ liệu thử → `HANDOFF.md`, `TASKS.md` (14.6), roadmap → `graphify update .` → commit docs. Merge `main` chỉ khi người dùng duyệt.
+- [x] **T10 — Đóng phase.** Codex review toàn nhánh `main..HEAD` → sửa (skill `receiving-code-review`) → T-cuối → smoke dev (admin: tạo phim, tạo phòng, tạo/sửa/publish/hủy suất, 3 trang không lỗi console) → dọn dữ liệu thử → `HANDOFF.md`, `TASKS.md` (14.6), roadmap → `graphify update .` → commit docs. Merge `main` chỉ khi người dùng duyệt. Xong 27/11, xem "Kết quả thực thi".
 
 ## File Structure
 
@@ -182,3 +182,22 @@ Ca test thêm:
 - **`sharedLock()`** sinh `lock in share mode`; trên MySQL 8.4 tương đương `FOR SHARE`, ca khóa phải kiểm bằng chạy thật.
 - **Hai đường guard** (`AdminGate` và `RoleMiddleware`) cùng tồn tại tới P11: ma trận quyền chạy cả hai.
 - **Thời lượng:** ước 6 ngày công; nếu một phiên không đủ, dừng sau T5 (app chạy được, service cũ) và mở phiên mới cho T6–T10 với quyền xin lại.
+
+## Kết quả thực thi (27/11/2026)
+
+| Hạng mục | Kết quả |
+|---|---|
+| Commit | T0–T5 xem mục Tasks; T6 `8a9f496`, `a563062`; T7 `15ab7ca`, `37ae4fd`; T8 `0b856f2`, `a79ed45`, `8f983c3`, `7a1ebf7`; T9 `dfe1c5f`, `c3b687a`, `2f4c8a3`; T10 `b20898a`, `918f772`, rồi commit docs |
+| Review Codex | T1, T8, T9 (chặn) APPROVED; T2–T7 finding đã xử lý; toàn nhánh P6-01…05, P6-02 APPROVED sau `918f772` |
+| unit | `OK (495, 1204)` (tại `b20898a`) |
+| feature | `OK (543, 7353)` (tại `b20898a`) |
+| integration | tại `b20898a`: 1497 ca, 31886 assertion, **1 ca đỏ** `LogLeakTest` data set `pay` (curl timeout 10s ở request Apache đầu ca); chạy lại cả class tại `918f772`: `OK (13, 450)`. `AdminMovieCreateTest` đổi ở `918f772`, chạy lại class: `OK (99, 2006)`. Full integration không chạy lại sau `918f772` (chỉ đổi test) |
+| destructive | `OK (17, 2388)` trên `cbp6disposable20261127` (UUID `c271f361-…`), đã `down -v` riêng project đó |
+| jsdom | 9/9 file |
+| Dữ liệu DB test | 37 bảng trước bằng sau; lượt full suite thừa 1 hàng `sessions` khách, đã xóa theo id |
+| Smoke dev | Đạt, xem HANDOFF |
+
+Chênh lệch so baseline (`55fe2ff`): unit không đổi; feature 432 → 543 (ca mới ở `tests/Feature/Admin`); integration 1500 → 1497 do xóa đúng 3 ca "commit/rollback trả `false`" (Q-P6-4): `ShowtimeUpdaterTest::testCommitReturningFalseIsNotTreatedAsAcknowledged`, `ShowtimeCancellerTest::testCommitReturningFalseIsNotTreatedAsAcknowledged`, data set `returns false` của `ShowtimeCancellerTest::testRollbackFailureIsDistinctAndKeepsBothErrors`.
+
+Lệch đã ghi: không kiểm `PDO::commit()/rollBack()` trả `false` (Q-P6-4); callback `afterRollBack` ném lỗi để lại bản ghi trong transaction manager (`shortcut:` trong `OwnedTransaction`); commit T9 23 file không tách; HTML 405 trang admin còn do Router cũ gửi (P11); `PriceRuleService` còn trên `Database` bọc PDO transaction (P7).
+
