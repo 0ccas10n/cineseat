@@ -104,9 +104,14 @@ final class BookingHttpContractTest extends TestCase
         $this->assertStringContainsString('GET', (string) $response->getContent());
     }
 
-    public function test_head_checkout_is_405(): void
+    /** Q-P7-9: Router cũ trả 405, route Laravel trả như GET nhưng không có body. Ca 200 ở CheckoutPageTest. */
+    public function test_head_checkout_follows_get(): void
     {
-        $this->assertSame(405, $this->send('HEAD', '/checkout?showtime_id=1')->getStatusCode());
+        $get = $this->send('GET', '/checkout');
+        $head = $this->send('HEAD', '/checkout');
+
+        $this->assertSame([404, 404], [$get->getStatusCode(), $head->getStatusCode()]);
+        $this->assertSame('', (string) $head->getContent());
     }
 
     // ==============================================================

@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 use App\Controllers\AccountBookingController;
 use App\Controllers\GuardFailurePage;
-use App\Controllers\CheckoutController;
 use App\Controllers\GuestBookingController;
 use App\Controllers\HealthController;
 use App\Controllers\PaymentController;
@@ -18,7 +17,6 @@ use App\Middleware\RoleMiddleware;
 use App\Legacy\Models\Booking;
 use App\Legacy\Models\BookingAccessToken;
 use App\Legacy\Models\HealthModel;
-use App\Legacy\Models\Showtime;
 use App\Services\IdempotencyService;
 use App\Services\Payment\PaymentGatewayRegistry;
 use App\Services\Payment\PaymentReadService;
@@ -67,11 +65,6 @@ $database = $context->database();
     $healthControllerFactory = static fn(): HealthController => new HealthController(
         $view,
         new HealthModel($database)
-    );
-    $checkoutControllerFactory = static fn(): CheckoutController => new CheckoutController(
-        $view,
-        new Showtime($database),
-        $paymentRegistry
     );
     // Múi giờ hiển thị lấy thẳng từ config, không phụ thuộc entrypoint đã gọi date_default_timezone_set().
     $displayTimezone = (string) ((require dirname(__DIR__) . '/config/cinema/app.php')['timezone'] ?? 'UTC');
@@ -303,6 +296,7 @@ $database = $context->database();
         '/' => ['get'],
         '/movies' => ['get'],
         '/showtimes/seats' => ['get'],
+        '/checkout' => ['get'],
         '/api/showtime-seats' => ['get'],
         '/api/concessions' => ['get'],
         '/admin/movies' => ['get'],
@@ -337,10 +331,6 @@ $database = $context->database();
             $router->{$method}($movedPath, $movedToLaravel);
         }
     }
-
-    // GET /checkout?showtime_id=N — khung trang thanh toán (Task 8.3).
-    // Route public chỉ đọc session cho menu; checkout.js tải dữ liệu động qua API.
-    $router->get('/checkout', static fn(Request $request): Response => $checkoutControllerFactory()->index($request));
 
     // GET /health: Router → HealthController → HealthModel → View.
     // Model thực hiện SELECT NOW(); controller và view không truy vấn DB.

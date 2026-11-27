@@ -5,8 +5,10 @@ declare(strict_types=1);
 use App\Http\Controllers\Auth\LoginController;
 use App\Http\Controllers\Auth\LogoutController;
 use App\Http\Controllers\Auth\RegisterController;
+use App\Http\Controllers\Booking\CheckoutController;
 use App\Http\Controllers\Public\HomeController;
 use App\Http\Controllers\Public\ShowtimeSeatController;
+use App\Http\Middleware\AdminExactPath;
 use App\Http\Middleware\LegacyTrailingSlash;
 use Illuminate\Support\Facades\Route;
 
@@ -14,6 +16,7 @@ use Illuminate\Support\Facades\Route;
 Route::get('/', [HomeController::class, 'index']);
 Route::get('/movies', [HomeController::class, 'movie']);
 Route::get('/showtimes/seats', [ShowtimeSeatController::class, 'page'])->middleware(LegacyTrailingSlash::class);
+Route::get('/checkout', [CheckoutController::class, 'show'])->middleware(AdminExactPath::class);
 
 Route::get('/login', [LoginController::class, 'show'])->name('login');
 Route::post('/login', [LoginController::class, 'store'])
