@@ -16,6 +16,7 @@ use DateTimeZone;
 use PDO;
 use PDOException;
 use PHPUnit\Framework\TestCase;
+use RuntimeException;
 
 /**
  * Service ghi suất chiếu trên connection Laravel (P6 T8–T9, r2 A3/A4/A6/B1/B4/C1/C4): thứ tự câu lệnh và
@@ -133,25 +134,31 @@ final class ShowtimeWriteTransactionTest extends TestCase
             $this->assertSame(UpdateShowtimeException::ROOM_CHANGED, $e->reason());
         }
 
-        $this->assertSame(0, $this->pdo->executeCount('/\Aupdate /'));
+        $this->assertSame(0, $this->pdo->executeCount('/\A(insert|update|delete) /'), 'Không DML nào trên connection của service.');
         $after = $this->showtimeRow($id);
         $this->assertSame($this->otherRoomId, (int) $after['room_id']);
-        $this->assertSame($before['starts_at'], $after['starts_at'], 'Lịch giữ nguyên.');
+        $this->assertSame(['room_id' => $after['room_id']] + $before, $after, 'Lịch, trạng thái, token giữ nguyên.');
+        $this->assertSame(0, $this->inventoryCount($id));
         $this->assertSame(0, $this->connection->transactionLevel());
         $this->assertFalse($this->pdo->inTransaction());
     }
 
     public function test_create_commit_failure_disconnects_and_reports_candidate_id(): void
     {
-        $this->pdo->failNextCommit('throw_keep_open');
+        $insertedId = 0;
+        $this->pdo->failNextCommit('throw_keep_open', function (PDO $pdo) use (&$insertedId): bool {
+            $insertedId = (int) $pdo->lastInsertId();
+            return true;
+        });
 
         try {
             $this->createDraft();
             $this->fail('Cần COMMIT_OUTCOME_UNKNOWN.');
         } catch (CreateShowtimeException $e) {
             $this->assertSame(CreateShowtimeException::COMMIT_OUTCOME_UNKNOWN, $e->reason());
-            $this->assertIsInt($e->context()['showtime_id'] ?? null);
-            $this->assertFalse($this->showtimeExists((int) $e->context()['showtime_id']), 'Transaction còn mở đã được rollback.');
+            $this->assertGreaterThan(0, $insertedId);
+            $this->assertSame($insertedId, $e->context()['showtime_id'] ?? null, 'Id ứng viên đúng id vừa INSERT.');
+            $this->assertFalse($this->showtimeExists($insertedId), 'Transaction còn mở đã được rollback.');
         }
         $this->assertDisconnected();
         $this->assertWriteAfterFaultCommits();
@@ -166,6 +173,7 @@ final class ShowtimeWriteTransactionTest extends TestCase
             $this->fail('Deadlock phải nổi lên.');
         } catch (PDOException $e) {
             $this->assertNotInstanceOf(CreateShowtimeException::class, $e);
+            $this->assertSame(['40001', 1213], [$e->errorInfo[0] ?? null, (int) ($e->errorInfo[1] ?? 0)]);
         }
 
         $events = $this->pdo->events();
@@ -173,6 +181,42 @@ final class ShowtimeWriteTransactionTest extends TestCase
         $this->assertSame(0, $this->pdo->rollbackCallCount());
         $this->assertDisconnected();
         $this->assertWriteAfterFaultCommits();
+    }
+
+    public function test_begin_reconnected_to_other_pdo_is_rejected_for_both_services(): void
+    {
+        $id = $this->createDraft();
+        $token = (string) $this->showtimeRow($id)['updated_at'];
+        $before = $this->showtimeRow($id);
+        $drafts = $this->draftCount();
+
+        // Creator: lỗi BEGIN đi ra nguyên trạng (không bọc reason) như bản PDO cũ.
+        $this->freshPdo();
+        $mark = count($this->reconnected);
+        $this->pdo->failNextBegin('MySQL server has gone away', 2006);
+        try {
+            $this->createDraft($this->startsAt->modify('+5 days'));
+            $this->fail('BEGIN lệch PDO phải bị từ chối.');
+        } catch (CreateShowtimeException $e) {
+            $this->fail('Creator không bọc lỗi BEGIN: ' . $e->reason());
+        } catch (RuntimeException $e) {
+            $this->assertStringContainsString('BEGIN', $e->getMessage());
+        }
+        $this->assertBeginRejected($mark);
+        $this->assertSame($drafts, $this->draftCount());
+
+        // Updater: TRANSACTION_BEGIN_FAILED.
+        $this->freshPdo();
+        $mark = count($this->reconnected);
+        $this->pdo->failNextBegin('MySQL server has gone away', 2006);
+        try {
+            $this->update($id, $token, $this->startsAt->modify('+4 hours'));
+            $this->fail('Cần TRANSACTION_BEGIN_FAILED.');
+        } catch (UpdateShowtimeException $e) {
+            $this->assertSame(UpdateShowtimeException::TRANSACTION_BEGIN_FAILED, $e->reason());
+        }
+        $this->assertBeginRejected($mark);
+        $this->assertSame($before, $this->showtimeRow($id));
     }
 
     public function test_update_commit_failure_disconnects(): void
@@ -210,14 +254,15 @@ final class ShowtimeWriteTransactionTest extends TestCase
 
     // ==============================================================
 
-    private function createDraft(): int
+    private function createDraft(?DateTimeImmutable $startsAt = null): int
     {
+        $startsAt ??= $this->startsAt;
         $id = (new ShowtimeCreator($this->connection))->createDraft(
             $this->movieId,
             $this->roomId,
-            $this->startsAt,
-            $this->startsAt->modify('-30 days'),
-            $this->startsAt->modify('-30 minutes'),
+            $startsAt,
+            $startsAt->modify('-30 days'),
+            $startsAt->modify('-30 minutes'),
             '2D',
             'vi',
             15
@@ -242,8 +287,29 @@ final class ShowtimeWriteTransactionTest extends TestCase
         );
     }
 
+    /** BEGIN bị Laravel nối lại sang PDO khác: không DML, PDO mới đã đóng transaction, session vẫn lưu được. */
+    private function assertBeginRejected(int $mark): void
+    {
+        $events = $this->pdo->events();
+        $this->assertCount($mark + 1, $this->reconnected, 'Laravel nối lại đúng một lần trong BEGIN.');
+        $this->assertFalse($this->reconnected[$mark]->inTransaction());
+        $this->assertSame([self::SET_RC, 'BEGIN'], array_slice($events, -2), 'Không lệnh nào sau BEGIN lệch PDO.');
+        $this->assertSame(0, $this->pdo->executeCount('/\A(insert|update|delete) /'));
+        $this->assertDisconnected();
+        $this->assertWriteAfterFaultCommits();
+    }
+
     private function assertWriteAfterFaultCommits(): void
     {
+        // Ghi session thật trên cùng connection (như Laravel lưu session sau response), đọc lại bằng PDO độc lập.
+        $sessionId = 'p6-st-tx-' . bin2hex(random_bytes(8));
+        $this->connection->table('sessions')->insert(['id' => $sessionId, 'payload' => 'x', 'last_activity' => time()]);
+        $statement = $this->fixturePdo->prepare('SELECT payload FROM sessions WHERE id = ?');
+        $statement->execute([$sessionId]);
+        $saved = $statement->fetchColumn();
+        $this->fixturePdo->prepare('DELETE FROM sessions WHERE id = ?')->execute([$sessionId]);
+        $this->assertSame('x', $saved, 'Session lưu được sau lỗi.');
+
         $title = 'Phim st ' . random_int(100, 999);
         $this->connection->table('movies')->where('id', $this->movieId)->update(['title' => $title]);
         $this->assertSame(0, $this->connection->transactionLevel());
@@ -277,21 +343,33 @@ final class ShowtimeWriteTransactionTest extends TestCase
     /** @return array<string,mixed> */
     private function showtimeRow(int $id): array
     {
-        $statement = $this->fixturePdo->prepare('SELECT room_id, status, starts_at, updated_at FROM showtimes WHERE id = ?');
+        $statement = $this->fixturePdo->prepare('SELECT room_id, status, starts_at, ends_at, occupied_until, sales_open_at, sales_close_at, format, language, cleanup_minutes, updated_at FROM showtimes WHERE id = ?');
         $statement->execute([$id]);
 
         return $statement->fetch(PDO::FETCH_ASSOC);
+    }
+
+    private function inventoryCount(int $id): int
+    {
+        $statement = $this->fixturePdo->prepare('SELECT COUNT(*) FROM showtime_seats WHERE showtime_id = ?');
+        $statement->execute([$id]);
+
+        return (int) $statement->fetchColumn();
+    }
+
+    private function draftCount(): int
+    {
+        $statement = $this->fixturePdo->prepare('SELECT COUNT(*) FROM showtimes WHERE room_id = ?');
+        $statement->execute([$this->roomId]);
+
+        return (int) $statement->fetchColumn();
     }
 
     private function showtimeExists(int $id): bool
     {
         $statement = $this->fixturePdo->prepare('SELECT COUNT(*) FROM showtimes WHERE id = ?');
         $statement->execute([$id]);
-        if ((int) $statement->fetchColumn() > 0) {
-            $this->ids['showtimes'][] = $id;
-            return true;
-        }
-        return false;
+        return (int) $statement->fetchColumn() > 0;
     }
 
     /** @param array<string,mixed> $row */
