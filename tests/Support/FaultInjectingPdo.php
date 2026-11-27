@@ -123,14 +123,15 @@ final class FaultInjectingPdo extends PDO
      * Một lần: lần `commit()` kế tiếp mà `$when($this)` trả true (mặc định: lần kế tiếp) lỗi theo `$mode`:
      * - `rollback_then_throw`: rollback thật rồi ném — commit chưa ghi;
      * - `commit_then_throw`: commit thật rồi ném — mất ACK, dữ liệu đã ghi;
-     * - `rollback_then_false`: rollback thật rồi trả false.
+     * - `rollback_then_false`: rollback thật rồi trả false;
+     * - `throw_keep_open`: ném ngay, transaction vẫn mở trên PDO (lỗi phía client trước khi gửi COMMIT).
      * `$when` chạy trong transaction đang mở (dùng `query()`), để chọn đúng commit cần lỗi.
      *
      * @param null|callable(PDO):bool $when
      */
     public function failNextCommit(string $mode, ?callable $when = null): void
     {
-        if (!in_array($mode, ['rollback_then_throw', 'commit_then_throw', 'rollback_then_false'], true)) {
+        if (!in_array($mode, ['rollback_then_throw', 'commit_then_throw', 'rollback_then_false', 'throw_keep_open'], true)) {
             throw new \InvalidArgumentException("mode commit không hợp lệ: {$mode}");
         }
         $this->commitFault = ['mode' => $mode, 'when' => $when];
@@ -146,7 +147,7 @@ final class FaultInjectingPdo extends PDO
         $this->commitFault = null;
         if ($fault['mode'] === 'commit_then_throw') {
             parent::commit();
-        } else {
+        } elseif ($fault['mode'] !== 'throw_keep_open') {
             parent::rollBack();
         }
         if ($fault['mode'] === 'rollback_then_false') {

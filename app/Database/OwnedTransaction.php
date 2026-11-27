@@ -14,16 +14,22 @@ use Throwable;
  *
  * Không dùng `DB::transaction()` vì service phải phân biệt "commit chưa biết kết quả" với "chắc chắn
  * chưa ghi". Mọi đường lỗi trả connection về transaction level 0: rollback được thì rollback, còn
- * không (PDO đã đổi, DB đã tự rollback, commit/rollback lỗi) thì `disconnect()`, để câu ghi session
- * sau đó không rơi vào transaction treo và lần dùng sau mở kết nối mới. Lớp này chỉ ném lỗi gốc;
- * service tự đổi sang reason code của mình (C4: mỗi service một mapping).
+ * không (PDO đã đổi, DB đã tự rollback, commit/rollback lỗi) thì bỏ connection, để câu ghi session
+ * sau đó chạy trên kết nối mới ngoài transaction. Lớp này chỉ ném lỗi gốc (hoặc
+ * `TransactionCleanupFailed`); service tự đổi sang reason code của mình (C4: mỗi service một mapping).
  */
 final class OwnedTransaction
 {
     /** Caller đang có transaction, theo Laravel hoặc ngay trên PDO (BEGIN gọi thẳng PDO). */
     public static function callerHasTransaction(Connection $connection): bool
     {
-        return $connection->transactionLevel() > 0 || $connection->getPdo()->inTransaction();
+        if ($connection->transactionLevel() > 0) {
+            return true;
+        }
+        // Connection đã bị bỏ ở lần lỗi trước: nối lại như mọi câu lệnh Laravel khác.
+        $connection->reconnectIfMissingConnection();
+
+        return $connection->getPdo()->inTransaction();
     }
 
     /**
@@ -32,10 +38,12 @@ final class OwnedTransaction
      * Laravel có thể tự nối lại khi BEGIN gặp lỗi mất kết nối; khi đó transaction nằm trên PDO mới
      * không có READ COMMITTED, nên lệch PDO cũng là lỗi.
      *
-     * @throws Throwable Lỗi gốc; connection đã bị ngắt và ở level 0.
+     * @throws TransactionCleanupFailed BEGIN lỗi và không rollback được transaction đã lỡ mở.
+     * @throws Throwable Lỗi gốc; connection đã bị bỏ và ở level 0.
      */
     public static function begin(Connection $connection): PDO
     {
+        $connection->reconnectIfMissingConnection();
         $pdo = $connection->getPdo();
         try {
             $pdo->exec('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
@@ -44,17 +52,10 @@ final class OwnedTransaction
                 throw new RuntimeException('BEGIN không mở đúng một transaction trên PDO đã đặt READ COMMITTED.');
             }
         } catch (Throwable $e) {
-            // PDO nối lại có thể đang giữ BEGIN; đóng nó trước khi bỏ để không treo khóa tới lúc hủy object.
-            foreach ([$pdo, $connection->getRawPdo()] as $candidate) {
-                try {
-                    if ($candidate instanceof PDO && $candidate->inTransaction()) {
-                        $candidate->rollBack();
-                    }
-                } catch (Throwable) {
-                    // Kết nối hỏng thì server tự rollback khi đóng.
-                }
+            $cleanup = self::drop($connection, $pdo);
+            if ($cleanup !== null) {
+                throw new TransactionCleanupFailed($e, $cleanup);
             }
-            $connection->disconnect();
             throw $e;
         }
 
@@ -62,7 +63,7 @@ final class OwnedTransaction
     }
 
     /**
-     * Commit transaction mở bởi `begin()`. Lỗi ⇒ ngắt connection rồi ném lỗi gốc; caller quyết định
+     * Commit transaction mở bởi `begin()`. Lỗi ⇒ bỏ connection rồi ném lỗi gốc; caller quyết định
      * đây là "chưa biết đã lưu" hay "chắc chắn không đổi".
      *
      * @throws Throwable
@@ -75,7 +76,7 @@ final class OwnedTransaction
             }
             $connection->commit();
         } catch (Throwable $e) {
-            $connection->disconnect();
+            self::drop($connection, $pdo);
             throw $e;
         }
     }
@@ -84,7 +85,7 @@ final class OwnedTransaction
      * Đóng transaction sau lỗi, trước khi service ném lỗi đi tiếp.
      *
      * Trả `false` khi không còn gì để rollback (PDO đã đổi hoặc DB đã tự rollback, ví dụ deadlock):
-     * connection bị ngắt, dữ liệu không đổi. Rollback lỗi ⇒ ngắt connection rồi ném lỗi rollback.
+     * connection bị bỏ, dữ liệu không đổi. Rollback lỗi ⇒ bỏ connection rồi ném lỗi rollback.
      *
      * @throws Throwable
      */
@@ -96,7 +97,7 @@ final class OwnedTransaction
             $open = false;
         }
         if (!$open) {
-            $connection->disconnect();
+            self::drop($connection, $pdo);
             return false;
         }
 
@@ -106,10 +107,41 @@ final class OwnedTransaction
                 throw new RuntimeException('Rollback không đóng transaction trên PDO.');
             }
         } catch (Throwable $e) {
-            $connection->disconnect();
+            self::drop($connection, $pdo);
             throw $e;
         }
 
         return true;
+    }
+
+    /**
+     * Bỏ connection: rollback transaction còn mở trên PDO của service và PDO hiện tại của connection
+     * (có thể là PDO Laravel vừa nối lại), rồi ngắt. Callback rollback của Laravel ném lỗi cũng không
+     * được giữ connection ở level khác 0 hay che lỗi gốc. Trả lỗi rollback đầu tiên nếu có.
+     */
+    private static function drop(Connection $connection, PDO $pdo): ?Throwable
+    {
+        $current = $connection->getRawPdo();
+        $failure = null;
+        foreach ($current instanceof PDO && $current !== $pdo ? [$pdo, $current] : [$pdo] as $candidate) {
+            try {
+                if ($candidate->inTransaction()) {
+                    $candidate->rollBack();
+                }
+            } catch (Throwable $e) {
+                $failure ??= $e;
+            }
+        }
+
+        try {
+            $connection->disconnect();
+        } catch (Throwable) {
+            // Callback afterRollBack lỗi: không thay lỗi gốc của service.
+        } finally {
+            $connection->setPdo(null);
+            $connection->setReadPdo(null);
+        }
+
+        return $failure;
     }
 }

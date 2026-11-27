@@ -9,9 +9,11 @@ use App\Services\AdminMovieService;
 use App\Services\MovieException;
 use App\Tests\Support\FaultInjectingPdo;
 use App\Tests\Support\VerifyDatabaseIdentity;
+use Illuminate\Database\DatabaseTransactionsManager;
 use PDO;
 use PDOException;
 use PHPUnit\Framework\TestCase;
+use RuntimeException;
 
 /**
  * AdminMovieService trên connection Laravel (P6 T6, r2 A3/A6/B1/C1/C4): transaction do service sở hữu,
@@ -27,6 +29,8 @@ final class AdminMovieServiceTransactionTest extends TestCase
     private UtcMySqlConnection $connection;
     /** @var list<PDO> */
     private array $reconnected = [];
+    /** PDO cho lần nối lại kế tiếp (mặc định PDO thường). */
+    private ?PDO $nextReconnect = null;
     /** @var list<int> */
     private array $movieIds = [];
 
@@ -37,7 +41,8 @@ final class AdminMovieServiceTransactionTest extends TestCase
         $this->pdo = new FaultInjectingPdo(self::dsn(), (string) getenv('CINEMA_DB_USER'), (string) getenv('CINEMA_DB_PASSWORD'));
         $this->connection = new UtcMySqlConnection($this->pdo, 'cinema_booking_test', '', ['driver' => 'mysql', 'name' => 'p6-movie-test']);
         $this->connection->setReconnector(function (UtcMySqlConnection $connection): void {
-            $fresh = self::plainPdo();
+            $fresh = $this->nextReconnect ?? self::plainPdo();
+            $this->nextReconnect = null;
             $this->reconnected[] = $fresh;
             $connection->setPdo($fresh);
         });
@@ -129,6 +134,54 @@ final class AdminMovieServiceTransactionTest extends TestCase
         $this->assertFalse($this->reconnected[0]->inTransaction());
         $this->assertSame(0, $this->connection->transactionLevel());
         $this->assertSame('P', $this->rowOf($movieId)['age_rating']);
+
+        // Gọi lại service trên cùng connection sau lỗi: nối lại và chạy bình thường.
+        $token = $this->tokenOf($movieId);
+        $again = (new AdminMovieService($this->connection))->update($movieId, $token, $this->fields(['title' => 'Lần hai']));
+        $this->assertSame(AdminMovieService::UPDATED, $again['outcome']);
+        $this->assertSame('Lần hai', $this->titleOf($movieId));
+    }
+
+    public function test_commit_error_with_open_transaction_is_rolled_back_before_drop(): void
+    {
+        $movieId = $this->insertMovie();
+        $this->pdo->failNextCommit('throw_keep_open');
+
+        $this->assertReason(MovieException::COMMIT_OUTCOME_UNKNOWN, fn () => (new AdminMovieService($this->connection))
+            ->update($movieId, '2030-01-02 03:04:05.654321', $this->fields(['title' => 'Treo'])));
+        $this->assertDisconnected();
+        $this->assertSame(1, $this->pdo->rollbackCallCount(), 'Transaction còn mở trên PDO cũ đã được rollback.');
+        $this->assertNotSame('Treo', $this->titleOf($movieId));
+        $this->assertWriteAfterFaultCommits($movieId);
+    }
+
+    public function test_begin_cleanup_failure_is_rollback_failed(): void
+    {
+        $movieId = $this->insertMovie();
+        $broken = new FaultInjectingPdo(self::dsn(), (string) getenv('CINEMA_DB_USER'), (string) getenv('CINEMA_DB_PASSWORD'));
+        $broken->failNextRollback();
+        $this->nextReconnect = $broken;
+        $this->pdo->failNextBegin('MySQL server has gone away', 2006);
+
+        $this->assertReason(MovieException::ROLLBACK_FAILED, fn () => (new AdminMovieService($this->connection))
+            ->update($movieId, '2030-01-02 03:04:05.654321', $this->fields(['title' => 'Dọn lỗi'])));
+        $this->assertSame(1, $broken->rollbackCallCount());
+        $this->assertFalse($broken->inTransaction());
+        $this->assertDisconnected();
+    }
+
+    public function test_after_rollback_callback_error_still_returns_level_zero(): void
+    {
+        $movieId = $this->insertMovie();
+        $this->connection->setTransactionManager(new DatabaseTransactionsManager());
+        $this->pdo->afterExecute('/ for update\z/', function (): void {
+            $this->connection->afterRollBack(static fn () => throw new RuntimeException('callback rollback lỗi'));
+        });
+
+        $this->assertReason(MovieException::ROLLBACK_FAILED, fn () => (new AdminMovieService($this->connection))
+            ->update($movieId, '2000-01-01 00:00:00.000000', $this->fields()));
+        $this->assertDisconnected();
+        $this->assertWriteAfterFaultCommits($movieId);
     }
 
     public function test_failed_commit_without_writes_is_close_failed(): void
@@ -139,6 +192,11 @@ final class AdminMovieServiceTransactionTest extends TestCase
         $this->assertReason(MovieException::TRANSACTION_CLOSE_FAILED, fn () => (new AdminMovieService($this->connection))
             ->archive($movieId, '2030-01-02 03:04:05.654321'));
         $this->assertDisconnected();
+
+        // Gọi lại service ngay, không có câu lệnh nào nối lại trước: service tự nối lại.
+        $again = (new AdminMovieService($this->connection))->archive($movieId, '2030-01-02 03:04:05.654321');
+        $this->assertSame(AdminMovieService::ALREADY_ARCHIVED, $again['outcome']);
+        $this->assertCount(1, $this->reconnected);
     }
 
     public function test_server_rollback_stops_dml_and_returns_level_zero(): void
@@ -160,6 +218,7 @@ final class AdminMovieServiceTransactionTest extends TestCase
         $this->assertDisconnected();
         $this->assertSame(1, $this->pdo->executeCount('/\Aupdate `movies`/'));
         $this->assertNotSame('Deadlock', $this->titleOf($movieId));
+        $this->assertWriteAfterFaultCommits($movieId);
     }
 
     public function test_rollback_failure_reports_and_disconnects(): void
@@ -186,6 +245,7 @@ final class AdminMovieServiceTransactionTest extends TestCase
         $this->assertDisconnected();
         $this->assertSame([self::SET_RC, 'BEGIN'], $this->pdo->events(), 'Không DML sau BEGIN lệch PDO.');
         $this->assertNotSame('Nối lại', $this->titleOf($movieId));
+        $this->assertWriteAfterFaultCommits($movieId);
     }
 
     public function test_caller_transaction_is_rejected_on_laravel_and_pdo_level(): void
@@ -222,6 +282,16 @@ final class AdminMovieServiceTransactionTest extends TestCase
         } catch (MovieException $e) {
             $this->assertSame($reason, $e->reason(), $e->getMessage());
         }
+    }
+
+    /** Câu ghi kế tiếp trên cùng connection (như lưu session) tự commit, đọc lại được từ PDO độc lập. */
+    private function assertWriteAfterFaultCommits(int $movieId): void
+    {
+        $marker = 'W' . random_int(100, 999);
+        $this->connection->table('movies')->where('id', $movieId)->update(['age_rating' => $marker]);
+        $this->assertSame(0, $this->connection->transactionLevel());
+        $this->assertFalse($this->connection->getPdo()->inTransaction());
+        $this->assertSame($marker, $this->rowOf($movieId)['age_rating']);
     }
 
     private function assertDisconnected(): void
