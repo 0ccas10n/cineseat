@@ -165,7 +165,7 @@ MVP đạt khi khách có thể chọn suất, giữ ghế, trả sandbox, nhậ
 | Schema chưa có giao dịch thật | Kiểm down migration trên database dùng thử; backup trước đổi dữ liệu |
 | Schema đã có đơn/payment | Ưu tiên forward fix/expand-contract; không drop cột/bảng chứng từ để rollback |
 | Payment adapter lỗi | Tắt lựa chọn provider cho đơn mới; vẫn nhận IPN/query của attempt đã tạo; không xóa attempt pending/unknown |
-| Email lỗi | Dừng worker gửi, giữ outbox; sửa rồi retry có dedupe/lease; không đổi booking về pending |
+| Email lỗi | Dừng worker (`queue:work`): job chờ còn trong `jobs`; sửa rồi khởi động lại worker. Job hết lượt nằm trong `failed_jobs`, gửi lại bằng `php artisan queue:retry <uuid>`; gửi là at-least-once; không đổi booking về pending *(từ P8)* |
 | TMDB lỗi | Tắt import, dùng catalog đã lưu; không làm gián đoạn bán vé |
 | Refund chưa rõ kết quả | Giữ unknown và ngân sách đã reserve; không gửi lệnh mới hoặc xóa ledger để rollback; đối soát trước |
 | Scheduler lỗi | Cảnh báo, restart; service vẫn kiểm expiry khi nhận request. Không dọn dữ liệu bằng xóa hàng sold |
