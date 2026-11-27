@@ -34,7 +34,7 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 
 ## Công việc hiện tại (snapshot)
 
-**27/11/2026 21:31 — P7 (14.7 Hold, idempotency, booking, checkout, pricing) ĐÓNG ✅ trên `feature/laravel-p7-booking` (từ `main` = `fa68c32`, code đến `4d91650` + docs). Chưa push, chưa merge: chờ người dùng duyệt riêng.**
+**27/11/2026 21:31 — P7 (14.7 Hold, idempotency, booking, checkout, pricing) ĐÓNG ✅ trên `feature/laravel-p7-booking` (từ `main` = `fa68c32`, code đến `4d91650` + docs), đã fast-forward vào `main` theo yêu cầu người dùng ngày 27/11, chưa push.**
 - 8 route (`/api/holds*`, `/api/bookings{,/current,/cancel}`, `/checkout`) chạy trên Laravel; `HoldService`, `BookingService`, `IdempotencyService`, `PriceRuleService`, expiry chạy trên connection Laravel. Mới: `app/Database/PdoConnection.php`, `app/Services/{SeatAllocationQueries,BookingQueries}.php`, `VisitorApiGate`, `routes/booking.php`.
 - Commit, review, số test, ánh xạ test, lệch đã ghi: mục "Kết quả thực thi" của plan `docs/plans/2026-11-27-laravel-p7-hold-booking.md`. Codex `APPROVED` T2–T8 và toàn nhánh.
 - **Baseline cho P8 (code `4d91650`):** unit 495/1204, feature 629/8616, integration 1541/32907 (không ca đỏ), destructive 17/2388, jsdom 9/9; 37 bảng DB test sạch.
@@ -43,7 +43,7 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 - **Follow-up:** P8 xóa `PdoConnection::borrow()` cùng PDO cũ của `PaymentService`; **có sẵn từ trước:** nhánh lỗi commit/rollback của `PaymentService` báo bỏ connection nhưng không loại PDO khỏi `App\Core\Database` (xử lý ở P8). P10 xóa `PdoConnection::reconnecting()`. **Có sẵn từ trước:** `checkout.js` không dừng dòng đếm giờ sau khi hủy đơn. Trang dev vẫn chậm (khoảng 9 giây mỗi request).
 - Một file rỗng tên `beginTransaction()` xuất hiện ở gốc repo trong một lượt Codex review T6 (đã xóa, chưa rõ nơi tạo); file rỗng cũ ``fail()`` + backtick vẫn còn.
 - **Stack:** verify `cbcancelapiverify20261030a` và dev đang chạy; scheduler dev đã bật lại; disposable P7 đã gỡ. Sau khi tắt máy: `docker compose ... start`, không `up`, không `down -v`.
-- **Tiếp:** người dùng quyết push/merge `main`; P8 mở phiên mới, tách nhánh từ `main` (quyền xin lại).
+- **Tiếp:** push do người dùng quyết; P8 mở phiên mới, tách nhánh từ `main` (quyền xin lại).
 
 **27/11/2026 12:00 — P6 (14.6 Admin catalog) ĐÓNG ✅ trên `feature/laravel-p6-admin` (từ `main` = `58e842b`, code đến `918f772` + docs), đã fast-forward vào `main` theo yêu cầu người dùng ngày 27/11, chưa push.**
 - 22 route admin và service ghi (`AdminMovieService`, `AdminRoomService`, `ShowtimeCreator/Updater/Publisher/Canceller`) chạy trên connection Laravel. Mới: `app/Database/{OwnedTransaction,TransactionCleanupFailed}.php`, `app/Services/ShowtimeQueries.php`; xóa `Legacy\Models\{Movie,Room,Seat}`.
