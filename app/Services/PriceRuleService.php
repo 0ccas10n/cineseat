@@ -4,10 +4,10 @@ declare(strict_types=1);
 
 namespace App\Services;
 
-use App\Legacy\Models\PriceRule;
 use App\Services\Pricing\IndeterminatePriceException;
 use DateTimeImmutable;
 use DateTimeZone;
+use Illuminate\Database\Connection;
 use InvalidArgumentException;
 use Throwable;
 
@@ -63,7 +63,7 @@ final class PriceRuleService
     /** Miền hợp lệ của weekday_mask (7 bit, bit 0 = Thứ Hai). */
     private const WEEKDAY_MASK_MAX = 127;
 
-    public function __construct(private readonly PriceRule $rules)
+    public function __construct(private readonly Connection $connection)
     {
     }
 
@@ -107,7 +107,7 @@ final class PriceRuleService
         // Ngày/giờ địa phương để xét weekday_mask và cặp giờ.
         $local = $startsAt->setTimezone($timezone);
 
-        $candidates = $this->rules->findActiveCandidates($cinemaId, $seatTypeId);
+        $candidates = $this->activeCandidates($cinemaId, [$seatTypeId]);
 
         return $this->resolveFromCandidates(
             $candidates,
@@ -192,7 +192,7 @@ final class PriceRuleService
         $local = $startsAt->setTimezone($timezone);
 
         // MỘT SELECT cho toàn bộ loại ghế.
-        $rows = $this->rules->findActiveCandidatesForSeatTypes($cinemaId, $ids);
+        $rows = $this->activeCandidates($cinemaId, $ids);
 
         // Chia nhóm trong service — không query lại theo từng loại ghế.
         $bySeatType = [];
@@ -214,6 +214,33 @@ final class PriceRuleService
         }
 
         return $prices;
+    }
+
+    /**
+     * Một SELECT lấy rule ứng viên. SQL CHỈ lọc rạp, loại ghế và `is_active`: mọi chiều còn lại (`format`,
+     * khoảng hiệu lực, `weekday_mask`, cặp giờ, `priority`) do service quyết định để rule hỏng vẫn nổi lên.
+     * `format` không đưa vào SQL vì collation không phân biệt hoa/thường. `ORDER BY id` chỉ để thứ tự đọc
+     * tất định, không phải thứ tự ưu tiên giá.
+     *
+     * @param list<int> $seatTypeIds không rỗng, ID dương
+     * @return list<array<string,mixed>>
+     */
+    private function activeCandidates(int $cinemaId, array $seatTypeIds): array
+    {
+        return array_values(array_map(
+            static fn (object $row): array => (array) $row,
+            $this->connection->table('price_rules')
+                ->select([
+                    'id', 'seat_type_id', 'format', 'valid_from', 'valid_until', 'weekday_mask',
+                    'local_start_time', 'local_end_time', 'price_vnd', 'priority',
+                ])
+                ->where('cinema_id', $cinemaId)
+                ->whereIn('seat_type_id', $seatTypeIds)
+                ->where('is_active', 1)
+                ->orderBy('id')
+                ->get()
+                ->all()
+        ));
     }
 
     /**
