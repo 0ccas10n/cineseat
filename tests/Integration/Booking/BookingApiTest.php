@@ -7,8 +7,10 @@ namespace App\Tests\Integration\Booking;
 use App\Core\Database;
 use App\Core\Request;
 use App\Core\Response;
+use App\Tests\Support\FaultInjectingPdo;
 use App\Tests\Support\LegacyHttpDispatch;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PDO;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -206,6 +208,82 @@ final class BookingApiTest extends TestCase
         $this->assertSame($first['booking']['concessions'], $replayed['booking']['concessions']);
         $this->assertSame($first['booking']['total_vnd'], $replayed['booking']['total_vnd']);
         $this->assertSame($before, $this->httpDatabaseState($sessionId), 'Replay không ghi gì.');
+    }
+
+    /** B7: hủy qua HTTP rồi gửi lại key ban đầu ⇒ trạng thái hiện tại, snapshot cũ, không ghi gì. */
+    public function testReplayAfterHttpCancelReturnsCancelledSnapshot(): void
+    {
+        $fx = $this->makeFixture();
+        [$secret, $token] = $this->loginCustomer($fx['showtimeId']);
+        $hold = $this->createHold($fx, $secret, $token);
+        $concession = $this->seedConcession(['price_vnd' => 20000]);
+        $key = 'idem-' . bin2hex(random_bytes(8));
+        $post = [
+            'hold_code' => $hold['code'],
+            'concessions' => [['concession_id' => (string) $concession, 'quantity' => '1']],
+        ];
+        $first = $this->json($this->dispatch($this->postWithIdempotencyKey($post, $secret, $token, $key)), 201);
+        $this->json($this->dispatch($this->post('/api/bookings/cancel', ['code' => $first['booking']['code']], $secret, $token)), 200);
+        $this->pdo->prepare("UPDATE concessions SET name = 'Combo đã đổi', price_vnd = 99000 WHERE id = ?")
+            ->execute([$concession]);
+        $sessionId = (int) $this->visitorIdFromCookie($secret);
+        $before = $this->httpDatabaseState($sessionId);
+
+        $response = $this->dispatch($this->postWithIdempotencyKey($post, $secret, $token, $key));
+        $replayed = $this->json($response, 200);
+
+        $this->assertSame('true', $response->getHeaders()['Idempotent-Replayed'] ?? null);
+        $this->assertSame('cancelled', $replayed['booking']['status']);
+        $this->assertSame($first['booking']['code'], $replayed['booking']['code']);
+        $this->assertSame($first['booking']['items'], $replayed['booking']['items']);
+        $this->assertSame($first['booking']['concessions'], $replayed['booking']['concessions']);
+        $this->assertSame($before, $this->httpDatabaseState($sessionId), 'Replay không ghi gì.');
+    }
+
+    /** B8: mất ACK commit của business tx ⇒ 503, key vẫn completed; gửi lại là replay, chỉ có một đơn. */
+    public function testLostCommitAckThenRetryReplaysSingleBooking(): void
+    {
+        $fx = $this->makeFixture();
+        [$secret, $token] = $this->loginCustomer($fx['showtimeId']);
+        $hold = $this->createHold($fx, $secret, $token);
+        $key = 'idem-' . bin2hex(random_bytes(8));
+        $post = ['hold_code' => $hold['code']];
+        $fault = new FaultInjectingPdo(
+            sprintf('mysql:host=%s;port=%s;dbname=cinema_booking_test;charset=utf8mb4', getenv('CINEMA_DB_HOST') ?: 'db', getenv('CINEMA_DB_PORT') ?: '3306'),
+            getenv('CINEMA_DB_USER') ?: 'cinema_app',
+            getenv('CINEMA_DB_PASSWORD') ?: ''
+        );
+        $this->assertSame('cinema_booking_test', (string) $fault->query('SELECT DATABASE()')->fetchColumn());
+        $hex = bin2hex(hash('sha256', $key, true));
+        $fired = false;
+        // Chỉ trúng commit của business tx: lúc đó (trong tx) hàng key đã `completed`.
+        $fault->failNextCommit('commit_then_throw', static function (PDO $pdo) use ($hex, &$fired): bool {
+            $completed = (int) $pdo->query(
+                "SELECT COUNT(*) FROM idempotency_keys WHERE key_hash = UNHEX('{$hex}') AND status = 'completed'"
+            )->fetchColumn() === 1;
+            $fired = $fired || $completed;
+            return $completed;
+        });
+
+        $log = (string) tempnam(sys_get_temp_dir(), 'booking-ack-');
+        $previous = ini_set('error_log', $log);
+        try {
+            $lost = $this->dispatchLegacy($this->postWithIdempotencyKey($post, $secret, $token, $key), $fault);
+        } finally {
+            ini_set('error_log', (string) $previous);
+            @unlink($log);
+        }
+
+        $this->assertTrue($fired, 'Lỗi commit phải thật sự được tiêm.');
+        $this->assertError($lost, 503, 'commit_outcome_unknown');
+        $this->assertSame(1, $this->bookingCountForShowtime($fx['showtimeId']));
+
+        $response = $this->dispatch($this->postWithIdempotencyKey($post, $secret, $token, $key));
+        $retry = $this->json($response, 200);
+
+        $this->assertSame('true', $response->getHeaders()['Idempotent-Replayed'] ?? null);
+        $this->assertSame('pending_payment', $retry['booking']['status']);
+        $this->assertSame(1, $this->bookingCountForShowtime($fx['showtimeId']));
     }
 
     public function testInvalidIdempotencyKeyFormatIs422(): void
