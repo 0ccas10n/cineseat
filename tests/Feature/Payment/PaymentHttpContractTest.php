@@ -256,6 +256,22 @@ final class PaymentHttpContractTest extends TestCase
         );
         $this->assertSame([422, self::INVALID_PROVIDER], [$withHeader->getStatusCode(), $withHeader->getContent()]);
 
+        // F1: `GET` bị Symfony bỏ qua kể cả khi bật override; `PATCH` mới chứng minh override bị tắt.
+        foreach ([
+            [['_method' => 'PATCH'], []],
+            [[], ['HTTP_X_HTTP_METHOD_OVERRIDE' => 'PATCH']],
+        ] as [$post, $headers]) {
+            $patched = $this->send(
+                'POST',
+                '/api/bookings/pay',
+                $post + ['provider' => 'nope', '_token' => $guest['token']],
+                $headers,
+                $guest['cookie']
+            );
+            $expected = $post === [] ? [422, self::INVALID_PROVIDER] : [400, '{"ok":false,"error":"forbidden_field"}'];
+            $this->assertSame($expected, [$patched->getStatusCode(), $patched->getContent()]);
+        }
+
         $override = $this->send(
             'POST',
             '/api/bookings/payment-status',
@@ -333,6 +349,22 @@ final class PaymentHttpContractTest extends TestCase
         $this->assertSame([], $ipn->headers->getCookies(), 'Cổng giả tắt: IPN vẫn ngoài vòng đời phiên.');
         $wrongMethod = $this->send('PUT', '/api/payments/fake/ipn', env: $production);
         $this->assertSame([404, self::NOT_FOUND], [$wrongMethod->getStatusCode(), $wrongMethod->getContent()]);
+        $this->assertSame($before, $this->databaseState());
+    }
+
+    /** Ngoài production, tắt cổng `fake` cũng làm route fake vắng mặt; IPN vẫn không mở phiên. */
+    public function test_fake_routes_absent_when_provider_disabled(): void
+    {
+        $disabled = ['CINEMA_PAYMENT_PROVIDERS' => ''];
+        $before = $this->databaseState();
+        $sessions = $this->laravelSessionCount();
+
+        $ipn = $this->send('POST', '/api/payments/fake/ipn', env: $disabled, remember: false);
+        $this->assertSame([404, self::NOT_FOUND], [$ipn->getStatusCode(), $ipn->getContent()]);
+        $this->assertSame([], $ipn->headers->getCookies());
+        $this->assertSame($sessions, $this->laravelSessionCount());
+        $page = $this->send('GET', '/payments/fake/pay?code=x', env: $disabled);
+        $this->assertSame(404, $page->getStatusCode());
         $this->assertSame($before, $this->databaseState());
     }
 

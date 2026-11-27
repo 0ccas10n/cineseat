@@ -542,13 +542,21 @@ final class PaymentRoutesTest extends TestCase
         [$session, $booking] = $this->fixture();
         $row = $this->startRow($session, $booking);
         $fault = $this->faultConnection();
-        $fault->failNextCommit('rollback_then_throw');
+        $injected = false;
+        // Chỉ lỗi đúng commit của capture: attempt đã `succeeded` bên trong transaction đó.
+        $fault->failNextCommit('rollback_then_throw', static function (PDO $pdo) use ($row, &$injected): bool {
+            $query = $pdo->prepare('SELECT status FROM payment_transactions WHERE id=?');
+            $query->execute([$row['id']]);
+
+            return $injected = $query->fetchColumn() === 'succeeded';
+        });
         $request = $this->ipn($this->fields($row));
         $calls = 0;
         $gateway = $this->gateway(ack: static function () use (&$calls): void {
             $calls++;
         });
         $this->json($this->dispatchWith($request, $gateway, $fault), 503);
+        $this->assertTrue($injected, 'Lỗi phải được tiêm đúng commit capture.');
         $this->assertSame(0, $calls);
         $this->assertSame('pending', $this->attemptById($row['id'])['status']);
         $this->assertSame(0, $this->countRows('tickets'));
