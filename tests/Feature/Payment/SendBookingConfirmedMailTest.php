@@ -13,6 +13,9 @@ use App\Tests\Support\BookingMailJobs;
 use App\Tests\Support\LaravelConnection;
 use App\Tests\Support\MailpitClient;
 use App\Tests\TestCase;
+use Illuminate\Mail\Events\MessageSending;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
@@ -25,6 +28,7 @@ final class SendBookingConfirmedMailTest extends TestCase
 
     /** @var list<string> */
     private array $recipients = [];
+    private ?string $viewDirectory = null;
 
     protected function setUp(): void
     {
@@ -37,6 +41,11 @@ final class SendBookingConfirmedMailTest extends TestCase
 
     protected function tearDown(): void
     {
+        if ($this->viewDirectory !== null) {
+            unlink($this->viewDirectory . '/mail/booking-confirmed-text.blade.php');
+            rmdir($this->viewDirectory . '/mail');
+            rmdir($this->viewDirectory);
+        }
         try {
             $mailpit = new MailpitClient();
             foreach ($this->recipients as $recipient) {
@@ -80,6 +89,7 @@ final class SendBookingConfirmedMailTest extends TestCase
             'thiếu trường' => ['missingField', BookingMailFailed::PAYLOAD_INVALID],
             'đơn không khớp' => ['otherBooking', BookingMailFailed::BOOKING_MISMATCH],
             'địa chỉ nhận sai' => ['badRecipient', BookingMailFailed::RENDER_FAILED],
+            'nội dung rỗng' => ['emptyBody', BookingMailFailed::RENDER_FAILED],
             'thiếu DSN ngoài dev' => ['noDsn', BookingMailFailed::MAIL_CONFIG],
             'khóa cấu hình sai' => ['badKeys', BookingMailFailed::MAIL_CONFIG],
             'máy chủ từ chối kết nối' => ['refused', BookingMailFailed::MAIL_TRANSPORT],
@@ -115,6 +125,9 @@ final class SendBookingConfirmedMailTest extends TestCase
             case 'badRecipient':
                 $this->pdo->prepare('UPDATE bookings SET customer_email = ? WHERE id = ?')
                     ->execute(['not-an-address', $booking['id']]);
+                break;
+            case 'emptyBody':
+                $this->overrideTextView('');
                 break;
             case 'noDsn':
                 config(['cinema.mail.dsn' => null, 'cinema.app.app_env' => 'production']);
@@ -199,6 +212,105 @@ final class SendBookingConfirmedMailTest extends TestCase
         }
     }
 
+    /** @return array<string,array{string}> */
+    public static function secretBearingErrors(): array
+    {
+        return ['người nhận bị từ chối' => ['rejected'], 'DSN có mật khẩu' => ['refused']];
+    }
+
+    /** Lượt cuối qua worker thật: lỗi SMTP không đưa địa chỉ, DSN hay token vào `failed_jobs` và log. */
+    #[DataProvider('secretBearingErrors')]
+    public function test_real_worker_never_records_secrets_from_smtp_errors(string $case): void
+    {
+        $fixture = $this->confirmedBooking();
+        $bookingId = (int) $fixture['booking']['id'];
+        $marker = bin2hex(random_bytes(8));
+        $dsn = 'smtp://mailpit:1025';
+        $recipient = $fixture['booking']['customer_email'];
+        if ($case === 'rejected') {
+            $recipient = "blocked-{$marker}@example.com";
+            $this->pdo->prepare('UPDATE bookings SET customer_email = ? WHERE id = ?')->execute([$recipient, $bookingId]);
+        } else {
+            $dsn = "smtp://probe-{$marker}:pass-{$marker}@" . substr($this->closedPortDsn(), strlen('smtp://'));
+        }
+        $this->pdo->prepare('UPDATE jobs SET attempts = 5 WHERE id = ?')->execute([$fixture['job']['row']['id']]);
+
+        $output = $this->work(['CINEMA_MAIL_DSN' => $dsn]);
+
+        $failed = BookingMailJobs::of($this->pdo, $bookingId, 'failed_jobs');
+        $this->assertCount(1, $failed);
+        $reason = $case === 'rejected' ? BookingMailFailed::MAIL_REJECTED : BookingMailFailed::MAIL_TRANSPORT;
+        $this->assertStringContainsString("booking mail {$reason}", $failed[0]['row']['exception']);
+        $secrets = [$marker, $recipient, $fixture['payload']['accessToken'], $fixture['payload']['tickets'][0]['rawToken'],
+            $this->tokenKeySpec];
+        foreach ($secrets as $secret) {
+            $this->assertStringNotContainsString($secret, $failed[0]['row']['exception']);
+            $this->assertStringNotContainsString($secret, $failed[0]['row']['payload']);
+            $this->assertStringNotContainsString($secret, $output);
+        }
+    }
+
+    /** @return array<string,array{bool}> */
+    public static function sendPaths(): array
+    {
+        return ['gửi được' => [true], 'SMTP lỗi' => [false]];
+    }
+
+    /** Gửi mail chạy ngoài transaction và không đổi đơn, vé, token hay ghế, kể cả khi lỗi. */
+    #[DataProvider('sendPaths')]
+    public function test_sending_runs_outside_transactions_and_changes_no_booking_state(bool $delivers): void
+    {
+        $fixture = $this->confirmedBooking(seatCount: 2);
+        $bookingId = (int) $fixture['booking']['id'];
+        $this->recipients[] = $fixture['booking']['customer_email'];
+        if (!$delivers) {
+            config(['cinema.mail.dsn' => $this->closedPortDsn()]);
+        }
+        $before = $this->bookingState($bookingId);
+        $atSend = [];
+        Event::listen(MessageSending::class, static function () use (&$atSend): void {
+            $atSend[] = [DB::transactionLevel(), DB::connection()->getPdo()->inTransaction()];
+        });
+
+        try {
+            app()->call([$fixture['job']['job'], 'handle']);
+            $this->assertTrue($delivers);
+        } catch (BookingMailFailed $failure) {
+            $this->assertFalse($delivers);
+            $this->assertSame(BookingMailFailed::MAIL_TRANSPORT, $failure->reason);
+        }
+
+        $this->assertSame([[0, false]], $atSend);
+        $this->assertSame($before, $this->bookingState($bookingId));
+    }
+
+    /** @return array<string,list<array<string,mixed>>> */
+    private function bookingState(int $bookingId): array
+    {
+        $state = [];
+        foreach (['bookings' => 'id', 'tickets' => 'booking_id', 'booking_access_tokens' => 'booking_id',
+            'showtime_seats' => 'booking_id'] as $table => $column) {
+            $order = $table === 'showtime_seats' ? 'seat_id' : 'id';
+            $rows = $this->pdo->prepare("SELECT * FROM {$table} WHERE {$column} = ? ORDER BY {$order}");
+            $rows->execute([$bookingId]);
+            $state[$table] = $rows->fetchAll();
+            $this->assertNotSame([], $state[$table], $table);
+        }
+
+        return $state;
+    }
+
+    /** Thay view text bằng nội dung khác trong thư mục tạm, ưu tiên hơn view thật. */
+    private function overrideTextView(string $content): void
+    {
+        $this->viewDirectory = sys_get_temp_dir() . '/mailview-' . bin2hex(random_bytes(8));
+        $this->assertTrue(mkdir($this->viewDirectory . '/mail', 0700, true));
+        file_put_contents($this->viewDirectory . '/mail/booking-confirmed-text.blade.php', $content);
+        $finder = app('view')->getFinder();
+        $finder->prependLocation($this->viewDirectory);
+        $finder->flush();
+    }
+
     private function jobWith(int $bookingId, string $plaintext): SendBookingConfirmedMail
     {
         $encrypted = $this->tokenVault->encrypt($plaintext);
@@ -226,15 +338,19 @@ final class SendBookingConfirmedMailTest extends TestCase
         return 'smtp://' . $address;
     }
 
-    /** Một lượt `php artisan queue:work database --once` trong process riêng; trả toàn bộ output. */
-    private function work(): string
+    /**
+     * Một lượt `php artisan queue:work database --once` trong process riêng; trả toàn bộ output.
+     *
+     * @param array<string,string> $environment
+     */
+    private function work(array $environment = []): string
     {
         $process = proc_open(
             [PHP_BINARY, base_path('artisan'), 'queue:work', 'database', '--once', '--sleep=0'],
             [1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
             $pipes,
             base_path(),
-            ['CINEMA_APP_KEYS' => $this->tokenKeySpec, 'CINEMA_MAIL_DSN' => 'smtp://mailpit:1025'] + getenv()
+            $environment + ['CINEMA_APP_KEYS' => $this->tokenKeySpec, 'CINEMA_MAIL_DSN' => 'smtp://mailpit:1025'] + getenv()
         );
         $this->assertIsResource($process);
         $output = stream_get_contents($pipes[1]) . stream_get_contents($pipes[2]);

@@ -9,6 +9,7 @@ use App\Console\Commands\GuardedDumpCommand;
 use App\Console\Commands\GuardedMigrateCommand;
 use App\Database\AppendLegacyMigrationRows;
 use App\Database\UtcMySqlConnection;
+use App\Queue\DurableDatabaseConnector;
 use App\Services\Crypto\TokenVault;
 use App\Services\Mail\MailSettings;
 use App\Services\Outbox\BookingConfirmedEmail;
@@ -18,6 +19,7 @@ use Illuminate\Database\Connection;
 use Illuminate\Database\Console\DumpCommand;
 use Illuminate\Database\Console\Migrations\MigrateCommand;
 use Illuminate\Database\Events\SchemaDumped;
+use Illuminate\Queue\QueueManager;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Mail;
@@ -52,6 +54,11 @@ class AppServiceProvider extends ServiceProvider
             (string) config('cinema.app.app_name'),
             (string) config('cinema.app.timezone')
         ));
+
+        // Driver `database` của worker: không làm mất job khi giữ job hoặc ghi `failed_jobs` lỗi.
+        $this->callAfterResolving('queue', function (QueueManager $queue): void {
+            $queue->addConnector('database', fn () => new DurableDatabaseConnector($this->app['db']));
+        });
 
         $this->app->extend(
             MigrateCommand::class,

@@ -12,6 +12,7 @@ use App\Services\Crypto\TokenVaultException;
 use App\Services\Ticket\BookingTicketReadService;
 use App\Services\Ticket\TicketQrRenderer;
 use App\Tests\Integration\Outbox\OutboxFixtureTrait;
+use App\Tests\Support\BookingMailJobs;
 use App\Tests\Support\LaravelConnection;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -159,11 +160,18 @@ final class BookingTicketReadServiceTest extends TestCase
         return [[0, 0], [1, -1]];
     }
 
-    public function testTicketsVisibleWhenMailJobIsGone(): void
+    public function testTicketsVisibleWhenMailJobHasFailed(): void
     {
         $fixture = $this->confirmedBooking(guest: false, seatCount: 2);
-        // Email không bao giờ được gửi cũng không ẩn vé của đơn.
-        $this->pdo->prepare('DELETE FROM jobs WHERE id = ?')->execute([$fixture['job']['row']['id']]);
+        // Email đã hết lượt gửi (nằm trong failed_jobs) cũng không ẩn vé của đơn.
+        $jobId = $fixture['job']['row']['id'];
+        $this->pdo->prepare(
+            "INSERT INTO failed_jobs (uuid, connection, queue, payload, exception, failed_at)
+             SELECT JSON_UNQUOTE(JSON_EXTRACT(payload, '$.uuid')), 'database', queue, payload,
+                    'booking mail mail_transport', UTC_TIMESTAMP() FROM jobs WHERE id = ?"
+        )->execute([$jobId]);
+        $this->pdo->prepare('DELETE FROM jobs WHERE id = ?')->execute([$jobId]);
+        $this->assertCount(1, BookingMailJobs::of($this->pdo, (int) $fixture['booking']['id'], 'failed_jobs'));
 
         $tickets = $this->reader($this->tokenVault)->forBooking($fixture['booking'])['tickets'];
 
