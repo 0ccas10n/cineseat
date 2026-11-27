@@ -158,10 +158,12 @@ final class ShowtimeWriteTransactionTest extends TestCase
             $this->assertSame(CreateShowtimeException::COMMIT_OUTCOME_UNKNOWN, $e->reason());
             $this->assertGreaterThan(0, $insertedId);
             $this->assertSame($insertedId, $e->context()['showtime_id'] ?? null, 'Id ứng viên đúng id vừa INSERT.');
-            if ($this->showtimeExists($insertedId) && $this->belongsToFixture($insertedId)) {
+            $this->assertFalse($this->showtimeExists($insertedId), 'Transaction còn mở đã được rollback.');
+        } finally {
+            // Regression lỡ commit: dọn theo id lấy từ hook, chỉ khi suất thuộc phòng fixture.
+            if ($insertedId > 0 && $this->belongsToFixture($insertedId)) {
                 $this->ids['showtimes'][] = $insertedId;
             }
-            $this->assertFalse($this->showtimeExists($insertedId), 'Transaction còn mở đã được rollback.');
         }
         $this->assertDisconnected();
         $this->assertWriteAfterFaultCommits();
@@ -369,12 +371,25 @@ final class ShowtimeWriteTransactionTest extends TestCase
         return (int) $statement->fetchColumn();
     }
 
-    /** @return list<string> Câu ghi đã gửi qua PDO, cả `prepare`+`execute` lẫn `exec`. */
+    /**
+     * Sự kiện ngoài danh sách được phép (đọc, đặt isolation, mốc transaction) trên PDO, cả `execute` lẫn `exec`.
+     * Danh sách cho phép thay vì dò từ khóa ghi để không lọt DML có comment hoặc CTE ở đầu.
+     *
+     * @return list<string>
+     */
     private function dmlEvents(PDO $pdo): array
     {
-        return $pdo instanceof FaultInjectingPdo
-            ? array_values(preg_grep('/\A\s*(insert|update|delete|replace)\b/i', $pdo->events()))
-            : ['PDO không ghi log'];
+        if (!$pdo instanceof FaultInjectingPdo) {
+            return ['PDO không ghi log'];
+        }
+
+        return array_values(array_filter(
+            $pdo->events(),
+            static fn (string $event): bool => preg_match(
+                '/\A(?:select [^;]+|SET TRANSACTION ISOLATION LEVEL READ COMMITTED|BEGIN|COMMIT|ROLLBACK)\z/s',
+                $event
+            ) !== 1
+        ));
     }
 
     private function belongsToFixture(int $id): bool
