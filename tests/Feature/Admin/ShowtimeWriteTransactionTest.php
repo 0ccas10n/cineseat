@@ -134,7 +134,7 @@ final class ShowtimeWriteTransactionTest extends TestCase
             $this->assertSame(UpdateShowtimeException::ROOM_CHANGED, $e->reason());
         }
 
-        $this->assertSame(0, $this->pdo->executeCount('/\A(insert|update|delete) /'), 'Không DML nào trên connection của service.');
+        $this->assertSame([], $this->dmlEvents($this->pdo), 'Không DML nào (execute hay exec) trên connection của service.');
         $after = $this->showtimeRow($id);
         $this->assertSame($this->otherRoomId, (int) $after['room_id']);
         $this->assertSame(['room_id' => $after['room_id']] + $before, $after, 'Lịch, trạng thái, token giữ nguyên.');
@@ -158,6 +158,9 @@ final class ShowtimeWriteTransactionTest extends TestCase
             $this->assertSame(CreateShowtimeException::COMMIT_OUTCOME_UNKNOWN, $e->reason());
             $this->assertGreaterThan(0, $insertedId);
             $this->assertSame($insertedId, $e->context()['showtime_id'] ?? null, 'Id ứng viên đúng id vừa INSERT.');
+            if ($this->showtimeExists($insertedId) && $this->belongsToFixture($insertedId)) {
+                $this->ids['showtimes'][] = $insertedId;
+            }
             $this->assertFalse($this->showtimeExists($insertedId), 'Transaction còn mở đã được rollback.');
         }
         $this->assertDisconnected();
@@ -249,7 +252,7 @@ final class ShowtimeWriteTransactionTest extends TestCase
         } finally {
             $this->connection->rollBack();
         }
-        $this->assertSame(0, $this->pdo->executeCount('/\A(insert|update)/'));
+        $this->assertSame([], $this->dmlEvents($this->pdo));
     }
 
     // ==============================================================
@@ -294,7 +297,8 @@ final class ShowtimeWriteTransactionTest extends TestCase
         $this->assertCount($mark + 1, $this->reconnected, 'Laravel nối lại đúng một lần trong BEGIN.');
         $this->assertFalse($this->reconnected[$mark]->inTransaction());
         $this->assertSame([self::SET_RC, 'BEGIN'], array_slice($events, -2), 'Không lệnh nào sau BEGIN lệch PDO.');
-        $this->assertSame(0, $this->pdo->executeCount('/\A(insert|update|delete) /'));
+        $this->assertSame([], $this->dmlEvents($this->pdo));
+        $this->assertSame([], $this->dmlEvents($this->reconnected[$mark]), 'Không DML trên PDO Laravel vừa nối lại.');
         $this->assertDisconnected();
         $this->assertWriteAfterFaultCommits();
     }
@@ -365,6 +369,22 @@ final class ShowtimeWriteTransactionTest extends TestCase
         return (int) $statement->fetchColumn();
     }
 
+    /** @return list<string> Câu ghi đã gửi qua PDO, cả `prepare`+`execute` lẫn `exec`. */
+    private function dmlEvents(PDO $pdo): array
+    {
+        return $pdo instanceof FaultInjectingPdo
+            ? array_values(preg_grep('/\A\s*(insert|update|delete|replace)\b/i', $pdo->events()))
+            : ['PDO không ghi log'];
+    }
+
+    private function belongsToFixture(int $id): bool
+    {
+        $statement = $this->fixturePdo->prepare('SELECT COUNT(*) FROM showtimes WHERE id = ? AND room_id IN (?, ?)');
+        $statement->execute([$id, $this->roomId, $this->otherRoomId]);
+
+        return (int) $statement->fetchColumn() === 1;
+    }
+
     private function showtimeExists(int $id): bool
     {
         $statement = $this->fixturePdo->prepare('SELECT COUNT(*) FROM showtimes WHERE id = ?');
@@ -395,7 +415,8 @@ final class ShowtimeWriteTransactionTest extends TestCase
         $this->pdo = new FaultInjectingPdo(self::dsn(), (string) getenv('CINEMA_DB_USER'), (string) getenv('CINEMA_DB_PASSWORD'));
         $this->connection = new UtcMySqlConnection($this->pdo, 'cinema_booking_test', '', ['driver' => 'mysql', 'name' => 'p6-showtime-test']);
         $this->connection->setReconnector(function (UtcMySqlConnection $connection): void {
-            $fresh = self::plainPdo();
+            // PDO nối lại cũng ghi log để kiểm không có DML trên nó.
+            $fresh = new FaultInjectingPdo(self::dsn(), (string) getenv('CINEMA_DB_USER'), (string) getenv('CINEMA_DB_PASSWORD'));
             $this->reconnected[] = $fresh;
             $connection->setPdo($fresh);
         });
