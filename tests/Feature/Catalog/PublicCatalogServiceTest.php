@@ -4,8 +4,6 @@ declare(strict_types=1);
 
 namespace App\Tests\Feature\Catalog;
 
-use App\Core\Database;
-use App\Legacy\Models\Showtime as LegacyShowtime;
 use App\Services\Catalog\PublicCatalogService;
 use App\Tests\Feature\Models\ModelTestCase;
 use DateTimeImmutable;
@@ -519,7 +517,7 @@ final class PublicCatalogServiceTest extends ModelTestCase
     }
 
     #[DataProvider('bookableBoundaries')]
-    public function testBookableShowtimeMatchesLegacyConditions(
+    public function testBookableShowtimeConditions(
         string $movieStatus,
         string $status,
         ?string $open,
@@ -532,10 +530,16 @@ final class PublicCatalogServiceTest extends ModelTestCase
         $id = $this->createShowtime($slug, $status, $open, $close, $starts);
 
         $row = $this->service->bookableShowtime($id, $this->asOf());
-        $legacy = (new LegacyShowtime(new Database(null, $this->pdo)))->findBookableById($id, $this->asOf());
 
         $this->assertSame($expected, $row !== null);
-        $this->assertSame($legacy, $row);
+        if ($row !== null) {
+            // Trang sơ đồ ghế và `/checkout` đọc đúng các cột này; không lộ cột giữ ghế/đơn.
+            $this->assertSame([
+                'id', 'movie_title_snapshot', 'starts_at', 'format', 'language',
+                'duration_minutes_snapshot', 'room_code', 'room_name', 'cinema_name',
+            ], array_keys($row));
+            $this->assertSame($id, (int) $row['id']);
+        }
     }
 
     public function testBookableShowtimeKeepsMicrosecondBoundary(): void

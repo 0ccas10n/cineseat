@@ -4,12 +4,12 @@ declare(strict_types=1);
 
 namespace App\Tests\Integration\Showtime;
 
-use App\Core\Database;
-use App\Legacy\Models\Showtime as ShowtimeModel;
+use App\Services\Catalog\PublicCatalogService;
 use App\Services\CreateShowtimeException;
 use App\Services\ShowtimeCreator;
 use App\Services\ShowtimePublisher;
 use App\Tests\Support\LaravelConnection;
+use App\Tests\Support\LegacyHttpDispatch;
 use DateTimeImmutable;
 use DateTimeZone;
 use PDO;
@@ -32,6 +32,8 @@ use PHPUnit\Framework\TestCase;
  */
 final class ShowtimeCreatorTest extends TestCase
 {
+    use LegacyHttpDispatch;
+
     private const TEST_DB = 'cinema_booking_test';
     private const TZ = 'Asia/Ho_Chi_Minh';
 
@@ -72,7 +74,6 @@ final class ShowtimeCreatorTest extends TestCase
         $actual = (string) $this->pdo->query('SELECT DATABASE()')->fetchColumn();
         $this->assertSame(self::TEST_DB, $actual, "Phải chạy trên " . self::TEST_DB . ", đang ở '{$actual}'");
 
-        $database = new Database($config, $this->pdo);
         $this->creator = new ShowtimeCreator(LaravelConnection::on($this->pdo));
         $this->publisher = new ShowtimePublisher(LaravelConnection::on($this->pdo));
         $this->ids = [];
@@ -211,15 +212,15 @@ public function testCreateDraftSnapshotsMovieAndWritesMicrosecondUtcMoments(): v
 
         $row = $this->rowOf($showtimeId);
 
-        // Consumer đọc suất đã mở bán. `findBookableById()` yêu cầu
+        // Consumer đọc suất đã mở bán. `bookableShowtime()` yêu cầu
         // `sales_open_at <= asOf < sales_close_at` VÀ `starts_at > asOf`, nên
         // `asOf` phải nằm trong cửa sổ bán mà vẫn trước giờ bắt đầu — không
         // dùng chính ANCHOR (bằng `starts_at`) vì `>` là so sánh nghiêm.
         $asOf = new DateTimeImmutable($row['sales_open_at'], new DateTimeZone('UTC'))
             ->modify('+30 minutes');
-        $bookable = $this->consumerShowtimeModel()->findBookableById($showtimeId, $asOf);
+        $bookable = $this->consumerShowtime($showtimeId, $asOf);
 
-        $this->assertNotNull($bookable, 'Suất vừa publish phải đọc được qua consumer model.');
+        $this->assertNotNull($bookable, 'Suất vừa publish phải đọc được qua consumer.');
         $this->assertSame('draft-via-creator', $bookable['movie_title_snapshot'], 'Consumer đọc snapshot của draft.');
         $this->assertSame('2D', $bookable['format']);
         $this->assertSame('vi', $bookable['language']);
@@ -1087,13 +1088,19 @@ $startsAt = new DateTimeImmutable('2099-06-15 23:30:00.000001', new DateTimeZone
         return $stmt->fetchAll();
     }
 
-    /** Consumer model thật (không phải SQL viết tay trong test). */
-    private function consumerShowtimeModel(): ShowtimeModel
+    /**
+     * Consumer thật (trang ghế và `/checkout`), không phải SQL viết tay trong test.
+     *
+     * @return array<string,mixed>|null
+     */
+    private function consumerShowtime(int $showtimeId, DateTimeImmutable $asOf): ?array
     {
-        $config = require __DIR__ . '/../../../config/cinema/database.php';
-        $config['name'] = self::TEST_DB;
-
-        return new ShowtimeModel(new Database($config, $this->pdo));
+        $app = $this->bootLegacyApp($this->pdo);
+        try {
+            return $app->make(PublicCatalogService::class)->bookableShowtime($showtimeId, $asOf);
+        } finally {
+            $this->releaseLegacyApp($app);
+        }
     }
 
     private function at(DateTimeImmutable $moment): string
