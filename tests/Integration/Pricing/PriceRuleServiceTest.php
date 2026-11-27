@@ -4,10 +4,9 @@ declare(strict_types=1);
 
 namespace App\Tests\Integration\Pricing;
 
-use App\Core\Database;
-use App\Legacy\Models\PriceRule;
 use App\Services\PriceRuleService;
 use App\Services\Pricing\IndeterminatePriceException;
+use App\Tests\Support\LaravelConnection;
 use DateTimeImmutable;
 use DateTimeZone;
 use PDO;
@@ -66,8 +65,6 @@ final class PriceRuleServiceTest extends TestCase
             ]
         );
 
-        $database = new Database($config, $this->pdo);
-
         // Fail-loud nếu chạy nhầm DB — KHÔNG fallback, KHÔNG skip.
         $actual = (string) $this->pdo->query('SELECT DATABASE()')->fetchColumn();
         $this->assertSame(
@@ -76,7 +73,7 @@ final class PriceRuleServiceTest extends TestCase
             "Phải chạy trên " . self::TEST_DB . ", đang chạy trên '{$actual}'"
         );
 
-        $this->service = new PriceRuleService(new PriceRule($database));
+        $this->service = new PriceRuleService(LaravelConnection::on($this->pdo));
 
         $this->pdo->beginTransaction();
         try {
@@ -454,7 +451,7 @@ final class PriceRuleServiceTest extends TestCase
     /**
      * Batch phải đọc candidate bằng MỘT SELECT cho mọi loại ghế.
      *
-     * Seam ở TẦNG KẾT NỐI (đếm `prepare` trên câu chứa `FROM price_rules`),
+     * Seam ở TẦNG KẾT NỐI (đếm `prepare` trên câu đọc `from `price_rules``),
      * không thêm hook vào production code.
      */
     public function testBatchFetchesCandidatesWithASingleSelect(): void
@@ -833,7 +830,7 @@ final class PriceRuleQueryCountingPdo extends PDO
     #[\ReturnTypeWillChange]
     public function prepare(string $query, array $options = []): \PDOStatement|false
     {
-        if (str_contains($query, 'FROM price_rules')) {
+        if (preg_match('/\bfrom `price_rules`/i', $query) === 1) {
             $this->priceRuleSelectCount++;
         }
 

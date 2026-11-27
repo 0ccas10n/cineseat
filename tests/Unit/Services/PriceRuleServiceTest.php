@@ -4,12 +4,11 @@ declare(strict_types=1);
 
 namespace App\Tests\Unit\Services;
 
-use App\Core\Database;
-use App\Legacy\Models\PriceRule;
 use App\Services\PriceRuleService;
 use App\Services\Pricing\IndeterminatePriceException;
 use DateTimeImmutable;
 use DateTimeZone;
+use Illuminate\Database\SQLiteConnection;
 use InvalidArgumentException;
 use PDO;
 use PHPUnit\Framework\TestCase;
@@ -64,9 +63,7 @@ final class PriceRuleServiceTest extends TestCase
             )'
         );
 
-        $this->service = new PriceRuleService(
-            new PriceRule(new Database(null, $this->pdo))
-        );
+        $this->service = new PriceRuleService(new SQLiteConnection($this->pdo));
     }
 
     /**
@@ -1105,7 +1102,7 @@ final class PriceRuleQueryCountingPdo extends PDO
     #[\ReturnTypeWillChange]
     public function prepare(string $query, array $options = []): \PDOStatement|false
     {
-        if (str_contains($query, 'FROM price_rules')) {
+        if (preg_match('/\bfrom [`"]price_rules[`"]/i', $query) === 1) {
             $this->priceRuleSelectCount++;
         }
 

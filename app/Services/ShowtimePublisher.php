@@ -4,10 +4,8 @@ declare(strict_types=1);
 
 namespace App\Services;
 
-use App\Core\Database;
 use App\Database\OwnedTransaction;
 use App\Database\TransactionCleanupFailed;
-use App\Legacy\Models\PriceRule;
 use DateTimeImmutable;
 use DateTimeZone;
 use Illuminate\Database\Connection;
@@ -81,7 +79,7 @@ final class ShowtimePublisher
 
     /**
      * @param ?PriceRuleService $pricing Điểm tiêm cho test. Mặc định dựng mới ở mỗi lần publish trên
-     *                                   ĐÚNG PDO của transaction publish (C7), vì giá phải đọc trong
+     *                                   ĐÚNG connection của transaction publish (C7), vì giá phải đọc trong
      *                                   transaction đó.
      */
     public function __construct(
@@ -235,9 +233,8 @@ final class ShowtimePublisher
             // Một lần cho cả chốt nhãn lẫn chốt giá: cùng tập loại ghế ACTIVE.
             $activeTypeIds = $this->activeSeatTypeIds($seatRows);
             $typeLabels = $this->seatTypeLabels($seatRows, $activeTypeIds);
-            // shortcut: PriceRuleService còn chạy trên `Database` bọc PDO của transaction này (Q-P6-11),
-            // chuyển sang connection ở P7.
-            $pricing = $this->pricing ?? new PriceRuleService(new PriceRule(new Database(null, $pdo)));
+            // Cùng connection với transaction publish: giá phải đọc trong transaction này (C7).
+            $pricing = $this->pricing ?? new PriceRuleService($this->connection);
             $prices = $pricing->resolveForSeatTypes(
                 (int) $room['cinema_id'],
                 $activeTypeIds,
