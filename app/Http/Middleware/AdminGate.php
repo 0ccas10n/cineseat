@@ -67,7 +67,8 @@ final class AdminGate
             return 'service_unavailable';
         }
 
-        $user = Auth::user();
+        // Đọc lại sau bước gia hạn visitor như guard cũ: tài khoản bị khóa giữa request không được thao tác tiếp.
+        $user = Auth::user()?->fresh();
         if ($user === null || $user->status !== 'active') {
             return 'unauthenticated';
         }

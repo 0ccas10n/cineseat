@@ -177,6 +177,32 @@ final class StaffCheckinRoutesTest extends TestCase
         $this->assertMatchesRegularExpression('/\A[0-9a-f]{32}\z/', $row['request_id']);
     }
 
+    /** Khóa tài khoản commit ngay sau bước gia hạn visitor: không được check-in. */
+    public function test_staff_locked_during_the_request_cannot_check_in(): void
+    {
+        $staff = $this->account('staff');
+        $fixture = $this->confirmedBooking();
+        $ticket = $fixture['payload']['tickets'][0];
+        $this->auditTicketIds[] = $ticket['ticketId'];
+        $this->openWindow((int) $fixture['booking']['showtime_id']);
+        $request = $this->request('POST', $staff, $staff['token'], ['token' => $ticket['rawToken']]);
+        $this->pdo->prepare('UPDATE user_sessions SET expires_at = UTC_TIMESTAMP(6) + INTERVAL 1 HOUR WHERE id = ?')
+            ->execute([$staff['visitorId']]);
+        $fault = $this->faultPdo();
+        $locked = 0;
+        $fault->afterExecute('/\A\s*update `user_sessions`/i', function () use ($staff, &$locked): void {
+            $lock = $this->pdo->prepare("UPDATE users SET status = 'locked' WHERE id = ?");
+            $lock->execute([$staff['userId']]);
+            $locked = $lock->rowCount();
+        });
+
+        $response = $this->dispatch($request, new Database(null, $fault));
+
+        $this->assertSame(1, $locked);
+        $this->assertSame(['ok' => false, 'error' => 'unauthenticated'], $this->json($response, 401));
+        $this->assertSame(0, $fault->executeCount('/\btickets\b/i'));
+    }
+
     public function testTokenInQueryIgnored(): void
     {
         $staff = $this->account('staff');
@@ -230,7 +256,12 @@ final class StaffCheckinRoutesTest extends TestCase
         $session = $this->loginCookie($id, $this->pdo);
         $this->trackSessionId($session['visitorId']);
 
-        return ['secret' => $session['cookie'], 'token' => $session['token']];
+        return [
+            'secret' => $session['cookie'],
+            'token' => $session['token'],
+            'userId' => $id,
+            'visitorId' => $session['visitorId'],
+        ];
     }
 
     private function request(
