@@ -182,6 +182,8 @@ Mỗi batch làm theo cùng một mẫu:
 
 **P8 đóng 28/11/2026** trên nhánh `feature/laravel-p8-payment` (code đến `ae44c17` + docs), đã fast-forward vào `main` theo yêu cầu người dùng ngày 28/11, chưa push. 5 route thanh toán, payment core, reconciler và email (job `queue:work database` trong transaction confirm, Mailable) chạy trên Laravel; service `worker` trong compose đã đổi sớm (Q-P8-9). unit 495, feature 702, integration 1539, destructive 17/2388, jsdom 9/9, smoke dev đạt. Chuyển sang P10: phần `worker` đã xong, còn `scheduler`; `bin/expire-*` và `bin/reconcile-payments.php` dùng `PdoConnection::reconnecting()`; nếu bật `config:cache`/`optimize` phải tách cache theo service (`worker` có env mail riêng).
 
+**P9 xong 28/11/2026** trên nhánh `feature/laravel-p9-tickets-checkin` (code đến `162707f` + docs), chưa merge, chưa push. "Vé của tôi", trang xem đơn bằng link của khách và staff check-in chạy trên Laravel; sáu model legacy đã xóa. Kết quả: mục "Kết quả thực thi" của plan `docs/plans/2026-11-28-laravel-p9-tickets-checkin.md`.
+
 ## P10 — Scheduler và command
 
 **Files:**
