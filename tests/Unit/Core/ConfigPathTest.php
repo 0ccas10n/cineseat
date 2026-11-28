@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Tests\Unit\Core;
 
-use Closure;
 use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
@@ -23,14 +22,6 @@ final class ConfigPathTest extends TestCase
         foreach (['payment', 'permissions', 'scheduler'] as $name) {
             $this->assertFileDoesNotExist($root . '/config/' . $name . '.php');
         }
-    }
-
-    public function test_legacy_routes_file_returns_closure(): void
-    {
-        $path = dirname(__DIR__, 3) . '/routes/legacy.php';
-
-        $this->assertFileExists($path);
-        $this->assertInstanceOf(Closure::class, require $path);
     }
 
     public function test_no_reference_to_old_paths(): void

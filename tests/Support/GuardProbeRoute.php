@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\Support;
 
 use App\Services\Auth\Permissions;
-use App\Http\Middleware\AdminExactPath;
+use App\Http\Middleware\ExactPath;
 use App\Http\Middleware\AdminGate;
 use Closure;
 use Illuminate\Foundation\Application;
@@ -35,7 +35,7 @@ trait GuardProbeRoute
             if ($methods === []) {
                 return;
             }
-            $app['router']->middleware(['web', AdminExactPath::class, AdminGate::class])
+            $app['router']->middleware(['web', ExactPath::class, AdminGate::class])
                 ->withoutMiddleware(PreventRequestForgery::class)
                 ->match($methods, $path, function () {
                     $this->probeRan = true;

@@ -1,6 +1,6 @@
 <?php
 
-// API giữ ghế, đặt vé và xem đơn bằng token: nạp trong nhóm web trừ CSRF của framework, qua AdminExactPath và VisitorApiGate (bootstrap/app.php).
+// API giữ ghế, đặt vé và xem đơn bằng token: nạp trong nhóm web trừ CSRF của framework, qua ExactPath và VisitorApiGate (bootstrap/app.php).
 
 declare(strict_types=1);
 

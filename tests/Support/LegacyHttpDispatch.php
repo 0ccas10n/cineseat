@@ -7,7 +7,7 @@ namespace App\Tests\Support;
 use App\Core\Database;
 use App\Core\Request as LegacyRequest;
 use App\Core\Response as LegacyResponse;
-use App\Http\LegacyBridge;
+use App\Http\Controllers\UnmatchedController;
 use App\Http\Middleware\EnforceAuthAbsoluteLifetime;
 use App\Http\Middleware\ValidateVisitorSession;
 use Illuminate\Routing\Route;
@@ -30,9 +30,9 @@ use Symfony\Component\HttpFoundation\Response as HttpResponse;
 /**
  * Gửi request kiểu cũ (`App\Core\Request`) qua kernel Laravel thật (P4 Task 3, Q-P4-1).
  *
- * Mỗi lần gọi dựng app mới từ `bootstrap/app.php`. Có `$pdo` thì cả `Database` của route cũ
- * lẫn connection `mysql` của Laravel (session, visitor, cache rate limit) dùng PDO đó.
- * Response trả về giữ header gốc của route cũ. Hợp đồng `Set-Cookie: cinema_session=…` (tương ứng
+ * Mỗi lần gọi dựng app mới từ `bootstrap/app.php`. Có `$pdo` thì cả `Database` cũ lẫn connection
+ * `mysql` của Laravel (session, visitor, cache rate limit) dùng PDO đó.
+ * Response trả về đã bỏ header Symfony tự thêm. Hợp đồng `Set-Cookie: cinema_session=…` (tương ứng
  * lúc code cũ phát cookie guest/đăng nhập mới): chỉ có khi sau request phiên giữ visitor VÀ
  * (ID phiên đổi HOẶC visitor khác visitor của phiên lúc gửi, tức vừa tạo/gắn visitor).
  * Laravel phát cookie ở mọi request nhóm web; phiên không có visitor thì không trả header này,
@@ -46,7 +46,7 @@ trait LegacyHttpDispatch
     private ?PDO $legacyPdo = null;
     private ?Encrypter $legacyEncrypter = null;
     private ?string $legacyCachePrefix = null;
-    /** Router cũ trả chuỗi (handler 404/405 công khai) thay vì App\Core\Response ở lần gọi gần nhất. */
+    /** Lần gọi gần nhất rơi vào trang 404/405 công khai của fallback. */
     private bool $legacyLastResultWasString = false;
     private ?Application $legacyDirectApp = null;
     /** Response gốc của kernel ở lần gọi gần nhất (trước khi lọc header). */
@@ -105,7 +105,7 @@ trait LegacyHttpDispatch
     }
 
     /**
-     * Bridge đọc `config/cinema/*.php` từ env ở mỗi request: đặt env cho một lần gọi rồi trả lại.
+     * Mỗi lần gọi đọc `config/cinema/*.php` từ env: đặt env cho một lần gọi rồi trả lại.
      *
      * @template T
      * @param array<string,string> $env
@@ -161,8 +161,8 @@ trait LegacyHttpDispatch
         }
         $store->start();
         $request->setLaravelSession($store);
-        // Như request qua bridge: chạy hai middleware phiên của nhóm web (hết hạn tuyệt đối, ràng buộc visitor).
-        $route = new Route(['GET'], '{any}', ['uses' => LegacyBridge::class . '@handle']);
+        // Như request vào fallback: chạy hai middleware phiên của nhóm web (hết hạn tuyệt đối, ràng buộc visitor).
+        $route = new Route(['GET'], '{any}', ['uses' => UnmatchedController::class . '@__invoke']);
         $request->setRouteResolver(static fn (): Route => $route);
         $pass = static fn (): HttpResponse => new HttpResponse();
         $app->make(EnforceAuthAbsoluteLifetime::class)->handle($request, $pass);
@@ -487,16 +487,13 @@ trait LegacyHttpDispatch
 
     private function toLegacyResponse(HttpRequest $request, HttpResponse $response): LegacyResponse
     {
-        $legacy = $request->attributes->get(LegacyBridge::LEGACY_RESPONSE_ATTRIBUTE);
-        // Response do handler lỗi dựng (lỗi ở middleware) mang `exception`: bridge chưa chạy.
-        $this->legacyLastResultWasString = !$legacy instanceof LegacyResponse
-            && $request->route()?->getControllerClass() === LegacyBridge::class
-            && ($response->exception ?? null) === null;
-        if ($legacy instanceof LegacyResponse && $legacy->getStatus() === $response->getStatusCode()) {
-            return $legacy;
-        }
+        // Trang 404/405 công khai (không đánh dấu `no-store`): test route thật không được rơi vào đây.
+        $this->legacyLastResultWasString = $request->route()?->getControllerClass() === UnmatchedController::class
+            && in_array($response->getStatusCode(), [404, 405], true)
+            && str_starts_with(strtolower((string) $response->headers->get('Content-Type')), 'text/html')
+            && !str_contains((string) $response->headers->get('Cache-Control'), 'no-store');
 
-        // Route Laravel hoặc kết quả chuỗi của route cũ: bỏ header Symfony tự thêm.
+        // Bỏ header Symfony tự thêm.
         $headers = [];
         foreach ($response->headers->allPreserveCaseWithoutCookies() as $name => $values) {
             if (strcasecmp($name, 'Date') === 0) {

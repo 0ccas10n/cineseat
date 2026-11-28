@@ -9,20 +9,20 @@ use App\Http\Controllers\Booking\CheckoutController;
 use App\Http\Controllers\Booking\GuestBookingController;
 use App\Http\Controllers\Public\HomeController;
 use App\Http\Controllers\Public\ShowtimeSeatController;
-use App\Http\Middleware\AdminExactPath;
-use App\Http\Middleware\LegacyHead;
-use App\Http\Middleware\LegacyTrailingSlash;
+use App\Http\Middleware\ExactPath;
+use App\Http\Middleware\RejectHead;
+use App\Http\Middleware\RejectTrailingSlash;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Support\Facades\Route;
 
 // Application::withRouting() nạp file này trong nhóm web.
 Route::get('/', [HomeController::class, 'index']);
 Route::get('/movies', [HomeController::class, 'movie']);
-Route::get('/showtimes/seats', [ShowtimeSeatController::class, 'page'])->middleware(LegacyTrailingSlash::class);
-Route::get('/checkout', [CheckoutController::class, 'show'])->middleware(AdminExactPath::class);
+Route::get('/showtimes/seats', [ShowtimeSeatController::class, 'page'])->middleware(RejectTrailingSlash::class);
+Route::get('/checkout', [CheckoutController::class, 'show'])->middleware(ExactPath::class);
 // Chỉ đọc nên không cần CSRF của framework (không phát thêm cookie XSRF-TOKEN); `HEAD` không được tạo visitor.
 Route::get('/bookings/view', [GuestBookingController::class, 'page'])
-    ->middleware([AdminExactPath::class, LegacyHead::class])
+    ->middleware([ExactPath::class, RejectHead::class])
     ->withoutMiddleware(PreventRequestForgery::class);
 
 Route::get('/login', [LoginController::class, 'show'])->name('login');

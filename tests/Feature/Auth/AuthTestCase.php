@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Feature\Auth;
 
-use App\Http\LegacyBridge;
+use App\Http\Controllers\UnmatchedController;
 use App\Models\User;
 use App\Services\VisitorService;
 use App\Tests\Feature\Models\ModelTestCase;
@@ -37,13 +37,13 @@ abstract class AuthTestCase extends ModelTestCase
         ]);
         $this->ip = '192.0.2.10';
 
-        // Dừng trước bridge cũ vì nó mở PDO riêng ngoài transaction của fixture.
+        // Thiếu route auth thì dừng ngay với thông báo rõ thay vì 404 của fallback.
         Event::listen(RouteMatched::class, static function (RouteMatched $event): void {
             $path = $event->request->getPathInfo();
 
             if (
                 in_array($path, ['/login', '/register', '/logout'], true)
-                && $event->route->getControllerClass() === LegacyBridge::class
+                && $event->route->getControllerClass() === UnmatchedController::class
             ) {
                 throw new HttpResponseException(response(
                     "Thiếu route auth Laravel {$event->request->method()} {$path}.",

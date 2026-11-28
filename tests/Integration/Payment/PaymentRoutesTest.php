@@ -24,7 +24,7 @@ use App\Services\Payment\FakeGateway;
 use App\Tests\Support\FaultInjectingPdo;
 use App\Tests\Support\LaravelConnection;
 use App\Tests\Support\LegacyHttpDispatch;
-use App\Http\LegacyBridge;
+use App\Http\Responses\UnavailableResponse;
 use App\Http\Middleware\RequireFakeGateway;
 use Illuminate\Foundation\Application;
 use Illuminate\Http\Request as HttpRequest;
@@ -62,7 +62,7 @@ final class PaymentRoutesTest extends TestCase
         $this->assertArrayNotHasKey('Set-Cookie', $response->getHeaders());
         $this->assertSame(1, $fault->executeCount('/from `user_sessions`/i'));
         $this->assertSame('text/html; charset=utf-8', $response->getHeaders()['Content-Type'] ?? null);
-        $this->assertSame(LegacyBridge::UNAVAILABLE_HTML, $response->getBody());
+        $this->assertSame(UnavailableResponse::HTML, $response->getBody());
         $this->assertSame('no-referrer', $response->getHeaders()['Referrer-Policy'] ?? null);
         $this->assertSame($before, $this->databaseState());
     }

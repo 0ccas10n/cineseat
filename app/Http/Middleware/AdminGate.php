@@ -34,7 +34,7 @@ final class AdminGate
             AreaAccess::FORBIDDEN, AreaAccess::INVALID_CSRF => 403,
             default => 503,
         };
-        $path = AdminExactPath::rawPath($request);
+        $path = ExactPath::rawPath($request);
         if (str_starts_with($path, '/api/')) {
             $response = AdminResponses::guardJson($status, $failure);
 

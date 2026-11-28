@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace App\Tests\Feature\Admin;
 
 use App\Services\Auth\Permissions;
-use App\Http\LegacyBridge;
-use App\Http\Middleware\AdminExactPath;
+use App\Http\Controllers\UnmatchedController;
+use App\Http\Middleware\ExactPath;
 use App\Http\Middleware\AdminGate;
 use App\Tests\Integration\Auth\AuthFixtureTrait;
 use App\Tests\Support\LegacyHttpDispatch;
@@ -111,7 +111,7 @@ final class AdminGateTest extends TestCase
 
         foreach ($moved as $key => $middleware) {
             $this->assertContains(AdminGate::class, $middleware['gathered'], $key);
-            $this->assertContains(AdminExactPath::class, $middleware['gathered'], $key);
+            $this->assertContains(ExactPath::class, $middleware['gathered'], $key);
             $this->assertContains(PreventRequestForgery::class, $middleware['excluded'], $key);
         }
 
@@ -144,13 +144,13 @@ final class AdminGateTest extends TestCase
         $this->assertCount(count($moved), self::ADMIN_EMPTY_INPUT);
     }
 
-    public function test_admin_routes_served_by_laravel_not_bridge(): void
+    public function test_admin_routes_are_not_served_by_fallback(): void
     {
         $app = $this->bootLegacyApp($this->authPdo());
         foreach (array_keys($this->movedRoutes($app)) as $key) {
             [$method, $path] = explode(' ', $key, 2);
             $route = $app['router']->getRoutes()->match(Request::create($path, $method));
-            $this->assertNotSame(LegacyBridge::class, $route->getControllerClass(), $key);
+            $this->assertNotSame(UnmatchedController::class, $route->getControllerClass(), $key);
         }
         $this->releaseLegacyApp($app);
     }
@@ -417,19 +417,18 @@ final class AdminGateTest extends TestCase
 
     public static function pathVariants(): iterable
     {
-        yield 'chuẩn' => ['GET', '/admin/movies', 200, false];
-        yield 'HEAD' => ['HEAD', '/admin/movies', 200, false];
-        yield 'dấu / cuối' => ['GET', 'http://localhost/admin/movies/?v=1', 403, true];
-        yield 'percent-encoded' => ['GET', '/admin/%6Dovies', 403, true];
+        yield 'chuẩn' => ['GET', '/admin/movies', 200];
+        yield 'HEAD' => ['HEAD', '/admin/movies', 200];
+        yield 'dấu / cuối' => ['GET', 'http://localhost/admin/movies/?v=1', 403];
+        yield 'percent-encoded' => ['GET', '/admin/%6Dovies', 403];
     }
 
     #[DataProvider('pathVariants')]
-    public function test_only_exact_path_is_handled_by_laravel(string $method, string $uri, int $status, bool $bridged): void
+    public function test_only_exact_path_is_handled_by_controller(string $method, string $uri, int $status): void
     {
         $admin = $this->authenticatedFixture('admin');
 
         $this->assertSame($status, $this->send($method, $uri, $admin)->getStatusCode());
-        $this->assertSame($bridged, $this->lastRequest->attributes->has(LegacyBridge::LEGACY_RESPONSE_ATTRIBUTE));
         // Guest vẫn bị chặn ở mọi biến thể.
         $this->assertSame(302, $this->send($method, $uri, null)->getStatusCode());
     }
@@ -442,12 +441,12 @@ final class AdminGateTest extends TestCase
 
         $response = $this->send('PUT', '/admin/movies', $this->authenticatedFixture('admin'));
 
-        // Router cũ gửi `Allow` qua header() của SAPI: kiểm status và bảng method viết cứng trong body.
         $this->assertSame(405, $response->getStatusCode());
+        $this->assertSame('GET', $response->headers->get('Allow'));
         $this->assertStringContainsString('<code>GET</code>', (string) $response->getContent());
     }
 
-    /** Đủ năm trang admin: mất một mục trong `$movedRoutes` thì sai method thành 404 thay vì 405. */
+    /** Đủ năm trang admin: mất một mục trong `AllowedMethods` thì sai method thành 404 thay vì 405. */
     public static function adminPages(): iterable
     {
         yield 'phim' => ['/admin/movies'];
@@ -462,9 +461,8 @@ final class AdminGateTest extends TestCase
     {
         $response = $this->send('PUT', $path, $this->authenticatedFixture('admin'));
 
-        // shortcut: Router cũ gửi `Allow` của trang HTML qua header() của SAPI, response gốc không mang
-        // header này; kiểm status và bảng method trong body, chuyển 405 trang sang Laravel ở P11.
         $this->assertSame(405, $response->getStatusCode(), $path);
+        $this->assertSame('GET', $response->headers->get('Allow'), $path);
         $this->assertStringContainsString('<code>GET</code>', (string) $response->getContent(), $path);
     }
 
@@ -501,7 +499,7 @@ final class AdminGateTest extends TestCase
         $moved = [];
         foreach ($app['router']->getRoutes() as $route) {
             $uri = $route->uri();
-            if (!preg_match('#\A(api/)?admin(/|\z)#', $uri) || $route->getControllerClass() === LegacyBridge::class) {
+            if (!preg_match('#\A(api/)?admin(/|\z)#', $uri) || $route->getControllerClass() === UnmatchedController::class) {
                 continue;
             }
             foreach (array_diff($route->methods(), ['HEAD']) as $method) {
@@ -547,7 +545,7 @@ final class AdminGateTest extends TestCase
             function (Application $app) use ($config, $methods): void {
                 $app->instance(Permissions::class, new Permissions($config));
                 foreach ($methods as $registered) {
-                    $app['router']->middleware(['web', AdminExactPath::class, AdminGate::class])
+                    $app['router']->middleware(['web', ExactPath::class, AdminGate::class])
                         ->withoutMiddleware(PreventRequestForgery::class)
                         ->match([$registered], self::PROBE_PATH, function () use ($registered) {
                             $this->probeRuns++;

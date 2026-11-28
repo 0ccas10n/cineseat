@@ -16,7 +16,7 @@ use PDO;
 use PHPUnit\Framework\TestCase;
 
 /**
- * `POST /api/holds` có header `Idempotency-Key` qua `routes/legacy.php` thật (F1a S5, ca H04 +
+ * `POST /api/holds` có header `Idempotency-Key` qua route thật (F1a S5, ca H04 +
  * Review Focus của plan F1a): replay theo trạng thái hiện tại, conflict/in-progress, nhả key sau
  * lỗi 4xx xác định, và commit không xác định qua fault seam (FaultInjectingPdo).
  *

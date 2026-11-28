@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Feature\Booking;
 
-use App\Http\LegacyBridge;
+use App\Http\Responses\UnavailableResponse;
 use App\Tests\Integration\Auth\AuthFixtureTrait;
 use App\Tests\Support\FaultInjectingPdo;
 use App\Tests\Support\LegacyHttpDispatch;
@@ -390,7 +390,7 @@ final class BookingHttpContractTest extends TestCase
 
         $this->assertGreaterThan(0, $fault->executeCount('/`user_sessions`/'), 'Lỗi phải thật sự được tiêm.');
         $this->assertSame(503, $response->getStatusCode());
-        $this->assertSame(LegacyBridge::UNAVAILABLE_HTML, $response->getContent());
+        $this->assertSame(UnavailableResponse::HTML, $response->getContent());
         $this->assertStringContainsStringIgnoringCase('text/html', (string) $response->headers->get('Content-Type'));
     }
 

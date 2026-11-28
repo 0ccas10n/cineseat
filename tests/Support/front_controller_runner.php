@@ -59,10 +59,10 @@ if ($mode === 'front') {
 $loaded = [];
 foreach (
     [
-        'AppContext' => 'App\Core\AppContext',
-        'Request' => 'App\Core\Request',
-        'Router' => 'App\Core\Router',
-        'Database' => 'App\Core\Database',
+        'Application' => 'Illuminate\Foundation\Application',
+        'Request' => 'Illuminate\Http\Request',
+        'Router' => 'Illuminate\Routing\Router',
+        'Database' => 'Illuminate\Database\DatabaseManager',
     ] as $name => $class
 ) {
     $loaded[$name] = class_exists($class, false);

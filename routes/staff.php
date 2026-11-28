@@ -1,6 +1,6 @@
 <?php
 
-// Route staff: nạp trong cùng nhóm guard với route quản trị (web trừ CSRF của framework, AdminExactPath,
+// Route staff: nạp trong cùng nhóm guard với route quản trị (web trừ CSRF của framework, ExactPath,
 // AdminGate; bootstrap/app.php).
 
 declare(strict_types=1);

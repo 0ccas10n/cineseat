@@ -1,7 +1,7 @@
 <?php
 
 // Route thanh toán của trình duyệt: nạp trong nhóm web trừ CSRF của framework (controller tự kiểm theo
-// thứ tự cũ), qua AdminExactPath (bootstrap/app.php).
+// thứ tự cũ), qua ExactPath (bootstrap/app.php).
 
 declare(strict_types=1);
 
@@ -14,5 +14,5 @@ Route::post('/api/bookings/pay', [PaymentController::class, 'pay']);
 Route::get('/api/bookings/payment-status', [PaymentController::class, 'status']);
 Route::get('/payments/return', [PaymentController::class, 'returned']);
 
-// Cổng giả lập không tồn tại ở production: middleware trả request cho Router cũ để nhận 404.
+// Cổng giả lập không tồn tại ở production: middleware trả 404 như khi không có route.
 Route::get('/payments/fake/pay', [FakePaymentController::class, 'page'])->middleware(RequireFakeGateway::class);

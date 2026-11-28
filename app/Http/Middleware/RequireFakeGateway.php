@@ -4,7 +4,8 @@ declare(strict_types=1);
 
 namespace App\Http\Middleware;
 
-use App\Http\LegacyBridge;
+use App\Http\Controllers\UnmatchedController;
+use App\Http\Routing\AllowedMethods;
 use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -17,14 +18,11 @@ final class RequireFakeGateway
 {
     public function handle(Request $request, Closure $next): Response
     {
-        if (config('cinema.app.app_env') !== 'production'
-            && in_array('fake', (array) config('cinema.app.payment.enabled_providers'), true)
-        ) {
+        if (AllowedMethods::fakeGatewayEnabled()) {
             return $next($request);
         }
 
-        // Vắng cổng giả lập: Router cũ trả 404 như khi không có route.
-        // shortcut: xóa cùng Router cũ ở P11.
-        return app(LegacyBridge::class)->handle($request);
+        // Vắng cổng giả lập: trả 404 như khi không có route.
+        return app(UnmatchedController::class)($request);
     }
 }

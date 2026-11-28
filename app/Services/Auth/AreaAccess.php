@@ -4,8 +4,9 @@ declare(strict_types=1);
 
 namespace App\Services\Auth;
 
-use App\Http\Middleware\AdminExactPath;
+use App\Http\Middleware\ExactPath;
 use App\Http\Requests\Admin\FormBody;
+use App\Models\User;
 use App\Services\VisitorService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -52,17 +53,27 @@ final class AreaAccess
      */
     public function authorizeUnmatched(Request $request): ?string
     {
+        return $this->authenticateUnmatched() ?? $this->decide($request, $request->getRealMethod(), true);
+    }
+
+    /**
+     * Chỉ kiểm đăng nhập, cho request không có controller nhận.
+     *
+     * @return self::UNAUTHENTICATED|self::SERVICE_UNAVAILABLE|null
+     */
+    public function authenticateUnmatched(): ?string
+    {
         try {
             // Visitor có thể hết hạn sau middleware phiên: xét lại trước khi tin trạng thái đăng nhập.
             // `current()` cũng ném lại lỗi storage đã hoãn.
-            if ($this->visitors->current() === null) {
+            if ($this->visitors->current() === null || $this->activeUser() === null) {
                 return self::UNAUTHENTICATED;
             }
-        } catch (PDOException) {
+        } catch (PDOException | ServiceUnavailableException) {
             return self::SERVICE_UNAVAILABLE;
         }
 
-        return $this->decide($request, $request->getRealMethod(), true);
+        return null;
     }
 
     /** @return self::UNAUTHENTICATED|self::FORBIDDEN|self::INVALID_CSRF|self::SERVICE_UNAVAILABLE|null */
@@ -74,13 +85,12 @@ final class AreaAccess
         }
 
         try {
-            // Đọc lại sau bước gia hạn visitor: tài khoản bị khóa giữa request không được thao tác tiếp.
-            $user = Auth::user()?->fresh();
-            if ($user === null || $user->status !== 'active') {
+            $user = $this->activeUser();
+            if ($user === null) {
                 return self::UNAUTHENTICATED;
             }
 
-            $byMethod = $this->permissions->methodsForPath(AdminExactPath::rawPath($request));
+            $byMethod = $this->permissions->methodsForPath(ExactPath::rawPath($request));
             if (isset($byMethod[$method])) {
                 $candidates = [$byMethod[$method]];
             } else {
@@ -107,6 +117,14 @@ final class AreaAccess
         }
 
         return null;
+    }
+
+    /** Đọc lại sau bước gia hạn visitor: tài khoản bị khóa giữa request không được thao tác tiếp. */
+    private function activeUser(): ?User
+    {
+        $user = Auth::user()?->fresh();
+
+        return $user instanceof User && $user->status === 'active' ? $user : null;
     }
 
     /** Token trong body (kể cả rỗng hay sai kiểu) thắng header; không nhận token ở query. */

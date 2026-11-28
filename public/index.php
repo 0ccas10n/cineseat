@@ -8,12 +8,12 @@ ini_set('zend.exception_ignore_args', '1');
 /**
  * public/index.php — front controller.
  *
- * Kiểm cấu hình bắt buộc trước khi Laravel chuyển request sang router cũ.
+ * Kiểm cấu hình bắt buộc trước khi boot Laravel.
  */
 
 require_once dirname(__DIR__) . '/vendor/autoload.php';
 
-use App\Http\LegacyBridge;
+use App\Http\Responses\UnavailableResponse;
 use App\Services\Crypto\TokenVault;
 use App\Services\Crypto\TokenVaultException;
 use App\Services\Payment\PaymentGatewayRegistry;
@@ -25,7 +25,7 @@ $appConfig = require dirname(__DIR__) . '/config/cinema/app.php';
 date_default_timezone_set((string) ($appConfig['timezone'] ?? 'UTC'));
 
 // Guard CINEMA_APP_KEYS (F1c D4): production thiếu/sai khóa ⇒ 503 trước khi dựng
-// AppContext/Router/DB; môi trường khác chỉ cảnh báo. Log chỉ dùng safeReason().
+// Laravel và DB; môi trường khác chỉ cảnh báo. Log chỉ dùng safeReason().
 $bootError = null;
 try {
     $bootWarning = TokenVault::checkBoot((string) $appConfig['app_env'], (string) ($appConfig['app_keys'] ?? ''));
@@ -57,8 +57,8 @@ if ($bootError === null) {
     }
 }
 
-// Route Laravel không đi qua bridge nên guard cấu hình cổng thanh toán phải nằm ở đây, nếu không trang
-// công khai vẫn phục vụ khi production liệt kê cổng giả lập.
+// Guard cấu hình cổng thanh toán nằm ở đây, nếu không trang công khai vẫn phục vụ khi production liệt kê
+// cổng giả lập.
 if ($bootError === null) {
     try {
         PaymentGatewayRegistry::fromConfig($appConfig['payment'] ?? [], (string) $appConfig['app_env']);
@@ -73,7 +73,7 @@ if ($bootError !== null) {
     http_response_code(503);
     header('Content-Type: text/html; charset=utf-8');
     // Autoloader đã nạp ở đầu file nên đọc được hằng mà không cần boot Laravel.
-    echo LegacyBridge::UNAVAILABLE_HTML;
+    echo UnavailableResponse::HTML;
     return;
 }
 
