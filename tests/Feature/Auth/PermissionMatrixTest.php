@@ -4,14 +4,14 @@ declare(strict_types=1);
 
 namespace App\Tests\Feature\Auth;
 
-use App\Core\AppContext;
 use App\Core\Database;
 use App\Services\Auth\Permissions;
 use App\Core\Request;
 use App\Core\Response;
-use App\Middleware\RoleMiddleware;
 use App\Models\User;
+use App\Services\Auth\AreaAccess;
 use App\Tests\Integration\Auth\AuthFixtureTrait;
+use Illuminate\Http\Request as HttpRequest;
 use Illuminate\Support\Facades\Gate;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -19,8 +19,8 @@ use PHPUnit\Framework\TestCase;
 /**
  * Ma trận permission (F1b) trên route quản trị THẬT và config/cinema/permissions.php thật.
  *
- * - Ma trận gọi thẳng RoleMiddleware::authorize() nên không chạy handler (không side effect).
- * - Ca 405 đi qua Router thật: guard trả null cho path hợp lệ sai method, Router trả 405 + Allow.
+ * - Ma trận gọi thẳng AreaAccess nên không chạy handler (không side effect).
+ * - Ca 405 đi qua kernel thật: guard cho qua path hợp lệ sai method để tầng sau trả 405 + Allow.
  * - P4 Task 4: quyền đi qua Gate Laravel (mỗi permission là một Gate cùng tên).
  * Chỉ chạy trên verify stack đã chốt; fixture dọn theo id, baseline row-count so trước/sau.
  */
@@ -97,7 +97,7 @@ final class PermissionMatrixTest extends TestCase
         foreach ($routes as $key) {
             [$method, $path] = explode(' ', $key, 2);
             if ($expectation === 'guest') {
-                $this->assertSame(RoleMiddleware::UNAUTHENTICATED, $this->decide($this->request($method, $path)), $key);
+                $this->assertSame(AreaAccess::UNAUTHENTICATED, $this->decide($this->request($method, $path)), $key);
                 continue;
             }
             if ($expectation === 'denied' || (
@@ -105,7 +105,7 @@ final class PermissionMatrixTest extends TestCase
             )) {
                 // Có CSRF hợp lệ để chắc chắn bị chặn bởi permission, không phải CSRF.
                 $this->assertSame(
-                    RoleMiddleware::FORBIDDEN,
+                    AreaAccess::FORBIDDEN,
                     $this->decide($this->request($method, $path, $fixture, csrf: true)),
                     $key
                 );
@@ -116,7 +116,7 @@ final class PermissionMatrixTest extends TestCase
                 continue;
             }
             $this->assertSame(
-                RoleMiddleware::INVALID_CSRF,
+                AreaAccess::INVALID_CSRF,
                 $this->decide($this->request($method, $path, $fixture)),
                 $key
             );
@@ -227,7 +227,7 @@ final class PermissionMatrixTest extends TestCase
             ->execute([$fixture['userId'], $this->getRoleId('admin')]);
 
         $this->assertSame(
-            RoleMiddleware::FORBIDDEN,
+            AreaAccess::FORBIDDEN,
             $this->decide($this->request('GET', '/api/admin/movies', $fixture))
         );
     }
@@ -240,7 +240,7 @@ final class PermissionMatrixTest extends TestCase
         foreach (array_keys($this->appConfig['permissions']['routes']) as $key) {
             [$method, $path] = explode(' ', $key, 2);
             $this->assertSame(
-                RoleMiddleware::FORBIDDEN,
+                AreaAccess::FORBIDDEN,
                 $this->decide($this->request($method, $path, $fixture, csrf: true)),
                 $key
             );
@@ -260,7 +260,7 @@ final class PermissionMatrixTest extends TestCase
             query: ['role' => 'admin', 'permission' => 'catalog.manage']
         );
 
-        $this->assertSame(RoleMiddleware::FORBIDDEN, $this->decide($request));
+        $this->assertSame(AreaAccess::FORBIDDEN, $this->decide($request));
     }
 
     /**
@@ -373,12 +373,83 @@ final class PermissionMatrixTest extends TestCase
         );
     }
 
-    /** Một AppContext mới mỗi lần — như một request riêng, không cache session/role. */
+    /** Quyết định như guard của route đã khai báo, trên session Laravel của cookie. */
     private function decide(Request $request): ?string
     {
-        $this->startLegacySession($request->getCookie('cinema_session'), $this->authPdo());
+        return $this->decideAs($request, static fn (AreaAccess $access, HttpRequest $http): ?string => $access
+            ->authorizeRoute($http));
+    }
 
-        return (new RoleMiddleware(new AppContext($this->appConfig, $this->database)))->authorize($request);
+    /** @param \Closure(AreaAccess, HttpRequest): ?string $decision */
+    private function decideAs(Request $request, \Closure $decision): ?string
+    {
+        $this->startLegacySession($request->getCookie('cinema_session'), $this->authPdo());
+        $token = $request->getHeader('X-CSRF-TOKEN');
+        $http = HttpRequest::create(
+            $request->getPath(),
+            $request->getMethod(),
+            $request->getPostParams(),
+            server: $token === null ? [] : ['HTTP_X_CSRF_TOKEN' => $token]
+        );
+        $http->setLaravelSession($this->legacyDirectApp['session']->driver());
+        $this->legacyDirectApp->instance('request', $http);
+
+        return $decision($this->legacyDirectApp->make(AreaAccess::class), $http);
+    }
+
+    public function test_wrong_method_requires_one_permission_of_path(): void
+    {
+        $unmatched = static fn (AreaAccess $access, HttpRequest $http): ?string => $access->authorizeUnmatched($http);
+        $admin = $this->fixture(['admin']);
+        $staff = $this->fixture(['staff']);
+
+        // Method không có trong bảng quyền: một quyền bất kỳ của path là đủ, method ghi vẫn cần CSRF.
+        $this->assertNull($this->decideAs($this->request('OPTIONS', '/api/admin/movies', $admin), $unmatched));
+        $this->assertSame(
+            AreaAccess::INVALID_CSRF,
+            $this->decideAs($this->request('DELETE', '/api/admin/movies', $admin), $unmatched)
+        );
+        $this->assertNull(
+            $this->decideAs($this->request('DELETE', '/api/admin/movies', $admin, csrf: true), $unmatched)
+        );
+        $this->assertSame(
+            AreaAccess::FORBIDDEN,
+            $this->decideAs($this->request('OPTIONS', '/api/admin/movies', $staff), $unmatched)
+        );
+        $this->assertSame(
+            AreaAccess::FORBIDDEN,
+            $this->decideAs($this->request('GET', '/api/admin/nope', $admin), $unmatched)
+        );
+    }
+
+    public function test_matched_route_with_unmapped_method_is_forbidden(): void
+    {
+        $admin = $this->fixture(['admin']);
+
+        // Route đã khai báo mà thiếu trong bảng quyền phải bị chặn, không được nới theo path.
+        $this->assertSame(
+            AreaAccess::FORBIDDEN,
+            $this->decide($this->request('DELETE', '/api/admin/movies', $admin, csrf: true))
+        );
+        $this->assertNull($this->decide($this->request('HEAD', '/api/admin/rooms', $admin)));
+    }
+
+    public function test_account_locked_mid_request_is_unauthenticated(): void
+    {
+        $admin = $this->fixture(['admin']);
+        $decision = $this->decideAs(
+            $this->request('GET', '/api/admin/movies', $admin),
+            function (AreaAccess $access, HttpRequest $http) use ($admin): ?string {
+                // User đã được nạp và còn `active` trước khi tài khoản bị khóa.
+                $this->assertSame('active', \Illuminate\Support\Facades\Auth::user()?->status);
+                $this->authPdo()->prepare("UPDATE users SET status = 'locked' WHERE id = ?")
+                    ->execute([$admin['userId']]);
+
+                return $access->authorizeRoute($http);
+            }
+        );
+
+        $this->assertSame(AreaAccess::UNAUTHENTICATED, $decision);
     }
 
     /**
