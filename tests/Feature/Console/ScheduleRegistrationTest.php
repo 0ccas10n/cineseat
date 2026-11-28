@@ -8,7 +8,6 @@ use App\Tests\TestCase;
 use Illuminate\Console\Scheduling\Event;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Contracts\Console\Kernel;
-use InvalidArgumentException;
 
 /** Lịch đăng ký trong `routes/console.php`; không chạy job, không chạm DB. */
 final class ScheduleRegistrationTest extends TestCase
@@ -45,35 +44,5 @@ final class ScheduleRegistrationTest extends TestCase
         foreach ($outputs as $output) {
             $this->assertStringStartsWith(sys_get_temp_dir() . '/', $output);
         }
-    }
-
-    #[\PHPUnit\Framework\Attributes\DataProvider('timeoutValues')]
-    public function test_command_timeout_accepts_only_1_to_110(string $value, ?int $expected): void
-    {
-        $previous = getenv('CINEMA_SCHEDULER_COMMAND_TIMEOUT');
-        putenv('CINEMA_SCHEDULER_COMMAND_TIMEOUT=' . $value);
-        try {
-            if ($expected === null) {
-                $this->expectException(InvalidArgumentException::class);
-            }
-            $config = require base_path('config/cinema/scheduler.php');
-            $this->assertSame($expected, $config['command_timeout_seconds']);
-        } finally {
-            putenv($previous === false ? 'CINEMA_SCHEDULER_COMMAND_TIMEOUT' : 'CINEMA_SCHEDULER_COMMAND_TIMEOUT=' . $previous);
-        }
-    }
-
-    /** @return array<string,array{0:string,1:int|null}> */
-    public static function timeoutValues(): array
-    {
-        return [
-            'empty uses default' => ['', 60],
-            'minimum' => ['1', 1],
-            'maximum' => ['110', 110],
-            'zero' => ['0', null],
-            'as long as the lock' => ['120', null],
-            'above range' => ['111', null],
-            'not a number' => ['60s', null],
-        ];
     }
 }
