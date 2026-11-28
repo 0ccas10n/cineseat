@@ -22,8 +22,10 @@ use App\Tests\Support\ForeignCandidateGuard;
 use App\Tests\Support\LaravelConnection;
 use App\Tests\Support\VerifyDatabaseIdentity;
 use App\Tests\TestCase;
+use Illuminate\Database\Connection;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
+use PDO;
 
 /** Lỗi của ba lệnh định kỳ: suất kế vẫn chạy, tham số bị chặn trước DB, stderr không lộ thông điệp lỗi. */
 final class ExpiryCommandRecoveryTest extends TestCase
@@ -31,6 +33,9 @@ final class ExpiryCommandRecoveryTest extends TestCase
     use BookingFixtureTrait;
     use ArtisanProcessTrait;
     use ForeignCandidateGuard;
+
+    /** @var list<PDO> PDO app đã nối lại sau lỗi, theo thứ tự */
+    private array $reconnected = [];
 
     protected function setUp(): void
     {
@@ -67,7 +72,7 @@ final class ExpiryCommandRecoveryTest extends TestCase
         $this->assertStringContainsString("[expire-holds] Suất {$first['showtimeId']} lỗi: " . HoldException::class, $output);
         $this->assertStringContainsString('expired_holds=1 showtimes=2 failed=1', $output);
         $this->assertStringNotContainsString('injected commit failure', $output);
-        $this->assertNotSame($fault, DB::connection()->getPdo(), 'Connection hỏng phải bị bỏ và nối lại.');
+        $this->assertReconnectedToVerify($fault);
         $this->assertSame('active', $this->holdByCode($dueFirst['publicCode'])['status']);
         $this->assertSame('expired', $this->holdByCode($dueSecond['publicCode'])['status']);
         $this->assertSame('available', $this->seat($second['showtimeId'], $second['seats'][0])['status']);
@@ -93,7 +98,7 @@ final class ExpiryCommandRecoveryTest extends TestCase
         $this->assertStringContainsString("[expire-bookings] Suất {$due[0]['showtimeId']} lỗi: " . BookingException::class, $output);
         $this->assertStringContainsString('expired_bookings=1 showtimes=2 failed=1', $output);
         $this->assertStringNotContainsString('injected commit failure', $output);
-        $this->assertNotSame($fault, DB::connection()->getPdo(), 'Connection hỏng phải bị bỏ và nối lại.');
+        $this->assertReconnectedToVerify($fault);
         $this->assertSame('pending_payment', $this->bookingByCode($due[0]['code'])['status']);
         $this->assertSame('expired', $this->bookingByCode($due[1]['code'])['status']);
     }
@@ -177,8 +182,12 @@ final class ExpiryCommandRecoveryTest extends TestCase
         $sessionId = $this->makeSession();
         $holdCode = $this->holdFor($sessionId, $fixture['showtimeId'], [$fixture['seats'][0]]);
         $connection = LaravelConnection::on($this->pdo);
-        $code = (new BookingService($connection))->createFromHold($sessionId, null, $holdCode,
-            ['name' => 'Khách đối soát', 'email' => 'guest-0a1b2c3d4e5f@example.com'])['code'];
+        $code = (new BookingService($connection))->createFromHold(
+            $sessionId,
+            null,
+            $holdCode,
+            ['name' => 'Khách đối soát', 'email' => 'guest-0a1b2c3d4e5f@example.com']
+        )['code'];
         $payment = (new PaymentService($connection, PaymentGatewayRegistry::fromConfig($config, 'test'), $vault))
             ->startAttempt($code, 'fake', null, $sessionId);
         // Attempt mới hơn 60 giây chưa tới lượt đối soát.
@@ -228,7 +237,22 @@ final class ExpiryCommandRecoveryTest extends TestCase
         VerifyDatabaseIdentity::assert($fault);
         $fault->failNextCommit('rollback_then_throw');
         DB::connection()->setPdo($fault)->setReadPdo($fault);
+        // Kiểm đích ngay khi nối lại, trước mọi câu lệnh của suất kế; sai đích thì suất kế lỗi, không ghi.
+        $this->reconnected = [];
+        DB::connection()->setReconnector(function (Connection $connection): void {
+            DB::reconnect($connection->getNameWithReadWriteType());
+            VerifyDatabaseIdentity::assert($connection->getPdo());
+            $this->reconnected[] = $connection->getPdo();
+        });
 
         return $fault;
+    }
+
+    /** PDO đang dùng là PDO nối lại sau lỗi và đã qua kiểm danh tính trước khi dùng. */
+    private function assertReconnectedToVerify(FaultInjectingPdo $fault): void
+    {
+        $this->assertCount(1, $this->reconnected, 'Connection hỏng phải bị bỏ và nối lại đúng một lần.');
+        $this->assertNotSame($fault, $this->reconnected[0]);
+        $this->assertSame($this->reconnected[0], DB::connection()->getPdo());
     }
 }
