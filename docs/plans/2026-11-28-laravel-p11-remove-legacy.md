@@ -162,3 +162,27 @@ Số ca unit, integration, destructive **sẽ giảm** vì xóa test của code 
 ## Không làm
 
 `pcntl`, `config:cache`/`optimize`, đổi compose/Dockerfile (comment cũ trong Dockerfile giữ nguyên), xóa bảng `auth_rate_limits`/`outbox_messages`, sửa lỗi đếm giờ `checkout.js`, tính năng M3.
+
+## r2 — Bổ sung sau Codex đầu phase (28/11/2026)
+
+Nguồn: `storage/logs/codex-p11-invariants.md` (gitignore; `service_tier` default, chỉ đọc, 5h 5%, tuần 53%). Mục r2 **thắng** phần trên khi khác nhau. T0: verify UUID `ac980b57-…`, D8, 37 bảng khớp cuối P10, `jobs`/`failed_jobs`/`cache_locks` rỗng; dev `app`, `db`, `scheduler`, `worker`, `mailpit` đang chạy.
+
+**Sửa nội dung plan**
+- Review Focus 2: CSRF của vùng giữ ghế/đặt vé chỉ áp dụng cho `POST` (`PUT /api/holds` thiếu token vẫn **405**); CSRF mọi method ghi chỉ áp dụng ở admin/staff, sau đăng nhập và quyền.
+- Global Constraints: "`GET`/`HEAD` không tạo visitor" chỉ áp cho request không có controller nhận; `GET /bookings/view` và `GET /api/holds/current?start=1` vẫn tạo visitor.
+
+**T5**
+- Route khớp: `HEAD` xét quyền như `GET`. Path không khớp: dùng method thô, method chưa map thì cần một quyền bất kỳ của path. `AreaAccess` nhận method do caller truyền.
+- Giữ thứ tự: lỗi storage đã hoãn → đọc lại user và kiểm `active` → quyền → CSRF. Token: body (chỉ `POST` dạng form, kể cả rỗng) thắng header; không đọc query/JSON.
+
+**T4, T6**
+- `/health`: biến thể path (`/health/`, `/%68ealth`) và `HEAD` vẫn nằm ngoài phiên, 404/405 menu khách.
+- Giữ catch-all theo method (kể cả `/` riêng) để framework không tự trả `OPTIONS 200`; giữ nhóm middleware của từng route (cookie đã ghim ở T1).
+- `ValidateVisitorSession` hoãn lỗi storage theo class controller fallback đã **match**, không theo việc request được middleware chuyển sang fallback.
+- Trang 403 của method ghi hiện menu khách; trang 404/405 giữ layout theo method.
+
+**T8**
+- Probe danh tính dùng kết nối ghi của Laravel (đích thật của `artisan`), sau `LaravelOverrideProbe`; exit 2 khi từ chối, 3 khi lỗi kết nối/truy vấn.
+- Test thêm: sai env, user/version, lỗi kết nối, override; chứng minh chưa gọi migrate/seed.
+- `verify_run.sh` và destructive chạy trên **hai** disposable (destructive đòi DB rỗng).
+- README tách DB rỗng, DB cũ đủ 001–009 (`baseline-mark`), DB thiếu hoặc lệch checksum (dừng, nâng cấp bằng bản trước P11).
