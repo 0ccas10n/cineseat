@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import {createRequire} from 'node:module';
 
-const viewPath = new URL('../../app/Views/booking/view.php', import.meta.url);
+const viewPath = new URL('../../resources/views/booking/view.blade.php', import.meta.url);
 const scriptPath = process.env.BOOKING_VIEW_JS || new URL('../../public/assets/js/booking-view.js', import.meta.url);
 const token = 'a'.repeat(43);
 const fragment = '#token=' + token;
@@ -45,14 +45,15 @@ async function flush() {
 async function main() {
     const {JSDOM} = createRequire(import.meta.url)('jsdom');
     const values = {$view_api: '/api/bookings/view', $csrf_token: 'csrf-fixture', $csrf_header: 'X-CSRF-Token'};
-    const html = fs.readFileSync(viewPath, 'utf8').replace(/<\?= \$this->e\(([^)]+)\) \?>/g, (_, key) => {
+    const section = fs.readFileSync(viewPath, 'utf8').match(/@section\('content'\)([\s\S]*?)@endsection/)[1];
+    const html = section.replace(/\{\{ (.+?) \}\}/g, (_, key) => {
         if (!(key in values)) {
             throw Error('Biến view chưa có fixture: ' + key);
         }
         return values[key];
     });
-    if (html.includes('<?')) {
-        throw Error('View còn PHP ngoài biểu thức escape.');
+    if (/\{\{|\{!!|@\w/.test(html)) {
+        throw Error('View còn cú pháp Blade ngoài biểu thức in.');
     }
     const source = fs.existsSync(scriptPath) ? fs.readFileSync(scriptPath, 'utf8') : '';
 

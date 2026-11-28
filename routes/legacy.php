@@ -3,7 +3,6 @@
 declare(strict_types=1);
 
 use App\Controllers\GuardFailurePage;
-use App\Controllers\GuestBookingController;
 use App\Controllers\HealthController;
 use App\Core\AppContext;
 use App\Core\Request;
@@ -12,12 +11,7 @@ use App\Core\Router;
 use App\Core\View;
 use App\Middleware\RoleMiddleware;
 use App\Legacy\Models\HealthModel;
-use App\Services\BookingQueries;
 use App\Services\Payment\PaymentGatewayRegistry;
-use App\Services\Crypto\TokenVault;
-use App\Services\Ticket\BookingTicketReadService;
-use App\Services\Ticket\TicketQueries;
-use App\Services\Ticket\TicketQrRenderer;
 
 /**
  * routes/legacy.php — khai báo route cho web.
@@ -44,34 +38,12 @@ $database = $context->database();
         $view,
         new HealthModel($database)
     );
-    // Múi giờ hiển thị lấy thẳng từ config, không phụ thuộc entrypoint đã gọi date_default_timezone_set().
-    $displayTimezone = (string) ((require dirname(__DIR__) . '/config/cinema/app.php')['timezone'] ?? 'UTC');
     $isAccountPath = static fn (string $path): bool => $path === '/account' || str_starts_with($path, '/account/');
     // `/account/*` chưa khai báo hoặc sai method: 404 và lỗi phiên vẫn do Router cũ trả, kèm `no-store`.
     $accountPage = static fn (int $status, string $layout, string $template, string $title): Response => new Response(
         $status,
         ['Content-Type' => 'text/html; charset=utf-8', 'Cache-Control' => 'no-store'],
         $view->setLayout($layout)->render($template, ['page_title' => $title])
-    );
-    $guestBookingControllerFactory = static fn (): GuestBookingController => new GuestBookingController(
-        $context,
-        $view,
-        new BookingQueries(app('db')->connection()),
-        new TicketQueries(app('db')->connection()),
-        static fn (): BookingTicketReadService => new BookingTicketReadService(
-            app('db')->connection(),
-            TokenVault::fromKeySpec($context->appKeys()),
-            new TicketQrRenderer(),
-            $displayTimezone
-        )
-    );
-    $router->get(
-        '/bookings/view',
-        static fn (Request $request): Response => $guestBookingControllerFactory()->page($request)
-    );
-    $router->post(
-        '/api/bookings/view',
-        static fn (Request $request): Response => $guestBookingControllerFactory()->view($request)
     );
     $guardFailurePage = new GuardFailurePage($view);
 
@@ -96,7 +68,6 @@ $database = $context->database();
         $isHtmlRead,
         $isAccountPath,
         $accountPage,
-        $guestBookingControllerFactory,
         $guardFailurePage,
         $visitorError
     ): ?Response {
@@ -180,19 +151,6 @@ $database = $context->database();
             }
             return null;
         }
-        if ($path === '/bookings/view' && $request->getMethod() === 'GET') {
-            try {
-                if ($context->loadSession($request) !== null) {
-                    $context->refreshSession();
-                }
-            } catch (PDOException $failure) {
-                error_log('[bookings.view] unavailable: ' . $failure::class);
-                return $guestBookingControllerFactory()->unavailablePage();
-            }
-            $assignNav();
-            return null;
-        }
-
         // Route đặt vé đã chuyển sang Laravel; hook này chỉ còn phục vụ path chưa khai báo, path không
         // đúng nguyên văn và sai method, không rơi xuống chuỗi Identity.
         if ($path === '/api/bookings' || str_starts_with($path, '/api/bookings/')) {
@@ -279,6 +237,8 @@ $database = $context->database();
         '/payments/return' => ['get'],
         '/account/bookings' => ['get'],
         '/account/bookings/show' => ['get'],
+        '/bookings/view' => ['get'],
+        '/api/bookings/view' => ['post'],
         '/staff/checkin' => ['get'],
         '/api/staff/checkins' => ['post'],
     ];
