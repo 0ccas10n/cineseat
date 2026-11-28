@@ -4,6 +4,8 @@ Ngày phân tích và rà soát: 16/10/2026. Bản r2. Trạng thái: **đã đ�
 
 > **Cập nhật 04/11/2026 (M0, roadmap `docs/plans/2026-11-04-full-project-completion-roadmap.md` commit `b1ba07d`):** mục 9 — D1, D3, D4 **đã chốt** (D2 đã chốt 03/11/2026); D4 đổi phần UI: **không** thích nghi Lumière, giữ Bootstrap 5 + CSS/component riêng (Q5). Mục 4 ghi quy ước route thực tế. Các câu "chưa lập trình" ở mục 1–8 là trạng thái tại thời điểm phân tích 16/10/2026; trạng thái code hiện hành ở `TASKS.md`/`HANDOFF.md`.
 
+> **Cập nhật 29/11/2026 (P11):** code MVC tự viết đã gỡ, ứng dụng chạy hoàn toàn trên Laravel. Cây thư mục ở mục 3 và câu về `Router` exact-match ở mục 4 là bản thiết kế cũ; cấu trúc hiện hành ở `AGENTS.md` mục 2. Quy ước route vẫn giữ: mã/ID đi trong query hoặc body, không dùng path param; request không khớp route do `UnmatchedController` trả lời.
+
 > **Cập nhật 23/11/2026 (Q19, plan `docs/plans/2026-11-23-laravel-full-migration-roadmap.md`):** ứng dụng chuyển sang **Laravel đầy đủ**, làm ngay (M3–M9 đóng băng tới P11). Sơ đồ mục 3 đổi như sau: "Router + Middleware" là router và middleware Laravel (Auth, CSRF, `can:`, `throttle`); "MVC Controllers" là controller Laravel + FormRequest; "Application Services" giữ tên service; "Repositories: PDO" thành **Eloquent** (khóa bằng `lockForUpdate()`/`sharedLock()` trong `DB::transaction`); worker/scheduler là `queue:work` (queue `database`, thay outbox) và `schedule:work`. Schema không đổi, chỉ thêm bảng framework. Mọi câu "không framework"/"PDO" trong tài liệu này là trạng thái trước Q19.
 
 ## 1. Phạm vi và nguồn bằng chứng
