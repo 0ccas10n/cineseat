@@ -51,6 +51,72 @@ final class SeederTest extends TestCase
         $this->assertSame($timestamps, $this->timestamps());
     }
 
+    public function test_first_seed_publishes_movies_and_creates_no_accounts(): void
+    {
+        $this->artisanOk('migrate');
+        $this->artisanOk('db:seed', ['--force']);
+
+        $statuses = $this->pdo()->query('SELECT DISTINCT status FROM movies')->fetchAll(PDO::FETCH_COLUMN);
+        $this->assertSame(['published'], $statuses);
+        foreach (['users', 'user_roles', 'user_sessions'] as $table) {
+            $this->assertSame(0, $this->countRows($table), $table);
+        }
+    }
+
+    public function test_reseed_keeps_existing_movie_status(): void
+    {
+        $this->artisanOk('migrate');
+        $this->artisanOk('db:seed', ['--force']);
+        $this->assertSame(1, $this->pdo()->exec(
+            "UPDATE movies SET status = 'archived' WHERE slug = 'fixture-mat-vuong-hau'"
+        ));
+
+        $this->artisanOk('db:seed', ['--force']);
+
+        $status = $this->pdo()->query("SELECT status FROM movies WHERE slug = 'fixture-mat-vuong-hau'");
+        $this->assertSame('archived', $status->fetchColumn());
+    }
+
+    public function test_failed_seed_rolls_back_roles_and_catalog(): void
+    {
+        $this->artisanOk('migrate');
+        // Lỗi ở bước phim, sau khi vai trò, rạp, phòng và ghế đã được chèn trong cùng transaction.
+        $this->pdo()->exec(
+            "CREATE TRIGGER p11_seed_fault BEFORE INSERT ON movies FOR EACH ROW
+             SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'p11 seed fault'"
+        );
+
+        $run = $this->cli(
+            [PHP_BINARY, 'artisan', 'db:seed', '--no-interaction', '--force'],
+            ['CINEMA_APP_ENV' => 'test']
+        );
+
+        $this->assertNotSame(0, $run['exit'], $this->describe($run));
+        $this->assertStringContainsString('p11 seed fault', $run['stdout'] . $run['stderr'], $this->describe($run));
+        foreach (array_keys(self::NATURAL_KEYS) as $table) {
+            $this->assertSame(0, $this->countRows($table), $table);
+        }
+    }
+
+    public function test_seed_refuses_forbidden_database_before_connecting(): void
+    {
+        // Cổng loopback không phục vụ MySQL: nếu seeder mở kết nối thì lỗi sẽ là lỗi kết nối.
+        $run = $this->runProcess(
+            [PHP_BINARY, 'artisan', 'db:seed', '--no-interaction', '--force'],
+            [
+                'CINEMA_APP_ENV' => 'test',
+                'CINEMA_DB_NAME' => 'cinema_booking',
+                'CINEMA_DB_HOST' => '127.0.0.1',
+                'CINEMA_DB_PORT' => '1',
+            ]
+        );
+        $output = $run['stdout'] . $run['stderr'];
+
+        $this->assertNotSame(0, $run['exit'], $this->describe($run));
+        $this->assertStringContainsString('forbidden database: cinema_booking', $output, $this->describe($run));
+        $this->assertStringNotContainsString('SQLSTATE', $output, $this->describe($run));
+    }
+
     public function test_seed_keeps_existing_seat_at_fixture_coordinates(): void
     {
         $this->artisanOk('migrate');

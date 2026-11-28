@@ -79,6 +79,22 @@ trait DestructiveDatabaseTrait
         if ($identity['uuid'] !== $expectedUuid) {
             $this->fail('destructive guard: @@server_uuid khác CINEMA_VERIFY_SERVER_UUID');
         }
+
+        // `artisan migrate` nạp dump bằng client `mysql`: client phải tới đúng server vừa kiểm.
+        $client = $this->runProcess([
+            'mysql',
+            '--user=' . (string) getenv('CINEMA_DB_USER'),
+            '--host=' . (getenv('CINEMA_DB_HOST') ?: 'db'),
+            '--port=' . (getenv('CINEMA_DB_PORT') ?: '3306'),
+            '--ssl=off',
+            '--batch',
+            '--skip-column-names',
+            '--database=cinema_booking_test',
+            '--execute=SELECT @@server_uuid',
+        ], ['MYSQL_PWD' => (string) getenv('CINEMA_DB_PASSWORD')]);
+        if ($client['exit'] !== 0 || trim($client['stdout']) !== $expectedUuid) {
+            $this->fail('destructive guard: client mysql không tới đúng server đã kiểm');
+        }
     }
 
     /**

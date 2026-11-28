@@ -26,17 +26,24 @@ final class SeedGuard
         }
     }
 
-    public static function assert(ConnectionInterface $db, string $appEnv): void
+    /** Chốt không cần mở kết nối: môi trường và tên database trong cấu hình. */
+    public static function assertConfigured(string $appEnv, string $database): void
     {
         self::assertEnv($appEnv);
 
-        $database = $db->getDatabaseName();
         if ($database === '') {
             throw new RuntimeException('CINEMA_DB_NAME is empty.');
         }
         if (in_array($database, self::FORBIDDEN_DATABASES, true)) {
             throw new RuntimeException("Refusing to seed against forbidden database: {$database}.");
         }
+    }
+
+    public static function assert(ConnectionInterface $db, string $appEnv): void
+    {
+        // Môi trường sai thì không hỏi kết nối.
+        self::assertEnv($appEnv);
+        self::assertConfigured($appEnv, $db->getDatabaseName());
 
         // Xác minh trên kết nối ghi để không kiểm tra nhầm schema của replica.
         $actualDatabase = (string) $db->scalar('SELECT DATABASE()', [], false);
