@@ -23,6 +23,7 @@ final class SchedulerOverlapTest extends TestCase
     use ScheduleProcessTrait;
 
     private const HOLDS = 'cinema:expire-holds';
+    private const FIXTURE_OWNER = 'p10-fixture-owner';
 
     private HoldService $service;
     private ?PDO $blocker = null;
@@ -44,12 +45,14 @@ final class SchedulerOverlapTest extends TestCase
 
     protected function tearDown(): void
     {
+        $leftover = [];
         try {
             $this->releaseBlocker();
+            // Chỉ xóa hàng chính test chèn (đúng key và owner).
             if ($this->ownsMutexRows && $this->cleanupBlocked === null) {
-                foreach (['cinema:expire-holds', 'cinema:expire-bookings', 'cinema:reconcile-payments'] as $command) {
-                    $this->pdo->prepare('DELETE FROM cache_locks WHERE `key` = ?')->execute([$this->mutexKey($command)]);
-                }
+                $this->pdo->prepare('DELETE FROM cache_locks WHERE `key` = ? AND owner = ?')
+                    ->execute([$this->mutexKey(self::HOLDS), self::FIXTURE_OWNER]);
+                $leftover = $this->mutexRows();
             }
             $this->tearDownHoldFixture('SchedulerOverlapTest');
         } finally {
@@ -62,6 +65,8 @@ final class SchedulerOverlapTest extends TestCase
             }
             parent::tearDown();
         }
+        // Mutex còn lại không rõ chủ: không tự xóa, báo để kiểm tay.
+        $this->assertSame([], $leftover, 'Còn mutex sau test.');
     }
 
     public function test_scheduler_no_overlap_two_instances(): void
@@ -98,7 +103,12 @@ final class SchedulerOverlapTest extends TestCase
 
         $output = $run['stdout'] . $run['stderr'];
         $this->assertSame(0, $run['exit'], $output);
-        $this->assertStringContainsString('exit code [137]', $output);
+        // Mọi lượt lỗi đều là job đầu bị giết (lặp lại trong cùng phút nếu kịp); hai job sau không lỗi.
+        preg_match_all('/(cinema:[a-z-]+)\S*\] failed with exit code \[(\d+)\]/', $output, $failures, PREG_SET_ORDER);
+        $this->assertNotSame([], $failures, $output);
+        foreach ($failures as $failure) {
+            $this->assertSame([self::HOLDS, '137'], [$failure[1], $failure[2]], $output);
+        }
         $this->assertStringContainsString("expired_bookings=0 showtimes=0\n", $run['stdout']);
         $this->assertStringContainsString("claimed=0 queried=0 resolved=0 deferred=0 failed=0\n", $run['stdout']);
         $this->assertStringNotContainsString('expired_holds=', $run['stdout']);
@@ -126,7 +136,7 @@ final class SchedulerOverlapTest extends TestCase
 
         // Mutex của scheduler bị giết giữa chừng: hết hạn thì lượt sau lấy lại.
         $this->pdo->prepare('UPDATE cache_locks SET expiration = UNIX_TIMESTAMP() - 1 WHERE `key` = ? AND owner = ?')
-            ->execute([$this->mutexKey(self::HOLDS), 'dead-owner']);
+            ->execute([$this->mutexKey(self::HOLDS), self::FIXTURE_OWNER]);
         $taken = $this->runTick(['--only=' . self::HOLDS]);
 
         $this->assertStringContainsString('ran ' . self::HOLDS . ' exit=0', $taken['stdout'], $taken['stderr']);
@@ -224,7 +234,7 @@ final class SchedulerOverlapTest extends TestCase
     private function insertMutex(int $expiration): void
     {
         $this->pdo->prepare('INSERT INTO cache_locks (`key`, owner, expiration) VALUES (?, ?, ?)')
-            ->execute([$this->mutexKey(self::HOLDS), 'dead-owner', $expiration]);
+            ->execute([$this->mutexKey(self::HOLDS), self::FIXTURE_OWNER, $expiration]);
     }
 
     private function mutexKey(string $command): string

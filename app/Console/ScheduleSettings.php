@@ -10,8 +10,9 @@ use InvalidArgumentException;
 final class ScheduleSettings
 {
     /**
-     * Mutex sống 120 s tính từ trước câu INSERT, mà câu đó có thể chờ khóa tới 50 s
-     * (`innodb_lock_wait_timeout`): hạn quá 60 s thì job có thể sống lâu hơn mutex của nó.
+     * Mutex sống 120 s tính từ trước câu ghi mutex, mà câu đó có thể chờ khóa tới 50 s
+     * (`innodb_lock_wait_timeout`): trần 60 s chừa đủ một lần chờ. Nghẽn khóa kéo dài hơn chỉ có thể làm
+     * job chạy trùng, vốn an toàn nhờ khóa hàng và claim.
      */
     public const MAX_COMMAND_TIMEOUT_SECONDS = 60;
 
