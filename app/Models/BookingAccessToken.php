@@ -1,7 +1,6 @@
 <?php
 
 // Model Eloquent cho bảng booking_access_tokens.
-// Model PDO tương ứng: App\Legacy\Models\BookingAccessToken.
 
 declare(strict_types=1);
 

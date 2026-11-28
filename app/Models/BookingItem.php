@@ -1,7 +1,6 @@
 <?php
 
 // Model Eloquent cho bảng booking_items.
-// Model PDO tương ứng: App\Legacy\Models\BookingItem.
 
 declare(strict_types=1);
 

@@ -1,7 +1,6 @@
 <?php
 
 // Model Eloquent cho bảng user_sessions.
-// Model PDO tương ứng: App\Legacy\Models\UserSession.
 
 declare(strict_types=1);
 
