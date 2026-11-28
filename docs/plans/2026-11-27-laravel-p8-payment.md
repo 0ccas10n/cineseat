@@ -226,7 +226,7 @@ Nguồn: `storage/logs/codex-p8-invariants.md` (gitignore; account một, `servi
 
 ## Kết quả thực thi (28/11/2026)
 
-Nhánh `feature/laravel-p8-payment` từ `main` = `83ea15e`; code đến `ae44c17`. Chưa merge, chưa push.
+Nhánh `feature/laravel-p8-payment` từ `main` = `83ea15e`; code đến `ae44c17`. Đã fast-forward vào `main` theo yêu cầu người dùng ngày 28/11, chưa push.
 
 ### Commit
 
