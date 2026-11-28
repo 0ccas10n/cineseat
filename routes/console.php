@@ -27,7 +27,8 @@ Schedule::call(static function (): void {
 
 /*
  * Image không có pcntl: framework không giới hạn được thời gian chạy và không nhả mutex khi bị giết. Vì vậy
- * `timeout` giết job quá hạn, và mutex hết hạn sau ít phút (luôn dài hơn hạn của job) thay cho 24 giờ mặc định.
+ * `timeout` giết job quá hạn, và mutex hết hạn sau 2 phút (dài hơn hạn job, xem ScheduleSettings) thay cho
+ * 24 giờ mặc định.
  */
 $timeout = ScheduleSettings::commandTimeout((string) config('cinema.scheduler.command_timeout_seconds'));
 
@@ -45,6 +46,10 @@ foreach (['cinema:expire-holds', 'cinema:expire-bookings', 'cinema:reconcile-pay
         ->sendOutputTo(sys_get_temp_dir() . '/' . str_replace(':', '-', $command) . '.schedule.log')
         // Chỉ dòng bộ đếm ra log của container; thông báo khác của job có thể chứa dữ liệu.
         ->thenWithOutput(static function (Stringable $output): void {
-            fwrite(STDOUT, ScheduleOutput::counters((string) $output));
+            $counters = ScheduleOutput::counters((string) $output);
+            if ($counters !== '') {
+                // `schedule:run` đang viết dở dòng "Running [...]": xuống dòng để bộ đếm đứng riêng.
+                fwrite(STDOUT, "\n" . $counters);
+            }
         });
 }

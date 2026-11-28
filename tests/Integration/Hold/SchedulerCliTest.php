@@ -116,7 +116,8 @@ final class SchedulerCliTest extends TestCase
         $run = $this->runScheduleProcess([PHP_BINARY, 'artisan', 'schedule:run'], [], 240);
 
         $this->assertSame(0, $run['exit'], $this->describe($run));
-        $this->assertStringContainsString("expired_holds=1 showtimes=1\n", $run['stdout']);
+        // Bộ đếm đứng riêng một dòng, không dính vào dòng "Running [...]" của framework.
+        $this->assertStringContainsString("\nexpired_holds=1 showtimes=1\n", $run['stdout']);
         foreach (['cinema:expire-holds', 'cinema:expire-bookings', 'cinema:reconcile-payments'] as $command) {
             $this->assertStringContainsString($command, $run['stdout']);
         }
