@@ -26,8 +26,10 @@ final class AreaAccess
 
     private const CSRF_REQUIRED_METHODS = ['POST', 'PUT', 'PATCH', 'DELETE'];
 
-    public function __construct(private readonly Permissions $permissions)
-    {
+    public function __construct(
+        private readonly Permissions $permissions,
+        private readonly VisitorService $visitors
+    ) {
     }
 
     /**
@@ -50,6 +52,16 @@ final class AreaAccess
      */
     public function authorizeUnmatched(Request $request): ?string
     {
+        try {
+            // Visitor có thể hết hạn sau middleware phiên: xét lại trước khi tin trạng thái đăng nhập.
+            // `current()` cũng ném lại lỗi storage đã hoãn.
+            if ($this->visitors->current() === null) {
+                return self::UNAUTHENTICATED;
+            }
+        } catch (PDOException) {
+            return self::SERVICE_UNAVAILABLE;
+        }
+
         return $this->decide($request, $request->getRealMethod(), true);
     }
 

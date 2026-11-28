@@ -10,6 +10,7 @@ use App\Core\Request;
 use App\Core\Response;
 use App\Models\User;
 use App\Services\Auth\AreaAccess;
+use App\Services\VisitorService;
 use App\Tests\Integration\Auth\AuthFixtureTrait;
 use Illuminate\Http\Request as HttpRequest;
 use Illuminate\Support\Facades\Gate;
@@ -384,13 +385,8 @@ final class PermissionMatrixTest extends TestCase
     private function decideAs(Request $request, \Closure $decision): ?string
     {
         $this->startLegacySession($request->getCookie('cinema_session'), $this->authPdo());
-        $token = $request->getHeader('X-CSRF-TOKEN');
-        $http = HttpRequest::create(
-            $request->getPath(),
-            $request->getMethod(),
-            $request->getPostParams(),
-            server: $token === null ? [] : ['HTTP_X_CSRF_TOKEN' => $token]
-        );
+        // Chuyển đủ query, header, cookie và body như request thật.
+        $http = $this->toHttpRequest($request);
         $http->setLaravelSession($this->legacyDirectApp['session']->driver());
         $this->legacyDirectApp->instance('request', $http);
 
@@ -434,22 +430,85 @@ final class PermissionMatrixTest extends TestCase
         $this->assertNull($this->decide($this->request('HEAD', '/api/admin/rooms', $admin)));
     }
 
+    public function test_one_permission_of_path_is_not_every_permission(): void
+    {
+        $staff = $this->fixture(['staff']);
+        $config = $this->appConfig['permissions'];
+        // Bảng thử: hai method của một path đòi hai quyền khác nhau, staff chỉ có `checkin.perform`.
+        $config['routes']['GET /api/admin/probe'] = 'catalog.manage';
+        $config['routes']['POST /api/admin/probe'] = 'checkin.perform';
+        $decide = function (string $method, bool $unmatched) use ($staff, $config): ?string {
+            return $this->decideAs(
+                $this->request($method, '/api/admin/probe', $staff, csrf: true),
+                function (AreaAccess $access, HttpRequest $http) use ($config, $unmatched): ?string {
+                    $this->legacyDirectApp->instance(Permissions::class, new Permissions($config));
+                    $access = $this->legacyDirectApp->make(AreaAccess::class);
+
+                    return $unmatched ? $access->authorizeUnmatched($http) : $access->authorizeRoute($http);
+                }
+            );
+        };
+
+        $this->assertNull($decide('OPTIONS', true));
+        $this->assertNull($decide('HEAD', true));
+        $this->assertSame(AreaAccess::FORBIDDEN, $decide('GET', true));
+        $this->assertNull($decide('POST', false));
+        $this->assertSame(AreaAccess::FORBIDDEN, $decide('GET', false));
+    }
+
     public function test_account_locked_mid_request_is_unauthenticated(): void
+    {
+        foreach (['authorizeRoute', 'authorizeUnmatched'] as $method) {
+            $admin = $this->fixture(['admin']);
+            $decision = $this->decideAs(
+                $this->request('GET', '/api/admin/movies', $admin),
+                function (AreaAccess $access, HttpRequest $http) use ($admin, $method): ?string {
+                    // User đã được nạp và còn `active` trước khi tài khoản bị khóa.
+                    $this->assertSame('active', \Illuminate\Support\Facades\Auth::user()?->status);
+                    $this->authPdo()->prepare("UPDATE users SET status = 'locked' WHERE id = ?")
+                        ->execute([$admin['userId']]);
+
+                    return $access->{$method}($http);
+                }
+            );
+
+            $this->assertSame(AreaAccess::UNAUTHENTICATED, $decision, $method);
+        }
+    }
+
+    public function test_expired_visitor_before_unmatched_guard_is_unauthenticated(): void
     {
         $admin = $this->fixture(['admin']);
         $decision = $this->decideAs(
             $this->request('GET', '/api/admin/movies', $admin),
             function (AreaAccess $access, HttpRequest $http) use ($admin): ?string {
-                // User đã được nạp và còn `active` trước khi tài khoản bị khóa.
-                $this->assertSame('active', \Illuminate\Support\Facades\Auth::user()?->status);
-                $this->authPdo()->prepare("UPDATE users SET status = 'locked' WHERE id = ?")
-                    ->execute([$admin['userId']]);
+                // Middleware phiên đã cho qua, visitor hết hạn trước khi guard quyết định.
+                $this->assertNotNull(\Illuminate\Support\Facades\Auth::user());
+                $this->authPdo()->prepare(
+                    "UPDATE user_sessions SET created_at = '2000-01-01', expires_at = '2000-01-02' WHERE id = ?"
+                )->execute([$admin['sessionId']]);
 
-                return $access->authorizeRoute($http);
+                return $access->authorizeUnmatched($http);
             }
         );
 
         $this->assertSame(AreaAccess::UNAUTHENTICATED, $decision);
+    }
+
+    public function test_deferred_storage_failure_wins_over_unauthenticated(): void
+    {
+        foreach (['authorizeRoute', 'authorizeUnmatched'] as $method) {
+            $decision = $this->decideAs(
+                $this->request('GET', '/api/admin/movies'),
+                static function (AreaAccess $access, HttpRequest $http) use ($method): ?string {
+                    $http->attributes->set(VisitorService::STORAGE_FAILURE, new \PDOException('down'));
+
+                    return $access->{$method}($http);
+                }
+            );
+
+            $this->assertSame(AreaAccess::SERVICE_UNAVAILABLE, $decision, $method);
+        }
     }
 
     /**
