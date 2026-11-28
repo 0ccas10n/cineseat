@@ -6,6 +6,7 @@ namespace App\Services\Ticket;
 
 use Illuminate\Database\Connection;
 use InvalidArgumentException;
+use LogicException;
 
 /**
  * Câu SQL của vé trên connection được tiêm. Không mở/đóng transaction: service sở hữu transaction.
@@ -43,6 +44,17 @@ final class TicketQueries
         );
 
         return $row === null ? null : (array) $row;
+    }
+
+    /** Giờ UTC của DB; đọc sau khi đã khóa vé. */
+    public function dbNow(): string
+    {
+        $row = $this->connection->selectOne('SELECT UTC_TIMESTAMP(6) AS now', [], false);
+        if ($row === null || !is_string($row->now)) {
+            throw new LogicException('Không đọc được thời gian DB để check-in.');
+        }
+
+        return $row->now;
     }
 
     /** `issued` → `checked_in`; trả số hàng đổi (0 hoặc 1). */
