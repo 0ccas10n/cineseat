@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Core\ExceptionSummary;
 use App\Http\LegacyBridge;
+use App\Http\Middleware\AccountGate;
 use App\Http\Middleware\AdminExactPath;
 use App\Http\Middleware\AdminGate;
 use App\Http\Middleware\AuthRateLimit;
@@ -52,6 +53,11 @@ $app = Application::configure(basePath: dirname(__DIR__))
                     ->withoutMiddleware(PreventRequestForgery::class)
                     ->group(base_path($guarded));
             }
+
+            // Vé của tôi: AccountGate đưa người chưa đăng nhập về /login như guard cũ.
+            Route::middleware(['web', AdminExactPath::class, AccountGate::class])
+                ->withoutMiddleware(PreventRequestForgery::class)
+                ->group(base_path('routes/account.php'));
 
             // Giữ ghế/đặt vé: VisitorApiGate kiểm phiên → CSRF → rate limit theo thứ tự cũ.
             Route::middleware(['web', AdminExactPath::class, VisitorApiGate::class])

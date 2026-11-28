@@ -2,7 +2,6 @@
 
 declare(strict_types=1);
 
-use App\Controllers\AccountBookingController;
 use App\Controllers\GuardFailurePage;
 use App\Controllers\GuestBookingController;
 use App\Controllers\HealthController;
@@ -48,25 +47,11 @@ $database = $context->database();
     // Múi giờ hiển thị lấy thẳng từ config, không phụ thuộc entrypoint đã gọi date_default_timezone_set().
     $displayTimezone = (string) ((require dirname(__DIR__) . '/config/cinema/app.php')['timezone'] ?? 'UTC');
     $isAccountPath = static fn (string $path): bool => $path === '/account' || str_starts_with($path, '/account/');
-    $accountBookingControllerFactory = static fn (): AccountBookingController => new AccountBookingController(
-        $context,
-        $view,
-        new BookingQueries(app('db')->connection()),
-        new TicketQueries(app('db')->connection()),
-        static fn (): BookingTicketReadService => new BookingTicketReadService(
-            app('db')->connection(),
-            TokenVault::fromKeySpec($context->appKeys()),
-            new TicketQrRenderer(),
-            $displayTimezone
-        )
-    );
-    $router->get(
-        '/account/bookings',
-        static fn (Request $request): Response => $accountBookingControllerFactory()->index($request, $displayTimezone)
-    );
-    $router->get(
-        '/account/bookings/show',
-        static fn (Request $request): Response => $accountBookingControllerFactory()->show($request)
+    // `/account/*` chưa khai báo hoặc sai method: 404 và lỗi phiên vẫn do Router cũ trả, kèm `no-store`.
+    $accountPage = static fn (int $status, string $layout, string $template, string $title): Response => new Response(
+        $status,
+        ['Content-Type' => 'text/html; charset=utf-8', 'Cache-Control' => 'no-store'],
+        $view->setLayout($layout)->render($template, ['page_title' => $title])
     );
     $guestBookingControllerFactory = static fn (): GuestBookingController => new GuestBookingController(
         $context,
@@ -110,7 +95,7 @@ $database = $context->database();
         $assignNav,
         $isHtmlRead,
         $isAccountPath,
-        $accountBookingControllerFactory,
+        $accountPage,
         $guestBookingControllerFactory,
         $guardFailurePage,
         $visitorError
@@ -237,7 +222,7 @@ $database = $context->database();
             return match ($code) {
                 null => null,
                 RoleMiddleware::UNAUTHENTICATED => Response::redirect('/login')->withHeader('Cache-Control', 'no-store'),
-                default => $accountBookingControllerFactory()->unavailable(),
+                default => $accountPage(503, '', 'health/unavailable', '503 — Service Unavailable'),
             };
         }
 
@@ -292,6 +277,8 @@ $database = $context->database();
         '/api/bookings/pay' => ['post'],
         '/api/bookings/payment-status' => ['get'],
         '/payments/return' => ['get'],
+        '/account/bookings' => ['get'],
+        '/account/bookings/show' => ['get'],
         '/staff/checkin' => ['get'],
         '/api/staff/checkins' => ['post'],
     ];
@@ -335,7 +322,7 @@ $database = $context->database();
     $router->setNotFoundHandler(
         static function (Request $request) use (
             $isAccountPath,
-            $accountBookingControllerFactory,
+            $accountPage,
             $isApiPath,
             $apiError,
             $notFoundFragment,
@@ -343,7 +330,7 @@ $database = $context->database();
             $view
         ): Response|string {
             if ($isAccountPath($request->getPath())) {
-                return $accountBookingControllerFactory()->notFound();
+                return $accountPage(404, 'main', 'errors/404', '404 — Không tìm thấy trang');
             }
             if ($isApiPath($request->getPath())) {
                 return $apiError(404, 'not_found');

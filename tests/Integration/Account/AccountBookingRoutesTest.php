@@ -305,6 +305,38 @@ final class AccountBookingRoutesTest extends TestCase
         $this->assertArrayNotHasKey('Set-Cookie', $authenticated->getHeaders());
     }
 
+    /** Dữ liệu do người dùng/admin nhập được escape ở cả danh sách và chi tiết. */
+    public function test_names_are_escaped_on_both_pages(): void
+    {
+        $booking = $this->confirmedBooking(guest: false, withConcession: true)['booking'];
+        $raw = '<b>"An" & \'Bình\'</b>';
+        $this->pdo->prepare('UPDATE showtimes SET movie_title_snapshot = ? WHERE id = ?')
+            ->execute([$raw, $booking['showtime_id']]);
+        $this->pdo->prepare('UPDATE bookings SET customer_name = ? WHERE id = ?')->execute([$raw, $booking['id']]);
+        $this->pdo->prepare('UPDATE booking_concessions SET name_snapshot = ? WHERE booking_id = ?')
+            ->execute([$raw, $booking['id']]);
+        $session = $this->session((int) $booking['user_id']);
+
+        $list = $this->get(self::LIST_PATH, [], $session);
+        $show = $this->get(self::SHOW_PATH, ['code' => $booking['public_code']], $session);
+
+        foreach ([[$list, 1], [$show, 3]] as [$response, $times]) {
+            $this->assertSuccessfulPage($response);
+            $body = $response->getBody();
+            $this->assertStringNotContainsString('<b>', $body);
+            $this->assertSame($times, substr_count($body, htmlspecialchars($raw, ENT_QUOTES, 'UTF-8')));
+        }
+    }
+
+    public function test_last_allowed_page_links_back_only(): void
+    {
+        $response = $this->get(self::LIST_PATH, ['page' => '9999'], $this->session($this->makeCustomer()['userId']));
+
+        $this->assertSuccessfulPage($response);
+        $this->assertStringContainsString('href="/account/bookings?page=9998"', $response->getBody());
+        $this->assertStringNotContainsString('Trang sau', $response->getBody());
+    }
+
     public function testBareAccountPathIsUncached404ForAuthenticatedUser(): void
     {
         $this->assertNotFound($this->get('/account', [], $this->session($this->makeCustomer()['userId'])));
