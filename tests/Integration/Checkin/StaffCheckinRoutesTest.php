@@ -60,6 +60,10 @@ final class StaffCheckinRoutesTest extends TestCase
             $this->assertStringContainsString('aria-live="polite"', $response->getBody());
             $this->assertStringContainsString('href="/staff/checkin">Check-in</a>', $response->getBody());
             $this->assertStringContainsString('href="/logout"', $response->getBody());
+            $this->assertStringContainsString(
+                '<script src="/assets/js/staff-checkin.js" defer></script>',
+                $response->getBody()
+            );
         }
     }
 
@@ -83,6 +87,8 @@ final class StaffCheckinRoutesTest extends TestCase
         foreach ([
             [null, null, 401, 'unauthenticated'],
             [$customer, $customer['token'], 403, 'forbidden'],
+            // Quyền được xét trước CSRF.
+            [$customer, null, 403, 'forbidden'],
             [$staff, null, 403, 'invalid_csrf'],
             [$staff, 'wrong-csrf', 403, 'invalid_csrf'],
         ] as [$account, $csrf, $status, $error]) {

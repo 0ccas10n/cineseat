@@ -96,6 +96,9 @@ final class TicketHttpContractTest extends TestCase
         yield 'staff page' => ['staff', 'GET', $staffPage, false, $staffOk];
         yield 'staff page extra query' => ['staff', 'GET', "$staffPage?token=abc", false, $staffOk];
         yield 'customer staff api' => ['customer', 'POST', $staffApi, true, $json(403, self::FORBIDDEN, true)];
+        // Quyền được xét trước CSRF.
+        yield 'customer staff api no csrf' => ['customer', 'POST', $staffApi, false,
+            $json(403, self::FORBIDDEN, true)];
         yield 'staff api no csrf' => ['staff', 'POST', $staffApi, false, $json(403, self::INVALID_CSRF, true)];
         yield 'staff api no token' => ['staff', 'POST', $staffApi, true, $json(404, self::TICKET_NOT_FOUND, true)];
 
@@ -355,7 +358,8 @@ final class TicketHttpContractTest extends TestCase
     {
         $account = $this->account('staff');
 
-        foreach ([[['_method' => 'GET'], []], [[], ['HTTP_X_HTTP_METHOD_OVERRIDE' => 'GET']]] as [$post, $server]) {
+        // Symfony bỏ qua override sang `GET` kể cả khi bật; `PUT` mới chứng minh override bị tắt.
+        foreach ([[['_method' => 'PUT'], []], [[], ['HTTP_X_HTTP_METHOD_OVERRIDE' => 'PUT']]] as [$post, $server]) {
             $response = $this->send(
                 'POST',
                 '/api/staff/checkins',
