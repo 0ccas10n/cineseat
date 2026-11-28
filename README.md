@@ -79,10 +79,11 @@ SELECT u.id, r.id, UTC_TIMESTAMP(6) FROM users u JOIN roles r ON r.code = 'admin
 WHERE u.email = 'ban@example.com';
 ```
 
-Chạy SQL bằng:
+Chạy SQL bằng lệnh dưới đây (dùng đúng tài khoản và database cấu hình cho service `db`). Trước khi ghi, gõ
+`SELECT DATABASE();` và kiểm đó là database bạn muốn sửa:
 
 ```powershell
-docker compose exec db mysql -ucinema_app -p cinema_booking
+docker compose exec db sh -c 'MYSQL_PWD="$MYSQL_PASSWORD" mysql -u"$MYSQL_USER" "$MYSQL_DATABASE"'
 ```
 
 ### Database cũ đã đủ migration 001–009
@@ -138,8 +139,9 @@ sau. Chỉ khi các bản `applied` liền nhau từ 001, không lệch và ph�
 docker compose exec app php bin/migrate.php up --allow-dev-db
 ```
 
-Cờ `--allow-dev-db` chỉ mở database `cinema_booking`; công cụ cũ từ chối `up` ở production. Xong thì quay lại nhánh
-hiện hành (`git switch -`), chạy lại `composer dump-autoload` và làm như mục trên.
+Cờ `--allow-dev-db` chỉ mở ngoại lệ cho tên mặc định `cinema_booking` (khi `CINEMA_APP_ENV=development`). Database
+đặt tên khác, không thuộc danh sách cấm của công cụ cũ, được ghi dù có cờ hay không, nên bước đối chiếu tên ở trên là
+bắt buộc. Công cụ cũ từ chối `up` khi `CINEMA_APP_ENV=production`. Xong thì quay lại nhánh hiện hành (`git switch -`), chạy lại `composer dump-autoload` và làm như mục trên.
 
 ## Tiến trình nền
 
