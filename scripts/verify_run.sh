@@ -1,6 +1,6 @@
 #!/bin/sh
 # scripts/verify_run.sh — chạy trọn vòng kiểm chứng trên môi trường verify
-# (MySQL MỚI, cô lập) theo đúng thứ tự prepare → migrate → seed → test.
+# (MySQL MỚI, cô lập) theo đúng thứ tự kiểm đích → migrate → seed → test.
 #
 # DÙNG TRONG container `app` của compose.verify.yaml:
 #
@@ -12,7 +12,7 @@
 # -------------------------------------
 # `CINEMA_DB_HOST=db` KHÔNG phải bằng chứng cô lập: stack dev (`compose.yaml`)
 # cũng tên service là `db` và cũng nhận `CINEMA_DB_PASSWORD` từ `.env`. Nếu
-# chạy nhầm trong container của stack dev, `migrate up` + `seed` sẽ ghi vào DB
+# chạy nhầm trong container của stack dev, migrate và seed sẽ ghi vào DB
 # `cinema_booking` thật. Vì vậy script TỪ CHỐI chạy trước MỌI lệnh DB trừ khi
 # cả hai điều kiện sau đúng:
 #   1. `CINEMA_VERIFY_STACK=1` — chỉ compose.verify.yaml đặt cờ này.
@@ -125,84 +125,58 @@ export CINEMA_DB_PASSWORD
 
 echo "[verify] ok: db=$CINEMA_DB_NAME host=$CINEMA_DB_HOST port=$CINEMA_DB_PORT app_env=$CINEMA_APP_ENV password_len=${#CINEMA_DB_PASSWORD}"
 
-# --- 3. Xác nhận identity trên đúng connection của migrate/seed (chỉ đọc) ---
-if ! identity=$(php <<'PHP'
+# --- 3. Xác nhận identity trên kết nối ghi của Laravel (chỉ đọc) ----------
+# Cùng kết nối mà `artisan migrate` và `db:seed` sẽ ghi; override cấu hình đã bị chặn ở bước 1.
+status=0
+reason=$(php <<'PHP'
 <?php
 
 declare(strict_types=1);
 
+use App\Support\VerifyTarget;
+use Illuminate\Contracts\Console\Kernel;
+
 require 'vendor/autoload.php';
 
 try {
-    $config = require 'config/cinema/database.php';
-    $database = new \App\Core\Database($config);
-    $identity = $database->pdo()->query(
-        'SELECT DATABASE() AS database_name,
-                CURRENT_USER() AS `current_user`,
-                VERSION() AS version,
-                @@server_uuid AS server_uuid'
-    )->fetch(PDO::FETCH_ASSOC);
-
-    if (!is_array($identity)) {
-        exit(3);
-    }
-
-    foreach (['database_name', 'current_user', 'version', 'server_uuid'] as $field) {
-        if (!isset($identity[$field]) || !is_string($identity[$field])) {
-            exit(3);
-        }
-    }
-
-    echo implode('|', [
-        $identity['database_name'],
-        $identity['current_user'],
-        $identity['version'],
-        $identity['server_uuid'],
-    ]);
-} catch (Throwable $exception) {
+    $app = require 'bootstrap/app.php';
+    $app->make(Kernel::class)->bootstrap();
+    $identity = $app['db']->connection()->getPdo()->query(VerifyTarget::QUERY)->fetch(PDO::FETCH_ASSOC);
+    $reason = VerifyTarget::mismatch(
+        is_array($identity) ? $identity : [],
+        (string) getenv('CINEMA_VERIFY_SERVER_UUID')
+    );
+} catch (Throwable) {
     exit(3);
 }
+
+if ($reason !== null) {
+    echo $reason;
+    exit(2);
+}
 PHP
-); then
-    echo "[verify] REFUSED: database identity connection/query failed." >&2
-    exit 3
-fi
+) || status=$?
 
-previous_ifs=$IFS
-IFS='|'
-read -r actual_database actual_user actual_version actual_server_uuid <<EOF
-$identity
-EOF
-IFS=$previous_ifs
-
-[ "$actual_database" = "cinema_booking_test" ] \
-    || fail "Connected database identity does not match cinema_booking_test."
-[ "$actual_user" = "cinema_app@%" ] \
-    || fail "Authenticated database account does not match cinema_app@%."
-[ "$actual_version" = "8.4.11" ] \
-    || fail "Database server version does not match 8.4.11."
-[ "$actual_server_uuid" = "$CINEMA_VERIFY_SERVER_UUID" ] \
-    || fail "Database server UUID does not match CINEMA_VERIFY_SERVER_UUID."
+case "$status" in
+    0) ;;
+    2) fail "$reason" ;;
+    *)
+        echo "[verify] REFUSED: database identity connection/query failed." >&2
+        exit 3
+        ;;
+esac
 
 echo "[verify] ok: database identity matched explicit verify target"
 
-# --- 4. Trạng thái schema (chỉ đọc) ---------------------------------
-echo "[verify] === migrate status ==="
-php bin/migrate.php status
-
-# --- 5. Migrate up ----------------------------------------------------
-echo "[verify] === migrate up ==="
-php bin/migrate.php up
-
-# Đánh dấu DB do bin/migrate.php tạo trước, nếu không guard sẽ từ chối artisan migrate.
-php artisan cinema:baseline-mark --no-interaction
+# --- 4. Migrate ------------------------------------------------------
+echo "[verify] === migrate ==="
 php artisan migrate --no-interaction
 
-# --- 6. Seed ----------------------------------------------------------
+# --- 5. Seed ----------------------------------------------------------
 echo "[verify] === seed ==="
-php bin/seed.php seed
+php artisan db:seed --force --no-interaction
 
-# --- 7. Test ----------------------------------------------------------
+# --- 6. Test ----------------------------------------------------------
 echo "[verify] === phpunit ==="
 if [ "$#" -gt 0 ]; then
     vendor/bin/phpunit --display-skipped "$@"

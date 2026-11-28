@@ -12,7 +12,7 @@ use RuntimeException;
 
 final class SeedGuardTest extends TestCase
 {
-    // Danh sách bảng đợt 1 lấy từ hợp đồng của bin/seed.php.
+    // Danh sách bảng danh mục đợt 1 mà seeder cần.
     private const TABLES = ['cinemas', 'genres', 'movie_genres', 'movies', 'roles', 'rooms', 'seat_types', 'seats'];
 
     public function test_assert_env_refuses_production_without_connection(): void
@@ -72,7 +72,7 @@ final class SeedGuardTest extends TestCase
             ->willReturn($this->tableRows(array_slice(self::TABLES, 0, -1)));
 
         $this->expectException(RuntimeException::class);
-        $this->expectExceptionMessage('Schema not ready. Missing: seats. Run: php bin/migrate.php up');
+        $this->expectExceptionMessage('Schema not ready. Missing: seats. Run: php artisan migrate');
         SeedGuard::assert($db, 'test');
     }
 

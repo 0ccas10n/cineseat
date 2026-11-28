@@ -51,27 +51,6 @@ final class SeederTest extends TestCase
         $this->assertSame($timestamps, $this->timestamps());
     }
 
-    public function test_laravel_seed_matches_legacy_seed(): void
-    {
-        $migrate = $this->cli([PHP_BINARY, 'bin/migrate.php', 'up'], ['CINEMA_APP_ENV' => 'test']);
-        $this->assertSame(0, $migrate['exit'], $this->describe($migrate));
-        $seed = $this->cli([PHP_BINARY, 'bin/seed.php', 'seed'], ['CINEMA_APP_ENV' => 'dev']);
-        $this->assertSame(0, $seed['exit'], $this->describe($seed));
-        $legacy = $this->snapshot();
-        $timestamps = $this->timestamps();
-
-        $this->artisanOk('cinema:baseline-mark');
-        $this->artisanOk('migrate');
-        $this->artisanOk('db:seed', ['--force']);
-        $this->assertSame($legacy, $this->snapshot());
-        $this->assertSame($timestamps, $this->timestamps());
-
-        $this->resetDatabase();
-        $this->artisanOk('migrate');
-        $this->artisanOk('db:seed', ['--force']);
-        $this->assertSame($legacy, $this->snapshot());
-    }
-
     public function test_seed_keeps_existing_seat_at_fixture_coordinates(): void
     {
         $this->artisanOk('migrate');

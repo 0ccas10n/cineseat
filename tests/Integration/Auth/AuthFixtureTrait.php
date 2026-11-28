@@ -107,7 +107,7 @@ trait AuthFixtureTrait
         if ($hasTable === 0) {
             throw new \RuntimeException(
                 'Schema thiếu bảng `auth_rate_limits`. '
-                . 'Apply migration `2026_10_20_005_auth_rate_limits` qua `bin/migrate.php` '
+                . 'Apply migration `2026_10_20_005_auth_rate_limits` qua `php artisan migrate` '
                 . 'trên `cinema_booking_test` (đã guard tên DB ở migrator).'
             );
         }

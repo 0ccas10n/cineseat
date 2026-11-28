@@ -32,7 +32,7 @@ final class LegacyBaseline
 
         $versions = [];
         foreach ($files as $file) {
-            // Cùng mẫu version và checksum với bin/migrate.php.
+            // Mẫu version và checksum của công cụ migrate cũ đã ghi vào `schema_migrations`.
             if (preg_match('/^(\d{4}(?:_\d{2}){2}_\d{3}_[a-z0-9_]+)\.up\.sql$/', $file, $match) !== 1) {
                 continue;
             }
