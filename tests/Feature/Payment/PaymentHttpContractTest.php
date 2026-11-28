@@ -7,7 +7,7 @@ namespace App\Tests\Feature\Payment;
 use App\Services\Payment\FakeGateway;
 use App\Services\VisitorService;
 use App\Tests\Integration\Booking\BookingFixtureTrait;
-use App\Tests\Support\LegacyHttpDispatch;
+use App\Tests\Support\DispatchesHttp;
 use Illuminate\Contracts\Http\Kernel as HttpKernel;
 use Illuminate\Http\Request;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -23,7 +23,7 @@ use Symfony\Component\HttpFoundation\Response;
 final class PaymentHttpContractTest extends TestCase
 {
     use BookingFixtureTrait;
-    use LegacyHttpDispatch;
+    use DispatchesHttp;
 
     private const NO_SESSION = '{"ok":false,"error":"no_session"}';
     private const INVALID_CSRF = '{"ok":false,"error":"invalid_csrf"}';

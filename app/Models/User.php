@@ -1,7 +1,6 @@
 <?php
 
 // Model Eloquent cho bảng users.
-// Model PDO tương ứng: App\Legacy\Models\User.
 
 declare(strict_types=1);
 

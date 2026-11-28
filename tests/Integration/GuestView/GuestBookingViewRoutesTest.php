@@ -4,10 +4,9 @@ declare(strict_types=1);
 
 namespace App\Tests\Integration\GuestView;
 
-use App\Core\Database;
-use App\Core\Request;
-use App\Core\Response;
-use App\Core\View;
+use App\Tests\Support\TestDatabase as Database;
+use App\Tests\Support\TestRequest as Request;
+use App\Tests\Support\TestResponse as Response;
 use App\Services\BookingService;
 use App\Services\Crypto\TokenVault;
 use App\Services\Crypto\TokenVaultException;
@@ -16,7 +15,7 @@ use App\Services\Ticket\TicketQrRenderer;
 use App\Tests\Integration\Outbox\OutboxFixtureTrait;
 use App\Tests\Support\FaultInjectingPdo;
 use App\Tests\Support\LaravelConnection;
-use App\Tests\Support\LegacyHttpDispatch;
+use App\Tests\Support\DispatchesHttp;
 use DOMDocument;
 use DOMXPath;
 use PDO;
@@ -26,7 +25,7 @@ use PHPUnit\Framework\TestCase;
 final class GuestBookingViewRoutesTest extends TestCase
 {
     use OutboxFixtureTrait;
-    use LegacyHttpDispatch;
+    use DispatchesHttp;
 
     private const PAGE = '/bookings/view';
     private const API = '/api/bookings/view';
@@ -330,7 +329,7 @@ final class GuestBookingViewRoutesTest extends TestCase
 
         $this->assertSame(503, $response->getStatus());
         $this->assertPrivate($response, 'text/html');
-        $this->assertSame((new View())->setLayout('')->render('health/unavailable'), $response->getBody());
+        $this->assertSame($this->renderBlade('health.unavailable'), $response->getBody());
         // Visitor đọc qua Eloquent: log vẫn ghi tên lỗi driver, không ghi lớp bọc.
         $this->assertStringContainsString('[bookings.view] unavailable: PDOException', $log);
     }

@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\Integration\Outbox;
 
 use App\Contracts\Payment\VerifiedNotification;
-use App\Core\Database;
+use App\Tests\Support\TestDatabase as Database;
 use App\Jobs\SendBookingConfirmedMail;
 use App\Services\BookingService;
 use App\Services\Payment\ApplyOutcome;

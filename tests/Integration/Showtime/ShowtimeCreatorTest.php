@@ -9,7 +9,7 @@ use App\Services\CreateShowtimeException;
 use App\Services\ShowtimeCreator;
 use App\Services\ShowtimePublisher;
 use App\Tests\Support\LaravelConnection;
-use App\Tests\Support\LegacyHttpDispatch;
+use App\Tests\Support\DispatchesHttp;
 use DateTimeImmutable;
 use DateTimeZone;
 use PDO;
@@ -32,7 +32,7 @@ use PHPUnit\Framework\TestCase;
  */
 final class ShowtimeCreatorTest extends TestCase
 {
-    use LegacyHttpDispatch;
+    use DispatchesHttp;
 
     private const TEST_DB = 'cinema_booking_test';
     private const TZ = 'Asia/Ho_Chi_Minh';

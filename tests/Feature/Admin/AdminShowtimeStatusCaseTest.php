@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\Feature\Admin;
 
 use App\Tests\Integration\Auth\AuthFixtureTrait;
-use App\Tests\Support\LegacyHttpDispatch;
+use App\Tests\Support\DispatchesHttp;
 use Illuminate\Contracts\Http\Kernel as HttpKernel;
 use Illuminate\Http\Request;
 use PHPUnit\Framework\TestCase;
@@ -19,7 +19,7 @@ use Symfony\Component\HttpFoundation\Response;
 final class AdminShowtimeStatusCaseTest extends TestCase
 {
     use AuthFixtureTrait;
-    use LegacyHttpDispatch;
+    use DispatchesHttp;
 
     private bool $identityVerified = false;
 

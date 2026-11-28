@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Feature\Public;
 
-use App\Core\Response;
+use App\Tests\Support\TestResponse as Response;
 use App\Tests\Feature\Models\ModelTestCase;
 use DateTimeImmutable;
 use DateTimeZone;

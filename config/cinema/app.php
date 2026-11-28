@@ -47,7 +47,7 @@ return [
         ],
     ],
 
-    // RBAC theo permission (F1b); AppContext dựng App\Services\Auth\Permissions từ khoá này.
+    // RBAC theo permission (F1b). App đọc `cinema.permissions`; khóa này giữ cho test đọc file cấu hình trực tiếp.
     'permissions' => require __DIR__ . '/permissions.php',
 
     // Cổng thanh toán (M2a); registry chặn `fake` ở production.

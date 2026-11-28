@@ -201,7 +201,7 @@ trait HoldFixtureTrait
         return $id;
     }
 
-    /** Visitor của cookie phiên Laravel do route phát ra (cần LegacyHttpDispatch); ghi nhận để cleanup. */
+    /** Visitor của cookie phiên Laravel do route phát ra (cần DispatchesHttp); ghi nhận để cleanup. */
     private function trackSessionBySecret(string $secret): int
     {
         $id = (int) $this->visitorIdFromCookie($secret);

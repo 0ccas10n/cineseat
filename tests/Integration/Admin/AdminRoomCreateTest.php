@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace App\Tests\Integration\Admin;
 
-use App\Core\Database;
-use App\Core\Request;
+use App\Tests\Support\TestDatabase as Database;
+use App\Tests\Support\TestRequest as Request;
 use PDO;
 use PDOException;
 use PDOStatement;

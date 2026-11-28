@@ -4,10 +4,10 @@ declare(strict_types=1);
 
 namespace App\Tests\Feature\Http;
 
-use App\Core\Request as LegacyRequest;
+use App\Tests\Support\TestRequest as LegacyRequest;
 use App\Tests\Integration\Auth\AuthFixtureTrait;
 use App\Tests\Support\FaultInjectingPdo;
-use App\Tests\Support\LegacyHttpDispatch;
+use App\Tests\Support\DispatchesHttp;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\HttpFoundation\Response;
@@ -20,7 +20,7 @@ use Symfony\Component\HttpFoundation\Response;
 final class UnmatchedRequestContractTest extends TestCase
 {
     use AuthFixtureTrait;
-    use LegacyHttpDispatch;
+    use DispatchesHttp;
 
     private const GUEST_NAV = ['/', '/login', '/register'];
     private const MEMBER_NAV = ['/', '/account/bookings', '/logout'];

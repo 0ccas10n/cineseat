@@ -4,12 +4,12 @@ declare(strict_types=1);
 
 namespace App\Tests\Integration\Booking;
 
-use App\Core\Database;
-use App\Core\Request;
-use App\Core\Response;
+use App\Tests\Support\TestDatabase as Database;
+use App\Tests\Support\TestRequest as Request;
+use App\Tests\Support\TestResponse as Response;
 use App\Services\IdempotencyService;
 use App\Tests\Support\FaultInjectingPdo;
-use App\Tests\Support\LegacyHttpDispatch;
+use App\Tests\Support\DispatchesHttp;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PDO;
 use PHPUnit\Framework\TestCase;
@@ -22,7 +22,7 @@ use PHPUnit\Framework\TestCase;
 final class BookingApiTest extends TestCase
 {
     use BookingFixtureTrait;
-    use LegacyHttpDispatch;
+    use DispatchesHttp;
 
     private const JSON = 'application/json; charset=utf-8';
     private const RFC3339 = '/\A\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z\z/';

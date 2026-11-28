@@ -10,7 +10,7 @@ use App\Http\Controllers\Staff\CheckinController;
 use App\Services\VisitorService;
 use App\Tests\Integration\Outbox\OutboxFixtureTrait;
 use App\Tests\Support\FaultInjectingPdo;
-use App\Tests\Support\LegacyHttpDispatch;
+use App\Tests\Support\DispatchesHttp;
 use Illuminate\Contracts\Http\Kernel as HttpKernel;
 use Illuminate\Http\Request;
 use PDO;
@@ -27,7 +27,7 @@ use Symfony\Component\HttpFoundation\Response;
 final class TicketHttpContractTest extends TestCase
 {
     use OutboxFixtureTrait;
-    use LegacyHttpDispatch;
+    use DispatchesHttp;
 
     private const JSON = 'application/json; charset=utf-8';
     private const HTML = 'text/html; charset=utf-8';

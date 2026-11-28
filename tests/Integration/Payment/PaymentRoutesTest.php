@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace App\Tests\Integration\Payment;
 
-use App\Core\Database;
-use App\Core\Request;
-use App\Core\Response;
+use App\Tests\Support\TestDatabase as Database;
+use App\Tests\Support\TestRequest as Request;
+use App\Tests\Support\TestResponse as Response;
 use App\Services\BookingService;
 use App\Services\Crypto\TokenVault;
 use App\Services\Payment\PaymentGatewayRegistry;
@@ -23,7 +23,7 @@ use App\Contracts\Payment\GatewayAckResponse;
 use App\Services\Payment\FakeGateway;
 use App\Tests\Support\FaultInjectingPdo;
 use App\Tests\Support\LaravelConnection;
-use App\Tests\Support\LegacyHttpDispatch;
+use App\Tests\Support\DispatchesHttp;
 use App\Http\Responses\UnavailableResponse;
 use App\Http\Middleware\RequireFakeGateway;
 use Illuminate\Foundation\Application;
@@ -37,7 +37,7 @@ use PHPUnit\Framework\TestCase;
 final class PaymentRoutesTest extends TestCase
 {
     use BookingFixtureTrait;
-    use LegacyHttpDispatch {
+    use DispatchesHttp {
         bootLegacyApp as private bootBaseLegacyApp;
     }
 

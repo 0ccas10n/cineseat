@@ -2,25 +2,10 @@
 
 declare(strict_types=1);
 
-namespace App\Core;
+namespace App\Tests\Support;
 
-/**
- * Response — hợp đồng phản hồi HTTP trong dự án.
- *
- * Mục đích:
- * - Cho Router hook (trước dispatch) một cơ chế chuẩn để dừng dispatch
- *   và trả về phản hồi ngay. Trước Response, hook chỉ có thể ghi đè
- *   `http_response_code()` + `header()` + `echo`, khó test và dễ quên.
- * - Cho handler route một cách đóng gói kết quả (status + headers + body)
- *   thay vì trả về mảng rời rạc.
- *
- * Không phải HTTP message đầy đủ (RFC 7230) — chỉ là cấu trúc tối thiểu
- * đủ cho giai đoạn 2 (Router hook, /health 200/503, trang lỗi).
- *
- * Phân biệt với handler closure: closure trả Response; Router/FrontController
- * đọc Response và ghi ra SAPI (Apache, CLI test, ...).
- */
-final class Response
+/** Response đã lọc header tự sinh, để test so status, header và body. */
+final class TestResponse
 {
     /**
      * @param int                       $status  HTTP status code (200, 404, 405, 503, ...).

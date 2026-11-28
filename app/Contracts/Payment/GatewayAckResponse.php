@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Contracts\Payment;
 
-/** Phản hồi HTTP trả provider sau IPN — không phụ thuộc `App\Core\Response`. */
+/** Phản hồi HTTP trả provider sau IPN, độc lập với framework. */
 final readonly class GatewayAckResponse
 {
     /** @param array<string,string> $headers */

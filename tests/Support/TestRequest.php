@@ -2,15 +2,13 @@
 
 declare(strict_types=1);
 
-namespace App\Core;
+namespace App\Tests\Support;
 
 /**
- * Request — đóng gói thông tin HTTP request hiện tại.
- *
- * Production đọc từ $_SERVER + $_GET + $_POST + $_COOKIE.
- * Test dùng Request::forTest() để không phụ thuộc global state.
+ * Mô tả request của test (method, path thô, query, body, server, cookie); trait `DispatchesHttp` đổi sang
+ * request của Laravel và gửi qua kernel.
  */
-final class Request
+final class TestRequest
 {
     private string $method;
     private string $path;
@@ -48,26 +46,6 @@ final class Request
         $this->serverParams = $serverParams;
         $this->cookies = $cookies;
         $this->attributes = $attributes;
-    }
-
-    /**
-     * Khởi tạo Request từ biến superglobal. Dùng ở front controller.
-     */
-    public static function capture(): self
-    {
-        $method = strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET'));
-        $uri = (string) ($_SERVER['REQUEST_URI'] ?? '/');
-        $pos = strpos($uri, '?');
-        $path = $pos === false ? $uri : substr($uri, 0, $pos);
-        return new self(
-            $method,
-            $path,
-            $_GET,
-            $_POST,
-            $_SERVER,
-            $_COOKIE,
-            []
-        );
     }
 
     /**

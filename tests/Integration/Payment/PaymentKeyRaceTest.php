@@ -4,17 +4,17 @@ declare(strict_types=1);
 
 namespace App\Tests\Integration\Payment;
 
-use App\Core\Request;
-use App\Core\Response;
+use App\Tests\Support\TestRequest as Request;
+use App\Tests\Support\TestResponse as Response;
 use App\Tests\Integration\Booking\BookingFixtureTrait;
-use App\Tests\Support\LegacyHttpDispatch;
+use App\Tests\Support\DispatchesHttp;
 use PHPUnit\Framework\TestCase;
 
 /** Hai `POST /api/bookings/pay` song song cùng Idempotency-Key, mỗi request một process và một connection thật. */
 final class PaymentKeyRaceTest extends TestCase
 {
     use BookingFixtureTrait;
-    use LegacyHttpDispatch;
+    use DispatchesHttp;
 
     /** @var list<array{proc:resource,pipes:array<int,resource>}> */
     private array $workers = [];

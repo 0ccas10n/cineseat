@@ -4,12 +4,12 @@ declare(strict_types=1);
 
 namespace App\Tests\Integration\Checkin;
 
-use App\Core\Database;
-use App\Core\Request;
-use App\Core\Response;
+use App\Tests\Support\TestDatabase as Database;
+use App\Tests\Support\TestRequest as Request;
+use App\Tests\Support\TestResponse as Response;
 use App\Tests\Integration\Outbox\OutboxFixtureTrait;
 use App\Tests\Support\FaultInjectingPdo;
-use App\Tests\Support\LegacyHttpDispatch;
+use App\Tests\Support\DispatchesHttp;
 use PDO;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -18,7 +18,7 @@ use PHPUnit\Framework\TestCase;
 final class StaffCheckinRoutesTest extends TestCase
 {
     use OutboxFixtureTrait;
-    use LegacyHttpDispatch;
+    use DispatchesHttp;
 
     private const PAGE = '/staff/checkin';
     private const API = '/api/staff/checkins';

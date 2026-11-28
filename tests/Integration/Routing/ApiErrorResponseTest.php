@@ -4,10 +4,10 @@ declare(strict_types=1);
 
 namespace App\Tests\Integration\Routing;
 
-use App\Core\Request;
-use App\Core\Response;
+use App\Tests\Support\TestRequest as Request;
+use App\Tests\Support\TestResponse as Response;
 use App\Tests\Integration\Auth\AuthFixtureTrait;
-use App\Tests\Support\LegacyHttpDispatch;
+use App\Tests\Support\DispatchesHttp;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -15,7 +15,7 @@ use PHPUnit\Framework\TestCase;
 final class ApiErrorResponseTest extends TestCase
 {
     use AuthFixtureTrait;
-    use LegacyHttpDispatch;
+    use DispatchesHttp;
 
     #[DataProvider('unknownApiPaths')]
     public function testUnknownApiPathIsJson404(string $method, string $path): void

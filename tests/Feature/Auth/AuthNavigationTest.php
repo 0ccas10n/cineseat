@@ -4,11 +4,11 @@ declare(strict_types=1);
 
 namespace App\Tests\Feature\Auth;
 
-use App\Core\Database;
-use App\Core\Request;
-use App\Core\Response;
+use App\Tests\Support\TestDatabase as Database;
+use App\Tests\Support\TestRequest as Request;
+use App\Tests\Support\TestResponse as Response;
 use App\Tests\Support\FaultInjectingPdo;
-use App\Tests\Support\LegacyHttpDispatch;
+use App\Tests\Support\DispatchesHttp;
 use PDO;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -17,7 +17,7 @@ use PHPUnit\Framework\TestCase;
 final class AuthNavigationTest extends TestCase
 {
     use \App\Tests\Support\GuardProbeRoute;
-    use LegacyHttpDispatch;
+    use DispatchesHttp;
 
     private const SESSION_SQL = '/\buser_sessions\b/i';
     private const SESSION_SELECT = '/^\s*SELECT\b.*\buser_sessions\b/is';

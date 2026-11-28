@@ -4,8 +4,6 @@ declare(strict_types=1);
 
 namespace App\Tests\Unit\Services\Audit;
 
-use App\Core\AppContext;
-use App\Core\Database;
 use App\Services\Audit\AuditActor;
 use Illuminate\Http\Request as HttpRequest;
 use InvalidArgumentException;
@@ -15,7 +13,7 @@ use PHPUnit\Framework\TestCase;
 /**
  * @group unit
  *
- * AuditActor (F1b): bất biến kind ↔ userId, cắt IP, và request id phía server của AppContext.
+ * AuditActor (F1b): bất biến kind ↔ userId, cắt IP, và dựng actor từ request.
  * Không DB: `new Database()` không config sẽ ném nếu có chỗ nào thử kết nối.
  */
 final class AuditActorTest extends TestCase
@@ -88,26 +86,14 @@ final class AuditActorTest extends TestCase
         $this->assertSame('203.0.113.0', $actor->ipTruncated);
     }
 
-    public function testAppContextRequestIdIsStablePerInstanceAndUniqueAcrossInstances(): void
+    public function testForRequestWithoutAddressHasNoIp(): void
     {
-        $first = new AppContext([], new Database());
-        $second = new AppContext([], new Database());
-
-        $id = $first->requestId();
-        $this->assertMatchesRegularExpression('/\A[0-9a-f]{32}\z/', $id);
-        $this->assertSame($id, $first->requestId());
-        $this->assertNotSame($id, $second->requestId());
-    }
-
-    public function testForRequestUsesAppContextRequestId(): void
-    {
-        $context = new AppContext([], new Database());
         // Request::create() luôn điền REMOTE_ADDR; ca này cần request không có địa chỉ.
         $request = HttpRequest::create('/');
         $request->server->remove('REMOTE_ADDR');
-        $actor = AuditActor::forRequest($request, $context->requestId(), 'staff', 7);
+        $actor = AuditActor::forRequest($request, 'req123', 'staff', 7);
 
-        $this->assertSame($context->requestId(), $actor->requestId);
+        $this->assertSame('req123', $actor->requestId);
         $this->assertNull($actor->ipTruncated);
     }
 }

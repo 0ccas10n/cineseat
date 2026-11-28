@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Integration\Hold;
 
-use App\Core\Database;
+use App\Tests\Support\TestDatabase as Database;
 use App\Services\IdempotencyClaim;
 use App\Services\IdempotencyException;
 use App\Services\IdempotencyService;
@@ -12,7 +12,7 @@ use App\Services\SeatAllocationQueries;
 use App\Services\StaleIdempotencyLease;
 use App\Tests\Support\FaultInjectingPdo;
 use App\Tests\Support\LaravelConnection;
-use App\Tests\Support\LegacyHttpDispatch;
+use App\Tests\Support\DispatchesHttp;
 use Illuminate\Database\Connection;
 use PDO;
 use PDOException;
@@ -29,7 +29,7 @@ use Throwable;
 final class IdempotencyServiceTest extends TestCase
 {
     use HoldFixtureTrait;
-    use LegacyHttpDispatch;
+    use DispatchesHttp;
 
     private const ROUTE = 'POST /api/holds';
     /** Câu IODKU của claim(). */

@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Integration\Database;
 
-use App\Core\Database;
+use App\Tests\Support\TestDatabase as Database;
 use PDO;
 use PDOException;
 use PHPUnit\Framework\TestCase;

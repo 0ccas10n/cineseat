@@ -4,11 +4,11 @@ declare(strict_types=1);
 
 namespace App\Tests\Integration\Admin;
 
-use App\Core\Database;
-use App\Core\Request;
-use App\Core\Response;
+use App\Tests\Support\TestDatabase as Database;
+use App\Tests\Support\TestRequest as Request;
+use App\Tests\Support\TestResponse as Response;
 use App\Tests\Integration\Auth\AuthFixtureTrait;
-use App\Tests\Support\LegacyHttpDispatch;
+use App\Tests\Support\DispatchesHttp;
 use DateTimeImmutable;
 use DateTimeZone;
 use PDO;
@@ -27,7 +27,7 @@ use Throwable;
 final class AdminShowtimePageTest extends TestCase
 {
     use AuthFixtureTrait;
-    use LegacyHttpDispatch;
+    use DispatchesHttp;
 
     /** @var array<int,string> cookie phiên theo visitor id, để đọc token CSRF của phiên */
     private array $sessionCookies = [];

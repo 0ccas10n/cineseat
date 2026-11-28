@@ -4,10 +4,10 @@ declare(strict_types=1);
 
 namespace App\Tests\Feature\Auth;
 
-use App\Core\Database;
+use App\Tests\Support\TestDatabase as Database;
 use App\Services\Auth\Permissions;
-use App\Core\Request;
-use App\Core\Response;
+use App\Tests\Support\TestRequest as Request;
+use App\Tests\Support\TestResponse as Response;
 use App\Models\User;
 use App\Services\Auth\AreaAccess;
 use App\Services\VisitorService;
@@ -29,7 +29,7 @@ use PHPUnit\Framework\TestCase;
 final class PermissionMatrixTest extends TestCase
 {
     use AuthFixtureTrait;
-    use \App\Tests\Support\LegacyHttpDispatch;
+    use \App\Tests\Support\DispatchesHttp;
 
     private const PROTECTED_PREFIXES = ['/api/admin', '/admin', '/api/staff', '/staff'];
     private const STAFF_CHECKIN_ROUTES = ['GET /staff/checkin', 'POST /api/staff/checkins'];

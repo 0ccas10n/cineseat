@@ -1,7 +1,6 @@
 <?php
 
 // Model Eloquent cho bảng roles.
-// Model PDO tương ứng: App\Legacy\Models\Role.
 
 declare(strict_types=1);
 

@@ -202,7 +202,7 @@ final class TicketCheckinServiceTest extends TestCase
             $workerCode = <<<'PHP'
                 require 'vendor/autoload.php';
                 [$token, $userId, $requestId] = json_decode(stream_get_contents(STDIN), true, flags: JSON_THROW_ON_ERROR);
-                $pdo = \App\Core\Database::fromConfig(require 'config/cinema/database.php')->pdo();
+                $pdo = \App\Tests\Support\TestDatabase::fromConfig(require 'config/cinema/database.php')->pdo();
                 $identity = $pdo->query('SELECT DATABASE(), CURRENT_USER(), VERSION(), @@server_uuid')->fetch(\PDO::FETCH_NUM);
                 if ($identity !== ['cinema_booking_test', 'cinema_app@%', '8.4.11', getenv('CINEMA_VERIFY_SERVER_UUID')]) {
                     exit(2);

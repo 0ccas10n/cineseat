@@ -8,7 +8,7 @@ use App\Http\Controllers\UnmatchedController;
 use App\Http\Middleware\ExactPath;
 use App\Http\Middleware\VisitorApiGate;
 use App\Tests\Integration\Auth\AuthFixtureTrait;
-use App\Tests\Support\LegacyHttpDispatch;
+use App\Tests\Support\DispatchesHttp;
 use Illuminate\Contracts\Http\Kernel as HttpKernel;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
@@ -24,7 +24,7 @@ use PHPUnit\Framework\TestCase;
 final class VisitorApiGateTest extends TestCase
 {
     use AuthFixtureTrait;
-    use LegacyHttpDispatch;
+    use DispatchesHttp;
 
     private bool $identityVerified = false;
 

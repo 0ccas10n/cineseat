@@ -4,8 +4,6 @@ declare(strict_types=1);
 
 namespace App\Tests\Integration\Booking;
 
-use App\Core\Database;
-use App\Legacy\Models\User;
 use App\Services\BookingException;
 use App\Services\BookingService;
 use App\Services\HoldService;
@@ -45,7 +43,9 @@ final class BookingServiceTest extends TestCase
             ->execute([$fx['showtimeId'], $fx['seats'][1]]);
         $code = $this->holdFor($customer['sessionId'], $fx['showtimeId'], [$fx['seats'][1], $fx['seats'][0]]);
         $hold = $this->holdByCode($code);
-        $user = (new User(new Database(null, $this->pdo)))->findById($customer['userId']);
+        $statement = $this->pdo->prepare('SELECT full_name, email, phone FROM users WHERE id = ?');
+        $statement->execute([$customer['userId']]);
+        $user = $statement->fetch(\PDO::FETCH_ASSOC);
         $before = $this->dbNow();
 
         $view = $this->service->createFromHold($customer['sessionId'], $customer['userId'], $code);
@@ -66,7 +66,7 @@ final class BookingServiceTest extends TestCase
         $this->assertSame($customer['sessionId'], (int) $booking['session_id']);
         $this->assertSame((int) $hold['id'], (int) $booking['hold_id']);
         $this->assertSame($fx['showtimeId'], (int) $booking['showtime_id']);
-        $this->assertNotNull($user);
+        $this->assertIsArray($user);
         $this->assertSame($user['full_name'], $booking['customer_name']);
         $this->assertSame($user['email'], $booking['customer_email']);
         $this->assertSame($user['phone'], $booking['customer_phone']);

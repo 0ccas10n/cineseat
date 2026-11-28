@@ -7,7 +7,7 @@ namespace App\Tests\Feature\Payment;
 use App\Http\Controllers\UnmatchedController;
 use App\Services\VisitorService;
 use App\Tests\Integration\Auth\AuthFixtureTrait;
-use App\Tests\Support\LegacyHttpDispatch;
+use App\Tests\Support\DispatchesHttp;
 use Illuminate\Contracts\Http\Kernel as HttpKernel;
 use Illuminate\Http\Request;
 use PHPUnit\Framework\TestCase;
@@ -21,7 +21,7 @@ use Symfony\Component\HttpFoundation\Response;
 final class CsrfCoverageTest extends TestCase
 {
     use AuthFixtureTrait;
-    use LegacyHttpDispatch;
+    use DispatchesHttp;
 
     private const IPN = '/api/payments/fake/ipn';
 
