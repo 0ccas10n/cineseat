@@ -11,6 +11,7 @@ use App\Tests\Integration\Outbox\OutboxFixtureTrait;
 use App\Tests\Support\FaultInjectingPdo;
 use App\Tests\Support\LegacyHttpDispatch;
 use PDO;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 /** Kiểm hợp đồng check-in qua router và guard thật. */
@@ -130,6 +131,44 @@ final class StaffCheckinRoutesTest extends TestCase
         $this->assertSame('ticket_void', $this->json($this->dispatch($adminRequest), 409)['result']);
         $unknown = $this->request('POST', $staff, $staff['token'], ['token' => str_repeat('a', 43)]);
         $this->assertSame(['ok' => false, 'result' => 'ticket_not_found'], $this->json($this->dispatch($unknown), 404));
+    }
+
+    /** @return iterable<string,array{?string,?string}> */
+    public static function clientAddresses(): iterable
+    {
+        yield 'IPv4' => ['203.0.113.77', '203.0.113.0'];
+        yield 'IPv6' => ['2001:db8:abcd:12::1', '2001:db8:abcd::'];
+        yield 'không hợp lệ' => ['not-an-ip', null];
+        yield 'thiếu' => [null, null];
+    }
+
+    /** Audit ghi nhóm `staff` cho cả admin, IP đã rút gọn từ REMOTE_ADDR và request id do server sinh. */
+    #[DataProvider('clientAddresses')]
+    public function test_check_in_audit_records_staff_actor_and_truncated_ip(?string $ip, ?string $expected): void
+    {
+        $admin = $this->account('admin');
+        $fixture = $this->confirmedBooking();
+        $ticket = $fixture['payload']['tickets'][0];
+        $this->auditTicketIds[] = $ticket['ticketId'];
+        $this->openWindow((int) $fixture['booking']['showtime_id']);
+        $server = ['HTTP_X_CSRF_TOKEN' => $admin['token'], 'HTTP_X_FORWARDED_FOR' => '198.51.100.1']
+            + ($ip === null ? [] : ['REMOTE_ADDR' => $ip]);
+        $request = Request::forTest(
+            'POST',
+            self::API,
+            post: ['token' => $ticket['rawToken']],
+            server: $server,
+            cookies: ['cinema_session' => $admin['secret']]
+        );
+
+        $this->assertSame('checked_in', $this->json($this->dispatch($request), 200)['result']);
+
+        $audit = $this->pdo->prepare("SELECT actor_kind, ip_truncated, request_id FROM audit_logs
+            WHERE entity_type = 'ticket' AND entity_id = ?");
+        $audit->execute([$ticket['ticketId']]);
+        $row = $audit->fetch();
+        $this->assertSame(['staff', $expected], [$row['actor_kind'], $row['ip_truncated']]);
+        $this->assertMatchesRegularExpression('/\A[0-9a-f]{32}\z/', $row['request_id']);
     }
 
     public function testTokenInQueryIgnored(): void

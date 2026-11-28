@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace App\Services\Audit;
 
-use App\Core\Request;
 use App\Services\AttemptLimiter;
+use Illuminate\Http\Request;
 use InvalidArgumentException;
 
 /**
@@ -48,10 +48,12 @@ final class AuditActor
         }
     }
 
-    /** Dựng từ request HTTP: requestId do server sinh (AppContext::requestId()), IP lấy REMOTE_ADDR. */
+    /** Dựng từ request HTTP: requestId do server sinh, IP lấy REMOTE_ADDR (không tin forwarded header). */
     public static function forRequest(Request $request, string $requestId, string $kind, ?int $userId): self
     {
-        return new self($kind, $userId, $requestId, self::truncateIp($request->getClientIp()));
+        $ip = $request->server('REMOTE_ADDR');
+
+        return new self($kind, $userId, $requestId, self::truncateIp(is_string($ip) ? $ip : null));
     }
 
     /** IPv4 → /24, IPv6 → /48, v4-mapped → như IPv4; không hợp lệ/null → null. Không tin forwarded header. */

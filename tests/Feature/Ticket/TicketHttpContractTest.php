@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Feature\Ticket;
 
+use App\Http\Controllers\Staff\CheckinController;
 use App\Services\VisitorService;
 use App\Tests\Integration\Outbox\OutboxFixtureTrait;
 use App\Tests\Support\FaultInjectingPdo;
@@ -197,12 +198,12 @@ final class TicketHttpContractTest extends TestCase
         return array_diff_key($this->databaseState(), ['user_sessions' => true]);
     }
 
-    /** `HEAD` hợp lệ về quyền: Router cũ trả 405. */
+    /** `HEAD` hợp lệ về quyền: Router cũ trả 405; trang đã chuyển sang Laravel đi như `GET` (Q-P9-6). */
     public static function headPages(): iterable
     {
         yield 'my bookings' => ['customer', '/account/bookings', 405];
         yield 'booking detail' => ['customer', '/account/bookings/show', 405];
-        yield 'staff page' => ['staff', '/staff/checkin', 405];
+        yield 'staff page' => ['staff', '/staff/checkin', 200];
         yield 'guest page' => ['guest', '/bookings/view', 405];
     }
 
@@ -330,6 +331,43 @@ final class TicketHttpContractTest extends TestCase
         );
         $this->assertSame($readStatus, $form->getStatusCode(), (string) $form->getContent());
         $this->assertSame($before, $this->tablesBesidesVisitors());
+    }
+
+    /** @return iterable<string,array{string,string,class-string,string}> */
+    public static function laravelRoutes(): iterable
+    {
+        yield 'staff page' => ['GET', '/staff/checkin', CheckinController::class, 'page'];
+        yield 'staff api' => ['POST', '/api/staff/checkins', CheckinController::class, 'checkIn'];
+    }
+
+    #[DataProvider('laravelRoutes')]
+    public function test_route_is_served_by_laravel(string $method, string $uri, string $controller, string $action): void
+    {
+        $app = $this->bootLegacyApp($this->pdo);
+        $route = $app['router']->getRoutes()->match(Request::create($uri, $method));
+        $served = [$route->getControllerClass(), $route->getActionMethod()];
+        $this->releaseLegacyApp($app);
+
+        $this->assertSame([$controller, $action], $served);
+    }
+
+    public function test_method_override_does_not_change_the_check_in_handler(): void
+    {
+        $account = $this->account('staff');
+
+        foreach ([[['_method' => 'GET'], []], [[], ['HTTP_X_HTTP_METHOD_OVERRIDE' => 'GET']]] as [$post, $server]) {
+            $response = $this->send(
+                'POST',
+                '/api/staff/checkins',
+                server: $server + ['HTTP_X_CSRF_TOKEN' => $account['token']],
+                cookie: $account['cookie'],
+                post: $post
+            );
+            $this->assertSame(
+                [404, self::TICKET_NOT_FOUND],
+                [$response->getStatusCode(), $response->getContent()]
+            );
+        }
     }
 
     // ==============================================================

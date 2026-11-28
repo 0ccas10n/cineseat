@@ -1,7 +1,14 @@
+{{-- Trang quét vé: `staff-checkin.js` gọi API và ghi kết quả bằng textContent. Phần `content` không có điều
+    kiện hay vòng lặp Blade: `tests/JavaScript/StaffCheckinPageTest.mjs` đọc file này bằng cách thay biểu thức in. --}}
+@extends('layouts.main')
+
+@section('title', $page_title)
+
+@section('content')
 <section id="staff-checkin"
          data-checkin-api="/api/staff/checkins"
-         data-csrf-token="<?= $this->e($csrf_token) ?>"
-         data-csrf-header="<?= $this->e($csrf_header) ?>">
+         data-csrf-token="{{ $csrf_token }}"
+         data-csrf-header="{{ $csrf_header }}">
     <h1 class="mb-4">Check-in vé</h1>
     <form id="checkin-form" class="mb-3">
         <label for="checkin-token" class="form-label">Mã vé</label>
@@ -17,3 +24,4 @@
     <ol id="checkin-history" class="list-group"></ol>
 </section>
 <script src="/assets/js/staff-checkin.js" defer></script>
+@endsection

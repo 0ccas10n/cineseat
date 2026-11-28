@@ -6,8 +6,8 @@ namespace App\Tests\Unit\Services\Audit;
 
 use App\Core\AppContext;
 use App\Core\Database;
-use App\Core\Request;
 use App\Services\Audit\AuditActor;
+use Illuminate\Http\Request as HttpRequest;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -75,7 +75,7 @@ final class AuditActorTest extends TestCase
 
     public function testForRequestUsesRemoteAddrAndIgnoresForwardedFor(): void
     {
-        $request = Request::forTest('POST', '/x', server: [
+        $request = HttpRequest::create('/x', 'POST', server: [
             'REMOTE_ADDR' => '203.0.113.77',
             'HTTP_X_FORWARDED_FOR' => '198.51.100.1',
         ]);
@@ -102,7 +102,10 @@ final class AuditActorTest extends TestCase
     public function testForRequestUsesAppContextRequestId(): void
     {
         $context = new AppContext([], new Database());
-        $actor = AuditActor::forRequest(Request::forTest('GET', '/'), $context->requestId(), 'staff', 7);
+        // Request::create() luôn điền REMOTE_ADDR; ca này cần request không có địa chỉ.
+        $request = HttpRequest::create('/');
+        $request->server->remove('REMOTE_ADDR');
+        $actor = AuditActor::forRequest($request, $context->requestId(), 'staff', 7);
 
         $this->assertSame($context->requestId(), $actor->requestId);
         $this->assertNull($actor->ipTruncated);
