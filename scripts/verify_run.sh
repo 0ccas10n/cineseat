@@ -128,7 +128,7 @@ echo "[verify] ok: db=$CINEMA_DB_NAME host=$CINEMA_DB_HOST port=$CINEMA_DB_PORT 
 # --- 3. Xác nhận identity trên kết nối ghi của Laravel (chỉ đọc) ----------
 # Cùng kết nối mà `artisan migrate` và `db:seed` sẽ ghi; override cấu hình đã bị chặn ở bước 1.
 status=0
-reason=$(php <<'PHP'
+report=$(php <<'PHP'
 <?php
 
 declare(strict_types=1);
@@ -154,12 +154,15 @@ if ($reason !== null) {
     echo $reason;
     exit(2);
 }
+
+// Đúng đích: in danh tính để so với client `mysql` ở bước sau.
+echo implode('|', [$identity['database_name'], $identity['account'], $identity['version'], $identity['server_uuid']]);
 PHP
 ) || status=$?
 
 case "$status" in
     0) ;;
-    2) fail "$reason" ;;
+    2) fail "$report" ;;
     *)
         echo "[verify] REFUSED: database identity connection/query failed." >&2
         exit 3
@@ -167,15 +170,18 @@ case "$status" in
 esac
 
 # `artisan migrate` nạp dump vào DB rỗng bằng client `mysql` ở tiến trình riêng, đọc thêm option file của
-# client. Gọi cùng client với cùng host/port/user như Laravel để chắc nó tới đúng server vừa kiểm.
-client_uuid=$(MYSQL_PWD="$CINEMA_DB_PASSWORD" mysql \
+# client. Gọi cùng client với cùng host/port/user như Laravel: schema, tài khoản, phiên bản và UUID phải trùng
+# với kết nối vừa kiểm.
+# shortcut: không kiểm trên chính phiên nạp (lệnh do framework dựng), nâng cấp khi cho phép option file lạ.
+client_identity=$(MYSQL_PWD="$CINEMA_DB_PASSWORD" mysql \
     --user="${CINEMA_DB_USER:-}" --host="${CINEMA_DB_HOST:-db}" --port="${CINEMA_DB_PORT:-3306}" --ssl=off \
-    --batch --skip-column-names --database="$CINEMA_DB_NAME" --execute='SELECT @@server_uuid') || {
+    --batch --skip-column-names --database="$CINEMA_DB_NAME" \
+    --execute='SELECT CONCAT_WS(0x7c, DATABASE(), CURRENT_USER(), VERSION(), @@server_uuid)') || {
     echo "[verify] REFUSED: mysql client identity query failed." >&2
     exit 3
 }
-[ "$client_uuid" = "$CINEMA_VERIFY_SERVER_UUID" ] \
-    || fail "The mysql client reaches a different server than CINEMA_VERIFY_SERVER_UUID."
+[ "$client_identity" = "$report" ] \
+    || fail "The mysql client reaches a different target than the verified connection."
 
 echo "[verify] ok: database identity matched explicit verify target"
 

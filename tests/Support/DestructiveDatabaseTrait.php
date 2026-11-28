@@ -80,7 +80,8 @@ trait DestructiveDatabaseTrait
             $this->fail('destructive guard: @@server_uuid khác CINEMA_VERIFY_SERVER_UUID');
         }
 
-        // `artisan migrate` nạp dump bằng client `mysql`: client phải tới đúng server vừa kiểm.
+        // `artisan migrate` nạp dump bằng client `mysql`: client phải tới đúng đích vừa kiểm.
+        $select = 'SELECT CONCAT_WS(0x7c, DATABASE(), CURRENT_USER(), VERSION(), @@server_uuid)';
         $client = $this->runProcess([
             'mysql',
             '--user=' . (string) getenv('CINEMA_DB_USER'),
@@ -90,10 +91,10 @@ trait DestructiveDatabaseTrait
             '--batch',
             '--skip-column-names',
             '--database=cinema_booking_test',
-            '--execute=SELECT @@server_uuid',
+            '--execute=' . $select,
         ], ['MYSQL_PWD' => (string) getenv('CINEMA_DB_PASSWORD')]);
-        if ($client['exit'] !== 0 || trim($client['stdout']) !== $expectedUuid) {
-            $this->fail('destructive guard: client mysql không tới đúng server đã kiểm');
+        if ($client['exit'] !== 0 || trim($client['stdout']) !== $this->pdo()->query($select)->fetchColumn()) {
+            $this->fail('destructive guard: client mysql không tới đúng đích đã kiểm');
         }
     }
 
