@@ -35,6 +35,7 @@ use Illuminate\Routing\Middleware\SubstituteBindings;
 use Illuminate\Session\TokenMismatchException;
 use Illuminate\Support\Facades\Route;
 use Symfony\Component\HttpKernel\Exception\HttpException;
+use Symfony\Component\HttpKernel\Exception\MethodNotAllowedHttpException;
 
 $app = Application::configure(basePath: dirname(__DIR__))
     // Giữ provider của repo khi Laravel chọn thư mục bootstrap thay thế.
@@ -102,6 +103,10 @@ $app = Application::configure(basePath: dirname(__DIR__))
 
             return response($message, 500, ['Content-Type' => 'text/plain; charset=utf-8']);
         });
+
+        // Fallback nhận mọi method router biết, nên chỉ method lạ (`PROPFIND`…) tới đây. Chưa qua guard nào:
+        // không phát `Allow` như mặc định của framework.
+        $exceptions->render(static fn (MethodNotAllowedHttpException $error) => response('', 405));
 
         $isLaravelRoute = static fn (Request $request): bool => $request->route() !== null
             && $request->route()->getControllerClass() !== UnmatchedController::class;

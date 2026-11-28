@@ -40,9 +40,19 @@ final class AreaAccess
      */
     public function authorizeRoute(Request $request): ?string
     {
+        // Lỗi đọc visitor được middleware trước hoãn lại: phải xét trước khi tin trạng thái đăng nhập.
+        if ($request->attributes->get(VisitorService::STORAGE_FAILURE) instanceof PDOException) {
+            return self::SERVICE_UNAVAILABLE;
+        }
         $method = $request->getRealMethod() === 'HEAD' ? 'GET' : $request->getRealMethod();
 
-        return $this->decide($request, $method, false);
+        try {
+            $user = $this->activeUser();
+
+            return $user === null ? self::UNAUTHENTICATED : $this->permit($request, $user, $method, false);
+        } catch (PDOException | ServiceUnavailableException) {
+            return self::SERVICE_UNAVAILABLE;
+        }
     }
 
     /**
@@ -53,7 +63,15 @@ final class AreaAccess
      */
     public function authorizeUnmatched(Request $request): ?string
     {
-        return $this->authenticateUnmatched() ?? $this->decide($request, $request->getRealMethod(), true);
+        try {
+            $user = $this->refreshedUser();
+
+            return $user === null
+                ? self::UNAUTHENTICATED
+                : $this->permit($request, $user, $request->getRealMethod(), true);
+        } catch (PDOException | ServiceUnavailableException) {
+            return self::SERVICE_UNAVAILABLE;
+        }
     }
 
     /**
@@ -64,59 +82,46 @@ final class AreaAccess
     public function authenticateUnmatched(): ?string
     {
         try {
-            // Visitor có thể hết hạn sau middleware phiên: xét lại trước khi tin trạng thái đăng nhập.
-            // `current()` cũng ném lại lỗi storage đã hoãn.
-            if ($this->visitors->current() === null || $this->activeUser() === null) {
-                return self::UNAUTHENTICATED;
-            }
+            return $this->refreshedUser() === null ? self::UNAUTHENTICATED : null;
         } catch (PDOException | ServiceUnavailableException) {
             return self::SERVICE_UNAVAILABLE;
         }
-
-        return null;
     }
 
-    /** @return self::UNAUTHENTICATED|self::FORBIDDEN|self::INVALID_CSRF|self::SERVICE_UNAVAILABLE|null */
-    private function decide(Request $request, string $method, bool $anyMethodOfPath): ?string
+    /** @return self::FORBIDDEN|self::INVALID_CSRF|null */
+    private function permit(Request $request, User $user, string $method, bool $anyMethodOfPath): ?string
     {
-        // Lỗi đọc visitor được middleware trước hoãn lại: phải xét trước khi tin trạng thái đăng nhập.
-        if ($request->attributes->get(VisitorService::STORAGE_FAILURE) instanceof PDOException) {
-            return self::SERVICE_UNAVAILABLE;
+        $byMethod = $this->permissions->methodsForPath(ExactPath::rawPath($request));
+        if (isset($byMethod[$method])) {
+            $candidates = [$byMethod[$method]];
+        } else {
+            $candidates = $anyMethodOfPath ? array_unique(array_values($byMethod)) : [];
+        }
+        // Gate tra role mỗi lần hỏi, không cache: thu hồi role có hiệu lực ngay request sau.
+        $gate = Gate::forUser($user);
+        $allowed = false;
+        foreach ($candidates as $permission) {
+            if ($gate->allows($permission)) {
+                $allowed = true;
+                break;
+            }
+        }
+        if (!$allowed) {
+            return self::FORBIDDEN;
         }
 
-        try {
-            $user = $this->activeUser();
-            if ($user === null) {
-                return self::UNAUTHENTICATED;
-            }
+        return in_array($method, self::CSRF_REQUIRED_METHODS, true) && !$this->hasValidToken($request)
+            ? self::INVALID_CSRF
+            : null;
+    }
 
-            $byMethod = $this->permissions->methodsForPath(ExactPath::rawPath($request));
-            if (isset($byMethod[$method])) {
-                $candidates = [$byMethod[$method]];
-            } else {
-                $candidates = $anyMethodOfPath ? array_unique(array_values($byMethod)) : [];
-            }
-            // Gate tra role mỗi lần hỏi, không cache: thu hồi role có hiệu lực ngay request sau.
-            $gate = Gate::forUser($user);
-            $allowed = false;
-            foreach ($candidates as $permission) {
-                if ($gate->allows($permission)) {
-                    $allowed = true;
-                    break;
-                }
-            }
-            if (!$allowed) {
-                return self::FORBIDDEN;
-            }
-
-            if (in_array($method, self::CSRF_REQUIRED_METHODS, true) && !$this->hasValidToken($request)) {
-                return self::INVALID_CSRF;
-            }
-        } catch (PDOException | ServiceUnavailableException) {
-            return self::SERVICE_UNAVAILABLE;
-        }
-
-        return null;
+    /**
+     * Visitor có thể hết hạn hoặc tới hạn gia hạn sau middleware phiên: xét và gia hạn lại ngay trước khi tin
+     * trạng thái đăng nhập. `refresh()` cũng ném lại lỗi storage đã hoãn.
+     */
+    private function refreshedUser(): ?User
+    {
+        return $this->visitors->refresh() === null ? null : $this->activeUser();
     }
 
     /** Đọc lại sau bước gia hạn visitor: tài khoản bị khóa giữa request không được thao tác tiếp. */
