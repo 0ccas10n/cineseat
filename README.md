@@ -1,237 +1,238 @@
 # Cinema Booking
 
-Web app bán vé xem phim — PHP thuần (MVC tự viết), MySQL, Apache, jQuery + AJAX.
+Web app bán vé xem phim: Laravel 13 (PHP 8.4, Blade), MySQL 8.4, Apache, Bootstrap 5 và jQuery. Toàn bộ PHP, Composer
+và MySQL chạy trong Docker.
 
-Trạng thái hiện tại: **giai đoạn 2 — lõi MVC tối thiểu hoàn tất** (Request → public/index.php → Router → Controller → View). Chưa có model/DB, danh sách phim hay đặt vé. Xem `TASKS.md` để biết các giai đoạn tiếp theo.
+Trạng thái công việc ở `TASKS.md`, bàn giao ở `HANDOFF.md`.
 
 ## Yêu cầu
 
-- Docker Desktop với WSL2 (đã xác minh: v29.8.0, context `desktop-linux`).
-- Không cần PHP, Composer, MySQL client trên host — tất cả chạy trong container.
-- Cổng `8080` rảnh trên host (chỉ bind `127.0.0.1`).
-- Cổng `3306` rảnh trên host (MySQL không publish ra host).
+- Docker Desktop (Compose V2). Không cần PHP, Composer hay MySQL trên host.
+- Cổng `8080` rảnh trên host; profile `dev` cần thêm cổng `8025` (Mailpit). Cả hai chỉ bind `127.0.0.1`.
+- Node.js trên host chỉ để chạy test JavaScript.
+
+## Cài lần đầu
+
+1. Tạo `.env` rồi đổi hai mật khẩu mẫu:
+
+   ```powershell
+   Copy-Item .env.example .env
+   ```
+
+2. Dựng image, khởi động và cài dependency:
+
+   ```powershell
+   docker compose up -d --build
+   ```
+
+   ```powershell
+   docker compose exec app composer install
+   ```
+
+3. Tạo hai khóa, dán vào `.env` (`APP_KEY` và `CINEMA_APP_KEYS`):
+
+   ```powershell
+   docker compose exec app php -r 'echo "base64:".base64_encode(random_bytes(32)), PHP_EOL;'
+   ```
+
+   ```powershell
+   docker compose exec app php -r 'echo "k1:".base64_encode(random_bytes(32)), PHP_EOL;'
+   ```
+
+4. Nạp biến môi trường mới vào container:
+
+   ```powershell
+   docker compose --profile dev up -d
+   ```
+
+5. Chuẩn bị database theo đúng trường hợp ở mục dưới.
+6. Mở <http://localhost:8080>. `GET /health` trả 200 khi đọc được database. Thư dev xem ở <http://localhost:8025>.
+
+## Database
+
+Xem trước câu lệnh với `php artisan migrate --pretend`. Sao lưu database có dữ liệu trước khi chạy migrate.
+
+### Database rỗng
+
+```powershell
+docker compose exec app php artisan migrate
+```
+
+Lệnh này nạp `database/schema/mysql-schema.sql` rồi chạy migration còn lại.
+
+`php artisan db:seed` chỉ chạy được trên database test `cinema_booking_test`. Database dev bị từ chối, nên thêm ba vai
+trò bằng tay (đăng ký tài khoản cần vai trò `customer`):
+
+```sql
+INSERT INTO roles (code, name, created_at, updated_at) VALUES
+  ('admin', 'Quản trị viên', UTC_TIMESTAMP(6), UTC_TIMESTAMP(6)),
+  ('staff', 'Nhân viên rạp', UTC_TIMESTAMP(6), UTC_TIMESTAMP(6)),
+  ('customer', 'Khách hàng', UTC_TIMESTAMP(6), UTC_TIMESTAMP(6));
+```
+
+Gán quyền quản trị cho một tài khoản đã đăng ký (thay email):
+
+```sql
+INSERT INTO user_roles (user_id, role_id, created_at)
+SELECT u.id, r.id, UTC_TIMESTAMP(6) FROM users u JOIN roles r ON r.code = 'admin'
+WHERE u.email = 'ban@example.com';
+```
+
+Chạy SQL bằng:
+
+```powershell
+docker compose exec db mysql -ucinema_app -p cinema_booking
+```
+
+### Database cũ đã đủ migration 001–009
+
+Database do công cụ `bin/migrate.php` cũ tạo, chưa có bảng `migrations`:
+
+```powershell
+docker compose exec app php artisan cinema:baseline-mark
+```
+
+```powershell
+docker compose exec app php artisan migrate
+```
+
+`cinema:baseline-mark` chỉ ghi dấu mốc sau khi `schema_migrations` đủ đúng chín bản và checksum khớp.
+
+### Database cũ thiếu migration hoặc lệch checksum
+
+Khi `cinema:baseline-mark` báo `Missing legacy migration` hay `checksum mismatch`: dừng lại, không sửa tay bảng lịch
+sử. Lấy bản code trước khi gỡ công cụ cũ (commit `d4e105e`), chạy `php bin/migrate.php up` để nâng database lên đủ
+009, rồi quay lại bản mới và làm như mục trên. Lệch checksum nghĩa là file SQL đã áp khác file trong repo, cần so lại
+trước khi làm gì tiếp.
+
+## Tiến trình nền
+
+| Service | Lệnh | Việc |
+|---|---|---|
+| `scheduler` | `php artisan schedule:work` | Mỗi 30 giây: `cinema:expire-holds`, `cinema:expire-bookings`, `cinema:reconcile-payments` |
+| `worker` (profile `dev`) | `php artisan queue:work database` | Gửi email xác nhận đặt vé |
+
+Cả hai đọc code một lần lúc khởi động. Sau khi đổi code, khởi động lại:
+
+```powershell
+docker compose --profile dev restart worker scheduler
+```
+
+Kiểm tra trạng thái và log (phải `healthy` sau khoảng 1–2 phút):
+
+```powershell
+docker compose --profile dev ps
+```
+
+```powershell
+docker compose logs --tail 40 scheduler worker
+```
+
+Thư gửi lỗi nằm trong `failed_jobs`:
+
+```powershell
+docker compose exec app php artisan queue:failed
+```
+
+```powershell
+docker compose exec app php artisan queue:retry all
+```
+
+## Lấy code mới
+
+```powershell
+docker compose exec app composer install
+```
+
+```powershell
+docker compose exec app composer dump-autoload
+```
+
+Sau đó chạy migrate nếu có migration mới và khởi động lại `worker`, `scheduler`. Khi `compose.yaml` đổi lệnh của một
+service, dừng service đó trước khi lấy code, rồi tạo lại bằng `docker compose up -d --no-deps <service>` (`restart`
+giữ lệnh cũ).
+
+## Test
+
+Test chạy trên stack verify tách biệt (`compose.verify.yaml`, MySQL riêng, không publish cổng), không chạy trên stack
+dev. Đặt `<project>` là tên project verify.
+
+```powershell
+docker compose -f compose.verify.yaml -p <project> up -d --wait db app
+```
+
+Với server mới, tạo một lần database phụ và quyền đọc cho race test:
+
+```powershell
+Get-Content scripts/verify_guard_db.sql | docker compose -f compose.verify.yaml -p <project> exec -T db sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot'
+```
+
+Lấy UUID của server vừa tạo (ghi lại trong `HANDOFF.md`, các lượt sau so với giá trị đã ghi):
+
+```powershell
+docker compose -f compose.verify.yaml -p <project> exec -T db sh -c 'MYSQL_PWD="$MYSQL_PASSWORD" mysql -N -u"$MYSQL_USER" -e "SELECT @@server_uuid"'
+```
+
+Kiểm đích, migrate, seed rồi chạy test (thêm `--filter <Tên>` để thu hẹp):
+
+```powershell
+docker compose -f compose.verify.yaml -p <project> exec -T -e CINEMA_VERIFY_SERVER_UUID=<uuid> app sh scripts/verify_run.sh
+```
+
+Chạy từng bộ, không chạy hai bộ cùng lúc (`unit`, `feature`, `integration`):
+
+```powershell
+docker compose -f compose.verify.yaml -p <project> exec -T -e CINEMA_VERIFY_SERVER_UUID=<uuid> app vendor/bin/phpunit --testsuite feature
+```
+
+Test destructive xóa bảng, chỉ chạy trên một project verify mới có database rỗng:
+
+```powershell
+docker compose -f compose.verify.yaml -p <project-moi> exec -T -e CINEMA_VERIFY_SERVER_UUID=<uuid> -e CINEMA_DESTRUCTIVE_DB_OK=1 app vendor/bin/phpunit -c phpunit.destructive.xml
+```
+
+Test JavaScript chạy trên host bằng jsdom (xem `.agents/skills/run-tests/SKILL.md`):
+
+```bash
+NODE_PATH=storage/logs/jsdom/node_modules node tests/JavaScript/CheckoutPageTest.mjs
+```
 
 ## Cấu trúc
 
 ```
 cinema_booking/
-├── public/                  # DocumentRoot của Apache (điểm vào duy nhất)
-│   ├── index.php            # Front controller (Request → Router → Controller → View)
-│   ├── .htaccess            # Rewrite về index.php, cấm file ẩn
-│   └── assets/              # CSS/JS tĩnh (Bootstrap 5 CDN ở layout)
+├── public/            # DocumentRoot; index.php kiểm khóa và cấu hình rồi boot Laravel
+├── artisan
+├── bootstrap/app.php  # Route, middleware, xử lý lỗi
+├── routes/            # web, public, admin, staff, account, booking, payment, fallback, console
 ├── app/
-│   ├── Core/                # Lớp nền tảng MVC
-│   │   ├── Request.php      # Đóng gói HTTP request (capture/forTest)
-│   │   ├── Router.php       # exact match theo (method, path); 404/405/Allow
-│   │   └── View.php         # Render + escape HTML + layout
-│   ├── Controllers/         # HomeController (index, notFound, methodNotAllowed)
-│   └── Views/
-│       ├── home/index.php   # Trang chủ
-│       ├── errors/404.php   # Trang lỗi 404
-│       ├── errors/405.php   # Trang lỗi 405
-│       └── layouts/main.php # Layout dùng chung (Bootstrap 5)
-├── routes/
-│   └── web.php              # Đăng ký route + handler 404/405
-├── config/
-│   └── app.php              # Cấu hình từ env (CINEMA_APP_*)
-├── tests/
-│   └── Unit/                # PHPUnit 10.5 (Router, View, HomeController)
-├── scripts/                  # Script PHP CLI ngoài public/ (db_check, helper PS, ...)
-├── docker/
-│   ├── php/Dockerfile        # PHP 8.4 + Apache + pdo_mysql + zip + Composer 2.8.12
-│   ├── php/000-default.conf  # (đính kèm trong image)
-│   └── apache/000-default.conf  # VirtualHost: chỉ phục vụ public/
-├── vendor/                   # (gitignore) — Composer deps (PHPUnit 10.5)
-├── compose.yaml              # Docker Compose V2: app + db
-├── phpunit.xml               # Cấu hình PHPUnit
-├── composer.json             # PSR-4: App\ → app/, App\Tests\ → tests/
-├── .env                      # (gitignore) biến môi trường local
-├── .env.example              # mẫu cho .env
-├── .dockerignore
-├── AGENTS.md                 # quy tắc cho AI agent
-├── TASKS.md                  # danh sách công việc
-├── HANDOFF.md                # bàn giao giữa các phiên
-└── docs/                     # tài liệu kỹ thuật
+│   ├── Http/          # Controllers, Middleware, Requests, Responses, Routing
+│   ├── Services/      # Nghiệp vụ: giữ ghế, đặt vé, thanh toán, vé, check-in
+│   ├── Models/ Enums/ Jobs/ Mail/ Queue/ Console/ Contracts/ Database/ Support/ Providers/
+├── config/            # Cấu hình Laravel; config/cinema/ là cấu hình nghiệp vụ
+├── database/          # schema/ (dump), migrations/, seeders/
+├── resources/views/   # Blade
+├── tests/             # Unit, Feature, Integration, JavaScript, Support
+├── scripts/           # verify_run.sh và script phụ
+├── docker/ compose.yaml compose.verify.yaml
+└── docs/
 ```
 
-## Khởi động
-
-```bash
-# 1. Copy .env (chỉ làm lần đầu)
-copy .env.example .env       # Windows cmd/powershell
-# hoặc: cp .env.example .env  (bash)
-
-# 2. Build image app và khởi động
-docker compose up -d --build
-
-# 3. Kiểm tra trạng thái
-docker compose ps
-```
-
-## Mở ứng dụng
-
-Sau khi `docker compose up` thành công, mở trình duyệt tại:
-
-**<http://localhost:8080>**
-
-Phải thấy trang "Cinema Booking" (chỉ HTML tĩnh, chưa có logic nghiệp vụ).
-
-## Lệnh thường dùng
-
-```bash
-# Khởi động (build nếu cần)
-docker compose up -d --build
-
-# Dừng (giữ dữ liệu, container dừng không xóa)
-docker compose stop
-
-# Xóa container + network (giữ volume dữ liệu)
-docker compose down
-
-# Xem log theo dõi (tail)
-docker compose logs -f
-
-# Log riêng từng service
-docker compose logs -f app
-docker compose logs -f db
-
-# Vào shell container PHP
-docker compose exec app bash
-
-# Chạy PHP CLI trong container
-docker compose exec app php -v
-docker compose exec app php -m | findstr pdo_mysql
-
-# Chạy Composer trong container
-docker compose exec app composer --version
-docker compose exec app composer install
-
-# Chạy PHPUnit trong container (test giai đoạn 2)
-docker compose exec app vendor/bin/phpunit
-
-# Kiểm tra PDO + MySQL
-docker compose exec app php /var/www/html/scripts/db_check.php
-
-# Truy cập MySQL trong container db
-docker compose exec db mysql -ucinema_app -p
-```
-
-### Job định kỳ và cập nhật từ bản dùng `bin/scheduler.php` (P10)
-
-Service `scheduler` chạy `php artisan schedule:work`: mỗi 30 giây (thực tế chậm hơn nếu máy boot PHP chậm) chạy
-`cinema:expire-holds`, `cinema:expire-bookings`, `cinema:reconcile-payments`; log có dòng bộ đếm như
-`expired_holds=0 showtimes=0`.
-
-Máy đang chạy compose cũ phải dừng `scheduler` **trước** khi lấy code mới, rồi tạo lại container (`start`/`restart`
-giữ lệnh cũ trỏ tới script đã xóa):
-
-```powershell
-docker compose stop scheduler
-```
-
-Sau đó lấy code mới (`git pull` hoặc đổi nhánh), rồi:
-
-```powershell
-docker compose up -d --no-deps app scheduler
-```
-
-Nếu đang dùng profile `dev`:
-
-```powershell
-docker compose --profile dev up -d --no-deps worker
-```
-
-Kiểm tra `scheduler` là `healthy` (khoảng 1–2 phút) và log có bộ đếm:
-
-```powershell
-docker compose logs --tail 40 scheduler
-```
+Request không khớp route nào do `App\Http\Controllers\UnmatchedController` trả lời (guard theo vùng rồi 404/405).
+Thêm route mới thì khai báo thêm trong `App\Http\Routing\AllowedMethods`; route quản trị và staff cần thêm quyền
+trong `config/cinema/permissions.php`.
 
 ## Cổng và bí mật
 
-- Web chỉ bind `127.0.0.1:8080` trên host (không public ra mạng ngoài).
-- MySQL KHÔNG publish cổng ra host — chỉ truy cập từ container `app` qua
-  compose network nội bộ.
-- Mật khẩu đặt trong `.env` (gitignore). Khi commit nhớ KHÔNG commit `.env`.
-
-## Ca test đã chạy
-
-Xem chi tiết trong `HANDOFF.md` mục "Kết quả kiểm tra gần nhất".
-
-### Giai đoạn 1 (Docker tối thiểu)
-
-- [x] `docker compose up -d --build` thành công.
-- [x] `docker compose exec app php -v` chạy.
-- [x] `docker compose exec app composer --version` chạy.
-- [x] `pdo_mysql` có trong danh sách extension.
-- [x] MySQL healthy (`docker compose ps`).
-- [x] `php scripts/db_check.php` — PDO kết nối + SELECT 1 OK.
-- [x] HTTP 200 tại `http://localhost:8080/`, body chứa "Cinema Booking".
-- [x] File nhạy cảm (`.env`, `docker/`, `app/`) không truy cập được qua HTTP.
-
-### Giai đoạn 2 (Lõi MVC tối thiểu) — xác minh cuối phiên 5 (16/10/2026 22:23)
-
-PHPUnit (trong container):
-- [x] `vendor/bin/phpunit` → 12/12 test, 28 assertion, OK.
-  - 3 file test: `tests/Unit/Core/RouterTest.php` (4 ca), `tests/Unit/Core/ViewTest.php` (5 ca), `tests/Unit/Controllers/HomeControllerTest.php` (3 ca).
-  - Có bằng chứng red → green (log cùng phiên): 4 errors "Class not found" → 2 failures về hợp đồng → 1 failure assertion sai seam → 4/4 OK.
-- [x] `php -l` cho mọi file `.php` trong `app/`, `public/`, `routes/`, `config/`, `scripts/` đều `No syntax errors detected`.
-
-HTTP (qua Apache trong container):
-- [x] `GET /` → 200, `text/html; charset=UTF-8`, body chứa "Cinema Booking" + "Chào mừng".
-- [x] `GET /?test=1` → 200, giống `GET /` (query string không phá match).
-- [x] `GET /khong-ton-tai` → 404, body trang lỗi 404.
-- [x] `POST /` → 405 + header `Allow: GET`, body trang lỗi 405.
-- [x] `GET /assets/css/app.css` → 200, `text/css`.
-- [x] `GET /assets/js/app.js` → 200, `text/javascript`.
-- [x] `GET /.env` → 403 (cấm file ẩn).
-- [x] `GET /vendor/`, `/app/`, `/scripts/`, `/composer.json` → 404 (ngoài DocumentRoot).
-- [x] `php scripts/db_check.php` → `PDO kết nối MySQL OK / Server 8.4.11 / SELECT 1 = 1`.
-
-Git:
-- [x] `git diff --check` → không in gì (không có whitespace error).
-- [x] `git status --short` → 3 file sửa (`.gitignore`, `docker/php/Dockerfile`, `public/index.php`) + 25 file untracked.
+- Web bind `127.0.0.1:8080`; MySQL không publish ra host.
+- Mật khẩu và khóa nằm trong `.env` (đã gitignore). Không commit `.env`.
+- `APP_ENV` của ứng dụng là `CINEMA_APP_ENV`. Production bắt buộc có `APP_KEY`, `CINEMA_APP_KEYS`, và không được bật
+  cổng thanh toán `fake`.
+- Production bắt buộc HTTPS: kết thúc TLS ở reverse proxy hoặc trên Apache.
+- Không chạy `docker compose down -v`: lệnh này xóa volume dữ liệu.
 
 ## Tài liệu liên quan
 
-- `AGENTS.md` — quy tắc cho AI agent.
-- `TASKS.md` — danh sách task theo 7 giai đoạn.
-- `HANDOFF.md` — bàn giao giữa các phiên.
-- `docs/integration-plan.md` — kế hoạch triển khai 13 bước.
-- `docs/architecture.md` — kiến trúc và quyết định kỹ thuật.
-- `docs/ai-tooling.md` — bộ skill AI đã cài.
-
-## Ghi chú
-
-- **Schema và migration:** `docker/mysql/init.sql` được mount vào
-  `/docker-entrypoint-initdb.d/01-init.sql` của container MySQL.
-  Image `mysql:8.4` chỉ chạy các script này **một lần duy nhất ở lần
-  khởi tạo đầu tiên** của data directory (khi volume `cinema_booking_mysql_data`
-  còn rỗng). Khi volume đã có dữ liệu, MySQL bỏ qua hoàn toàn các file
-  trong thư mục này — kể cả khi nội dung file đã thay đổi.
-  Do đó, **mọi thay đổi schema sau giai đoạn 3 (Database) phải thực hiện
-  qua công cụ migration** (vd. file SQL có version + tool chạy tuần tự),
-  không sửa trực tiếp `init.sql` với kỳ vọng nó được áp lại.
-  **Không xóa volume `cinema_booking_mysql_data` để cập nhật schema** —
-  xóa volume = mất toàn bộ dữ liệu nghiệp vụ (bookings, payments, ...).
-  Cách chuẩn là viết migration thêm/sửa cột/bảng và chạy bằng
-  `docker compose exec app php bin/migrate.php` (sẽ có ở giai đoạn 3).
-- **Client SQL của migrator:** `up`/`down` chạy mọi file `.sql` qua client
-  `mysql` mặc định `/usr/bin/mysql` (image `app` cài `default-mysql-client`).
-  Override bằng `--sql-client=<path>` khi cần.
-  - **Giới hạn cần biết:** `--sql-client` là **đường dẫn executable do người
-    vận hành tin cậy chọn** — migrator KHÔNG kiểm chữ ký, không allowlist
-    executable và không chống được binary độc hại. Ai đó có quyền truyền cờ
-    này thì đã có quyền chạy code trong container `app`. Chỉ dùng với binary
-    bạn tin và đã kiểm.
-  - Preflight chỉ xác nhận client **chạy được** (`--version` ra output, exit 0).
-    Việc client có **thật sự là client MySQL** không được xác thực: không
-    dùng chuỗi `--version` làm bằng chứng. Lỗi kết nối thật phát sinh khi
-    apply và vẫn chặn metadata.
-  - Mật khẩu **không** nằm trong argv/log: option file tạm ngoài repo, quyền
-    0600, xoá trong `finally`.
-- **HTTPS:** Phiên bản dev hiện tại dùng HTTP thuần trên `127.0.0.1`.
-  Ở môi trường triển khai, **HTTPS là bắt buộc**: TLS có thể terminate
-  ở reverse proxy (Nginx/Caddy/Traefik đặt trước Apache) hoặc cấu hình
-  trực tiếp trên Apache với `mod_ssl`. Xem `docs/architecture.md` mục 3.
-- **Không commit `.env`**, vendor/, storage/logs, public/uploads thật.
+- `AGENTS.md`: quy tắc cho AI agent.
+- `docs/requirements.md`, `docs/architecture.md`, `docs/database-design.md`: quyết định và thiết kế.
+- `THIRD-PARTY-NOTICES.md`: giấy phép của phần mềm bên thứ ba.

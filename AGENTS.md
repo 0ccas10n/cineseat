@@ -9,7 +9,7 @@ Tài liệu hướng dẫn chung cho AI agent (Cursor, Codex, Claude Code, Antig
 | Hạng mục | Công nghệ |
 |---|---|
 | Ngôn ngữ backend | PHP (chạy trong container) |
-| Kiến trúc | **Laravel** (Eloquent, Blade, Auth, queue, scheduler). **Đang chuyển** theo Q19 ở `docs/requirements.md` mục 7.1 và plan `docs/plans/2026-11-23-laravel-full-migration-roadmap.md`. Tới khi P1 bắt đầu, code vẫn là MVC tự viết (cây thư mục mục 2). Trong lúc chuyển, code mới viết theo plan |
+| Kiến trúc | **Laravel** (Eloquent, Blade, Auth, queue, scheduler). Chuyển xong ở P11 theo Q19 (`docs/requirements.md` mục 7.1, plan `docs/plans/2026-11-23-laravel-full-migration-roadmap.md`); cây thư mục ở mục 2 |
 | Database | MySQL (chạy trong container) |
 | Web server | Apache (chạy trong container, PHP như module Apache) |
 | Frontend | HTML, CSS, JavaScript, jQuery, AJAX |
@@ -22,53 +22,47 @@ Tài liệu hướng dẫn chung cho AI agent (Cursor, Codex, Claude Code, Antig
 
 ---
 
-## 2. Cấu trúc thư mục dự kiến (chuẩn MVC PHP thuần)
+## 2. Cấu trúc thư mục (Laravel)
 
 ```
 cinema_booking/
-├── docker/                  # Cấu hình Docker
-│   ├── apache/
-│   │   └── 000-default.conf # Virtual host
-│   ├── php/
-│   │   └── Dockerfile       # Image PHP + Apache + extension
-│   └── mysql/
-│       └── init.sql         # Script khởi tạo schema
-├── public/                  # DocumentRoot của Apache
-│   ├── index.php            # Front controller
-│   ├── assets/
-│   │   ├── css/
-│   │   ├── js/
-│   │   └── img/
-│   └── .htaccess            # URL rewrite
+├── public/                  # DocumentRoot của Apache; index.php kiểm khóa và cấu hình rồi boot Laravel
+│   └── assets/              # CSS, JS tĩnh
+├── artisan
+├── bootstrap/
+│   ├── app.php              # Nạp route, middleware, xử lý lỗi
+│   └── providers.php
+├── routes/                  # web, public, admin, staff, account, booking, payment, payment-ipn, fallback, console
 ├── app/
-│   ├── Core/                # Lớp nền tảng MVC
-│   │   ├── Router.php
-│   │   ├── Controller.php
-│   │   ├── Model.php
-│   │   ├── View.php
-│   │   └── Database.php
-│   ├── Controllers/
-│   ├── Models/
-│   └── Views/
-├── config/
-│   ├── app.php              # Cấu hình chung
-│   └── database.php         # Cấu hình DB
-├── routes/
-│   └── web.php              # Khai báo route
+│   ├── Http/                # Controllers, Middleware, Requests, Responses, Routing
+│   ├── Services/            # Nghiệp vụ và exception của service
+│   ├── Models/              # Eloquent
+│   ├── Enums/  Contracts/  Exceptions/  Support/
+│   ├── Jobs/  Mail/  Queue/  Console/
+│   ├── Database/            # Guard migrate, baseline, kết nối UTC
+│   └── Providers/
+├── config/                  # Cấu hình Laravel
+│   └── cinema/              # Cấu hình nghiệp vụ (app, database, mail, payment, permissions, scheduler)
+├── database/
+│   ├── schema/mysql-schema.sql  # Baseline nạp vào database rỗng
+│   ├── migrations/          # Migration Laravel và file .sql 001–009 (giữ để đối chiếu checksum)
+│   └── seeders/
+├── resources/views/         # Blade
+├── tests/                   # Unit, Feature, Integration, JavaScript, Support
+├── scripts/                 # verify_run.sh và script phụ
+├── docker/                  # Apache, PHP, MySQL
 ├── storage/                 # Cache, log (không commit)
-├── tests/                   # Test thủ công hoặc tự động
-├── docs/                    # Tài liệu dự án
-├── AGENTS.md                # File này
-├── TASKS.md                 # Danh sách công việc
-├── HANDOFF.md               # Bàn giao giữa các phiên
-├── docker-compose.yml
-├── .gitignore
-└── README.md
+├── docs/
+├── compose.yaml             # Stack dev
+├── compose.verify.yaml      # Stack verify cô lập để chạy test
+├── AGENTS.md  TASKS.md  HANDOFF.md  README.md
 ```
 
-**Nguyên tắc:** `public/` là điểm vào duy nhất của web. Toàn bộ code PHP nằm ngoài `public/` (trừ `index.php`).
+**Nguyên tắc:**
 
-**Cấu trúc Laravel (từ P1, Q19):** `artisan`, `bootstrap/`, `app/Http/{Controllers,Middleware,Requests}`, `app/Providers/`, `app/Models/` (Eloquent), `app/Enums/`, `app/Services/` (giữ tên service + exception), `app/Legacy/` (code cũ tạm thời, xóa ở P11), `config/` (config Laravel) + `config/cinema/` (config miền chuyển từ `config/*.php` cũ), `routes/web.php` (Laravel) + `routes/legacy.php` (Router cũ tạm thời), `routes/console.php`, `resources/views/` (Blade), `database/schema/mysql-schema.sql` (baseline), `database/migrations/*.php`, `database/seeders/`. Mục 2 sẽ thay bằng cây Laravel ở P11.
+- `public/` là điểm vào duy nhất của web. Toàn bộ code PHP nằm ngoài `public/` (trừ `index.php`).
+- Request không khớp route do `App\Http\Controllers\UnmatchedController` trả lời. Route mới phải khai báo thêm trong `App\Http\Routing\AllowedMethods`; route quản trị và staff cần quyền trong `config/cinema/permissions.php`.
+- File `.up.sql` trong `database/migrations/` không được sửa: `cinema:baseline-mark` đối chiếu checksum của chúng.
 
 ---
 
@@ -164,7 +158,7 @@ docker compose exec php php -v
 docker compose exec mysql mysql -uroot -p
 ```
 
-### 5.2a. Laravel (từ P1)
+### 5.2a. Laravel
 
 Service PHP trong compose tên là `app` (không phải `php` như ví dụ 5.2).
 
@@ -172,7 +166,7 @@ Service PHP trong compose tên là `app` (không phải `php` như ví dụ 5.2)
 docker compose exec app php artisan --version
 docker compose exec app php artisan route:list
 docker compose exec app php artisan migrate --pretend   # xem trước, ghi DB thật cần duyệt
-docker compose -f compose.verify.yaml exec app vendor/bin/phpunit
+docker compose -f compose.verify.yaml -p <project> exec -T -e CINEMA_VERIFY_SERVER_UUID=<uuid> app vendor/bin/phpunit
 ```
 
 ### 5.3. Kiểm tra chức năng
