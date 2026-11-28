@@ -129,6 +129,7 @@ final class GuestBookingViewRoutesTest extends TestCase
         }
 
         $this->assertSame(0, $fault->executeCount(self::TOKEN_LOOKUP));
+        $this->assertLookupIsObserved($fault, $session, $post);
     }
 
     public function testPostTokenInQueryIsIgnored(): void
@@ -141,6 +142,7 @@ final class GuestBookingViewRoutesTest extends TestCase
 
         $this->assertNotFound($actual);
         $this->assertSame(0, $fault->executeCount(self::TOKEN_LOOKUP));
+        $this->assertLookupIsObserved($fault, $session, $query);
     }
 
     public function testValidTokenReturnsBookingWithQr(): void
@@ -183,6 +185,7 @@ final class GuestBookingViewRoutesTest extends TestCase
             $this->assertSameNotFound($unknown, $this->dispatch('POST', self::API, $session, $post, pdo: $fault));
         }
         $this->assertSame(0, $fault->executeCount(self::TOKEN_LOOKUP));
+        $this->assertLookupIsObserved($fault, $session, ['token' => $raw]);
 
         $this->pdo->prepare('UPDATE booking_access_tokens
             SET expires_at = UTC_TIMESTAMP(6) - INTERVAL 1 SECOND WHERE token_hash = ?')->execute([$hash]);
@@ -370,6 +373,13 @@ final class GuestBookingViewRoutesTest extends TestCase
         $this->assertSame(404, $this->dispatch('GET', '/bookings/views')->getStatus());
         $this->assertSame(404, $this->dispatch('GET', '/bookings/view/x')->getStatus());
         $this->assertSame(404, $this->dispatch('POST', '/api/bookings/views', $this->session())->getStatus());
+    }
+
+    /** Đối chứng dương: request hợp lệ trên đúng PDO đó chạy câu tra token và bộ đếm thấy nó. */
+    private function assertLookupIsObserved(FaultInjectingPdo $fault, array $session, array $post): void
+    {
+        $this->assertSame(200, $this->dispatch('POST', self::API, $session, $post, pdo: $fault)->getStatus());
+        $this->assertSame(1, $fault->executeCount(self::TOKEN_LOOKUP));
     }
 
     private function assertDeletedBookingNotFound(Response $expected, array $session, int $showtimeId): void
