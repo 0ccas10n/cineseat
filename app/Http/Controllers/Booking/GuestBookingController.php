@@ -36,7 +36,8 @@ final class GuestBookingController
             // Trang cần visitor để POST kèm token CSRF được VisitorApiGate nhận.
             $visitors->ensure();
         } catch (PDOException $failure) {
-            error_log('[bookings.view] unavailable: ' . $failure::class);
+            // Visitor đi qua Eloquent: log ghi tên lỗi driver, không ghi lớp bọc.
+            error_log('[bookings.view] unavailable: ' . OwnedTransaction::driverError($failure)::class);
 
             return AdminResponses::unavailablePage()->header('Referrer-Policy', 'no-referrer');
         }
