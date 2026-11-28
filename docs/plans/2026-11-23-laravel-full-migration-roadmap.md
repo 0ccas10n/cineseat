@@ -198,11 +198,13 @@ Mỗi batch làm theo cùng một mẫu:
 
 ## P11 — Gỡ code cũ và nghiệm thu chuyển đổi
 
-- [ ] Xóa:
+- [x] Xóa:
   - `app/Core/*`, `app/Legacy/*`, `app/Http/LegacyBridge.php`, `routes/legacy.php`;
   - `bin/*.php` (giữ `bin/lib` nếu còn dùng; nếu không thì xóa);
   - `tests/Unit/Core/*`, `tests/Support/front_controller_runner.php` (nếu còn thì thay bằng bản Laravel).
-- [ ] `grep -rn "App\\\\Core\\|App\\\\Legacy" app tests routes` không còn kết quả.
-- [ ] Full suite + destructive + jsdom trên verify stack, **dán output thật**; smoke tay: guest đặt vé → giữ ghế → checkout → fake pay → email (Mailpit) → vé/QR → staff check-in; admin tạo và publish suất chiếu.
-- [ ] Codex review toàn nhánh (read-only); xử lý finding qua skill `receiving-code-review`.
-- [ ] Cập nhật `THIRD-PARTY-NOTICES.md` (Laravel MIT + dependency mới), README (setup bằng `artisan`), `AGENTS.md` mục 2 (cây thư mục Laravel), `HANDOFF.md`, `TASKS.md`. Mở lại M3.
+- [x] `grep -rn "App\\\\Core\\|App\\\\Legacy" app tests routes` không còn kết quả.
+- [x] Full suite + destructive + jsdom trên verify stack, **dán output thật**; smoke tay: guest đặt vé → giữ ghế → checkout → fake pay → email (Mailpit) → vé/QR → staff check-in; admin tạo và publish suất chiếu.
+- [x] Codex review toàn nhánh (read-only); xử lý finding qua skill `receiving-code-review`.
+- [x] Cập nhật `THIRD-PARTY-NOTICES.md` (Laravel MIT + dependency mới), README (setup bằng `artisan`), `AGENTS.md` mục 2 (cây thư mục Laravel), `HANDOFF.md`, `TASKS.md`. Mở lại M3.
+
+**P11 xong 29/11/2026** trên nhánh `feature/laravel-p11-remove-legacy` (code đến `f1a3122` + docs), chưa merge `main`, chưa push. M3 trở đi hết đóng băng. Kết quả và giới hạn: mục "Kết quả thực thi" của plan `docs/plans/2026-11-28-laravel-p11-remove-legacy.md`.

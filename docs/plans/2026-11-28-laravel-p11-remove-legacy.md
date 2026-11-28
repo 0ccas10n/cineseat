@@ -75,69 +75,69 @@ Chỉ hiệu lực cho phiên này.
 
 Mỗi task: test (RED nếu có hành vi mới; xanh ngay nếu là đặc tả) → code → GREEN nhóm liên quan → commit → review nếu là task chặn.
 
-### - [ ] T0 — Precheck
+### - [x] T0 — Precheck
 Tạo nhánh, commit plan. Verify: UUID `ac980b57-…`, D8, 37 bảng, `jobs`/`failed_jobs`/`cache_locks` rỗng. Chép công cụ phiên. Codex liệt kê bất biến và ca còn thiếu cho T1, T5, T6, T8; bổ sung vào mục r2.
 
-### - [ ] T1 — Đặc tả URL không khớp (trên code cũ, xanh ngay)
+### - [x] T1 — Đặc tả URL không khớp (trên code cũ, xanh ngay)
 **Files:** Create `tests/Feature/Http/UnmatchedRequestContractTest.php` (trong thư mục Feature, dùng trait hiện có).
 **Produces:** data provider `{method, path, actor: guest|customer|staff|admin, csrf: none|valid}` → status, `Content-Type`, `Cache-Control`, `Allow`, `Location`, `Referrer-Policy`, body (JSON nguyên văn; HTML gộp khoảng trắng, gồm menu), số hàng `user_sessions` thêm.
-- [ ] Ma trận: public (`/nope`, `POST /movies`, `OPTIONS /`, `/showtimes/seats/`), `POST|HEAD /health`, `PUT /login` (404), `/api`, `/api/nope`, admin và staff (trang, API; path lạ, sai method, path mã hóa), `/account/*`, `/api/holds*`, `/api/bookings*`, 4 đường thanh toán, route fake khi tắt, các ca `HEAD` ở Review Focus 4.
-- [ ] Ca lỗi DB cho từng vùng (PDO tiêm lỗi): 503 đúng dạng.
-- [ ] GREEN trên code cũ; chứng minh đỏ được bằng đột biến trên bản sao (bỏ guard admin) → commit `test(http): pin unmatched request behaviour`.
+- [x] Ma trận: public (`/nope`, `POST /movies`, `OPTIONS /`, `/showtimes/seats/`), `POST|HEAD /health`, `PUT /login` (404), `/api`, `/api/nope`, admin và staff (trang, API; path lạ, sai method, path mã hóa), `/account/*`, `/api/holds*`, `/api/bookings*`, 4 đường thanh toán, route fake khi tắt, các ca `HEAD` ở Review Focus 4.
+- [x] Ca lỗi DB cho từng vùng (PDO tiêm lỗi): 503 đúng dạng.
+- [x] GREEN trên code cũ; chứng minh đỏ được bằng đột biến trên bản sao (bỏ guard admin) → commit `test(http): pin unmatched request behaviour`.
 
-### - [ ] T2 — Test thôi dựng Router cũ (chạy trên code cũ)
+### - [x] T2 — Test thôi dựng Router cũ (chạy trên code cũ)
 **Files:** Modify `tests/Support/LegacyHttpDispatch.php` (thêm tham số `array $config = []` cho `dispatchLegacy`, áp vào app trước kernel), `tests/Feature/{Auth/AuthNavigationTest,Auth/PermissionMatrixTest,Auth/StaffRouteGuardTest,Payment/CsrfCoverageTest,Public/PublicHttpContractTest}.php`, `tests/Integration/{Admin/AdminRouteGuardTest,Admin/AdminShowtimePageTest,Hold/HoldIdempotencyApiTest,Payment/PaymentRoutesTest,Routing/ApiErrorResponseTest}.php`.
-- [ ] Thay `new Router()` + `require routes/legacy.php` bằng gửi qua kernel; giữ assertion; ca nào không giữ được thì ghi vào mục lệch.
-- [ ] GREEN các file đã đổi → commit `test: dispatch route tests through the kernel`.
+- [x] Thay `new Router()` + `require routes/legacy.php` bằng gửi qua kernel; giữ assertion; ca nào không giữ được thì ghi vào mục lệch.
+- [x] GREEN các file đã đổi → commit `test: dispatch route tests through the kernel`.
 
-### - [ ] T3 — Chuyển hai class còn sống khỏi `App\Core` (cơ học)
+### - [x] T3 — Chuyển hai class còn sống khỏi `App\Core` (cơ học)
 **Produces:** `App\Support\ExceptionSummary::of(\Throwable): string`; `App\Services\Auth\Permissions` (chữ ký giữ nguyên).
 **Files:** `git mv` hai class và test sang `tests/Unit/{Support/ExceptionSummaryTest,Services/Auth/PermissionsTest}.php`; thay `use`/FQCN ở app, bootstrap, tests, workers.
-- [ ] GREEN `tests/Unit`, `tests/Feature/{Auth,Admin}` → commit `refactor: move exception summary and permissions out of App\Core`.
+- [x] GREEN `tests/Unit`, `tests/Feature/{Auth,Admin}` → commit `refactor: move exception summary and permissions out of App\Core`.
 
-### - [ ] T4 — `/health` trên Laravel
+### - [x] T4 — `/health` trên Laravel
 **Files:** Create `app/Http/Controllers/Public/HealthController.php`, `resources/views/health/index.blade.php`, `tests/Feature/Public/HealthTest.php`; Modify `routes/public.php`, `routes/bridge.php`, `routes/legacy.php` (đưa `/health` vào `$movedRoutes`), `tests/Feature/Auth/AuthControllerIntegrationTest.php`. Delete `app/Controllers/HealthController.php`, `app/Legacy/Models/HealthModel.php`, `app/Views/health/index.php`, `tests/Unit/Controllers/HealthControllerTest.php`, `scripts/{health_fail_check,serve_health_fail}.php`.
 **Produces:** `GET /health` ngoài nhóm `web`: 200 HTML có giờ từ `SELECT NOW()`; lỗi bất kỳ ⇒ 503 `health.unavailable` + `Cache-Control` như cũ; `HEAD` vẫn 405 (middleware `LegacyHead`).
-- [ ] Port 4 ca `HealthControllerTest` và ca health trong `AuthControllerIntegrationTest`; thêm `test_health_creates_no_session_and_no_visitor`.
-- [ ] RED → code → GREEN → commit `feat(health): serve health check from laravel`.
+- [x] Port 4 ca `HealthControllerTest` và ca health trong `AuthControllerIntegrationTest`; thêm `test_health_creates_no_session_and_no_visitor`.
+- [x] RED → code → GREEN → commit `feat(health): serve health check from laravel`.
 
-### - [ ] T5 — Gộp guard vùng quản trị (chặn)
+### - [x] T5 — Gộp guard vùng quản trị (chặn)
 **Files:** Create `app/Services/Auth/AreaAccess.php`; Modify `app/Http/Middleware/AdminGate.php`, `tests/Feature/Auth/{PermissionMatrixTest,StaffRouteGuardTest}.php`.
 **Produces:** `AreaAccess::authorize(Illuminate\Http\Request $request): ?string` trả `unauthenticated|forbidden|invalid_csrf|service_unavailable|null`; đúng method ⇒ quyền của method; sai method trên path đã map ⇒ cần ít nhất một quyền của path; path chưa map ⇒ `forbidden`; CSRF cho `POST|PUT|PATCH|DELETE`.
-- [ ] Ca `RoleMiddleware::authorize()` chuyển sang `AreaAccess`; thêm `test_wrong_method_requires_one_permission_of_path` và `test_account_locked_mid_request_is_unauthenticated`.
-- [ ] RED → code → GREEN `Feature/{Auth,Admin,Ticket,Http}` → commit → Codex.
+- [x] Ca `RoleMiddleware::authorize()` chuyển sang `AreaAccess`; thêm `test_wrong_method_requires_one_permission_of_path` và `test_account_locked_mid_request_is_unauthenticated`.
+- [x] RED → code → GREEN `Feature/{Auth,Admin,Ticket,Http}` → commit → Codex.
 
-### - [ ] T6 — Fallback Laravel thay bridge (chặn)
+### - [x] T6 — Fallback Laravel thay bridge (chặn)
 **Files:** Create `app/Http/Controllers/UnmatchedController.php`, `app/Http/Routing/AllowedMethods.php`, `app/Http/Responses/UnavailableResponse.php`, `resources/views/errors/{method-not-allowed,method-not-allowed-page}.blade.php`, `routes/fallback.php`. Modify `bootstrap/app.php`, `public/index.php`, `app/Providers/AppServiceProvider.php`, `PaymentController`, `app/Http/Middleware/*` (đổi tên `LegacyHead`→`RejectHead`, `LegacyTrailingSlash`→`RejectTrailingSlash`, `AdminExactPath`→`ExactPath`), `routes/{web,account,staff,admin,booking,payment,public}.php`. Delete `app/Http/LegacyBridge.php`, `routes/{legacy,bridge}.php`, `app/Middleware/RoleMiddleware.php`, `app/Controllers/*`.
 **Produces:**
 - `UnmatchedController::__invoke(Request): Response` — middleware cũng gọi để từ chối.
 - `AllowedMethods::for(string $rawPath): array` — bảng path → method như `$movedRoutes` + `/health`; không gồm route Identity (V5); route fake chỉ có khi được bật.
 - `UnavailableResponse::HTML` (nội dung giữ từng byte).
-- [ ] `ConfigPathTest` bỏ ca file route cũ.
-- [ ] Test: T1 không đổi assertion; `test_allowed_methods_match_registered_routes` (so `Route::getRoutes()`); `BridgeHttpTest` → `Feature/Laravel/FrontControllerTest` (giữ ca guard khóa, 503, header; bỏ ca `toLegacyRequest`); `LegacyAuthBridgeTest` → `Identity/AuthSessionBehaviourTest`; `front_controller_runner.php` bỏ danh sách class cũ; trait bỏ nhánh `LEGACY_RESPONSE_ATTRIBUTE`.
-- [ ] RED (test mới) → code → GREEN `Feature`, `Integration/{Routing,Security,Admin,Booking,Hold,Payment}` → commit `refactor(http): replace legacy bridge with laravel fallback` → Codex.
-- [ ] Sau `APPROVED`: unit, feature, integration đầy đủ (Q-P11-8).
+- [x] `ConfigPathTest` bỏ ca file route cũ.
+- [x] Test: T1 không đổi assertion; `test_allowed_methods_match_registered_routes` (so `Route::getRoutes()`); `BridgeHttpTest` → `Feature/Laravel/FrontControllerTest` (giữ ca guard khóa, 503, header; bỏ ca `toLegacyRequest`); `LegacyAuthBridgeTest` → `Identity/AuthSessionBehaviourTest`; `front_controller_runner.php` bỏ danh sách class cũ; trait bỏ nhánh `LEGACY_RESPONSE_ATTRIBUTE`.
+- [x] RED (test mới) → code → GREEN `Feature`, `Integration/{Routing,Security,Admin,Booking,Hold,Payment}` → commit `refactor(http): replace legacy bridge with laravel fallback` → Codex.
+- [x] Sau `APPROVED`: unit, feature, integration đầy đủ (Q-P11-8).
 
-### - [ ] T7 — Xóa `App\Core`, `App\Legacy`, `app/Views` (cơ học)
+### - [x] T7 — Xóa `App\Core`, `App\Legacy`, `app/Views` (cơ học)
 **Files:** `git mv` thành `tests/Support/{TestRequest,TestResponse,TestDatabase}.php`, trait → `tests/Support/DispatchesHttp.php`; thay tham chiếu trong test, worker. Delete `app/Core`, `app/Legacy`, `app/Views`, `scripts/verify_phase2.php` và `tests/Support/smoke_*` theo Q-P11-5, `tests/Unit/Core/{Database,Model,Request,Response,Router,RouterBeforeHook,View}Test.php`, `FakeModel.php`, `tests/Unit/Models/{User,Role}ModelTest.php`, `Integration/Auth/UserModelIntegrationTest.php`, `Feature/Public/BladeParityTest.php`, 2 ca `AppContext` trong `AuditActorTest`. `ConfigPathTest` → `tests/Unit/Config/`. `BookingServiceTest` đọc user bằng truy vấn.
-- [ ] Thêm `tests/Unit/NoLegacyReferenceTest.php`: không file nào (trừ chính nó) trong `app tests routes bootstrap config public database` chứa `App\Core`, `App\Legacy`, `LegacyBridge`, `routes/legacy`.
-- [ ] RED → xóa/sửa → `composer dump-autoload` → GREEN `tests/Unit` + các nhóm đổi → commit `refactor: remove legacy core and views`.
+- [x] Thêm `tests/Unit/NoLegacyReferenceTest.php`: không file nào (trừ chính nó) trong `app tests routes bootstrap config public database` chứa `App\Core`, `App\Legacy`, `LegacyBridge`, `routes/legacy`.
+- [x] RED → xóa/sửa → `composer dump-autoload` → GREEN `tests/Unit` + các nhóm đổi → commit `refactor: remove legacy core and views`.
 
-### - [ ] T8 — Xóa công cụ migrate/seed cũ (chặn)
+### - [x] T8 — Xóa công cụ migrate/seed cũ (chặn)
 **Files:** Delete `bin/`. `git mv database/seeds/dev/seed_runner.php tests/Support/Fixtures/`. Modify `scripts/verify_run.sh` (identity bằng PDO thuần đọc `config/cinema/database.php`; sau identity chạy `php artisan migrate --no-interaction` rồi `db:seed --force`; bỏ `bin/*` và `baseline-mark`), `database/seeders/SeedGuard.php` (thông báo trỏ `artisan migrate`), `Destructive/{Baseline,FreshDatabase,Seeder}Test.php`, `Database/{Wave1,Wave2,Wave3,Wave4}Test.php`, `AuthFixtureTrait.php`, `Unit/Database/SeedGuardTest.php`, `Unit/Config/ConfigPathTest.php` (bỏ thư mục `bin`). Delete test theo Q-P11-4.
-- [ ] Test mới `Feature/Database/VerifyRunScriptTest.php`: sai `CINEMA_VERIFY_STACK`, tên DB, UUID ⇒ exit 2, không in bước migrate.
-- [ ] RED → sửa → GREEN `Unit/Database`, `Integration/Database`, `Feature/Database` → disposable mới: `verify_run.sh --filter Pricing` trên DB rỗng chạy hết, destructive xanh → commit `refactor(db): remove legacy migrate and seed tools` → Codex.
+- [x] Test mới `Feature/Database/VerifyRunScriptTest.php`: sai `CINEMA_VERIFY_STACK`, tên DB, UUID ⇒ exit 2, không in bước migrate.
+- [x] RED → sửa → GREEN `Unit/Database`, `Integration/Database`, `Feature/Database` → disposable mới: `verify_run.sh --filter Pricing` trên DB rỗng chạy hết, destructive xanh → commit `refactor(db): remove legacy migrate and seed tools` → Codex.
 - DB cũ chưa đánh dấu: chạy `cinema:baseline-mark` rồi `migrate` (ghi README).
 
-### - [ ] T9 — Tài liệu
+### - [x] T9 — Tài liệu
 `README.md` (setup `artisan migrate`, `db:seed`, test, vận hành `worker`), `AGENTS.md` mục 1, 2, 5.2a (cây Laravel, bỏ chú thích "đang chuyển"), `THIRD-PARTY-NOTICES.md` (đối chiếu `composer.lock`: Laravel MIT và dependency mới, mục đường dẫn đã đổi), comment `shortcut: … P11` còn sót, `docs/architecture.md` nếu còn mô tả bridge. Commit `docs: describe laravel layout`.
 
-### - [ ] T10 — Đóng phase
-- [ ] Codex review `main..HEAD` → sửa → re-review tới `APPROVED`.
-- [ ] Full: unit, feature, integration (verify), destructive (disposable), jsdom; dán output thật, bảng chênh lệch ca so baseline P10; gỡ disposable.
-- [ ] Dev: `composer dump-autoload`, `restart worker`, `scheduler`/`worker` healthy. Smoke: admin tạo + publish suất; guest giữ ghế → checkout → fake pay → thư Mailpit → vé/QR → staff check-in (quét lại báo đã check-in); `/health`, 404/405 mẫu; console trình duyệt.
-- [ ] Xóa dữ liệu smoke, đối chiếu khóa chính trước/sau.
-- [ ] `graphify update .`; "Kết quả thực thi", `HANDOFF.md`, `TASKS.md` (14.11 ✅, mở lại 9.5/M3), roadmap. Commit docs. Merge `main`, push: chỉ khi người dùng duyệt riêng.
+### - [x] T10 — Đóng phase
+- [x] Codex review `main..HEAD` → sửa → re-review tới `APPROVED`.
+- [x] Full: unit, feature, integration (verify), destructive (disposable), jsdom; dán output thật, bảng chênh lệch ca so baseline P10; gỡ disposable.
+- [x] Dev: `composer dump-autoload`, `restart worker`, `scheduler`/`worker` healthy. Smoke: admin tạo + publish suất; guest giữ ghế → checkout → fake pay → thư Mailpit → vé/QR → staff check-in (quét lại báo đã check-in); `/health`, 404/405 mẫu; console trình duyệt.
+- [x] Xóa dữ liệu smoke, đối chiếu khóa chính trước/sau.
+- [x] `graphify update .`; "Kết quả thực thi", `HANDOFF.md`, `TASKS.md` (14.11 ✅, mở lại 9.5/M3), roadmap. Commit docs. Merge `main`, push: chỉ khi người dùng duyệt riêng.
 
 ## Test theo tầng
 
@@ -186,3 +186,93 @@ Nguồn: `storage/logs/codex-p11-invariants.md` (gitignore; `service_tier` defau
 - Test thêm: sai env, user/version, lỗi kết nối, override; chứng minh chưa gọi migrate/seed.
 - `verify_run.sh` và destructive chạy trên **hai** disposable (destructive đòi DB rỗng).
 - README tách DB rỗng, DB cũ đủ 001–009 (`baseline-mark`), DB thiếu hoặc lệch checksum (dừng, nâng cấp bằng bản trước P11).
+
+## Kết quả thực thi (29/11/2026)
+
+Nhánh `feature/laravel-p11-remove-legacy` từ `main` = `d4e105e`. Code sản phẩm và test đến `f1a3122`; các commit sau chỉ là tài liệu. Chưa merge `main`, chưa push.
+
+### Commit
+
+| Task | Commit |
+|---|---|
+| T0 | `eccd2ab` |
+| T1 | `af93c94`, `de0684c` |
+| T2 | `f5a57b9` |
+| T3 | `9714f51` |
+| T4 | `f82ae37`, `ccf148c` |
+| T5 | `be261e3`, `19d8665`, `59b1c35` |
+| T6 | `08ed5c4`, `e5f1bf9`, `5cc8cdb` |
+| T7 | `62e6265` |
+| T8 | `6d54ad2`, `a18b6c0`, `8bdb9bc`, `f1a3122` |
+| T9 | `2cf0d54` |
+| T10 (sửa review, README) | `086262b`, `2f13aab`, `9259492`, `6ec8414`, rồi commit ghi kết quả |
+
+`git diff --shortstat main..6ec8414`: 219 file, +3363, −10016.
+
+### Review (Codex CLI, chỉ đọc, `service_tier` default)
+
+- T5, T6: `CHANGES_REQUIRED` rồi `APPROVED` sau khi sửa. Finding chặn: guard URL không khớp thiếu bước kiểm lại visitor (T5); method lạ như `PROPFIND` nhận 405 kèm `Allow` của framework trước guard (T6, tái hiện 18/18).
+- T8: `APPROVED` ở lượt thứ ba (kiểm đích của `mysql` client, test shim, dọn thư mục shim).
+- Toàn nhánh: `APPROVED` ở lượt thứ tư tại `9259492` (ba lượt trước đòi sửa README phần nâng database cũ và test). Hai góp ý mức "nên" sửa ở `6ec8414`; commit này và commit ghi kết quả **không** qua Codex.
+
+### Test (output thật)
+
+| Nhóm | P10 (`a5da5e4`) | P11 | Chạy tại | Chênh ca |
+|---|---|---|---|---|
+| unit | 502 / 1129 | `OK (380 tests, 835 assertions)` | `9259492` | −122 |
+| feature | 830 / 12162 | `OK (998 tests, 15086 assertions)` | `9259492` | +168 |
+| integration | 1564 / 33031 | `OK (1516 tests, 31906 assertions)` | `9259492` | −48 |
+| destructive (disposable mới) | 17 / 2388 | `OK (17 tests, 1538 assertions)` | `6ec8414` | 0 |
+| jsdom | 9/9 | 9/9 (180, 93, 16, 23, 115, 24, 34, 5, 6 kiểm tra) | `6ec8414` | 0 |
+
+- `verify_run.sh --filter Pricing` trên disposable rỗng mới: `OK (39 tests, 735 assertions)` (`6ec8414`).
+- Số dòng 37 bảng DB test sau full suite khớp T0. Hai disposable (`cbp11disposable20261129a`, `b`) đã `down -v`.
+- `App\Core`, `App\Legacy`, `LegacyBridge`, `routes/legacy` chỉ còn xuất hiện trong `tests/Unit/NoLegacyReferenceTest.php`; không còn `bin/`, `app/Core`, `app/Legacy`, `routes/legacy.php`.
+
+### Ánh xạ test bị bỏ (theo phương thức; số ca còn tính data provider)
+
+| Bỏ | Lý do | Thay thế |
+|---|---|---|
+| `Unit/Core/{Database,Model,Request,Response,Router,RouterBeforeHook,View}Test` (43 phương thức) | Class đã xóa | Hành vi HTTP: `UnmatchedRequestContractTest`, `AllowedMethodsTest`, `UnknownMethodTest`, `FrontControllerTest`, test hợp đồng của từng route; phần còn lại là của Laravel |
+| `Unit/Models/{Role,User}ModelTest`, `Integration/Auth/UserModelIntegrationTest` (21) | Model PDO đã xóa | Đăng nhập, đăng ký, role do `Feature/{Identity,Auth}` và `Integration/Auth` phủ |
+| `Unit/Bin/MigrateGuardTest` (60) | `bin/` đã xóa | `Unit/Database/{MigrationGuard,SeedGuard,LegacyBaseline}Test`, `VerifyTargetTest`, `VerifyRunScriptTest` |
+| `Unit/Controllers/HealthControllerTest` (4), 1 ca health trong `AuthControllerIntegrationTest` | Controller cũ đã xóa | `Feature/Public/HealthTest` (7) |
+| `Integration/Seed/{SeedCliGuard,Wave1Seed,Wave2Seed,Wave3Seed}Test` (43) | `bin/seed` và seed cũ đã xóa | Một phần: `Destructive/SeederTest` thêm 4 ca (từ chối DB cấm, rollback khi lỗi, seed đầu không tạo tài khoản, seed lại giữ trạng thái phim) và `SeedGuardTest`. **Giảm phủ:** không còn kiểm từng giá trị seed như ba class Wave*Seed |
+| `Destructive`: `fresh_migrate_equals_legacy_schema`, `legacy_down_refused_after_baseline_mark`, `testMigrateUpDownUpCycleOnFreshDatabase`, `laravel_seed_matches_legacy_seed` | So với công cụ cũ đã xóa; không còn đường `down` cho 001–009 | Không có |
+| `Feature/Public/BladeParityTest` (2) | View PHP cũ đã xóa | Test trang hiện có |
+| `ConfigPathTest::test_legacy_routes_file_returns_closure`, 2 ca `AppContext` trong `AuditActorTest` | File và class đã xóa | `testForRequestWithoutAddressHasNoIp` |
+| `BridgeHttpTest`: 3 ca chuyển request sang code cũ; `test_storage_path_reaches_legacy` | Không còn bridge | `FrontControllerTest` (đổi tên ca storage) |
+
+### Smoke dev `localhost:8080` (đạt)
+
+- `composer dump-autoload`, `restart worker`; `app`, `db`, `mailpit`, `scheduler`, `worker` chạy và healthy; `route:list` 55 route, không còn route bridge. `scheduler` không khởi động lại (`routes/console.php` không đổi).
+- Script HTTP: admin đăng ký, tạo phim, phòng 2×3, suất bắt đầu sau khoảng 50 phút, publish (6 ghế `available`).
+- Trình duyệt: khách giữ A1, A2 → checkout thêm một combo (195.000 đ) → fake pay thành công → trang trạng thái "Đặt vé thành công" → thư trong Mailpit → mở link trong thư → đơn có hai QR tải được, fragment đã bị xóa khỏi địa chỉ.
+- Check-in: khách thường vào `/staff/checkin` 403; staff 200; vé 1 `checked_in`, quét lại `already_checked_in` (409), token sai `ticket_not_found` (404); trang vé hiện "Đã check-in" / "Chưa sử dụng". Token vé lấy bằng cách đọc QR trên host (`storage/logs/p11-tools/qr.py`), không in ra.
+- Trang `/admin/{movies,rooms,showtimes,showtimes/create,showtimes/detail}`, `/staff/checkin` (nhập mã sai), đăng xuất: chạy được. Console không có lỗi JavaScript; chỉ có dòng info `autofocus` và lỗi tải của các request 403/404 (một nhập mã sai cố ý, hai lần gõ sai URL trang chi tiết suất).
+- `/health` 200, `HEAD /health` 405 `Allow: GET`; 404 HTML và JSON; `PUT /movies`, `PUT /api/holds` 405 đúng `Allow`; `PROPFIND /movies` 405 không `Allow`; `GET /admin/khong-co` (khách) 302.
+- `worker` gửi thư xong (`SendBookingConfirmedMail ... DONE`); `jobs`, `failed_jobs` rỗng. Scheduler claim một attempt smoke để đối soát, kết quả query bị bỏ qua vì IPN đã xác nhận trước.
+
+### Dữ liệu dev đã xóa
+
+User 19–21 (7 `user_roles`, `user_sessions` 49–52), phim 9, phòng 7 (ghế 115–120), suất 12 (6 `showtime_seats`), hold 27, đơn 18 (`booking_items` 26–27, `booking_concessions` 4, vé 17–18, access token 6), `payment_transactions` 16, `payment_notifications` 27–28, `idempotency_keys` 41, `audit_logs` 4, 25 `sessions`, 30 key `cache` (rate limit), thư Mailpit của smoke. Đơn đã xác nhận được gỡ liên kết thanh toán (`status`, `confirmed_payment_id`) trước khi xóa, như P8; lần chạy đầu dừng ở khóa ngoại này khi chưa commit. Sau xóa, số dòng mọi bảng và khóa chính (bảng có `id`, key `cache`) khớp trước smoke; suất thử id 5 còn nguyên.
+
+### Lệch so với plan
+
+- Công cụ phiên đặt ở `storage/logs/p11-tools` (gitignore), không ở scratchpad.
+- Test: thêm `tests/Support/GuardProbeRoute`; ca probe đổi sang route thật hoặc 404; `CsrfCoverageTest` bỏ danh sách route cũ; `nav_guest` thêm ở T4; ca health chuyển file, log nay ghi class `QueryException`; `AdminGateTest` kiểm theo bảng quyền; assertion nhóm Admin 1794 → 1776; `VisitorApiGateTest` kiểm status thay cho nhãn stack; `AuditActorTest` giữ một ca viết lại.
+- Code: `AreaAccess` có nhiều method (`authorizeRoute`, `authorizeUnmatched`, `authenticateUnmatched`); trait destructive nhận `?Closure`; khóa `permissions` trong `config/cinema/app.php` giữ nguyên.
+- T4 có commit bổ sung vì commit đầu thiếu ba file.
+- Method HTTP lạ nay nhận 405 rỗng không có `Allow`.
+- `tests/Support/http_smoke_guard.php` giữ lại (chưa được duyệt xóa).
+- Một hàng `user_sessions` khách do `VisitorApiGateTest` để lại trên DB verify đã xóa theo id, test đã thêm dọn.
+- `/health` hiện giờ UTC.
+
+### Giới hạn và follow-up
+
+- `scripts/verify_run.sh` chỉ so danh tính phiên `mysql` client ở lần probe, không phải phiên nạp schema (`shortcut:` trong file); mật khẩu nằm trong argv của framework.
+- Test helper không nhận ra fallback dạng JSON (có từ trước).
+- Cần người dùng duyệt: `AGENTS.md` mục 3 còn ghi PHP 8.2+ và đường dẫn `app/Controllers`; comment cũ trong `scripts/verify_guard_db.sql`, `compose.verify.yaml`, `docker/php/Dockerfile`.
+- `.agents/skills/run-tests/SKILL.md` còn tả bước migrate cũ.
+- Máy khác sau khi lấy code: `composer dump-autoload` (hoặc `composer install`), `php artisan route:clear` nếu đã cache route, khởi động lại `worker` và `scheduler` (README).
+- Chưa thử `config:cache`/`optimize`; image không có `pcntl`.
