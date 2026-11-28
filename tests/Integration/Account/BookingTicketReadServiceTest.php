@@ -4,19 +4,23 @@ declare(strict_types=1);
 
 namespace App\Tests\Integration\Account;
 
-use App\Core\Database;
-use App\Legacy\Models\Booking;
 use App\Services\BookingService;
 use App\Services\Crypto\TokenVault;
 use App\Services\Crypto\TokenVaultException;
 use App\Services\Ticket\BookingTicketReadService;
 use App\Services\Ticket\TicketQrRenderer;
+use App\Services\Ticket\TicketQueries;
 use App\Tests\Integration\Outbox\OutboxFixtureTrait;
 use App\Tests\Support\BookingMailJobs;
+use App\Tests\Support\FaultInjectingPdo;
 use App\Tests\Support\LaravelConnection;
+use Illuminate\Database\QueryException;
 use InvalidArgumentException;
+use PDO;
+use PDOException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use UnexpectedValueException;
 
 /** @group integration */
 final class BookingTicketReadServiceTest extends TestCase
@@ -136,15 +140,15 @@ final class BookingTicketReadServiceTest extends TestCase
         ] as [$row, $date]) {
             $update->execute([$date . ' 00:00:00', $row['id']]);
         }
-        $model = new Booking(new Database(null, $this->pdo));
+        $queries = $this->queries();
 
         $this->assertSame(
             [$newest['public_code'], $newer['public_code']],
-            array_column($model->findPageByUser($owner['userId'], 2, 0), 'public_code')
+            array_column($queries->pageByUser($owner['userId'], 2, 0), 'public_code')
         );
         $this->assertSame(
             [$older['public_code']],
-            array_column($model->findPageByUser($owner['userId'], 2, 2), 'public_code')
+            array_column($queries->pageByUser($owner['userId'], 2, 2), 'public_code')
         );
     }
 
@@ -152,7 +156,7 @@ final class BookingTicketReadServiceTest extends TestCase
     public function testFindPageByUserRejectsInvalidBounds(int $limit, int $offset): void
     {
         $this->expectException(InvalidArgumentException::class);
-        (new Booking(new Database(null, $this->pdo)))->findPageByUser(1, $limit, $offset);
+        $this->queries()->pageByUser(1, $limit, $offset);
     }
 
     public static function invalidPagination(): array
@@ -184,10 +188,73 @@ final class BookingTicketReadServiceTest extends TestCase
         }
     }
 
-    private function reader(?TokenVault $vault): BookingTicketReadService
+    public static function ticketMismatches(): iterable
+    {
+        yield 'thiếu vé' => ['missing', 'Số vé không khớp số ghế.'];
+        yield 'vé của ghế khác' => ['other seat', 'Vé không khớp ghế của đơn.'];
+    }
+
+    /** Vé lệch ghế của đơn: dừng trước khi dựng QR, không gắn QR cho nhầm ghế. */
+    #[DataProvider('ticketMismatches')]
+    public function test_ticket_seat_mismatch_is_rejected(string $case, string $message): void
+    {
+        $fixture = $this->confirmedBooking(guest: false, seatCount: 2);
+        $ticketId = $fixture['payload']['tickets'][1]['ticketId'];
+        if ($case === 'missing') {
+            $this->pdo->prepare('DELETE FROM tickets WHERE id = ?')->execute([$ticketId]);
+        } else {
+            $other = $this->pdo->prepare('SELECT seat_id FROM showtime_seats WHERE showtime_id = ?
+                AND seat_id NOT IN (SELECT seat_id FROM tickets WHERE showtime_id = ?) LIMIT 1');
+            $other->execute([$fixture['booking']['showtime_id'], $fixture['booking']['showtime_id']]);
+            $seatId = $other->fetchColumn();
+            $this->assertIsInt($seatId);
+            // FK chặn dữ liệu lệch; tắt riêng cho phiên test này để dựng được hàng sai.
+            $this->pdo->exec('SET SESSION foreign_key_checks = 0');
+            try {
+                $this->pdo->prepare('UPDATE tickets SET seat_id = ? WHERE id = ?')->execute([$seatId, $ticketId]);
+            } finally {
+                $this->pdo->exec('SET SESSION foreign_key_checks = 1');
+            }
+        }
+
+        $this->expectException(UnexpectedValueException::class);
+        $this->expectExceptionMessage($message);
+        $this->reader($this->tokenVault)->forBooking($fixture['booking']);
+    }
+
+    public function test_query_error_leaves_the_service_without_bindings(): void
+    {
+        $booking = $this->confirmedBooking(guest: false)['booking'];
+        $config = require dirname(__DIR__, 3) . '/config/cinema/database.php';
+        $pdo = new FaultInjectingPdo(
+            'mysql:host=' . $config['host'] . ';port=' . $config['port'] . ';dbname=' . $config['name'] . ';charset=utf8mb4',
+            $config['user'],
+            $config['password']
+        );
+        $this->assertSame(
+            ['cinema_booking_test', getenv('CINEMA_VERIFY_SERVER_UUID')],
+            $pdo->query('SELECT DATABASE(), @@server_uuid')->fetch(PDO::FETCH_NUM)
+        );
+        $pdo->failExecute('/from `booking_items`/i', 1, 1205);
+
+        try {
+            $this->reader($this->tokenVault, $pdo)->forBooking($booking);
+            $this->fail('Lỗi truy vấn phải nổi ra ngoài.');
+        } catch (PDOException $failure) {
+            $this->assertNotInstanceOf(QueryException::class, $failure);
+            $this->assertSame($pdo->lastInjected(), $failure);
+        }
+    }
+
+    private function queries(): TicketQueries
+    {
+        return new TicketQueries(LaravelConnection::on($this->pdo));
+    }
+
+    private function reader(?TokenVault $vault, ?PDO $pdo = null): BookingTicketReadService
     {
         return new BookingTicketReadService(
-            new Database(null, $this->pdo),
+            LaravelConnection::on($pdo ?? $this->pdo),
             $vault,
             new TicketQrRenderer(),
             'Asia/Ho_Chi_Minh'

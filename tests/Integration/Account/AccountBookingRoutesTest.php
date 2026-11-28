@@ -24,6 +24,7 @@ final class AccountBookingRoutesTest extends TestCase
 
     private const LIST_PATH = '/account/bookings';
     private const SHOW_PATH = '/account/bookings/show';
+    private const BOOKING_QUERY = '/from\s+`?bookings`?\b/i';
 
     protected function setUp(): void
     {
@@ -128,7 +129,10 @@ final class AccountBookingRoutesTest extends TestCase
         foreach (['0', 'abc', ['1'], '10000'] as $page) {
             $this->assertNotFound($this->get(self::LIST_PATH, ['page' => $page], $session, $fault));
         }
-        $this->assertSame(0, $fault->executeCount('/FROM bookings/i'));
+        $this->assertSame(0, $fault->executeCount(self::BOOKING_QUERY));
+        // Đối chứng: matcher bắt được câu đọc đơn thật.
+        $this->assertSuccessfulPage($this->get(self::LIST_PATH, [], $session, $fault));
+        $this->assertSame(1, $fault->executeCount(self::BOOKING_QUERY));
     }
 
     public function testIndexEmptyState(): void
@@ -210,7 +214,13 @@ final class AccountBookingRoutesTest extends TestCase
         foreach (['abc', str_repeat('a', 47), str_repeat('a', 49), str_repeat('A', 48), ['']] as $code) {
             $this->assertSameNotFound($missing, $this->get(self::SHOW_PATH, ['code' => $code], $session, $fault));
         }
-        $this->assertSame(0, $fault->executeCount('/FROM bookings/i'));
+        $this->assertSame(0, $fault->executeCount(self::BOOKING_QUERY));
+        // Đối chứng: mã đúng dạng thì truy vấn đơn chạy và matcher bắt được.
+        $this->assertSameNotFound(
+            $missing,
+            $this->get(self::SHOW_PATH, ['code' => bin2hex(random_bytes(24))], $session, $fault)
+        );
+        $this->assertSame(1, $fault->executeCount(self::BOOKING_QUERY));
     }
 
     public function testNotFoundResponsesAreIdentical(): void
@@ -221,6 +231,31 @@ final class AccountBookingRoutesTest extends TestCase
         $missing = $this->get(self::SHOW_PATH, ['code' => bin2hex(random_bytes(24))], $other);
 
         $this->assertSameNotFound($missing, $forbidden);
+    }
+
+    /** Quyền được kiểm trước khi dựng vault: khóa sai không biến 404 thành 503. */
+    public function test_foreign_booking_stays_404_with_invalid_app_keys(): void
+    {
+        $booking = $this->confirmedBooking(guest: false)['booking'];
+        $other = $this->session($this->makeCustomer()['userId']);
+        $missing = $this->get(self::SHOW_PATH, ['code' => bin2hex(random_bytes(24))], $other);
+
+        $this->assertSameNotFound(
+            $missing,
+            $this->get(self::SHOW_PATH, ['code' => $booking['public_code']], $other, keySpec: '')
+        );
+    }
+
+    public function test_ticket_mismatch_is_503(): void
+    {
+        $fixture = $this->confirmedBooking(guest: false, seatCount: 2);
+        $booking = $fixture['booking'];
+        $this->pdo->prepare('DELETE FROM tickets WHERE id = ?')
+            ->execute([$fixture['payload']['tickets'][1]['ticketId']]);
+
+        $this->assertUnavailable(
+            $this->get(self::SHOW_PATH, ['code' => $booking['public_code']], $this->session((int) $booking['user_id']))
+        );
     }
 
     public function testShowWithInvalidAppKeysIs503AndIndexStill200(): void

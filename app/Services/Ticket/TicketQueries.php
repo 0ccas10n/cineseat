@@ -46,6 +46,68 @@ final class TicketQueries
         return $row === null ? null : (array) $row;
     }
 
+    /**
+     * Đơn của một tài khoản, mới nhất trước.
+     *
+     * @return list<array<string,mixed>>
+     */
+    public function pageByUser(int $userId, int $limit, int $offset): array
+    {
+        if ($limit < 1 || $offset < 0) {
+            throw new InvalidArgumentException('Giới hạn hoặc độ lệch trang không hợp lệ.');
+        }
+
+        return array_map(static fn (object $row): array => (array) $row, $this->connection->select(
+            'SELECT b.public_code, b.status, b.total_vnd, b.created_at,
+                    s.movie_title_snapshot AS movie_title, s.starts_at
+             FROM bookings b
+             JOIN showtimes s ON s.id = b.showtime_id
+             WHERE b.user_id = ?
+             ORDER BY b.created_at DESC, b.id DESC
+             LIMIT ? OFFSET ?',
+            [$userId, $limit, $offset]
+        ));
+    }
+
+    /**
+     * Vé của đơn kèm ciphertext để dựng QR, `seat_id` tăng dần.
+     *
+     * @return list<array{publicCode:string,seatId:int,state:string,checkedInAt:?string,ciphertext:string,keyId:string}>
+     */
+    public function ticketsForDisplay(int $bookingId): array
+    {
+        return array_map(static fn (object $row): array => [
+            'publicCode' => (string) $row->public_code,
+            'seatId' => (int) $row->seat_id,
+            'state' => (string) $row->state,
+            'checkedInAt' => $row->checked_in_at,
+            'ciphertext' => (string) $row->qr_token_ciphertext,
+            'keyId' => (string) $row->qr_key_id,
+        ], $this->connection->select(
+            'SELECT public_code, seat_id, state, checked_in_at, qr_token_ciphertext, qr_key_id
+             FROM tickets WHERE booking_id = ? ORDER BY seat_id ASC',
+            [$bookingId]
+        ));
+    }
+
+    /** Đơn mà token xem đơn còn hiệu lực theo giờ DB trỏ tới. */
+    public function activeBookingIdByTokenHash(string $tokenHash): ?int
+    {
+        if (strlen($tokenHash) !== 32) {
+            throw new InvalidArgumentException('Hash token phải dài 32 byte.');
+        }
+
+        $row = $this->connection->selectOne(
+            "SELECT booking_id FROM booking_access_tokens
+             WHERE token_hash = ? AND purpose = 'view_booking'
+               AND revoked_at IS NULL AND expires_at > UTC_TIMESTAMP(6)
+             LIMIT 1",
+            [$tokenHash]
+        );
+
+        return $row === null ? null : (int) $row->booking_id;
+    }
+
     /** Giờ UTC của DB; đọc sau khi đã khóa vé. */
     public function dbNow(): string
     {

@@ -4,15 +4,15 @@ declare(strict_types=1);
 
 namespace App\Services\Ticket;
 
-use App\Core\Database;
-use App\Legacy\Models\BookingConcession;
-use App\Legacy\Models\BookingItem;
-use App\Legacy\Models\Showtime;
-use App\Legacy\Models\Ticket;
+use App\Database\OwnedTransaction;
+use App\Services\BookingQueries;
 use App\Services\Crypto\TokenVault;
 use App\Services\Crypto\TokenVaultException;
+use App\Services\Payment\PaymentRecordQueries;
+use App\Services\ShowtimeQueries;
 use DateTimeImmutable;
 use DateTimeZone;
+use Illuminate\Database\Connection;
 use UnexpectedValueException;
 
 /** Dựng dữ liệu hiển thị cho đơn mà caller đã xác minh quyền đọc. */
@@ -32,7 +32,7 @@ final class BookingTicketReadService
     ];
 
     public function __construct(
-        private readonly Database $database,
+        private readonly Connection $connection,
         private readonly ?TokenVault $vault,
         private readonly TicketQrRenderer $renderer,
         private readonly string $displayTimezone
@@ -42,15 +42,21 @@ final class BookingTicketReadService
     /** @param array<string,mixed> $booking */
     public function forBooking(array $booking): array
     {
+        return OwnedTransaction::read(fn (): array => $this->describe($booking));
+    }
+
+    /** @param array<string,mixed> $booking */
+    private function describe(array $booking): array
+    {
         $id = (int) $booking['id'];
-        $showtime = (new Showtime($this->database))->findAdminById((int) $booking['showtime_id']);
+        $showtime = (new ShowtimeQueries($this->connection))->adminDetail((int) $booking['showtime_id']);
         if ($showtime === null) {
             throw new UnexpectedValueException('Không tìm thấy suất của đơn.');
         }
 
-        $items = new BookingItem($this->database);
-        $seats = $items->findByBooking($id);
-        $concessions = (new BookingConcession($this->database))->findByBooking($id);
+        $lines = new BookingQueries($this->connection);
+        $seats = $lines->itemsOf($id);
+        $concessions = $lines->concessionsOf($id);
         $status = $booking['status'];
 
         return [
@@ -74,7 +80,7 @@ final class BookingTicketReadService
                 'lineTotalText' => self::formatVnd($line['lineTotalVnd']),
             ], $concessions),
             'totalText' => self::formatVnd((int) $booking['total_vnd']),
-            'tickets' => $status === 'confirmed' ? $this->tickets($id, $items, $seats) : [],
+            'tickets' => $status === 'confirmed' ? $this->tickets($id, $seats) : [],
         ];
     }
 
@@ -89,9 +95,9 @@ final class BookingTicketReadService
         return number_format($amount, 0, ',', '.') . ' đ';
     }
 
-    private function tickets(int $bookingId, BookingItem $items, array $seats): array
+    private function tickets(int $bookingId, array $seats): array
     {
-        $tickets = (new Ticket($this->database))->findForDisplayByBooking($bookingId);
+        $tickets = (new TicketQueries($this->connection))->ticketsForDisplay($bookingId);
         if ($tickets !== [] && $this->vault === null) {
             throw new TokenVaultException('Thiếu bộ giải mã vé.');
         }
@@ -100,7 +106,7 @@ final class BookingTicketReadService
         }
 
         // Hai lần đọc booking_items dùng cùng thứ tự, và ghế của đơn là snapshot bất biến.
-        $seatIds = array_column($items->findSeatIdsByBooking($bookingId), 'seatId');
+        $seatIds = array_column((new PaymentRecordQueries($this->connection))->bookingItemSeats($bookingId), 'seatId');
         if ($seatIds !== array_column($tickets, 'seatId')) {
             throw new UnexpectedValueException('Vé không khớp ghế của đơn.');
         }

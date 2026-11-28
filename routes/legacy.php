@@ -13,13 +13,13 @@ use App\Core\Response;
 use App\Core\Router;
 use App\Core\View;
 use App\Middleware\RoleMiddleware;
-use App\Legacy\Models\Booking;
-use App\Legacy\Models\BookingAccessToken;
 use App\Legacy\Models\HealthModel;
+use App\Services\BookingQueries;
 use App\Services\Payment\PaymentGatewayRegistry;
 use App\Services\Crypto\TokenVault;
 use App\Services\Ticket\BookingTicketReadService;
 use App\Services\Ticket\TicketCheckinService;
+use App\Services\Ticket\TicketQueries;
 use App\Services\Ticket\TicketQrRenderer;
 
 /**
@@ -53,9 +53,10 @@ $database = $context->database();
     $accountBookingControllerFactory = static fn (): AccountBookingController => new AccountBookingController(
         $context,
         $view,
-        new Booking($database),
+        new BookingQueries(app('db')->connection()),
+        new TicketQueries(app('db')->connection()),
         static fn (): BookingTicketReadService => new BookingTicketReadService(
-            $database,
+            app('db')->connection(),
             TokenVault::fromKeySpec($context->appKeys()),
             new TicketQrRenderer(),
             $displayTimezone
@@ -72,10 +73,10 @@ $database = $context->database();
     $guestBookingControllerFactory = static fn (): GuestBookingController => new GuestBookingController(
         $context,
         $view,
-        new Booking($database),
-        new BookingAccessToken($database),
+        new BookingQueries(app('db')->connection()),
+        new TicketQueries(app('db')->connection()),
         static fn (): BookingTicketReadService => new BookingTicketReadService(
-            $database,
+            app('db')->connection(),
             TokenVault::fromKeySpec($context->appKeys()),
             new TicketQrRenderer(),
             $displayTimezone
