@@ -14,6 +14,7 @@ trait ScheduleProcessTrait
     use ForeignCandidateGuard;
 
     private const TICK_TIMEOUT_SECONDS = 150;
+    private const TICK_CLEAN_EXITS = [0, 1, 2];
 
     /** @var array<string,string>|null */
     private static ?array $scheduleEnvironment = null;
@@ -46,7 +47,8 @@ trait ScheduleProcessTrait
             $this->cleanupBlocked = 'scheduler subprocess chưa xác nhận kết thúc: ' . $e->getMessage();
             throw $e;
         }
-        if ($run['timedOut'] || $run['exit'] === null) {
+        // Process cha bị giết hoặc chết bất thường có thể bỏ lại job con đang ghi DB.
+        if ($run['timedOut'] || !in_array($run['exit'], self::TICK_CLEAN_EXITS, true)) {
             $this->cleanupBlocked = 'scheduler timeout/không reap; job con có thể còn chạy';
             $this->fail('scheduler không kết thúc bình thường: ' . $run['stdout'] . $run['stderr']);
         }
@@ -97,6 +99,9 @@ trait ScheduleProcessTrait
             $this->fail('Lượt lịch ở nền không kết thúc.');
         }
         proc_close($tick['process']);
+        if (!in_array((int) $status['exitcode'], self::TICK_CLEAN_EXITS, true)) {
+            $this->fail('Lượt lịch ở nền chết bất thường; giữ chốt cleanup.');
+        }
         $this->cleanupBlocked = null;
         $result = [
             'exit' => (int) $status['exitcode'],

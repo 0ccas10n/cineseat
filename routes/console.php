@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Console\ScheduleOutput;
+use App\Console\ScheduleSettings;
 use Illuminate\Console\Application as Artisan;
 use Illuminate\Support\Facades\Schedule;
 use Illuminate\Support\Stringable;
@@ -28,10 +29,12 @@ Schedule::call(static function (): void {
  * Image không có pcntl: framework không giới hạn được thời gian chạy và không nhả mutex khi bị giết. Vì vậy
  * `timeout` giết job quá hạn, và mutex hết hạn sau ít phút (luôn dài hơn hạn của job) thay cho 24 giờ mặc định.
  */
+$timeout = ScheduleSettings::commandTimeout((string) config('cinema.scheduler.command_timeout_seconds'));
+
 foreach (['cinema:expire-holds', 'cinema:expire-bookings', 'cinema:reconcile-payments'] as $command) {
     Schedule::exec(sprintf(
         'timeout -s KILL %d %s',
-        config('cinema.scheduler.command_timeout_seconds'),
+        $timeout,
         Artisan::formatCommandString($command)
     ))
         ->everyThirtySeconds()

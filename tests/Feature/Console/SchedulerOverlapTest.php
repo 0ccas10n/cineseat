@@ -27,6 +27,8 @@ final class SchedulerOverlapTest extends TestCase
     private HoldService $service;
     private ?PDO $blocker = null;
     private string $directory = '';
+    /** Chỉ true sau khi xác nhận không có mutex nào trước test: teardown mới được xóa. */
+    private bool $ownsMutexRows = false;
 
     protected function setUp(): void
     {
@@ -37,21 +39,25 @@ final class SchedulerOverlapTest extends TestCase
         $this->assertTrue(mkdir($this->directory, 0700));
         $this->lockAndSnapshot();
         $this->assertSame([], $this->mutexRows(), 'Fail-closed: đang có mutex của scheduler khác.');
+        $this->ownsMutexRows = true;
     }
 
     protected function tearDown(): void
     {
         try {
             $this->releaseBlocker();
-            if ($this->cleanupBlocked === null) {
-                $this->pdo->exec("DELETE FROM cache_locks WHERE `key` LIKE '%cinema-schedule:%'");
+            if ($this->ownsMutexRows && $this->cleanupBlocked === null) {
+                foreach (['cinema:expire-holds', 'cinema:expire-bookings', 'cinema:reconcile-payments'] as $command) {
+                    $this->pdo->prepare('DELETE FROM cache_locks WHERE `key` = ?')->execute([$this->mutexKey($command)]);
+                }
             }
             $this->tearDownHoldFixture('SchedulerOverlapTest');
         } finally {
-            foreach (glob($this->directory . '/*') ?: [] as $file) {
-                unlink($file);
-            }
-            if (is_dir($this->directory)) {
+            // setUp lỗi trước khi tạo thư mục thì `$directory` rỗng: không được quét `/*`.
+            if ($this->directory !== '' && is_dir($this->directory)) {
+                foreach (glob($this->directory . '/*') ?: [] as $file) {
+                    unlink($file);
+                }
                 rmdir($this->directory);
             }
             parent::tearDown();
@@ -88,12 +94,14 @@ final class SchedulerOverlapTest extends TestCase
         $this->blockShowtime($fixture['showtimeId']);
 
         // Hạn đủ cho job khác boot xong; job đầu đứng ở khóa nên bị giết, hai job sau vẫn phải chạy.
-        $run = $this->runTick([], ['CINEMA_SCHEDULER_COMMAND_TIMEOUT' => '40']);
+        $run = $this->runScheduleProcess([PHP_BINARY, 'artisan', 'schedule:run'], ['CINEMA_SCHEDULER_COMMAND_TIMEOUT' => '40'], 300);
 
-        $this->assertSame(1, $run['exit'], $run['stdout'] . $run['stderr']);
-        $this->assertStringContainsString('ran ' . self::HOLDS . ' exit=137', $run['stdout']);
-        $this->assertStringContainsString('ran cinema:expire-bookings exit=0', $run['stdout']);
-        $this->assertStringContainsString('ran cinema:reconcile-payments exit=0', $run['stdout']);
+        $output = $run['stdout'] . $run['stderr'];
+        $this->assertSame(0, $run['exit'], $output);
+        $this->assertStringContainsString('exit code [137]', $output);
+        $this->assertStringContainsString("expired_bookings=0 showtimes=0\n", $run['stdout']);
+        $this->assertStringContainsString("claimed=0 queried=0 resolved=0 deferred=0 failed=0\n", $run['stdout']);
+        $this->assertStringNotContainsString('expired_holds=', $run['stdout']);
         $this->assertSame([], $this->processesRunning(self::HOLDS), 'Process của job quá hạn phải biến mất.');
         $this->assertSame('active', $this->holdByCode($code)['status']);
         $this->assertSame([], $this->mutexRows(), 'Job bị giết vẫn phải nhả mutex.');
@@ -117,7 +125,8 @@ final class SchedulerOverlapTest extends TestCase
         $this->assertSame('active', $this->holdByCode($code)['status']);
 
         // Mutex của scheduler bị giết giữa chừng: hết hạn thì lượt sau lấy lại.
-        $this->pdo->exec("UPDATE cache_locks SET expiration = UNIX_TIMESTAMP() - 1 WHERE `key` LIKE '%cinema-schedule:%'");
+        $this->pdo->prepare('UPDATE cache_locks SET expiration = UNIX_TIMESTAMP() - 1 WHERE `key` = ? AND owner = ?')
+            ->execute([$this->mutexKey(self::HOLDS), 'dead-owner']);
         $taken = $this->runTick(['--only=' . self::HOLDS]);
 
         $this->assertStringContainsString('ran ' . self::HOLDS . ' exit=0', $taken['stdout'], $taken['stderr']);
@@ -172,6 +181,8 @@ final class SchedulerOverlapTest extends TestCase
 
         $this->assertFalse($run['timedOut'], $run['stdout'] . $run['stderr']);
         $this->assertNotSame(0, $run['exit'], $run['stdout'] . $run['stderr']);
+        // Đỏ đúng vì không nối được DB, không phải vì một lỗi boot khác.
+        $this->assertStringContainsString('SQLSTATE[HY000] [2002]', $run['stdout'] . $run['stderr']);
         $this->assertFileDoesNotExist($heartbeat);
     }
 
@@ -213,7 +224,12 @@ final class SchedulerOverlapTest extends TestCase
     private function insertMutex(int $expiration): void
     {
         $this->pdo->prepare('INSERT INTO cache_locks (`key`, owner, expiration) VALUES (?, ?, ?)')
-            ->execute([Cache::store()->getStore()->getPrefix() . 'cinema-schedule:' . self::HOLDS, 'dead-owner', $expiration]);
+            ->execute([$this->mutexKey(self::HOLDS), 'dead-owner', $expiration]);
+    }
+
+    private function mutexKey(string $command): string
+    {
+        return Cache::store()->getStore()->getPrefix() . 'cinema-schedule:' . $command;
     }
 
     /** @return list<string> dòng lệnh của mọi process còn chứa `$needle` */
