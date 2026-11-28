@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Middleware;
 
 use App\Support\ExceptionSummary;
-use App\Http\LegacyBridge;
+use App\Http\Controllers\UnmatchedController;
 use App\Models\UserSession;
 use PDOException;
 use App\Services\VisitorService;
@@ -39,7 +39,7 @@ final class ValidateVisitorSession
         try {
             $visitor = is_int($visitorId) ? UserSession::query()->find($visitorId) : null;
         } catch (PDOException $error) {
-            $this->deferToLegacyRoute($request, $error);
+            $this->deferStorageFailure($request, $error);
 
             return $next($request);
         }
@@ -65,7 +65,7 @@ final class ValidateVisitorSession
             try {
                 $this->visitors->touch($visitor);
             } catch (PDOException $error) {
-                $this->deferToLegacyRoute($request, $error);
+                $this->deferStorageFailure($request, $error);
 
                 return $next($request);
             }
@@ -76,15 +76,13 @@ final class ValidateVisitorSession
     }
 
     /**
-     * Route cũ có định dạng 503 riêng (JSON/HTML, header): hoãn lỗi storage tới lúc nó đọc visitor.
-     * Route quản trị, staff, trang tài khoản và trang xem đơn của khách trên Laravel cũng vậy (guard hoặc
-     * controller của chúng trả JSON hay trang 503 riêng).
-     * Route Laravel khác thì ném ngay cho handler 503 chung.
-     * shortcut: nhánh bridge xóa cùng app/Legacy ở P11.
+     * Fallback, route quản trị, staff, trang tài khoản và trang xem đơn của khách có định dạng 503 riêng
+     * (JSON/HTML, header): hoãn lỗi storage tới lúc guard hoặc controller của chúng đọc visitor.
+     * Route khác ném ngay cho handler 503 chung.
      */
-    private function deferToLegacyRoute(Request $request, PDOException $error): void
+    private function deferStorageFailure(Request $request, PDOException $error): void
     {
-        if ($request->route()?->getControllerClass() !== LegacyBridge::class
+        if ($request->route()?->getControllerClass() !== UnmatchedController::class
             && !$request->is(
                 'admin',
                 'admin/*',
@@ -101,7 +99,7 @@ final class ValidateVisitorSession
         ) {
             throw $error;
         }
-        // Route cũ có thể không đọc visitor hoặc tự nuốt lỗi (RoleMiddleware): log ngay, đã che (D6).
+        // Nơi nhận có thể không đọc visitor hoặc tự nuốt lỗi (guard): log ngay, đã che (D6).
         error_log('[visitor] storage failure: ' . ExceptionSummary::of($error));
         $request->attributes->set(VisitorService::STORAGE_FAILURE, $error);
     }

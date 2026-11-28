@@ -18,18 +18,18 @@ use Illuminate\Testing\TestResponse;
 use PDO;
 
 /**
- * Route cũ (qua LegacyBridge) phải dùng chung phiên, user và CSRF của Laravel (P4 Task 3).
+ * Mọi route (kể cả fallback) dùng chung một phiên, user và CSRF (P4 Task 3).
  *
- * Không bọc transaction: bridge mở PDO riêng nên dữ liệu phải commit thật. Mọi hàng do test
+ * Không bọc transaction: fixture dùng PDO riêng nên dữ liệu phải commit thật. Mọi hàng do test
  * tạo được dọn theo id (user, visitor, hàng `sessions`, key `cache` theo prefix riêng), rồi
  * so số dòng của mọi bảng trước và sau.
  */
-final class LegacyAuthBridgeTest extends TestCase
+final class AuthSessionBehaviourTest extends TestCase
 {
     use HoldFixtureTrait;
 
     /** Q-P4-3 r3: nhánh Sec-Fetch-Site same-origin chỉ dành cho route Laravel; route cũ vẫn đòi token. */
-    public function test_legacy_post_same_origin_without_token_is_403_invalid_csrf(): void
+    public function test_post_same_origin_without_token_is_403_invalid_csrf(): void
     {
         $fx = $this->makeFixture();
         $cookie = $this->login($this->createUser(), $this->guestCookie());
@@ -78,7 +78,7 @@ final class LegacyAuthBridgeTest extends TestCase
         try {
             $this->trackCreatedVisitors();
             try {
-                $this->tearDownHoldFixture('LegacyAuthBridgeTest');
+                $this->tearDownHoldFixture('AuthSessionBehaviourTest');
             } finally {
                 $this->deleteLaravelSessions();
                 $this->pdo->prepare('DELETE FROM cache WHERE `key` LIKE ?')->execute([$this->cachePrefix . '%']);
@@ -92,7 +92,7 @@ final class LegacyAuthBridgeTest extends TestCase
         }
     }
 
-    public function test_legacy_routes_see_laravel_auth_user(): void
+    public function test_routes_see_laravel_auth_user(): void
     {
         $user = $this->createUser();
         $cookie = $this->login($user, $this->guestCookie());
@@ -144,7 +144,7 @@ final class LegacyAuthBridgeTest extends TestCase
         self::assertSame($visitorId, (int) $this->holdByCode($code)['session_id']);
     }
 
-    public function test_legacy_post_without_token_is_403_invalid_csrf(): void
+    public function test_post_without_token_is_403_invalid_csrf(): void
     {
         $fx = $this->makeFixture();
         $cookie = $this->login($this->createUser(), $this->guestCookie());
@@ -205,7 +205,7 @@ final class LegacyAuthBridgeTest extends TestCase
     }
 
     /** A-03: lỗi storage của rate limit trên route cũ vẫn trả 503 nhưng phải có log đã che, như route Laravel. */
-    public function test_legacy_rate_limit_storage_failure_is_logged(): void
+    public function test_rate_limit_storage_failure_is_logged(): void
     {
         $fx = $this->makeFixture();
         $cookie = $this->guestCookie();

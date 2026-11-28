@@ -12,7 +12,7 @@ use PHPUnit\Framework\TestCase;
  * child process (pattern proc_open + PHP_BINARY như ExpireHoldsCliTest::runCli).
  *
  * - zend.exception_ignore_args bật ngay câu lệnh đầu ⇒ trace không giữ tham số.
- * - Production thiếu/sai CINEMA_APP_KEYS ⇒ 503 trước khi dựng AppContext/Request/Router/Database.
+ * - Production thiếu/sai CINEMA_APP_KEYS ⇒ 503 trước khi boot Laravel (app, request, router, DB).
  * - Môi trường khác ⇒ cảnh báo [boot] và tiếp tục.
  *
  * Child có timeout cứng + reap có hạn + cleanup file tạm trong finally.
@@ -153,7 +153,7 @@ final class FrontControllerBootTest extends TestCase
         $run = $this->runFront('front', $this->productionEnv($this->validSpec()));
 
         $this->assertSame(404, $run['json']['status']);
-        $this->assertTrue($run['json']['loaded']['AppContext']);
+        $this->assertTrue($run['json']['loaded']['Router']);
         $this->assertStringNotContainsString('[boot]', $run['log']);
     }
 
@@ -162,7 +162,7 @@ final class FrontControllerBootTest extends TestCase
         $run = $this->runFront('front', ['CINEMA_APP_ENV' => 'development', 'CINEMA_APP_KEYS' => 'k1:' . self::B16]);
 
         $this->assertSame(404, $run['json']['status']);
-        $this->assertTrue($run['json']['loaded']['AppContext']);
+        $this->assertTrue($run['json']['loaded']['Router']);
         $this->assertStringContainsString(
             '[boot] warning: CINEMA_APP_KEYS missing or invalid (CINEMA_APP_KEYS entry #1: wrong key length)',
             $run['log']
@@ -178,7 +178,7 @@ final class FrontControllerBootTest extends TestCase
         $this->assertSame(503, $run['json']['status']);
         $this->assertStringContainsString('<h1>503</h1>', $run['json']['body']);
         $this->assertStringNotContainsString('CINEMA_APP_KEYS', $run['json']['body']);
-        foreach (['AppContext', 'Request', 'Router', 'Database'] as $class) {
+        foreach (['Application', 'Request', 'Router', 'Database'] as $class) {
             $this->assertFalse($run['json']['loaded'][$class], "{$class} không được load trước khi guard từ chối");
         }
         foreach ($run['json']['headers'] as $header) {

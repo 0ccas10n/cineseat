@@ -19,7 +19,7 @@ use PHPUnit\Framework\TestCase;
  * @group integration
  *
  * Seam: `Router::dispatch()` với đúng closure của production
- * (`routes/legacy.php`) → kernel Laravel → `Public\HomeController` → Blade → Response.
+ * (route thật) → kernel Laravel → `Public\HomeController` → Blade → Response.
  * Quan sát qua HTML trả về + header, KHÔNG assert SQL nội bộ.
  *
  * Quy tắc:
@@ -313,13 +313,13 @@ final class HomeControllerIntegrationTest extends TestCase
         return $this->dispatch('GET', '/', [], $cookies);
     }
 
-    /** Dispatch `GET /movies?slug=...` qua Router + `routes/legacy.php` thật. */
+    /** Dispatch `GET /movies?slug=...` qua route thật. */
     private function dispatchDetail(string $slug, array $cookies = []): Response
     {
         return $this->dispatch('GET', '/movies', ['slug' => $slug], $cookies);
     }
 
-    /** Dispatch qua Router thật + `routes/legacy.php` thật. */
+    /** Dispatch qua route thật. */
     private function dispatch(string $method, string $path, array $query = [], array $cookies = []): Response
     {
         return $this->dispatchLegacy(Request::forTest($method, $path, $query, [], [], $cookies), $this->pdo);

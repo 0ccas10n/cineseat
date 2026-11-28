@@ -9,7 +9,7 @@ use PDOException;
 use PDOStatement;
 
 /**
- * PDO fault xác định cho ba bước storage của guard admin/staff (RoleMiddleware):
+ * PDO fault xác định cho ba bước storage của guard admin/staff:
  * load session, refresh session, tra role. Dùng chung cho AdminRouteGuardTest và
  * StaffRouteGuardTest (tách từ AdminRouteGuardTest ở F1b, giữ nguyên điều kiện khớp SQL).
  */

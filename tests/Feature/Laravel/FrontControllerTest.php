@@ -4,16 +4,14 @@ declare(strict_types=1);
 
 namespace App\Tests\Feature\Laravel;
 
-use App\Http\LegacyBridge;
 use App\Tests\Integration\Auth\AuthFixtureTrait;
 use App\Tests\TestCase;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 use Symfony\Component\HttpFoundation\Cookie;
-use Symfony\Component\HttpFoundation\Request as SymfonyRequest;
 use Symfony\Component\Process\Process;
 
-final class BridgeHttpTest extends TestCase
+final class FrontControllerTest extends TestCase
 {
     use AuthFixtureTrait;
 
@@ -76,7 +74,7 @@ final class BridgeHttpTest extends TestCase
             ->assertSee('<h1 class="display-1 text-danger">404</h1>', false);
     }
 
-    public function test_storage_path_reaches_legacy(): void
+    public function test_storage_path_reaches_fallback(): void
     {
         $file = storage_path('app/private/p1-probe');
         $this->assertFileDoesNotExist($file);
@@ -132,48 +130,6 @@ final class BridgeHttpTest extends TestCase
         $this->post('/api/holds', [], [
             'X-HTTP-Method-Override' => 'DELETE',
         ])->assertDontSee('p1-delete-route-marker')->assertUnauthorized()->assertJsonPath('error', 'no_session');
-    }
-
-    public function test_json_body_not_in_post_params_but_raw_body_available(): void
-    {
-        $json = '{"a":"  ","b":""}';
-        $request = Request::createFromBase(SymfonyRequest::create(
-            '/api/holds',
-            'POST',
-            server: ['CONTENT_TYPE' => 'application/json; charset=utf-8'],
-            content: $json
-        ));
-        $legacy = LegacyBridge::toLegacyRequest($request);
-
-        $this->assertSame([], $legacy->getPostParams());
-        $this->assertSame($json, $legacy->getRawBody());
-    }
-
-    public function test_whitespace_and_empty_post_values_unchanged(): void
-    {
-        $request = Request::create('/login', 'POST', ['a' => '  ', 'b' => ''], server: [
-            'CONTENT_TYPE' => 'application/x-www-form-urlencoded',
-        ]);
-        $legacy = LegacyBridge::toLegacyRequest($request);
-
-        $this->assertSame('  ', $legacy->getPost('a'));
-        $this->assertSame('', $legacy->getPost('b'));
-    }
-
-    public function test_put_form_body_not_in_post_params(): void
-    {
-        // Điền bag như createFromGlobals sau khi Symfony parse form PUT.
-        $request = Request::createFromBase(SymfonyRequest::create(
-            '/api/holds',
-            'PUT',
-            ['a' => '1'],
-            server: ['CONTENT_TYPE' => 'application/x-www-form-urlencoded'],
-            content: 'a=1'
-        ));
-        $legacy = LegacyBridge::toLegacyRequest($request);
-
-        $this->assertSame('a=1', $legacy->getRawBody());
-        $this->assertSame([], $legacy->getPostParams());
     }
 
     public function test_global_middleware_keeps_whitespace_and_empty_strings(): void
@@ -338,10 +294,10 @@ final class BridgeHttpTest extends TestCase
      */
     private function runFront(string $path, array $environment): array
     {
-        $log = tempnam(sys_get_temp_dir(), 'p1-bridge-');
+        $log = tempnam(sys_get_temp_dir(), 'p1-front-');
         $this->assertNotFalse($log);
         $process = new Process(
-            [PHP_BINARY, 'tests/Support/front_controller_runner.php', 'front', $path, $log, 'p1-bridge'],
+            [PHP_BINARY, 'tests/Support/front_controller_runner.php', 'front', $path, $log, 'p1-front'],
             base_path(),
             $environment,
             timeout: 60
@@ -363,7 +319,7 @@ final class BridgeHttpTest extends TestCase
     }
 
     /**
-     * Fallback bridge nằm trong nhóm `web` (P4) nên tiến trình con ghi một hàng `sessions`;
+     * Fallback nằm trong nhóm `web` nên tiến trình con ghi một hàng `sessions`;
      * xóa đúng hàng theo ID runner báo qua stderr (CLI không có headers_list() nên không đọc cookie được).
      */
     private function forgetChildSessions(string $stderr): void

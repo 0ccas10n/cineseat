@@ -2,16 +2,16 @@
 
 declare(strict_types=1);
 
-use App\Support\ExceptionSummary;
-use App\Http\LegacyBridge;
+use App\Http\Controllers\UnmatchedController;
 use App\Http\Middleware\AccountGate;
-use App\Http\Middleware\AdminExactPath;
 use App\Http\Middleware\AdminGate;
 use App\Http\Middleware\AuthRateLimit;
 use App\Http\Middleware\EnforceAuthAbsoluteLifetime;
 use App\Http\Middleware\EnsureVisitor;
+use App\Http\Middleware\ExactPath;
 use App\Http\Middleware\ValidateVisitorSession;
 use App\Http\Middleware\VisitorApiGate;
+use App\Http\Responses\UnavailableResponse;
 use App\Services\Auth\AccountLockedException;
 use App\Services\Auth\AlreadyAuthenticatedException;
 use App\Services\Auth\AuthException;
@@ -19,6 +19,7 @@ use App\Services\Auth\EmailTakenException;
 use App\Services\Auth\InvalidCredentialsException;
 use App\Services\Auth\ServiceUnavailableException;
 use App\Services\Auth\ValidationException;
+use App\Support\ExceptionSummary;
 use Illuminate\Contracts\Auth\Middleware\AuthenticatesRequests;
 use Illuminate\Encryption\MissingAppKeyException;
 use Illuminate\Foundation\Application;
@@ -47,33 +48,31 @@ $app = Application::configure(basePath: dirname(__DIR__))
             // API công khai không thuộc nhóm `web`.
             Route::middleware([])->group(base_path('routes/public.php'));
 
-            // Quản trị và staff: CSRF do AdminGate kiểm theo thứ tự cũ (đăng nhập → quyền → token).
+            // Quản trị và staff: CSRF do AdminGate kiểm theo thứ tự đăng nhập → quyền → token.
             foreach (['routes/admin.php', 'routes/staff.php'] as $guarded) {
-                Route::middleware(['web', AdminExactPath::class, AdminGate::class])
+                Route::middleware(['web', ExactPath::class, AdminGate::class])
                     ->withoutMiddleware(PreventRequestForgery::class)
                     ->group(base_path($guarded));
             }
 
-            // Vé của tôi: AccountGate đưa người chưa đăng nhập về /login như guard cũ.
-            Route::middleware(['web', AdminExactPath::class, AccountGate::class])
+            // Vé của tôi: AccountGate đưa người chưa đăng nhập về /login.
+            Route::middleware(['web', ExactPath::class, AccountGate::class])
                 ->withoutMiddleware(PreventRequestForgery::class)
                 ->group(base_path('routes/account.php'));
 
-            // Giữ ghế/đặt vé: VisitorApiGate kiểm phiên → CSRF → rate limit theo thứ tự cũ.
-            Route::middleware(['web', AdminExactPath::class, VisitorApiGate::class])
+            // Giữ ghế/đặt vé: VisitorApiGate kiểm phiên → CSRF → rate limit.
+            Route::middleware(['web', ExactPath::class, VisitorApiGate::class])
                 ->withoutMiddleware(PreventRequestForgery::class)
                 ->group(base_path('routes/booking.php'));
 
             // Thanh toán: IPN ngoài nhóm `web`; route trình duyệt tự kiểm phiên và CSRF trong controller.
             Route::middleware([])->group(base_path('routes/payment-ipn.php'));
-            Route::middleware(['web', AdminExactPath::class])
+            Route::middleware(['web', ExactPath::class])
                 ->withoutMiddleware(PreventRequestForgery::class)
                 ->group(base_path('routes/payment.php'));
 
-            $bridge = base_path('routes/bridge.php');
-            if (is_file($bridge)) {
-                Route::middleware([])->group($bridge);
-            }
+            // Nạp cuối cùng: mọi request không khớp route nào.
+            Route::middleware([])->group(base_path('routes/fallback.php'));
         }
     )
     ->withMiddleware(static function (Middleware $middleware): void {
@@ -105,7 +104,7 @@ $app = Application::configure(basePath: dirname(__DIR__))
         });
 
         $isLaravelRoute = static fn (Request $request): bool => $request->route() !== null
-            && $request->route()->getControllerClass() !== LegacyBridge::class;
+            && $request->route()->getControllerClass() !== UnmatchedController::class;
 
         $exceptions->render(static function (HttpException $error, Request $request) use ($isLaravelRoute) {
             // Handler bọc TokenMismatchException vào HttpException trước khi gọi renderer.
@@ -120,9 +119,9 @@ $app = Application::configure(basePath: dirname(__DIR__))
         $exceptions->report(static function (PDOException|ServiceUnavailableException $error): void {
             error_log('[http] storage failure: ' . ExceptionSummary::of($error));
         })->stop();
-        // Bridge tự bắt lỗi storage khi dispatch; lỗi tới đây là của middleware (StartSession, visitor) ở mọi route.
+        // UnmatchedController tự bắt lỗi storage; lỗi tới đây là của middleware (StartSession, visitor) ở mọi route.
         $exceptions->render(static function (PDOException|ServiceUnavailableException $error) {
-            return response(LegacyBridge::UNAVAILABLE_HTML, 503, [
+            return response(UnavailableResponse::HTML, 503, [
                 'Content-Type' => 'text/html; charset=utf-8',
                 'Cache-Control' => 'no-store',
                 'Referrer-Policy' => 'no-referrer',
@@ -158,7 +157,7 @@ $app = Application::configure(basePath: dirname(__DIR__))
     })
     ->create();
 
-// shortcut: tắt _method/X-HTTP-Method-Override cho bridge, xem lại ở P4 nếu Blade dùng @method.
+// Không nhận _method/X-HTTP-Method-Override: method thật quyết định route, guard và 405.
 \Symfony\Component\HttpFoundation\Request::setAllowedHttpMethodOverride([]);
 
 // Dùng tên file không tồn tại để Laravel chỉ nhận biến môi trường do Compose truyền vào.

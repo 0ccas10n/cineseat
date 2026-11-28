@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Payment;
 
 use App\Support\ExceptionSummary;
-use App\Http\LegacyBridge;
+use App\Http\Controllers\UnmatchedController;
 use App\Http\Requests\Admin\FormBody;
 use App\Services\IdempotencyClaim;
 use App\Services\IdempotencyService;
@@ -115,12 +115,11 @@ final class PaymentController
         }
     }
 
-    public function status(Request $request, LegacyBridge $bridge): HttpResponse
+    public function status(Request $request, UnmatchedController $unmatched): HttpResponse
     {
-        // Laravel khớp HEAD vào route GET; API cũ trả 405 (Q-P8-6).
-        // shortcut: giao lại cho bridge, xóa cùng Router cũ ở P11.
+        // Laravel khớp HEAD vào route GET; API này trả 405 (Q-P8-6).
         if ($request->getRealMethod() === 'HEAD') {
-            return $bridge->handle($request);
+            return $unmatched($request);
         }
 
         return $this->read(function () use ($request): Response {

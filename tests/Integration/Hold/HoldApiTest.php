@@ -13,7 +13,7 @@ use App\Tests\Support\LegacyHttpDispatch;
 use PHPUnit\Framework\TestCase;
 
 /**
- * API giữ ghế qua `routes/legacy.php` thật (Task 6): session server, CSRF, rate limit,
+ * API giữ ghế qua route thật (Task 6): session server, CSRF, rate limit,
  * bảng mã lỗi, và ca A01/A03 của integration plan.
  *
  * @group integration

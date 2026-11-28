@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Feature\Payment;
 
-use App\Http\LegacyBridge;
+use App\Http\Controllers\UnmatchedController;
 use App\Services\VisitorService;
 use App\Tests\Integration\Auth\AuthFixtureTrait;
 use App\Tests\Support\LegacyHttpDispatch;
@@ -85,7 +85,7 @@ final class CsrfCoverageTest extends TestCase
         $app = $this->bootLegacyApp($this->authPdo());
         $paths = [];
         foreach ($app['router']->getRoutes() as $route) {
-            if (in_array('POST', $route->methods(), true) && $route->getControllerClass() !== LegacyBridge::class) {
+            if (in_array('POST', $route->methods(), true) && $route->getControllerClass() !== UnmatchedController::class) {
                 $paths['/' . ltrim($route->uri(), '/')] = true;
             }
         }

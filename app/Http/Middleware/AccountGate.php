@@ -16,7 +16,7 @@ use Symfony\Component\HttpFoundation\Response;
 /**
  * Guard của trang tài khoản, cùng hành vi guard cũ: lỗi đọc phiên ⇒ trang 503, chưa đăng nhập hoặc tài khoản
  * không còn `active` ⇒ 302 `/login` kèm `no-store`. Chạy sau `ValidateVisitorSession`.
- * shortcut: phần `/account/*` chưa khai báo vẫn do hook của Router cũ lo, xóa ở P11.
+ * `/account/*` không có controller nhận do UnmatchedController lo.
  */
 final class AccountGate
 {

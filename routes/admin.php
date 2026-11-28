@@ -1,6 +1,6 @@
 <?php
 
-// Route quản trị: nạp trong nhóm web trừ CSRF của framework, qua AdminExactPath và AdminGate (bootstrap/app.php).
+// Route quản trị: nạp trong nhóm web trừ CSRF của framework, qua ExactPath và AdminGate (bootstrap/app.php).
 
 declare(strict_types=1);
 

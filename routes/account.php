@@ -1,6 +1,6 @@
 <?php
 
-// Trang "Vé của tôi": nạp trong nhóm web trừ CSRF của framework (chỉ có route đọc), qua AdminExactPath và
+// Trang "Vé của tôi": nạp trong nhóm web trừ CSRF của framework (chỉ có route đọc), qua ExactPath và
 // AccountGate (bootstrap/app.php).
 
 declare(strict_types=1);

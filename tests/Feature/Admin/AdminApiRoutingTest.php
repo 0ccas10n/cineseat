@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Tests\Feature\Admin;
 
-use App\Http\LegacyBridge;
 use App\Tests\Integration\Auth\AuthFixtureTrait;
 use App\Tests\Support\LegacyHttpDispatch;
 use Illuminate\Contracts\Http\Kernel as HttpKernel;
@@ -16,7 +15,7 @@ use Symfony\Component\HttpFoundation\Response;
 
 /**
  * Hợp đồng định tuyến của API quản trị đã chuyển sang Laravel: sai method, path lạ và body không phải
- * form giữ hành vi của Router cũ. Chỉ chạy trên verify stack; không ghi dữ liệu catalog.
+ * form được giữ nguyên. Chỉ chạy trên verify stack; không ghi dữ liệu catalog.
  */
 final class AdminApiRoutingTest extends TestCase
 {
@@ -59,7 +58,7 @@ final class AdminApiRoutingTest extends TestCase
         $this->assertSame($this->baseline, $this->rowCounts(), 'Không ca nào được để lại dữ liệu.');
     }
 
-    /** Danh sách verb viết cứng, theo thứ tự Router cũ đăng ký. */
+    /** Danh sách verb viết cứng, theo thứ tự khai báo. */
     public static function wrongMethods(): iterable
     {
         yield 'movies' => ['PUT', '/api/admin/movies', 'GET, POST'];
@@ -109,13 +108,12 @@ final class AdminApiRoutingTest extends TestCase
     }
 
     #[DataProvider('inexactPages')]
-    public function test_inexact_page_path_stays_forbidden_through_legacy_router(string $uri): void
+    public function test_inexact_page_path_stays_forbidden(string $uri): void
     {
         $response = $this->send('GET', $uri);
 
         $this->assertSame(403, $response->getStatusCode());
         $this->assertStringContainsString('<h2>Không có quyền truy cập</h2>', (string) $response->getContent());
-        $this->assertTrue($this->lastRequest->attributes->has(LegacyBridge::LEGACY_RESPONSE_ATTRIBUTE));
     }
 
     /** Dữ liệu rạp chỉ đổi trong transaction của PDO dùng chung và được rollback, không lộ ra ngoài ca. */
@@ -145,13 +143,12 @@ final class AdminApiRoutingTest extends TestCase
     }
 
     #[DataProvider('inexactPaths')]
-    public function test_inexact_path_stays_forbidden_through_legacy_router(string $method, string $uri): void
+    public function test_inexact_path_stays_forbidden(string $method, string $uri): void
     {
         $response = $this->send($method, $uri);
 
         $this->assertSame(403, $response->getStatusCode());
         $this->assertSame('{"ok":false,"error":"forbidden"}', $response->getContent());
-        $this->assertTrue($this->lastRequest->attributes->has(LegacyBridge::LEGACY_RESPONSE_ATTRIBUTE));
     }
 
     /**
@@ -229,7 +226,6 @@ final class AdminApiRoutingTest extends TestCase
         $this->assertSame($status, $response->getStatusCode());
         $this->assertSame('{"ok":false,"error":"invalid_request"}', $response->getContent());
         $this->assertSame('application/json; charset=utf-8', $response->headers->get('Content-Type'));
-        $this->assertFalse($this->lastRequest->attributes->has(LegacyBridge::LEGACY_RESPONSE_ATTRIBUTE));
     }
 
     /**
