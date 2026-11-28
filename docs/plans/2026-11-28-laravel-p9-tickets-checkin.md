@@ -197,7 +197,7 @@ Nguồn: `storage/logs/codex-p9-invariants.md` (gitignore; account một, `servi
 
 ## Kết quả thực thi (28/11/2026)
 
-Nhánh `feature/laravel-p9-tickets-checkin` từ `main` = `606b096`, code đến `162707f`. Chưa merge, chưa push.
+Nhánh `feature/laravel-p9-tickets-checkin` từ `main` = `606b096`, code đến `162707f`; đã fast-forward vào `main` theo yêu cầu người dùng ngày 28/11, chưa push.
 
 ### Commit
 
