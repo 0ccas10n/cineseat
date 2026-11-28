@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Feature\Ticket;
 
+use App\Http\Controllers\Account\BookingController;
 use App\Http\Controllers\Staff\CheckinController;
 use App\Services\VisitorService;
 use App\Tests\Integration\Outbox\OutboxFixtureTrait;
@@ -204,8 +205,9 @@ final class TicketHttpContractTest extends TestCase
     /** `HEAD` hợp lệ về quyền: Router cũ trả 405; trang đã chuyển sang Laravel đi như `GET` (Q-P9-6). */
     public static function headPages(): iterable
     {
-        yield 'my bookings' => ['customer', '/account/bookings', 405];
-        yield 'booking detail' => ['customer', '/account/bookings/show', 405];
+        yield 'my bookings' => ['customer', '/account/bookings', 200];
+        // Không có `code`: như `GET`, trang 404.
+        yield 'booking detail' => ['customer', '/account/bookings/show', 404];
         yield 'staff page' => ['staff', '/staff/checkin', 200];
         yield 'guest page' => ['guest', '/bookings/view', 405];
     }
@@ -339,6 +341,8 @@ final class TicketHttpContractTest extends TestCase
     /** @return iterable<string,array{string,string,class-string,string}> */
     public static function laravelRoutes(): iterable
     {
+        yield 'my bookings' => ['GET', '/account/bookings', BookingController::class, 'index'];
+        yield 'booking detail' => ['GET', '/account/bookings/show', BookingController::class, 'show'];
         yield 'staff page' => ['GET', '/staff/checkin', CheckinController::class, 'page'];
         yield 'staff api' => ['POST', '/api/staff/checkins', CheckinController::class, 'checkIn'];
     }
