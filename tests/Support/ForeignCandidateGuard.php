@@ -5,8 +5,9 @@ declare(strict_types=1);
 namespace App\Tests\Support;
 
 /**
- * Chốt fail-closed cho test chạy job định kỳ: job quét cả DB nên không được có hàng tới hạn hay attempt nào
- * ngoài fixture — KHÔNG phải code production. Class dùng trait phải có HoldFixtureTrait.
+ * Chốt fail-closed cho test chạy job định kỳ: job quét cả DB nên ngoài fixture không được có hold `active`,
+ * đơn `pending_payment` hay attempt nào — KHÔNG phải code production. Class dùng trait phải có HoldFixtureTrait
+ * (khóa độc quyền của fixture chặn writer song song).
  */
 trait ForeignCandidateGuard
 {
@@ -21,9 +22,9 @@ trait ForeignCandidateGuard
             . $outside('b.showtime_id'));
         $payments->execute($owned);
         $this->assertSame(0, (int) $payments->fetchColumn(), 'Fail-closed: có payment candidate ngoài fixture.');
+        // Kể cả hàng chưa tới hạn: nó có thể tới hạn trong lúc process con đang boot.
         foreach (['seat_holds' => 'active', 'bookings' => 'pending_payment'] as $table => $status) {
-            $check = $this->pdo->prepare("SELECT COUNT(*) FROM {$table} WHERE status=? AND expires_at<=UTC_TIMESTAMP(6)"
-                . $outside('showtime_id'));
+            $check = $this->pdo->prepare("SELECT COUNT(*) FROM {$table} WHERE status=?" . $outside('showtime_id'));
             $check->execute([$status, ...$owned]);
             $this->assertSame(0, (int) $check->fetchColumn(), 'Fail-closed: job expiry có candidate không thuộc fixture.');
         }
