@@ -34,7 +34,7 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 
 ## Công việc hiện tại (snapshot)
 
-**28/11/2026 — P10 (14.10 Scheduler và command) XONG ✅ trên `feature/laravel-p10-scheduler` (từ `main` = `ce7b6da`, code đến `a5da5e4` + docs). Chưa merge `main`, chưa push (chờ người dùng duyệt).**
+**28/11/2026 — P10 (14.10 Scheduler và command) XONG ✅ trên `feature/laravel-p10-scheduler` (từ `main` = `ce7b6da`, code đến `a5da5e4` + docs), đã fast-forward vào `main` theo yêu cầu người dùng ngày 28/11, chưa push.**
 - Ba job là `cinema:{expire-holds,expire-bookings,reconcile-payments}`, đăng ký ở `routes/console.php`; service `scheduler` chạy `schedule:work`, mỗi job `timeout -s KILL 60`, mutex 2 phút, healthcheck theo file heartbeat (≤ 150 s). Mới: `app/Console/{ScheduleOutput,ScheduleSettings}.php`. Xóa 4 script `bin/`, `PdoConnection`, `SchedulerLoopTest`. `compose.yaml`: `APP_CONFIG_CACHE` riêng cho `app`, `scheduler`, `worker`; `scheduler` thêm `APP_KEY`.
 - Commit, review (Codex `APPROVED` T1, T2, toàn nhánh), số test, **lệch và giới hạn**, smoke, dữ liệu đã xóa: mục "Kết quả thực thi" của plan `docs/plans/2026-11-28-laravel-p10-scheduler-commands.md`.
 - **Baseline cho P11 (code `a5da5e4`):** unit 502/1129, feature 830/12162, integration 1564/33031, destructive 17/2388, jsdom 9/9; 37 bảng DB test sạch. Feature mất khoảng 27 phút, integration 38 phút.
@@ -42,7 +42,7 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 - **Stack:** verify `cbcancelapiverify20261030a` và dev đang chạy (`scheduler`, `worker` healthy, đã tạo lại theo compose mới); disposable P10 đã gỡ. Sau khi tắt máy: `docker compose ... start`, không `up`, không `down -v`.
 - **Cho P11:** không có `pcntl` nên `--timeout` của worker không hiệu lực; `config:cache`/`optimize` vẫn chưa chạy thử; `scheduler` verify chưa có `CINEMA_APP_KEYS`.
 - File rỗng ``fail()`` + backtick ở gốc repo vẫn còn (chưa được duyệt xóa).
-- **Tiếp:** merge `main` khi người dùng duyệt; P11 mở phiên mới (quyền xin lại).
+- **Tiếp:** push do người dùng quyết (repo chưa cấu hình remote nên P8–P10 mới chỉ ở máy này); P11 mở phiên mới, tách nhánh từ `main` (quyền xin lại).
 
 **28/11/2026 — P9 (14.9 Vé của tôi, link xem đơn của khách, staff check-in) XONG ✅ trên `feature/laravel-p9-tickets-checkin` (từ `main` = `606b096`, code đến `162707f` + docs), đã fast-forward vào `main` theo yêu cầu người dùng ngày 28/11, chưa push.**
 - 6 route (`/account/bookings{,/show}`, `/bookings/view`, `/api/bookings/view`, `/staff/checkin`, `/api/staff/checkins`) chạy trên Laravel; check-in và phía đọc vé trên connection Laravel. Mới: `TicketQueries`, `AccountGate`, `LegacyHead`, `routes/{account,staff}.php`. Xóa ba controller cũ và sáu model legacy.
