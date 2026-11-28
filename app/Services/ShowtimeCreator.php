@@ -204,7 +204,7 @@ final class ShowtimeCreator
             $this->assertStartsInFuture($startsAtUtc);
 
             // (i) Overlap: DÙNG LẠI đúng query của publisher
-            //     (`Showtime::findOverlapping`) với `$showtimeId = 0` — suất mới
+            //     (`ShowtimeQueries::findOverlapping`) với `$showtimeId = 0` — suất mới
             //     chưa có id nên không có dòng nào để loại trừ. Công thức nửa
             //     mở và mọi status trừ `cancelled` nằm trong query đó, KHÔNG
             //     nhân bản thêm ở đây.

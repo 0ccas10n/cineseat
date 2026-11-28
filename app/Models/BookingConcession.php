@@ -1,7 +1,6 @@
 <?php
 
 // Model Eloquent cho bảng booking_concessions.
-// Model PDO tương ứng: App\Legacy\Models\BookingConcession.
 
 declare(strict_types=1);
 

@@ -10,7 +10,7 @@ use InvalidArgumentException;
 
 /**
  * Câu SQL dùng chung của vòng đời suất chiếu (Creator, Updater, Publisher, Canceller) trên connection
- * được tiêm — thay 1:1 các method của `Legacy\Models\{Showtime,Room,Movie}` (P6 T8–T9).
+ * được tiêm — thay 1:1 các method của model PDO suất chiếu, phòng và phim cũ (P6 T8–T9).
  *
  * Không mở/đóng transaction: service sở hữu transaction và quyết định thứ tự khóa. Ghi bằng query
  * builder cơ sở nên Laravel không tự đặt `updated_at`. Cột tường minh, không `SELECT *`; dòng trả về

@@ -1,7 +1,6 @@
 <?php
 
 // Model Eloquent cho bảng tickets.
-// Model PDO tương ứng: App\Legacy\Models\Ticket.
 
 declare(strict_types=1);
 
