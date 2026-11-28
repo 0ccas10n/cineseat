@@ -169,3 +169,21 @@ Codex review `main..HEAD` → sửa (skill `receiving-code-review`) → full sui
 ## Không làm
 
 Xóa `app/Core`, `app/Legacy`, `bin/{migrate,seed}.php`, `bin/lib` (P11); `pcntl`; chạy `config:cache`/`optimize`; sửa lỗi đếm giờ `checkout.js`.
+
+## r2 — Bổ sung sau Codex đầu phase (28/11/2026)
+
+Nguồn: `storage/logs/codex-p10-invariants.md` (gitignore; `service_tier` default, chỉ đọc, 5h 9%, tuần 40%). Mục r2 **thắng** phần trên khi khác nhau. T0: verify UUID `ac980b57-…`, D8, 37 bảng, `jobs`/`failed_jobs`/`cache_locks` rỗng; dev đã dừng `scheduler`, `worker`; boot `artisan list` trên dev 11,8–13,0 s (cổng 30 s đạt).
+
+**Nhận, làm thêm**
+- Tên mutex cố định `cinema-schedule:<lệnh>` (đổi hạn không tách khóa).
+- Process test từ chối ghi đè `CINEMA_DB_*`/`APP_CONFIG_CACHE`; ca không có DB đi đường riêng với host không tồn tại. Chốt "không có candidate ngoài fixture" cho mọi ca T1, T2 mới có thể ghi.
+- Thêm ca: recovery cho booking, số 0 đứng đầu, biên trên của tham số; ca timeout chạy cả lượt (job đầu bị giết, job sau vẫn chạy) và kiểm process con đã biến mất.
+
+**Chấp nhận, ghi rõ (không đổi thiết kế đã duyệt)**
+1. Chỉ tuần tự trong một `schedule:run`: lượt dài hơn một phút thì job **khác loại** có thể chạy đan nhau (runner cũ không bao giờ). Mỗi job vốn an toàn khi chạy cùng request web nên không giữ khóa cho cả lượt.
+2. Framework nhả mutex bằng `forceRelease()`: nếu process lịch đứng quá 120 s (máy ngủ) rồi chạy tiếp, nó có thể xóa khóa của lượt mới và cho thêm một bản chạy chồng. Hậu quả giới hạn ở chạy trùng, vốn an toàn nhờ khóa hàng và claim.
+3. 120 s là tuổi khóa; job chạy lại ở lượt kế sau đó.
+4. 150 s là tuổi file heartbeat; Docker báo `unhealthy` muộn hơn (`interval` 30 s × `retries` 3). Heartbeat đầu lượt chỉ chứng minh lịch còn chạy và đọc được bảng `cache`, không chứng minh job thành công (như runner cũ).
+5. `sendOutputTo` gộp stderr vào file; bộ lọc chỉ cho qua dòng `chữ=số` nên không mang được dữ liệu. Lỗi ngoài job (cache/DB) do framework in, đã ghi ở "Lệch dự kiến".
+6. `compose.verify.yaml` giữ không đặt `APP_CONFIG_CACHE`; `scheduler` verify chỉ bật trên disposable.
+7. `--limit=0 --limit=1` lấy giá trị cuối (Q-P10-8).
