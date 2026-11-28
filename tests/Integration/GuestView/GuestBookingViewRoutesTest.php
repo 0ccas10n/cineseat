@@ -315,11 +315,24 @@ final class GuestBookingViewRoutesTest extends TestCase
         $session = $this->session();
         $fault = $this->faultConnection();
         $fault->failExecute('/from `user_sessions`/i', 1, 1205);
+        $file = tempnam(sys_get_temp_dir(), 'guest-page-');
+        $previous = ini_get('error_log');
+        $this->assertIsString($file);
 
-        $response = $this->dispatch('GET', self::PAGE, $session, pdo: $fault);
+        try {
+            ini_set('error_log', $file);
+            $response = $this->dispatch('GET', self::PAGE, $session, pdo: $fault);
+            $log = (string) file_get_contents($file);
+        } finally {
+            ini_set('error_log', (string) $previous);
+            unlink($file);
+        }
+
         $this->assertSame(503, $response->getStatus());
         $this->assertPrivate($response, 'text/html');
         $this->assertSame((new View())->setLayout('')->render('health/unavailable'), $response->getBody());
+        // Visitor đọc qua Eloquent: log vẫn ghi tên lỗi driver, không ghi lớp bọc.
+        $this->assertStringContainsString('[bookings.view] unavailable: PDOException', $log);
     }
 
     public function testViewIsReadOnlyCapability(): void
