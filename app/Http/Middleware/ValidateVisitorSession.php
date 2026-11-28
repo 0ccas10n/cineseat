@@ -77,7 +77,8 @@ final class ValidateVisitorSession
 
     /**
      * Route cũ có định dạng 503 riêng (JSON/HTML, header): hoãn lỗi storage tới lúc nó đọc visitor.
-     * Route quản trị, staff và trang tài khoản trên Laravel cũng vậy (guard của chúng trả JSON hoặc trang 503).
+     * Route quản trị, staff, trang tài khoản và trang xem đơn của khách trên Laravel cũng vậy (guard hoặc
+     * controller của chúng trả JSON hay trang 503 riêng).
      * Route Laravel khác thì ném ngay cho handler 503 chung.
      * shortcut: nhánh bridge xóa cùng app/Legacy ở P11.
      */
@@ -94,7 +95,8 @@ final class ValidateVisitorSession
                 'api/staff',
                 'api/staff/*',
                 'account',
-                'account/*'
+                'account/*',
+                'bookings/view'
             )
         ) {
             throw $error;

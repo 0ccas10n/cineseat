@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\Feature\Ticket;
 
 use App\Http\Controllers\Account\BookingController;
+use App\Http\Controllers\Booking\GuestBookingController;
 use App\Http\Controllers\Staff\CheckinController;
 use App\Services\VisitorService;
 use App\Tests\Integration\Outbox\OutboxFixtureTrait;
@@ -343,6 +344,8 @@ final class TicketHttpContractTest extends TestCase
     {
         yield 'my bookings' => ['GET', '/account/bookings', BookingController::class, 'index'];
         yield 'booking detail' => ['GET', '/account/bookings/show', BookingController::class, 'show'];
+        yield 'guest page' => ['GET', '/bookings/view', GuestBookingController::class, 'page'];
+        yield 'guest api' => ['POST', '/api/bookings/view', GuestBookingController::class, 'view'];
         yield 'staff page' => ['GET', '/staff/checkin', CheckinController::class, 'page'];
         yield 'staff api' => ['POST', '/api/staff/checkins', CheckinController::class, 'checkIn'];
     }
