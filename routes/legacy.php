@@ -3,14 +3,12 @@
 declare(strict_types=1);
 
 use App\Controllers\GuardFailurePage;
-use App\Controllers\HealthController;
 use App\Core\AppContext;
 use App\Core\Request;
 use App\Core\Response;
 use App\Core\Router;
 use App\Core\View;
 use App\Middleware\RoleMiddleware;
-use App\Legacy\Models\HealthModel;
 use App\Services\Payment\PaymentGatewayRegistry;
 
 /**
@@ -30,14 +28,9 @@ use App\Services\Payment\PaymentGatewayRegistry;
  */
 return static function (Router $router, AppContext $context): void {
 $view = new View();
-$database = $context->database();
     // Cấu hình cổng thanh toán sai ⇒ bridge trả 503 như trước; route thanh toán đã chạy trên Laravel.
     $paymentRegistry = PaymentGatewayRegistry::fromConfig($context->paymentConfig(), $context->appEnv());
 
-    $healthControllerFactory = static fn(): HealthController => new HealthController(
-        $view,
-        new HealthModel($database)
-    );
     $isAccountPath = static fn (string $path): bool => $path === '/account' || str_starts_with($path, '/account/');
     // `/account/*` chưa khai báo hoặc sai method: 404 và lỗi phiên vẫn do Router cũ trả, kèm `no-store`.
     $accountPage = static fn (int $status, string $layout, string $template, string $title): Response => new Response(
@@ -200,6 +193,7 @@ $database = $context->database();
     };
     // Mỗi path liệt kê đủ method, GET trước POST, để `Allow` đúng thứ tự cũ.
     $movedRoutes = [
+        '/health' => ['get'],
         '/' => ['get'],
         '/movies' => ['get'],
         '/showtimes/seats' => ['get'],
@@ -250,12 +244,6 @@ $database = $context->database();
             $router->{$method}($movedPath, $movedToLaravel);
         }
     }
-
-    // GET /health: Router → HealthController → HealthModel → View.
-    // Model thực hiện SELECT NOW(); controller và view không truy vấn DB.
-    $router->get('/health', static function (Request $request) use ($healthControllerFactory): Response {
-        return $healthControllerFactory()->check($request);
-    });
 
     $notFoundFragment = static fn (): string => $view->setLayout('')->render('errors/404', [
         'page_title' => '404 — Không tìm thấy trang',

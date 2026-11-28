@@ -4,21 +4,13 @@ declare(strict_types=1);
 
 namespace App\Tests\Feature\Auth;
 
-use App\Controllers\HealthController;
-use App\Core\Database;
-use App\Core\View;
-use App\Http\LegacyBridge;
-use App\Legacy\Models\HealthModel;
 use App\Models\Role;
 use App\Models\UserSession;
 use App\Services\VisitorService;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\QueryException;
-use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
-use Illuminate\Support\Facades\Route;
 use Illuminate\Testing\TestResponse;
-use PDO;
 use PDOException;
 use PHPUnit\Framework\Attributes\DataProvider;
 
@@ -74,31 +66,6 @@ final class AuthControllerIntegrationTest extends AuthTestCase
         self::assertSame($afterHome, $sessions->count());
         // Trang chủ còn qua bridge ở P4 Task 2, sau khi vào web group sẽ có tối đa một hàng mới.
         self::assertContains($afterHome - $beforeLaravel, [0, 1]);
-    }
-
-    public function testHealthStillReturns503WhenDatabaseFails(): void
-    {
-        // Bridge chưa nhận kết nối từ container; gắn lỗi tại đúng HealthController qua route fixture.
-        Route::get('/__p4/auth/health-failure', static function (Request $request) {
-            $unavailablePdo = new class extends PDO {
-                public function __construct()
-                {
-                }
-
-                public function getAttribute(int $attribute): mixed
-                {
-                    throw new PDOException('SQLSTATE: simulated health storage failure');
-                }
-            };
-            $controller = new HealthController(new View(), new HealthModel(new Database(pdoInject: $unavailablePdo)));
-
-            return LegacyBridge::toResponse($controller->check(LegacyBridge::toLegacyRequest($request)), 200);
-        });
-
-        $this->newBrowser()->get('/__p4/auth/health-failure')
-            ->assertServiceUnavailable()
-            ->assertDontSee('SQLSTATE')
-            ->assertDontSee('simulated health storage failure');
     }
 
     public function testRefreshPushesIdleExpiryToNowPlus24h(): void

@@ -24,7 +24,8 @@
                 @if (!empty($admin_nav) || !empty($staff_nav))
                 <li class="nav-item"><a class="nav-link" href="/staff/checkin">Check-in</a></li>
                 @endif
-                @if (\Illuminate\Support\Facades\Auth::user() !== null)
+                {{-- `nav_guest`: trang không được đọc phiên (hoặc trang chặn method ghi) luôn hiện menu khách. --}}
+                @if (empty($nav_guest) && \Illuminate\Support\Facades\Auth::user() !== null)
                 <li class="nav-item"><a class="nav-link" href="/account/bookings">Vé của tôi</a></li>
                 <li class="nav-item"><a class="nav-link" href="/logout">Đăng xuất</a></li>
                 @else
