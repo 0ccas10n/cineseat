@@ -50,7 +50,8 @@ Trạng thái công việc ở `TASKS.md`, bàn giao ở `HANDOFF.md`.
 
 ## Database
 
-Xem trước câu lệnh với `php artisan migrate --pretend`. Sao lưu database có dữ liệu trước khi chạy migrate.
+Xem lịch sử đã áp bằng `php artisan migrate:status` (chỉ đọc). Đừng dùng `migrate --pretend` để xem thử trên
+database rỗng: lệnh vẫn tạo bảng `migrations`. Sao lưu database có dữ liệu trước khi chạy migrate.
 
 ### Database rỗng
 
@@ -100,10 +101,28 @@ docker compose exec app php artisan migrate
 
 ### Database cũ thiếu migration hoặc lệch checksum
 
-Khi `cinema:baseline-mark` báo `Missing legacy migration` hay `checksum mismatch`: dừng lại, không sửa tay bảng lịch
-sử. Lấy bản code trước khi gỡ công cụ cũ (commit `d4e105e`), chạy `php bin/migrate.php up` để nâng database lên đủ
-009, rồi quay lại bản mới và làm như mục trên. Lệch checksum nghĩa là file SQL đã áp khác file trong repo, cần so lại
-trước khi làm gì tiếp.
+`cinema:baseline-mark` báo một trong hai lỗi dưới đây thì dừng lại, không sửa tay bảng lịch sử.
+
+**`checksum mismatch`:** file SQL đã áp khác file trong repo. Không chạy lệnh ghi nào; đối chiếu SQL đã áp với
+`database/migrations/*.up.sql` trước (công cụ cũ bỏ qua bản đã áp nên chạy lại `up` không sửa được).
+
+**`Missing legacy migration`:** database chưa đủ 001–009. Sao lưu, xác nhận đúng database, rồi dùng công cụ cũ ở bản
+code trước khi gỡ (commit `d4e105e`, giữ nguyên `.env` có `CINEMA_APP_ENV=development`):
+
+```powershell
+git switch --detach d4e105e
+```
+
+```powershell
+docker compose exec app composer dump-autoload
+```
+
+```powershell
+docker compose exec app php bin/migrate.php up --allow-dev-db
+```
+
+Cờ `--allow-dev-db` chỉ mở database `cinema_booking`; công cụ cũ từ chối `up` ở production. Xong thì quay lại nhánh
+hiện hành (`git switch -`), chạy lại `composer dump-autoload` và làm như mục trên.
 
 ## Tiến trình nền
 
@@ -148,17 +167,28 @@ docker compose exec app composer install
 docker compose exec app composer dump-autoload
 ```
 
-Sau đó chạy migrate nếu có migration mới và khởi động lại `worker`, `scheduler`. Khi `compose.yaml` đổi lệnh của một
+```powershell
+docker compose exec app php artisan route:clear
+```
+
+`route:clear` bỏ route cache cũ nếu môi trường từng chạy `route:cache`. Sau đó chạy migrate nếu có migration mới và khởi động lại `worker`, `scheduler`. Khi `compose.yaml` đổi lệnh của một
 service, dừng service đó trước khi lấy code, rồi tạo lại bằng `docker compose up -d --no-deps <service>` (`restart`
 giữ lệnh cũ).
 
 ## Test
 
 Test chạy trên stack verify tách biệt (`compose.verify.yaml`, MySQL riêng, không publish cổng), không chạy trên stack
-dev. Đặt `<project>` là tên project verify.
+dev. Đặt `<project>` là tên project verify. Stack lấy mật khẩu từ `.env`; hướng dẫn cấp quyền dưới đây dùng tài khoản
+mặc định `cinema_app`.
 
 ```powershell
-docker compose -f compose.verify.yaml -p <project> up -d --wait db app
+docker compose -f compose.verify.yaml -p <project> --profile mail up -d --build --wait db app mailpit
+```
+
+Test gửi thư cần `mailpit`. Với server mới, cài dependency một lần nếu thư mục `vendor/` chưa có:
+
+```powershell
+docker compose -f compose.verify.yaml -p <project> exec app composer install
 ```
 
 Với server mới, tạo một lần database phụ và quyền đọc cho race test:
@@ -191,7 +221,12 @@ Test destructive xóa bảng, chỉ chạy trên một project verify mới có 
 docker compose -f compose.verify.yaml -p <project-moi> exec -T -e CINEMA_VERIFY_SERVER_UUID=<uuid> -e CINEMA_DESTRUCTIVE_DB_OK=1 app vendor/bin/phpunit -c phpunit.destructive.xml
 ```
 
-Test JavaScript chạy trên host bằng jsdom (xem `.agents/skills/run-tests/SKILL.md`):
+Test JavaScript chạy trên host bằng jsdom (xem `.agents/skills/run-tests/SKILL.md`). Cài jsdom một lần vào thư mục
+không được Git theo dõi:
+
+```powershell
+npm install --prefix storage/logs/jsdom jsdom@30.1.3
+```
 
 ```bash
 NODE_PATH=storage/logs/jsdom/node_modules node tests/JavaScript/CheckoutPageTest.mjs
