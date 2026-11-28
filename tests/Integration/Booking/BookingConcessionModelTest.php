@@ -4,15 +4,13 @@ declare(strict_types=1);
 
 namespace App\Tests\Integration\Booking;
 
-use App\Core\Database;
-use App\Legacy\Models\BookingConcession;
 use App\Services\BookingQueries;
 use App\Tests\Support\LaravelConnection;
 use PDOException;
 use PHPUnit\Framework\TestCase;
 
 /**
- * Round-trip BookingConcession + ràng buộc schema 003; ghi nằm trong transaction
+ * Round-trip dòng đồ ăn của đơn + ràng buộc schema 003; ghi nằm trong transaction
  * được rollback ở tearDown (khuôn `BookingModelTest`).
  *
  * @group integration
@@ -21,7 +19,6 @@ final class BookingConcessionModelTest extends TestCase
 {
     use BookingFixtureTrait;
 
-    private BookingConcession $concessions;
     private BookingQueries $queries;
     private int $bookingId;
     private int $concessionIdA;
@@ -30,7 +27,6 @@ final class BookingConcessionModelTest extends TestCase
     protected function setUp(): void
     {
         $this->setUpHoldFixture();
-        $this->concessions = new BookingConcession(new Database(null, $this->pdo));
         $this->queries = new BookingQueries(LaravelConnection::on($this->pdo));
         $this->lockAndSnapshot();
 
@@ -86,13 +82,13 @@ final class BookingConcessionModelTest extends TestCase
         $this->assertSame([
             ['name' => 'Nước ngọt', 'quantity' => 1, 'unitPriceVnd' => 15000, 'lineTotalVnd' => 15000],
             ['name' => 'Bắp rang', 'quantity' => 2, 'unitPriceVnd' => 25000, 'lineTotalVnd' => 50000],
-        ], $this->concessions->findByBooking($this->bookingId));
+        ], $this->queries->concessionsOf($this->bookingId));
     }
 
     public function testInsertManyWithEmptyListIsNoop(): void
     {
         $this->assertSame(0, $this->queries->insertConcessions($this->bookingId, [], $this->at($this->dbNow())));
-        $this->assertSame([], $this->concessions->findByBooking($this->bookingId));
+        $this->assertSame([], $this->queries->concessionsOf($this->bookingId));
     }
 
     public function testDuplicateConcessionPerBookingRejectedByDb(): void

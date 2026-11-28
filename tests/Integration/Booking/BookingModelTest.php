@@ -4,8 +4,6 @@ declare(strict_types=1);
 
 namespace App\Tests\Integration\Booking;
 
-use App\Core\Database;
-use App\Legacy\Models\BookingItem;
 use App\Services\BookingQueries;
 use App\Tests\Support\LaravelConnection;
 use PDOException;
@@ -21,7 +19,6 @@ final class BookingModelTest extends TestCase
     use BookingFixtureTrait;
 
     private BookingQueries $bookings;
-    private BookingItem $items;
     /** @var array{showtimeId:int,roomId:int,seats:list<int>} */
     private array $fixture;
     /** @var array<string,mixed> */
@@ -30,9 +27,7 @@ final class BookingModelTest extends TestCase
     protected function setUp(): void
     {
         $this->setUpHoldFixture();
-        $database = new Database(null, $this->pdo);
         $this->bookings = new BookingQueries(LaravelConnection::on($this->pdo));
-        $this->items = new BookingItem($database);
         $this->lockAndSnapshot();
         $this->fixture = $this->makeFixture();
         $customer = $this->makeCustomer();
@@ -64,7 +59,7 @@ final class BookingModelTest extends TestCase
     public function testInsertPendingAndItemsRoundTrip(): void
     {
         $id = $this->bookings->insertPending($this->pending);
-        // Đảo thứ tự input để kiểm findByBooking sắp theo seat_id, không theo thứ tự INSERT.
+        // Đảo thứ tự input để kiểm itemsOf sắp theo seat_id, không theo thứ tự INSERT.
         $rows = [
             ['seat_id' => $this->fixture['seats'][1], 'seat_code' => 'A2', 'seat_type' => 'Ghế hold test', 'price_vnd' => 120000],
             ['seat_id' => $this->fixture['seats'][0], 'seat_code' => 'A1', 'seat_type' => 'Ghế hold test', 'price_vnd' => 75000],
@@ -73,8 +68,7 @@ final class BookingModelTest extends TestCase
         $this->assertSame([
             ['seatCode' => 'A1', 'seatType' => 'Ghế hold test', 'priceVnd' => 75000],
             ['seatCode' => 'A2', 'seatType' => 'Ghế hold test', 'priceVnd' => 120000],
-        ], $this->items->findByBooking($id));
-        $this->assertSame($this->items->findByBooking($id), $this->bookings->itemsOf($id));
+        ], $this->bookings->itemsOf($id));
 
         $row = $this->bookings->findByCode($this->pending['publicCode']);
         $this->assertNotNull($row);
