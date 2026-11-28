@@ -25,6 +25,20 @@ final class ScheduleOutputTest extends TestCase
         );
     }
 
+    /**
+     * `schedule:run` đang viết dở dòng "Running [...]", còn `schedule:work` chuyển tiếp từng đoạn output sau
+     * khi cắt `\n` ở đầu đoạn (`ScheduleWorkCommand`): bộ đếm vẫn phải đứng riêng một dòng.
+     */
+    public function test_counters_stay_on_their_own_line_after_schedule_work_relays_them(): void
+    {
+        $relayed = 'Running [cinema:expire-holds] '
+            . ltrim(ScheduleOutput::logChunk("expired_holds=3 showtimes=1\n"), "\n")
+            . "13s DONE\n";
+
+        $this->assertContains('expired_holds=3 showtimes=1', explode("\n", $relayed));
+        $this->assertSame('', ScheduleOutput::logChunk("Killed\n"), 'Không có bộ đếm thì không ghi gì.');
+    }
+
     public function test_returns_empty_string_without_counter_lines(): void
     {
         $this->assertSame('', ScheduleOutput::counters(''));
