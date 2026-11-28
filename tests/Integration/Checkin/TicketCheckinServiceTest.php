@@ -431,21 +431,38 @@ final class TicketCheckinServiceTest extends TestCase
         $this->assertFalse($pdo->inTransaction());
     }
 
-    public function testAuditFailureRollsBackCheckIn(): void
+    public static function auditRollbacks(): iterable
+    {
+        yield 'rollback đạt' => [false, 1205];
+        // Rollback mất ACK: lỗi rollback nổi ra ngoài (vẫn là PDOException), connection bị bỏ.
+        yield 'rollback mất ACK' => [true, 2013];
+    }
+
+    #[DataProvider('auditRollbacks')]
+    public function testAuditFailureRollsBackCheckIn(bool $rollbackFails, int $driverCode): void
     {
         [$ticket, , $actor] = $this->scanFixture();
         $pdo = $this->faultPdo();
         $pdo->failExecute('/INSERT INTO audit_logs/i', 1, 1205);
+        if ($rollbackFails) {
+            $pdo->failNextRollback();
+        }
+        $connection = LaravelConnection::on($pdo);
+        $service = new TicketCheckinService($connection, 'Asia/Ho_Chi_Minh');
         $before = $this->storedTicket($ticket['ticketId']);
         try {
-            $this->service($pdo)->checkIn($ticket['rawToken'], $actor->userId, $actor);
+            $service->checkIn($ticket['rawToken'], $actor->userId, $actor);
             $this->fail('Check-in phải báo lỗi khi INSERT audit thất bại.');
         } catch (PDOException $failure) {
-            $this->assertSame(1205, $failure->errorInfo[1]);
+            $this->assertSame($driverCode, $failure->errorInfo[1]);
         }
         $this->assertFalse($pdo->inTransaction());
+        $this->assertSame(0, $connection->transactionLevel());
         $this->assertSame($before, $this->storedTicket($ticket['ticketId']));
         $this->assertSame([], $this->ticketAudit($ticket['ticketId']));
+        // Cùng service, cùng connection: lượt quét sau phải chạy được.
+        $this->assertSame('checked_in', $service->checkIn($ticket['rawToken'], $actor->userId, $actor)['outcome']);
+        $this->assertCount(1, $this->ticketAudit($ticket['ticketId']));
     }
 
     public function testRawTokenNeverPersistedOrLogged(): void
@@ -512,6 +529,7 @@ final class TicketCheckinServiceTest extends TestCase
             '/\ASET TRANSACTION ISOLATION LEVEL READ COMMITTED\z/',
             '/\ABEGIN\z/',
             '/FROM tickets t\b.*FOR UPDATE OF t/is',
+            '/\ASELECT UTC_TIMESTAMP\(6\)/i',
             '/\A\s*UPDATE tickets SET state/i',
             '/INSERT INTO audit_logs/i',
             '/\ACOMMIT\z/',

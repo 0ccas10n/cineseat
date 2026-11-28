@@ -44,10 +44,7 @@ final class TicketCheckinService
         try {
             $ticket = $tickets->lockForCheckinByHash($hash);
             // MySQL chốt UTC_TIMESTAMP lúc câu lệnh bắt đầu, kể cả khi câu lệnh phải chờ khóa.
-            $now = $pdo->query('SELECT UTC_TIMESTAMP(6)')->fetchColumn();
-            if (!is_string($now)) {
-                throw new LogicException('Không đọc được thời gian DB để check-in.');
-            }
+            $now = $tickets->dbNow();
             $result = $this->decision($ticket, $now);
             if ($result['outcome'] !== 'checked_in') {
                 $open = false;
@@ -74,15 +71,11 @@ final class TicketCheckinService
 
             return $result;
         } catch (Throwable $failure) {
-            $error = OwnedTransaction::driverError($failure);
             if ($open) {
-                try {
-                    OwnedTransaction::rollBack($this->connection, $pdo);
-                } catch (Throwable) {
-                    throw new LogicException('Không thể rollback transaction check-in.', previous: $error);
-                }
+                // Rollback lỗi: lỗi rollback nổi ra ngoài (như code cũ), connection đã bị bỏ.
+                OwnedTransaction::rollBack($this->connection, $pdo);
             }
-            throw $error;
+            throw OwnedTransaction::driverError($failure);
         }
     }
 
