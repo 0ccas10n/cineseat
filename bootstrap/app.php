@@ -32,6 +32,7 @@ use Illuminate\Http\Middleware\HandleCors;
 use Illuminate\Http\Middleware\TrustProxies;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Middleware\SubstituteBindings;
+use Illuminate\Routing\Router;
 use Illuminate\Session\TokenMismatchException;
 use Illuminate\Support\Facades\Route;
 use Symfony\Component\HttpKernel\Exception\HttpException;
@@ -106,7 +107,11 @@ $app = Application::configure(basePath: dirname(__DIR__))
 
         // Fallback nhận mọi method router biết, nên chỉ method lạ (`PROPFIND`…) tới đây. Chưa qua guard nào:
         // không phát `Allow` như mặc định của framework.
-        $exceptions->render(static fn (MethodNotAllowedHttpException $error) => response('', 405));
+        $exceptions->render(static fn (MethodNotAllowedHttpException $error, Request $request) => in_array(
+            $request->getMethod(),
+            Router::$verbs,
+            true
+        ) ? null : response('', 405));
 
         $isLaravelRoute = static fn (Request $request): bool => $request->route() !== null
             && $request->route()->getControllerClass() !== UnmatchedController::class;

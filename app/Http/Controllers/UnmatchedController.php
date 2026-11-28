@@ -112,7 +112,7 @@ final class UnmatchedController
                 return $blocked;
             }
         } elseif (self::within($path, '/account')) {
-            $failure = $this->access->authenticateUnmatched($request);
+            $failure = $this->access->authenticateUnmatched();
             if ($failure === AreaAccess::UNAUTHENTICATED) {
                 return response('', 302, ['Location' => '/login', 'Cache-Control' => 'no-store']);
             }
