@@ -117,6 +117,21 @@ git switch --detach d4e105e
 docker compose exec app composer dump-autoload
 ```
 
+Trước khi ghi, xem trạng thái (chỉ đọc) và toàn bộ lịch sử đã áp:
+
+```powershell
+docker compose exec app php bin/migrate.php status --allow-dev-db
+```
+
+```powershell
+docker compose exec db mysql -ucinema_app -p cinema_booking -e "SELECT version FROM schema_migrations ORDER BY version"
+```
+
+Lệnh `status` thoát mã 0 cả khi có lỗi, nên phải đọc output. Dừng, không chạy `up`, nếu có dòng `MISMATCH`, nếu một
+bản `pending` đứng trước một bản `applied` (lịch sử đứt đoạn), hoặc bảng có bản ngoài 001–009 (`status` không liệt kê
+bản đó). `cinema:baseline-mark` chỉ báo lỗi đầu tiên, nên thiếu migration vẫn có thể che một lỗi lệch checksum phía
+sau. Chỉ khi các bản `applied` liền nhau từ 001, không lệch và phần còn lại `pending` thì chạy:
+
 ```powershell
 docker compose exec app php bin/migrate.php up --allow-dev-db
 ```
@@ -178,8 +193,8 @@ giữ lệnh cũ).
 ## Test
 
 Test chạy trên stack verify tách biệt (`compose.verify.yaml`, MySQL riêng, không publish cổng), không chạy trên stack
-dev. Đặt `<project>` là tên project verify. Stack lấy mật khẩu từ `.env`; hướng dẫn cấp quyền dưới đây dùng tài khoản
-mặc định `cinema_app`.
+dev. Đặt `<project>` là tên project verify. Stack lấy mật khẩu từ `.env`. Test và `verify_run.sh` đòi đúng tài khoản
+mặc định `cinema_app` (không đổi `CINEMA_DB_USER`).
 
 ```powershell
 docker compose -f compose.verify.yaml -p <project> --profile mail up -d --build --wait db app mailpit
@@ -221,12 +236,18 @@ Test destructive xóa bảng, chỉ chạy trên một project verify mới có 
 docker compose -f compose.verify.yaml -p <project-moi> exec -T -e CINEMA_VERIFY_SERVER_UUID=<uuid> -e CINEMA_DESTRUCTIVE_DB_OK=1 app vendor/bin/phpunit -c phpunit.destructive.xml
 ```
 
-Test JavaScript chạy trên host bằng jsdom (xem `.agents/skills/run-tests/SKILL.md`). Cài jsdom một lần vào thư mục
-không được Git theo dõi:
+Test JavaScript chạy trên host bằng jsdom (xem `.agents/skills/run-tests/SKILL.md`); cần Node `^22.22.2`, `^24.15.0`
+hoặc từ `26.0.0`. Cài jsdom một lần vào thư mục không được Git theo dõi:
 
 ```powershell
 npm install --prefix storage/logs/jsdom jsdom@30.1.3
 ```
+
+```powershell
+$env:NODE_PATH = "storage/logs/jsdom/node_modules"; node tests/JavaScript/CheckoutPageTest.mjs
+```
+
+Trong bash:
 
 ```bash
 NODE_PATH=storage/logs/jsdom/node_modules node tests/JavaScript/CheckoutPageTest.mjs
