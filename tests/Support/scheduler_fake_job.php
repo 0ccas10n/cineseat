@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 /**
- * Job giả cho test ProcessRunnerTrait và scheduler (F1d) — KHÔNG phải code production.
+ * Job giả cho test ProcessRunnerTrait (F1d) — KHÔNG phải code production.
  *
  * Cách chạy: php tests/Support/scheduler_fake_job.php <mode> [arg]
  *   ok             exit 0

@@ -13,8 +13,8 @@ use Illuminate\Queue\DatabaseQueue;
  * Đẩy job email xác nhận vào hàng `database` trên **đúng connection của caller**, nên job nằm trong
  * transaction confirm: rollback thì không có job, commit thì có đúng một (E7).
  *
- * Dựng `DatabaseQueue` tại chỗ thay vì lấy từ queue manager: manager dùng connection mặc định (có thể khác
- * connection của service) và không có trong CLI không boot Laravel (`bin/reconcile-payments.php`).
+ * Dựng `DatabaseQueue` tại chỗ thay vì lấy từ queue manager: manager dùng connection mặc định, có thể khác
+ * connection của service.
  */
 final class BookingMailQueue
 {
