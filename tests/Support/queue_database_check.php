@@ -7,7 +7,7 @@ declare(strict_types=1);
  * production. Thoát 0 khi đúng.
  */
 
-use App\Core\ExceptionSummary;
+use App\Support\ExceptionSummary;
 use App\Tests\Support\VerifyDatabaseIdentity;
 use Illuminate\Contracts\Console\Kernel;
 

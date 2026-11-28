@@ -18,7 +18,7 @@ declare(strict_types=1);
  *   KHÔNG commit (connection đóng ⇒ InnoDB rollback).
  */
 
-use App\Core\ExceptionSummary;
+use App\Support\ExceptionSummary;
 use App\Services\IdempotencyService;
 use App\Services\SeatAllocationQueries;
 use App\Tests\Support\LaravelConnection;

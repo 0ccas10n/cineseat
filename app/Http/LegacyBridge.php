@@ -6,7 +6,7 @@ namespace App\Http;
 
 use App\Core\AppContext;
 use App\Core\Database;
-use App\Core\ExceptionSummary;
+use App\Support\ExceptionSummary;
 use App\Core\Request as LegacyRequest;
 use App\Core\Response as LegacyResponse;
 use App\Core\Router;

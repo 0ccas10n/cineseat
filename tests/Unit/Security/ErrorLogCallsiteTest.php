@@ -13,7 +13,7 @@ use RecursiveIteratorIterator;
  *
  * Rà error_log (F1c D11, R42): không callsite nào trong app/ + public/ ghi dữ liệu request
  * thô hoặc exception message/trace/context (có thể chứa token/PII). Exception phải log qua
- * App\Core\ExceptionSummary::of(). Scanner dựa trên token_get_all, có bắt alias đơn giản
+ * App\Support\ExceptionSummary::of(). Scanner dựa trên token_get_all, có bắt alias đơn giản
  * `$x = …->getMessage();`.
  */
 final class ErrorLogCallsiteTest extends TestCase

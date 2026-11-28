@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Core;
 
 use App\Legacy\LegacyCsrf;
+use App\Services\Auth\Permissions;
 use App\Models\UserSession;
 use App\Services\VisitorService;
 use Illuminate\Support\Facades\Auth;

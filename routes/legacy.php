@@ -134,7 +134,7 @@ $database = $context->database();
             try {
                 $context->loadSession($request);
             } catch (PDOException $e) {
-                error_log('[payments] session storage failure: ' . \App\Core\ExceptionSummary::of($e));
+                error_log('[payments] session storage failure: ' . \App\Support\ExceptionSummary::of($e));
                 if ($path === '/payments/return' || $path === '/payments/fake/pay') {
                     $headers = ['Content-Type' => 'text/html; charset=utf-8', 'Cache-Control' => 'no-store'];
                     if ($path === '/payments/fake/pay') {

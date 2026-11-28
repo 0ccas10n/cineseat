@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-use App\Core\ExceptionSummary;
+use App\Support\ExceptionSummary;
 use App\Http\LegacyBridge;
 use App\Http\Middleware\AccountGate;
 use App\Http\Middleware\AdminExactPath;

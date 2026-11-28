@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Middleware;
 
-use App\Core\ExceptionSummary;
+use App\Support\ExceptionSummary;
 use App\Http\LegacyBridge;
 use App\Models\UserSession;
 use PDOException;

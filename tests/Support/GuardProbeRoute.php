@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Support;
 
-use App\Core\Permissions;
+use App\Services\Auth\Permissions;
 use App\Http\Middleware\AdminExactPath;
 use App\Http\Middleware\AdminGate;
 use Closure;

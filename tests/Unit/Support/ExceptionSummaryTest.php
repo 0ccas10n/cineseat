@@ -2,9 +2,9 @@
 
 declare(strict_types=1);
 
-namespace App\Tests\Unit\Core;
+namespace App\Tests\Unit\Support;
 
-use App\Core\ExceptionSummary;
+use App\Support\ExceptionSummary;
 use Exception;
 use PDOException;
 use PHPUnit\Framework\TestCase;

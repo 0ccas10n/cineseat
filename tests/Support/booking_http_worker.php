@@ -10,7 +10,7 @@ declare(strict_types=1);
  * `ready` ghi connection id trước khi xử lý; `result` ghi {status, replayed, body, gateway_calls}.
  */
 
-use App\Core\ExceptionSummary;
+use App\Support\ExceptionSummary;
 use App\Services\Payment\PaymentGatewayRegistry;
 use App\Tests\Support\CountingGateway;
 use App\Tests\Support\VerifyDatabaseIdentity;
