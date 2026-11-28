@@ -89,11 +89,11 @@ Chỉ hiệu lực cho phiên này.
 
 Mỗi task: RED → code → GREEN theo tầng → commit → Codex review (task chặn phải `APPROVED` mới đi tiếp).
 
-### - [ ] T0 — Precheck
+### - [x] T0 — Precheck
 
 Tạo nhánh, commit plan. Verify: UUID `ac980b57-…`, D8, 37 bảng, `jobs`/`failed_jobs` rỗng. Dev: `ps`, dừng `scheduler`, `worker`. Codex song song liệt kê bất biến và ca thiếu ⇒ mục r2 của plan.
 
-### - [ ] T1 — Test đặc tả trên code cũ (xanh ngay)
+### - [x] T1 — Test đặc tả trên code cũ (xanh ngay)
 
 **Files:** Create `tests/Feature/Ticket/{TicketHttpContractTest,CheckinRaceTest}.php`, `tests/Support/checkin_worker.php`.
 
@@ -105,7 +105,7 @@ Tạo nhánh, commit plan. Verify: UUID `ac980b57-…`, D8, 37 bảng, `jobs`/`f
 
 Commit `test(ticket): pin ticket http contract and check-in race`.
 
-### - [ ] T2 — Check-in service trên connection Laravel (chặn)
+### - [x] T2 — Check-in service trên connection Laravel (chặn)
 
 **Files:** Create `app/Services/Ticket/TicketQueries.php`; Modify `TicketCheckinService.php`, `routes/legacy.php`, `TicketCheckinServiceTest.php`, `StaffCheckinRoutesTest.php`, `checkin_worker.php`.
 
@@ -115,7 +115,7 @@ Ca mới: `test_caller_transaction_rejected`; `test_commit_failure_leaves_ticket
 
 Commit `refactor(ticket): check-in on the laravel connection`.
 
-### - [ ] T3 — Đường đọc vé trên connection Laravel (chặn)
+### - [x] T3 — Đường đọc vé trên connection Laravel (chặn)
 
 **Files:** Modify `TicketQueries.php`, `BookingTicketReadService.php`, `AccountBookingController.php`, `GuestBookingController.php`, `routes/legacy.php`, `BookingTicketReadServiceTest.php`, `BookingAccessTokenLookupTest.php`; sửa matcher ở hai test route (V11).
 
@@ -125,7 +125,7 @@ Ca mới: lỗi truy vấn ra khỏi service không mang binding; đọc không 
 
 Commit `refactor(ticket): read side on the laravel connection`.
 
-### - [ ] T4 — Staff check-in trên Laravel (chặn)
+### - [x] T4 — Staff check-in trên Laravel (chặn)
 
 **Files (2 commit):** Create `app/Http/Controllers/Staff/CheckinController.php`, `routes/staff.php`, `resources/views/staff/checkin.blade.php`; Modify `bootstrap/app.php` (cùng nhóm guard với `routes/admin.php`), `AdminGate.php` (`no-store` cho API check-in), `ValidateVisitorSession.php` (hoãn lỗi cho staff), `routes/legacy.php` (`$movedRoutes`, bỏ factory), `AuditActor.php`; Delete `app/Controllers/StaffCheckinController.php`, `app/Views/staff/checkin.php`; Test `AuditActorTest.php`, `StaffCheckinPageTest.mjs`, ca ma trận đổi theo Q-P9-6.
 
@@ -133,7 +133,7 @@ Commit `refactor(ticket): read side on the laravel connection`.
 
 Ca: route không qua bridge; `_method` không đổi handler; token ở query ⇒ 404 `ticket_not_found`, vé không đổi; lỗi phiên ⇒ JSON/HTML 503 như cũ. Sau đó **T-chung**. Commit `feat(ticket): serve staff check-in from laravel`.
 
-### - [ ] T5 — Vé của tôi trên Laravel (chặn)
+### - [x] T5 — Vé của tôi trên Laravel (chặn)
 
 **Files (2 commit):** Create `app/Http/Controllers/Account/BookingController.php`, `app/Http/Middleware/AccountGate.php`, `routes/account.php`, `resources/views/account/bookings/{index,show}.blade.php`, `resources/views/errors/not-found-page.blade.php`; Modify `bootstrap/app.php`, `ValidateVisitorSession.php`, `routes/legacy.php` (404/405/hook của `/account/*` còn lại render trực tiếp view cũ); Delete `AccountBookingController.php`, `app/Views/account/`; Test `AccountBookingRoutesTest.php`.
 
@@ -141,7 +141,7 @@ Ca: route không qua bridge; `_method` không đổi handler; token ở query �
 
 Ca: escape tên phim/khách/combo; nút phân trang ở trang 9999. Sau đó **T-chung**. Commit `feat(ticket): serve my bookings from laravel`.
 
-### - [ ] T6 — Link xem đơn của khách trên Laravel (chặn)
+### - [x] T6 — Link xem đơn của khách trên Laravel (chặn)
 
 **Files (2 commit):** Create `app/Http/Controllers/Booking/GuestBookingController.php`, `resources/views/booking/view.blade.php`; Modify `routes/booking.php` (POST), `routes/web.php` (GET, `AdminExactPath`, `HEAD` về bridge theo Q-P9-6), `ValidateVisitorSession.php`, `routes/legacy.php`; Delete `app/Controllers/GuestBookingController.php`, `app/Views/booking/view.php`; Test `GuestBookingViewRoutesTest.php`, `BookingViewPageTest.mjs`.
 
@@ -149,11 +149,11 @@ Ca: escape tên phim/khách/combo; nút phân trang ở trang 9999. Sau đó **T
 
 Ca: thứ tự 401 → 403 → 404; quyền token chỉ đọc (giữ `testViewIsReadOnlyCapability`); `LogLeakTest` guest và staff. Sau đó **T-đủ**. Commit `feat(ticket): serve guest booking view from laravel`.
 
-### - [ ] T7 — Dọn dẹp (không chặn)
+### - [x] T7 — Dọn dẹp (không chặn)
 
 **Files (2 commit):** Delete 6 model legacy ở V3 (grep trước); Modify `BookingModelTest.php`, `BookingConcessionModelTest.php` (sang `BookingQueries`), ca còn dùng model cũ, comment "Model PDO tương ứng" trong `app/Models/*`, comment `shortcut:` nhắc P9. Commit `refactor(ticket): remove legacy booking models`.
 
-### - [ ] T8 — Đóng phase
+### - [x] T8 — Đóng phase
 
 Codex review `main..HEAD` → sửa (skill `receiving-code-review`) → T-cuối → smoke dev → xóa dữ liệu thử → `start scheduler worker` → mục "Kết quả thực thi" ở cuối plan, `HANDOFF.md`, `TASKS.md` (14.9), roadmap → `graphify update .` → commit docs. Merge `main`, push: chỉ khi người dùng duyệt.
 
@@ -194,3 +194,65 @@ Nguồn: `storage/logs/codex-p9-invariants.md` (gitignore; account một, `servi
 | 3.1 | T6 | `/api/bookings/view` **không** vào danh sách hoãn: lỗi đọc phiên giữ 503 HTML chung như cũ; JSON 503 private chỉ cho lỗi trong controller |
 | 3.2 | T6 | 401/403 của guard API khách không có `no-store`/`Referrer-Policy` ở tầng ứng dụng, giữ như cũ (T1 ghim) |
 | 3.4 | T5 | Handler 405 cũ đã render trực tiếp; chỉ hook 503 và handler 404 cần bỏ controller |
+
+## Kết quả thực thi (28/11/2026)
+
+Nhánh `feature/laravel-p9-tickets-checkin` từ `main` = `606b096`, code đến `162707f`. Chưa merge, chưa push.
+
+### Commit
+
+| Task | Commit |
+|---|---|
+| Plan | `1c686c5` |
+| T1 test khóa hành vi | `7088915` |
+| T2 service check-in | `cfc8e25`, sửa `0574b4b` |
+| T3 phía đọc vé | `87fae2d`, sửa `1203370` |
+| T4 staff check-in HTTP | `b16432a`, sửa `2e453ed` |
+| T5 Vé của tôi HTTP | `ee6a7d0`, sửa `2ae1b9b` |
+| T6 link xem đơn của khách | `a2066c9`, `218f9ec`, sửa `c5db889` |
+| T7 dọn model legacy | `f62e466`, `0227ad5` |
+| Sửa theo review toàn nhánh | `162707f` |
+
+### Review (Codex chỉ đọc, `service_tier` default)
+
+T2–T6: lượt đầu mỗi task `CHANGES_REQUESTED`, lượt hai `APPROVED`. Toàn nhánh: lượt đầu (`0227ad5`) `CHANGES_REQUESTED` 1 P2 + 2 P3, `APPROVED` tại `162707f`. Một lần gửi lại bị chặn vì hết quota (hai account cùng mốc reset), gửi lại sau đó thì chạy.
+
+Lỗi đáng chú ý do review tìm ra: lỗi rollback bị bọc làm mất lỗi driver (T2); guard tài khoản dùng trạng thái đã cache nên tài khoản bị khóa giữa request vẫn xem được vé, hoặc check-in được (T5, hai ca đỏ trước khi sửa); test race có thể mở dọn fixture khi chưa biết đủ connection của worker (toàn nhánh).
+
+### Test cuối phase (tại `162707f`, stack verify, số dòng 37 bảng trước = sau)
+
+| Suite | Kết quả | Baseline P9 |
+|---|---|---|
+| unit | 495 / 1203 | 495 / 1203 |
+| feature | 807 / 11668 | 702 / 10006 |
+| integration | 1563 / 32947 | 1539 / 32424 |
+| destructive (disposable `cbp9disposable20261128`, đã `down -v`) | 17 / 2388 | 17 / 2388 |
+| jsdom | 9/9 file | 9/9 |
+
+Không ca đỏ, không skipped. T-đủ sau T6 (`218f9ec`): unit 495/1203, feature 805/11635, integration 1563/32951. Integration cùng 1563 ca nhưng lệch 4 assertion so với T-cuối, chưa truy nguyên nhân.
+
+Ánh xạ ca: không xóa ca nào (`testAuditFailureRollsBackCheckIn` đổi sang data provider). Feature thêm `Feature/Ticket/{TicketHttpContractTest,CheckinRaceTest}`; integration thêm ca ở `Account/*`, `Checkin/*`, `GuestView/*`. Race 8 process đã chứng minh đỏ được trên bản sao bỏ `FOR UPDATE` và điều kiện `state` (8 lần `checked_in`).
+
+### Lệch và giới hạn đã ghi
+
+1. Trước khi plan được duyệt đã chạy `docker compose ls` (chỉ đọc).
+2. T4 và T5 mỗi task một commit thay vì hai.
+3. `AccountGate` và `AdminGate` đọc lại tài khoản sau bước gia hạn visitor, nên route admin cũng đổi theo.
+4. Ngoài danh sách file của plan: `LegacyHead`, `TicketQueries::dbNow`, `errors/not-found-page.blade.php`; xóa `AppContext::{appKeys,createGuestSession}` và `LegacyCsrf::getOrCreateToken` vì hết caller. `AppContext::requestId()` chỉ còn unit test dùng, xóa cùng `app/Legacy` ở P11.
+5. `POST /api/%62ookings/view` (URL mã hóa) khi đọc visitor lỗi trả 503 HTML thay vì 404 JSON; giống các API đặt vé đã chuyển, Codex chấp nhận.
+6. T-cuối bắt đầu trước khi có `APPROVED` toàn nhánh (đang chờ quota); review đạt sau đó và code không đổi.
+7. Chưa làm theo Q-P9-8: rate limit `/api/bookings/view`, cấu hình cửa sổ check-in, menu staff toàn cục, quét camera, lỗi đếm giờ `checkout.js`.
+
+### Smoke dev `localhost:8080`
+
+Đạt:
+- Admin tạm tạo phim, phòng 2×3, suất bắt đầu sau 45 phút và publish.
+- Khách (trình duyệt) giữ ghế, thêm combo, đặt, trả giả lập thành công; link trong thư mở đơn có một QR, fragment token được xóa khỏi URL, console không lỗi.
+- Khách đăng nhập: "Vé của tôi" và chi tiết có QR; user khác nhận 404 và không thấy đơn trong danh sách; chưa đăng nhập bị chuyển `/login`; `/staff/checkin` trả 403.
+- Staff: quét vé `checked_in`, quét lại `already_checked_in`, mã sai "Không tìm thấy vé" (trình duyệt và API); thiếu CSRF 403, customer 403; DB đúng một audit. Quét thành công và quét lại chỉ làm qua API vì token không được in ra.
+- `curl -I /bookings/view`: 405, `Allow: GET`; `HEAD` không tạo visitor; `POST` hai trang và `PUT` API staff trả 405 đúng `Allow`.
+- `jobs`, `failed_jobs` rỗng; `worker` và `scheduler` healthy sau khi bật lại. Không đọc log container (ngoài bảng quyền).
+
+Ghi nhận: trên Apache, `public/.htaccess` (có từ trước P9) ghi đè mọi response thành `Cache-Control: no-store, no-cache, must-revalidate`; hai kiểm tra của script smoke đỏ vì đòi đúng `no-store`. Console trang check-in chỉ có lỗi tải của chính request 403/404 cố ý và một dòng info `autofocus`.
+
+Đã xóa đúng dữ liệu thử: user 14–17 (6 `user_roles`), phim 7, phòng 5 (ghế 103–108), suất 10 (6 `showtime_seats`), hold 22–24, đơn 15–16 (2 `booking_items`, 1 `booking_concessions`, 2 `tickets`, 1 `booking_access_tokens`), `payment_transactions` 13–14 (2 `payment_notifications`), `idempotency_keys` 35–38, `audit_logs` 3, `user_sessions` 37–45, 31 `sessions`, 48 key `cache`, 2 thư Mailpit. Trước khi xóa attempt, hai đơn smoke được đổi sang `cancelled` để gỡ khóa ngoại vòng. Khóa chính mọi bảng sau khi xóa khớp đúng trước smoke; suất thử id 5 còn nguyên.
