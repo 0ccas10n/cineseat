@@ -4,13 +4,13 @@ declare(strict_types=1);
 
 namespace App\Tests\Integration\Admin;
 
-use App\Core\Database;
-use App\Core\Request;
-use App\Core\Response;
+use App\Tests\Support\TestDatabase as Database;
+use App\Tests\Support\TestRequest as Request;
+use App\Tests\Support\TestResponse as Response;
 use App\Tests\Integration\Auth\AuthFixtureTrait;
 use App\Services\VisitorService;
 use App\Tests\Support\GuardProbeRoute;
-use App\Tests\Support\LegacyHttpDispatch;
+use App\Tests\Support\DispatchesHttp;
 use App\Tests\Support\RoleGuardFailingPdo;
 use DateTimeImmutable;
 use DateTimeZone;
@@ -25,7 +25,7 @@ final class AdminRouteGuardTest extends TestCase
 {
     use AuthFixtureTrait;
     use GuardProbeRoute;
-    use LegacyHttpDispatch;
+    use DispatchesHttp;
 
     private const PROBE_PATH = '/api/admin/guard-test-probe';
 

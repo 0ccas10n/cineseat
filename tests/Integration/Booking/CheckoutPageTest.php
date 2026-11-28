@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace App\Tests\Integration\Booking;
 
-use App\Core\Request;
-use App\Core\Response;
-use App\Tests\Support\LegacyHttpDispatch;
+use App\Tests\Support\TestRequest as Request;
+use App\Tests\Support\TestResponse as Response;
+use App\Tests\Support\DispatchesHttp;
 use DateTimeImmutable;
 use DateTimeZone;
 use PDO;
@@ -27,7 +27,7 @@ use PHPUnit\Framework\TestCase;
  */
 final class CheckoutPageTest extends TestCase
 {
-    use LegacyHttpDispatch;
+    use DispatchesHttp;
 
     private const PREFIX = 'checkouttest-';
 

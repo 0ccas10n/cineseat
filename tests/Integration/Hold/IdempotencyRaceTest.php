@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Integration\Hold;
 
-use App\Core\Database;
+use App\Tests\Support\TestDatabase as Database;
 use App\Services\IdempotencyClaim;
 use App\Services\IdempotencyService;
 use App\Tests\Support\LaravelConnection;

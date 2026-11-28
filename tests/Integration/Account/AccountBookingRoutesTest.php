@@ -4,15 +4,14 @@ declare(strict_types=1);
 
 namespace App\Tests\Integration\Account;
 
-use App\Core\Request;
+use App\Tests\Support\TestRequest as Request;
 use App\Http\Controllers\Account\BookingController;
-use App\Core\Response;
-use App\Core\View;
+use App\Tests\Support\TestResponse as Response;
 use App\Services\BookingService;
 use App\Tests\Integration\Outbox\OutboxFixtureTrait;
 use App\Tests\Support\FaultInjectingPdo;
 use App\Tests\Support\LaravelConnection;
-use App\Tests\Support\LegacyHttpDispatch;
+use App\Tests\Support\DispatchesHttp;
 use Illuminate\Database\Connection;
 use Illuminate\Http\Request as HttpRequest;
 use PDO;
@@ -23,7 +22,7 @@ use PHPUnit\Framework\TestCase;
 final class AccountBookingRoutesTest extends TestCase
 {
     use OutboxFixtureTrait;
-    use LegacyHttpDispatch;
+    use DispatchesHttp;
 
     private const LIST_PATH = '/account/bookings';
     private const SHOW_PATH = '/account/bookings/show';
@@ -486,6 +485,6 @@ final class AccountBookingRoutesTest extends TestCase
         $this->assertSame(503, $response->getStatus());
         $this->assertSame('no-store', $response->getHeaders()['Cache-Control'] ?? null);
         $this->assertSame('text/html; charset=utf-8', $response->getHeaders()['Content-Type'] ?? null);
-        $this->assertSame((new View())->setLayout('')->render('health/unavailable'), $response->getBody());
+        $this->assertSame($this->renderBlade('health.unavailable'), $response->getBody());
     }
 }

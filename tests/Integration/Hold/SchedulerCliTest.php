@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Integration\Hold;
 
-use App\Core\Database;
+use App\Tests\Support\TestDatabase as Database;
 use App\Services\BookingService;
 use App\Services\HoldService;
 use App\Services\Crypto\TokenVault;

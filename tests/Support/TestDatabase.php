@@ -2,28 +2,14 @@
 
 declare(strict_types=1);
 
-namespace App\Core;
+namespace App\Tests\Support;
 
 use PDO;
 use PDOException;
 use RuntimeException;
 
-/**
- * Database — singleton PDO kết nối MySQL.
- *
- * Quy tắc (theo yêu cầu giai đoạn 2, mục 2):
- * - Cung cấp kết nối PDO duy nhất cho cả request (singleton).
- * - Đọc cấu hình từ config/cinema/database.php (do bootstrap của public/index.php nạp).
- *   Cấu hình trả về mảng: host, port, name, user, password, charset.
- *   Nếu thiếu password, throw RuntimeException — TUYỆT ĐỐI không fallback
- *   giá trị mặc định (chống lộ mật khẩu khi config lỗi).
- * - KHÔNG in DSN, mật khẩu, stack trace ra response công khai. Lỗi PDO chỉ
- *   được log nội bộ; controller chỉ nhận trạng thái thất bại (qua exception
- *   hoặc cờ), tự quyết định trả HTTP 503 với thông bại tối thiểu.
- * - Test cô lập: cho phép inject PDO qua constructor (cheat mở) để test
- *   có thể thay thế bằng PDO trỏ DSN sai mà không cần dừng/xóa DB thật.
- */
-final class Database
+/** PDO của test: dùng PDO truyền vào hoặc tự kết nối từ biến môi trường `CINEMA_DB_*`. */
+final class TestDatabase
 {
     private ?PDO $pdo = null;
     /** @var array<string, mixed>|null */

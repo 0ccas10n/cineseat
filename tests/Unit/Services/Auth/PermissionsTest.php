@@ -13,7 +13,7 @@ use PHPUnit\Framework\TestCase;
  * @group unit
  *
  * Bảng tra permission (F1b): kiểm bằng chính config/cinema/permissions.php thật để
- * cấu hình sai bị bắt trước khi tới AppContext, và kiểm validation fail-closed.
+ * cấu hình sai bị bắt trước khi tới request, và kiểm validation fail-closed.
  */
 final class PermissionsTest extends TestCase
 {

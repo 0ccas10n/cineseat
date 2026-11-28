@@ -9,7 +9,7 @@ declare(strict_types=1);
  *   php tests/Support/deadlock_worker.php <showtime_id> <booking_id> <room_id> <ready> <go> <result>
  */
 
-use App\Core\Database;
+use App\Tests\Support\TestDatabase as Database;
 use App\Support\ExceptionSummary;
 use App\Tests\Support\VerifyDatabaseIdentity;
 

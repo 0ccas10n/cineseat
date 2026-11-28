@@ -4,10 +4,10 @@ declare(strict_types=1);
 
 namespace App\Tests\Feature\Public;
 
-use App\Core\Request;
-use App\Core\Response;
+use App\Tests\Support\TestRequest as Request;
+use App\Tests\Support\TestResponse as Response;
 use App\Tests\Support\FaultInjectingPdo;
-use App\Tests\Support\LegacyHttpDispatch;
+use App\Tests\Support\DispatchesHttp;
 use PDO;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -15,7 +15,7 @@ use PHPUnit\Framework\TestCase;
 /** Lỗi `execute()` thật của PDO trên từng truy vấn: 503 đúng của route, log không lộ SQL. */
 final class PublicStorageFaultTest extends TestCase
 {
-    use LegacyHttpDispatch;
+    use DispatchesHttp;
 
     private FaultInjectingPdo $pdo;
 

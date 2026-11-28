@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Integration\Showtime;
 
-use App\Core\Database;
+use App\Tests\Support\TestDatabase as Database;
 use App\Services\ShowtimeCanceller;
 use App\Services\ShowtimePublisher;
 use App\Services\ShowtimeUpdater;

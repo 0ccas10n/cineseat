@@ -9,7 +9,7 @@ use App\Http\Controllers\UnmatchedController;
 use App\Http\Middleware\ExactPath;
 use App\Http\Middleware\AdminGate;
 use App\Tests\Integration\Auth\AuthFixtureTrait;
-use App\Tests\Support\LegacyHttpDispatch;
+use App\Tests\Support\DispatchesHttp;
 use App\Tests\Support\RoleGuardFailingPdo;
 use Closure;
 use Illuminate\Contracts\Http\Kernel as HttpKernel;
@@ -30,7 +30,7 @@ use Symfony\Component\HttpFoundation\Response;
 final class AdminGateTest extends TestCase
 {
     use AuthFixtureTrait;
-    use LegacyHttpDispatch;
+    use DispatchesHttp;
 
     private const PROBE_PATH = '/api/admin/gate-test-probe';
 

@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace App\Tests\Unit\Core;
+namespace App\Tests\Unit\Config;
 
 use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;

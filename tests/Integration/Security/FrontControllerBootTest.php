@@ -19,7 +19,7 @@ use PHPUnit\Framework\TestCase;
  */
 final class FrontControllerBootTest extends TestCase
 {
-    use \App\Tests\Support\LegacyHttpDispatch;
+    use \App\Tests\Support\DispatchesHttp;
 
     private const REAP_LIMIT_SEC = 5;
     // 16 byte ⇒ sai độ dài khóa; dùng để kiểm không lộ vật liệu khóa.

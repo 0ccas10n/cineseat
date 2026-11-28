@@ -7,7 +7,7 @@ namespace App\Tests\Feature\Booking;
 use App\Http\Responses\UnavailableResponse;
 use App\Tests\Integration\Auth\AuthFixtureTrait;
 use App\Tests\Support\FaultInjectingPdo;
-use App\Tests\Support\LegacyHttpDispatch;
+use App\Tests\Support\DispatchesHttp;
 use App\Services\VisitorService;
 use Illuminate\Contracts\Http\Kernel as HttpKernel;
 use Illuminate\Http\Request;
@@ -25,7 +25,7 @@ use Symfony\Component\HttpFoundation\Response;
 final class BookingHttpContractTest extends TestCase
 {
     use AuthFixtureTrait;
-    use LegacyHttpDispatch;
+    use DispatchesHttp;
 
     private const NO_SESSION = '{"ok":false,"error":"no_session"}';
     private const INVALID_CSRF = '{"ok":false,"error":"invalid_csrf"}';

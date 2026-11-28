@@ -10,7 +10,7 @@ use App\Contracts\Payment\PaymentQuery;
 use App\Contracts\Payment\QueryResult;
 use App\Contracts\Payment\VerifiedNotification;
 use App\Contracts\PaymentGateway;
-use App\Core\Database;
+use App\Tests\Support\TestDatabase as Database;
 use App\Services\BookingService;
 use App\Services\Crypto\TokenVault;
 use App\Services\Payment\PaymentGatewayRegistry;

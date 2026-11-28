@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 /**
- * config/database.php — cấu hình kết nối MySQL cho App\Core\Database.
+ * config/database.php — cấu hình kết nối MySQL.
  *
  * Mọi giá trị lấy từ biến môi trường (do compose.yaml truyền vào).
  * KHÔNG có giá trị mặc định cho password: thiếu thì fail loud, không silent.

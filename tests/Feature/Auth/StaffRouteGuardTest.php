@@ -4,13 +4,13 @@ declare(strict_types=1);
 
 namespace App\Tests\Feature\Auth;
 
-use App\Core\Database;
+use App\Tests\Support\TestDatabase as Database;
 use App\Services\Auth\Permissions;
-use App\Core\Request;
-use App\Core\Response;
+use App\Tests\Support\TestRequest as Request;
+use App\Tests\Support\TestResponse as Response;
 use App\Tests\Integration\Auth\AuthFixtureTrait;
 use App\Tests\Support\GuardProbeRoute;
-use App\Tests\Support\LegacyHttpDispatch;
+use App\Tests\Support\DispatchesHttp;
 use App\Tests\Support\RoleGuardFailingPdo;
 use PHPUnit\Framework\TestCase;
 
@@ -24,7 +24,7 @@ final class StaffRouteGuardTest extends TestCase
 {
     use AuthFixtureTrait;
     use GuardProbeRoute;
-    use LegacyHttpDispatch;
+    use DispatchesHttp;
 
     private const API_PROBE = '/api/staff/guard-test-probe';
     private const PAGE_PROBE = '/staff/guard-test-probe';

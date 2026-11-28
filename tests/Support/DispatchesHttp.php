@@ -4,9 +4,8 @@ declare(strict_types=1);
 
 namespace App\Tests\Support;
 
-use App\Core\Database;
-use App\Core\Request as LegacyRequest;
-use App\Core\Response as LegacyResponse;
+use App\Tests\Support\TestRequest as LegacyRequest;
+use App\Tests\Support\TestResponse as LegacyResponse;
 use App\Http\Controllers\UnmatchedController;
 use App\Http\Middleware\EnforceAuthAbsoluteLifetime;
 use App\Http\Middleware\ValidateVisitorSession;
@@ -28,10 +27,10 @@ use PHPUnit\Framework\Attributes\AfterClass;
 use Symfony\Component\HttpFoundation\Response as HttpResponse;
 
 /**
- * Gửi request kiểu cũ (`App\Core\Request`) qua kernel Laravel thật (P4 Task 3, Q-P4-1).
+ * Gửi `TestRequest` qua kernel Laravel thật (P4 Task 3, Q-P4-1).
  *
- * Mỗi lần gọi dựng app mới từ `bootstrap/app.php`. Có `$pdo` thì cả `Database` cũ lẫn connection
- * `mysql` của Laravel (session, visitor, cache rate limit) dùng PDO đó.
+ * Mỗi lần gọi dựng app mới từ `bootstrap/app.php`. Có `$pdo` thì connection `mysql` của Laravel
+ * (session, visitor, cache rate limit) dùng PDO đó.
  * Response trả về đã bỏ header Symfony tự thêm. Hợp đồng `Set-Cookie: cinema_session=…` (tương ứng
  * lúc code cũ phát cookie guest/đăng nhập mới): chỉ có khi sau request phiên giữ visitor VÀ
  * (ID phiên đổi HOẶC visitor khác visitor của phiên lúc gửi, tức vừa tạo/gắn visitor).
@@ -41,7 +40,7 @@ use Symfony\Component\HttpFoundation\Response as HttpResponse;
  * Hàng `sessions` và key `cache` (prefix riêng của từng ca) được dọn sau tearDown;
  * visitor thấy được trong phiên được giao cho `trackSessionId()` của fixture nếu có.
  */
-trait LegacyHttpDispatch
+trait DispatchesHttp
 {
     private ?PDO $legacyPdo = null;
     private ?Encrypter $legacyEncrypter = null;
@@ -145,8 +144,8 @@ trait LegacyHttpDispatch
     }
 
     /**
-     * Cho ca gọi `Router` cũ trực tiếp (không qua kernel): dựng app và mở session của cookie để
-     * `AppContext`/`Auth` đọc được. Không chạy middleware `web` và không lưu session.
+     * Cho ca gọi service hoặc guard trực tiếp (không qua kernel): dựng app và mở session của cookie để
+     * `Auth` đọc được. Không lưu session.
      */
     protected function startLegacySession(?string $cookie = null, ?PDO $pdo = null): void
     {
@@ -168,6 +167,16 @@ trait LegacyHttpDispatch
         $app->make(EnforceAuthAbsoluteLifetime::class)->handle($request, $pass);
         $app->make(ValidateVisitorSession::class)->handle($request, $pass);
         $this->legacyDirectApp = $app;
+    }
+
+    /** HTML của view Blade, để so với body response nhận từ kernel. */
+    protected function renderBlade(string $view): string
+    {
+        $app = $this->bootLegacyApp(null);
+        $html = $app['view']->make($view)->render();
+        $this->releaseLegacyApp($app);
+
+        return $html;
     }
 
     /** Ghi đè vài khóa trong payload session Laravel của cookie (dựng phiên quá hạn, v.v.). */
@@ -328,7 +337,6 @@ trait LegacyHttpDispatch
         // Tắt dọn phiên theo xác suất: test không được xóa hàng `sessions` ngoài fixture của nó.
         $app['config']->set('session.lottery', [0, 100]);
         if ($pdo !== null) {
-            $app->instance(Database::class, new Database(null, $pdo));
             $connection = $app['db']->connection('mysql');
             $connection->setPdo($pdo);
             $connection->setReadPdo($pdo);

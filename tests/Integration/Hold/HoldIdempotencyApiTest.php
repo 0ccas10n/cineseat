@@ -4,14 +4,14 @@ declare(strict_types=1);
 
 namespace App\Tests\Integration\Hold;
 
-use App\Core\Request;
-use App\Core\Response;
+use App\Tests\Support\TestRequest as Request;
+use App\Tests\Support\TestResponse as Response;
 use App\Services\HoldService;
 use App\Services\IdempotencyClaim;
 use App\Services\IdempotencyService;
 use App\Tests\Support\FaultInjectingPdo;
 use App\Tests\Support\LaravelConnection;
-use App\Tests\Support\LegacyHttpDispatch;
+use App\Tests\Support\DispatchesHttp;
 use PDO;
 use PHPUnit\Framework\TestCase;
 
@@ -25,7 +25,7 @@ use PHPUnit\Framework\TestCase;
 final class HoldIdempotencyApiTest extends TestCase
 {
     use HoldFixtureTrait;
-    use LegacyHttpDispatch;
+    use DispatchesHttp;
 
     private const JSON = 'application/json; charset=utf-8';
     private const ROUTE = 'POST /api/holds';

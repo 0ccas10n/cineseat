@@ -9,7 +9,7 @@ declare(strict_types=1);
  * outcome, hoặc `worker_error: <class>` (không in message để token không lọt ra output).
  */
 
-use App\Core\Database;
+use App\Tests\Support\TestDatabase as Database;
 use App\Services\Audit\AuditActor;
 use App\Services\Ticket\TicketCheckinService;
 use App\Tests\Support\LaravelConnection;

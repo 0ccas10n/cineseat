@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\Integration\Security;
 
 use App\Tests\Integration\Hold\HoldFixtureTrait;
-use App\Tests\Support\LegacyHttpDispatch;
+use App\Tests\Support\DispatchesHttp;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -25,7 +25,7 @@ use PHPUnit\Framework\TestCase;
 final class LogLeakTest extends TestCase
 {
     use HoldFixtureTrait;
-    use LegacyHttpDispatch;
+    use DispatchesHttp;
 
     private const ACCESS_LOG = '/var/log/apache2/cinema-capture-access.log';
     private const ERROR_LOG = '/var/log/apache2/cinema-capture-error.log';
