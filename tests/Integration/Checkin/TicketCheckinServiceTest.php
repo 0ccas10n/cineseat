@@ -4,16 +4,21 @@ declare(strict_types=1);
 
 namespace App\Tests\Integration\Checkin;
 
-use App\Core\Database;
-use App\Legacy\Models\Ticket;
 use App\Services\Audit\AuditActor;
 use App\Services\Crypto\TokenVault;
 use App\Services\Ticket\TicketCheckinService;
+use App\Services\Ticket\TicketQueries;
 use App\Tests\Integration\Outbox\OutboxFixtureTrait;
 use App\Tests\Support\FaultInjectingPdo;
+use App\Tests\Support\LaravelConnection;
+use DateTimeImmutable;
+use DateTimeZone;
+use Illuminate\Database\QueryException;
 use InvalidArgumentException;
+use LogicException;
 use PDO;
 use PDOException;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 /** @group integration */
@@ -63,7 +68,7 @@ final class TicketCheckinServiceTest extends TestCase
 
         $this->pdo->beginTransaction();
         foreach ($fixture['payload']['tickets'] as $index => $issued) {
-            $row = $this->ticketModel()->lockForCheckinByHash(TokenVault::hashToken($issued['rawToken']));
+            $row = $this->ticketQueries()->lockForCheckinByHash(TokenVault::hashToken($issued['rawToken']));
             $this->assertIsArray($row);
             $this->assertSame($issued['ticketId'], (int) $row['id']);
             $this->assertSame((int) $booking['id'], (int) $row['booking_id']);
@@ -83,14 +88,14 @@ final class TicketCheckinServiceTest extends TestCase
     public function testLockForCheckinUnknownHashReturnsNull(): void
     {
         $this->pdo->beginTransaction();
-        $this->assertNull($this->ticketModel()->lockForCheckinByHash(random_bytes(32)));
+        $this->assertNull($this->ticketQueries()->lockForCheckinByHash(random_bytes(32)));
         $this->assertTrue($this->pdo->rollBack());
     }
 
     public function testLockRejectsWrongHashLength(): void
     {
         $this->expectException(InvalidArgumentException::class);
-        $this->ticketModel()->lockForCheckinByHash(random_bytes(31));
+        $this->ticketQueries()->lockForCheckinByHash(random_bytes(31));
     }
 
     public function testMarkCheckedInOnlyFromIssued(): void
@@ -101,7 +106,7 @@ final class TicketCheckinServiceTest extends TestCase
         $now = $this->pdo->query('SELECT UTC_TIMESTAMP(6)')->fetchColumn();
         $this->pdo->prepare("UPDATE tickets SET state = 'void' WHERE id = ?")->execute([$void['ticketId']]);
 
-        $ticket = $this->ticketModel();
+        $ticket = $this->ticketQueries();
         $this->assertSame(1, $ticket->markCheckedIn($issued['ticketId'], $userId, $now));
         $this->assertSame(0, $ticket->markCheckedIn($issued['ticketId'], $userId, $now));
         $this->assertSame(0, $ticket->markCheckedIn($void['ticketId'], $userId, $now));
@@ -118,7 +123,7 @@ final class TicketCheckinServiceTest extends TestCase
         $second = $this->staffActor();
         $firstTime = '2026-11-20 04:00:00.123456';
         $secondTime = '2026-11-20 04:01:00.654321';
-        $model = $this->ticketModel();
+        $model = $this->ticketQueries();
         $this->assertSame(1, $model->markCheckedIn($used['ticketId'], $first->userId, $firstTime));
         $this->pdo->prepare("UPDATE tickets SET state = 'void' WHERE id = ?")->execute([$void['ticketId']]);
 
@@ -197,8 +202,7 @@ final class TicketCheckinServiceTest extends TestCase
             $workerCode = <<<'PHP'
                 require 'vendor/autoload.php';
                 [$token, $userId, $requestId] = json_decode(stream_get_contents(STDIN), true, flags: JSON_THROW_ON_ERROR);
-                $db = \App\Core\Database::fromConfig(require 'config/cinema/database.php');
-                $pdo = $db->pdo();
+                $pdo = \App\Core\Database::fromConfig(require 'config/cinema/database.php')->pdo();
                 $identity = $pdo->query('SELECT DATABASE(), CURRENT_USER(), VERSION(), @@server_uuid')->fetch(\PDO::FETCH_NUM);
                 if ($identity !== ['cinema_booking_test', 'cinema_app@%', '8.4.11', getenv('CINEMA_VERIFY_SERVER_UUID')]) {
                     exit(2);
@@ -207,7 +211,8 @@ final class TicketCheckinServiceTest extends TestCase
                 echo $pdo->query('SELECT CONNECTION_ID()')->fetchColumn(), "\n";
                 fflush(STDOUT);
                 $actor = new \App\Services\Audit\AuditActor('staff', $userId, $requestId, null);
-                $service = new \App\Services\Ticket\TicketCheckinService($db, 'Asia/Ho_Chi_Minh');
+                $connection = \App\Tests\Support\LaravelConnection::on($pdo);
+                $service = new \App\Services\Ticket\TicketCheckinService($connection, 'Asia/Ho_Chi_Minh');
                 echo $service->checkIn($token, $userId, $actor)['outcome'], "\n";
                 PHP;
             $this->cleanupBlocked = 'Chưa xác nhận các kết nối E03 đã nhả khóa.';
@@ -468,9 +473,154 @@ final class TicketCheckinServiceTest extends TestCase
         }
     }
 
+    public static function callerTransactions(): iterable
+    {
+        yield 'Laravel' => [true];
+        yield 'PDO' => [false];
+    }
+
+    #[DataProvider('callerTransactions')]
+    public function test_caller_transaction_rejected(bool $throughLaravel): void
+    {
+        [$ticket, , $actor] = $this->scanFixture();
+        $pdo = $this->faultPdo();
+        $connection = LaravelConnection::on($pdo);
+        $before = $this->storedTicket($ticket['ticketId']);
+        $throughLaravel ? $connection->beginTransaction() : $pdo->beginTransaction();
+        try {
+            (new TicketCheckinService($connection, 'Asia/Ho_Chi_Minh'))
+                ->checkIn($ticket['rawToken'], $actor->userId, $actor);
+            $this->fail('Service phải từ chối transaction của caller.');
+        } catch (LogicException) {
+            $this->assertTrue($pdo->inTransaction(), 'Transaction của caller phải còn nguyên.');
+            $this->assertSame(0, $pdo->executeCount('/\btickets\b/i'));
+        } finally {
+            $throughLaravel ? $connection->rollBack() : $pdo->rollBack();
+        }
+        $this->assertSame($before, $this->storedTicket($ticket['ticketId']));
+        $this->assertSame([], $this->ticketAudit($ticket['ticketId']));
+    }
+
+    public function test_transaction_runs_read_committed_in_order(): void
+    {
+        [$ticket, , $actor] = $this->scanFixture();
+        $pdo = $this->faultPdo();
+        $result = $this->service($pdo)->checkIn($ticket['rawToken'], $actor->userId, $actor);
+        $this->assertSame('checked_in', $result['outcome']);
+
+        $patterns = [
+            '/\ASET TRANSACTION ISOLATION LEVEL READ COMMITTED\z/',
+            '/\ABEGIN\z/',
+            '/FROM tickets t\b.*FOR UPDATE OF t/is',
+            '/\A\s*UPDATE tickets SET state/i',
+            '/INSERT INTO audit_logs/i',
+            '/\ACOMMIT\z/',
+        ];
+        $events = $pdo->events();
+        $this->assertCount(count($patterns), $events, implode(' | ', $events));
+        foreach ($patterns as $index => $pattern) {
+            $this->assertMatchesRegularExpression($pattern, $events[$index]);
+        }
+    }
+
+    public function test_commit_failure_leaves_ticket_issued_and_drops_connection(): void
+    {
+        [$ticket, , $actor] = $this->scanFixture();
+        $pdo = $this->faultPdo();
+        $connection = LaravelConnection::on($pdo);
+        $before = $this->storedTicket($ticket['ticketId']);
+        $pdo->failNextCommit('throw_keep_open');
+        try {
+            (new TicketCheckinService($connection, 'Asia/Ho_Chi_Minh'))
+                ->checkIn($ticket['rawToken'], $actor->userId, $actor);
+            $this->fail('Commit lỗi phải nổi ra ngoài.');
+        } catch (PDOException $failure) {
+            $this->assertSame(2013, $failure->errorInfo[1]);
+        }
+        $this->assertFalse($pdo->inTransaction());
+        $this->assertNull($connection->getRawPdo());
+        $this->assertSame(0, $connection->transactionLevel());
+        $this->assertSame($before, $this->storedTicket($ticket['ticketId']));
+        $this->assertSame([], $this->ticketAudit($ticket['ticketId']));
+    }
+
+    public function test_commit_ack_lost_then_rescan_is_already_checked_in(): void
+    {
+        [$ticket, , $actor] = $this->scanFixture();
+        $pdo = $this->faultPdo();
+        $service = $this->service($pdo);
+        $pdo->failNextCommit('commit_then_throw');
+        try {
+            $service->checkIn($ticket['rawToken'], $actor->userId, $actor);
+            $this->fail('Mất ACK commit phải nổi ra ngoài.');
+        } catch (PDOException $failure) {
+            $this->assertSame(2013, $failure->errorInfo[1]);
+        }
+        // Cùng service: connection đã bỏ được nối lại ở lượt sau.
+        $again = $service->checkIn($ticket['rawToken'], $actor->userId, $actor);
+        $this->assertSame('already_checked_in', $again['outcome']);
+        $this->assertCount(1, $this->ticketAudit($ticket['ticketId']));
+    }
+
+    public function test_deadlock_at_lock_is_one_attempt_and_next_scan_works(): void
+    {
+        [$ticket, , $actor] = $this->scanFixture();
+        $pdo = $this->faultPdo();
+        $service = $this->service($pdo);
+        $before = $this->storedTicket($ticket['ticketId']);
+        $pdo->failExecute('/FROM tickets t\b.*FOR UPDATE/is', 1, 1213, serverRollback: true);
+        try {
+            $service->checkIn($ticket['rawToken'], $actor->userId, $actor);
+            $this->fail('Deadlock phải nổi ra ngoài.');
+        } catch (PDOException $failure) {
+            // Lỗi ra khỏi service là lỗi driver, không phải QueryException mang SQL và binding.
+            $this->assertNotInstanceOf(QueryException::class, $failure);
+            $this->assertSame($pdo->lastInjected(), $failure);
+        }
+        $this->assertSame(1, $pdo->executeCount('/FROM tickets t\b.*FOR UPDATE/is'));
+        $this->assertSame($before, $this->storedTicket($ticket['ticketId']));
+        $this->assertSame([], $this->ticketAudit($ticket['ticketId']));
+        $this->assertSame('checked_in', $service->checkIn($ticket['rawToken'], $actor->userId, $actor)['outcome']);
+    }
+
+    public function test_window_edges_are_inclusive_to_the_microsecond(): void
+    {
+        $fixture = $this->confirmedBooking(seatCount: 2);
+        [$first, $last] = $fixture['payload']['tickets'];
+        $this->auditTicketIds[] = $first['ticketId'];
+        $this->auditTicketIds[] = $last['ticketId'];
+        $showtimeId = (int) $fixture['booking']['showtime_id'];
+        $this->pdo->prepare(
+            "UPDATE showtimes SET starts_at = '2030-01-01 12:00:00.500000', ends_at = '2030-01-01 14:00:00.500000',
+                occupied_until = '2030-01-01 14:10:00.500000', sales_open_at = NULL, sales_close_at = NULL
+             WHERE id = ?"
+        )->execute([$showtimeId]);
+        $actor = $this->staffActor();
+        $pdo = $this->faultPdo();
+        $service = $this->service($pdo);
+        $scan = function (array $ticket, string $dbNow) use ($pdo, $service, $actor): string {
+            $unix = (new DateTimeImmutable($dbNow, new DateTimeZone('UTC')))->format('U.u');
+            $pdo->exec('SET SESSION timestamp = ' . $unix);
+            // Đối chứng: đồng hồ của phiên DB đúng tới micro giây.
+            $this->assertSame($dbNow, $pdo->query('SELECT UTC_TIMESTAMP(6)')->fetchColumn());
+
+            return $service->checkIn($ticket['rawToken'], $actor->userId, $actor)['outcome'];
+        };
+
+        $this->assertSame('not_in_window', $scan($first, '2030-01-01 11:00:00.499999'));
+        $this->assertSame('checked_in', $scan($first, '2030-01-01 11:00:00.500000'));
+        $this->assertSame('not_in_window', $scan($last, '2030-01-01 14:00:00.500001'));
+        $this->assertSame('checked_in', $scan($last, '2030-01-01 14:00:00.500000'));
+        // Đã quét được xét trước cửa sổ; suất hủy được xét trước đã quét.
+        $this->assertSame('already_checked_in', $scan($first, '2030-01-01 18:00:00.000000'));
+        $this->pdo->prepare("UPDATE showtimes SET status = 'cancelled' WHERE id = ?")->execute([$showtimeId]);
+        $this->assertSame('ticket_void', $scan($first, '2030-01-01 12:30:00.000000'));
+        $this->assertCount(1, $this->ticketAudit($first['ticketId']));
+    }
+
     private function service(?PDO $pdo = null): TicketCheckinService
     {
-        return new TicketCheckinService(new Database(null, $pdo ?? $this->pdo), 'Asia/Ho_Chi_Minh');
+        return new TicketCheckinService(LaravelConnection::on($pdo ?? $this->pdo), 'Asia/Ho_Chi_Minh');
     }
 
     private function faultPdo(): FaultInjectingPdo
@@ -543,8 +693,8 @@ final class TicketCheckinServiceTest extends TestCase
         return $statement->fetchAll();
     }
 
-    private function ticketModel(): Ticket
+    private function ticketQueries(): TicketQueries
     {
-        return new Ticket(new Database(null, $this->pdo));
+        return new TicketQueries(LaravelConnection::on($this->pdo));
     }
 }

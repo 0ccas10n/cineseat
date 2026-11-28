@@ -4,13 +4,13 @@ declare(strict_types=1);
 
 namespace App\Services\Ticket;
 
-use App\Core\Database;
-use App\Legacy\Models\Ticket;
+use App\Database\OwnedTransaction;
 use App\Services\Audit\AuditActor;
 use App\Services\Audit\AuditLogger;
 use App\Services\Crypto\TokenVault;
 use DateTimeImmutable;
 use DateTimeZone;
+use Illuminate\Database\Connection;
 use LogicException;
 use Throwable;
 
@@ -21,7 +21,7 @@ final class TicketCheckinService
     private const WINDOW_BEFORE_MINUTES = 60;
 
     public function __construct(
-        private readonly Database $database,
+        private readonly Connection $connection,
         private readonly string $displayTimezone
     ) {
     }
@@ -34,11 +34,12 @@ final class TicketCheckinService
         }
 
         $hash = TokenVault::hashToken($rawToken);
-        $pdo = $this->database->pdo();
-        $tickets = new Ticket($this->database);
-        if (!$pdo->beginTransaction()) {
-            throw new LogicException('Không thể mở transaction check-in.');
+        if (OwnedTransaction::callerHasTransaction($this->connection)) {
+            throw new LogicException('Check-in không chạy trong transaction của caller.');
         }
+        $pdo = OwnedTransaction::begin($this->connection);
+        $tickets = new TicketQueries($this->connection);
+        $open = true;
 
         try {
             $ticket = $tickets->lockForCheckinByHash($hash);
@@ -49,9 +50,8 @@ final class TicketCheckinService
             }
             $result = $this->decision($ticket, $now);
             if ($result['outcome'] !== 'checked_in') {
-                if (!$pdo->rollBack()) {
-                    throw new LogicException('Không thể rollback transaction check-in.');
-                }
+                $open = false;
+                OwnedTransaction::rollBack($this->connection, $pdo);
                 return $result;
             }
 
@@ -68,16 +68,21 @@ final class TicketCheckinService
                 ['state' => 'issued'],
                 ['state' => 'checked_in', 'checked_in_at' => $now]
             );
-            if (!$pdo->commit()) {
-                throw new LogicException('Không thể commit transaction check-in.');
-            }
+            // Commit lỗi: OwnedTransaction đã bỏ connection; có thể đã ghi, lượt quét sau sẽ cho biết.
+            $open = false;
+            OwnedTransaction::commit($this->connection, $pdo);
 
             return $result;
         } catch (Throwable $failure) {
-            if ($pdo->inTransaction() && !$pdo->rollBack()) {
-                throw new LogicException('Không thể rollback transaction check-in.', previous: $failure);
+            $error = OwnedTransaction::driverError($failure);
+            if ($open) {
+                try {
+                    OwnedTransaction::rollBack($this->connection, $pdo);
+                } catch (Throwable) {
+                    throw new LogicException('Không thể rollback transaction check-in.', previous: $error);
+                }
             }
-            throw $failure;
+            throw $error;
         }
     }
 

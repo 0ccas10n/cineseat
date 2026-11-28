@@ -92,7 +92,7 @@ $database = $context->database();
     $staffCheckinControllerFactory = static fn (): StaffCheckinController => new StaffCheckinController(
         $context,
         $view,
-        static fn (): TicketCheckinService => new TicketCheckinService($database, $displayTimezone)
+        static fn (): TicketCheckinService => new TicketCheckinService(app('db')->connection(), $displayTimezone)
     );
     $router->get(
         '/staff/checkin',
