@@ -197,3 +197,57 @@ Nguồn: `storage/logs/codex-p10-invariants.md` (gitignore; `service_tier` defau
 - Bộ đếm: `schedule:work` cắt `\n` ở đầu mỗi đoạn output chuyển tiếp, nên đoạn ghi bắt đầu bằng dấu cách rồi mới xuống dòng (`ScheduleOutput::logChunk()`).
 - Triển khai: README ghi quy trình dừng `scheduler` trước khi lấy code mới và tạo lại container.
 - Không đổi: `APP_CONFIG_CACHE` ở `/tmp` của container. Đây là stack dev; mã nguồn bind mount (gồm `artisan`, `bootstrap/`) mà `app` thấy đã ghi được nên đường dẫn này không mở thêm quyền (kiểm quyền file ở smoke dev). Môi trường triển khai thật phải chọn đường dẫn người dùng web không ghi được.
+
+## Kết quả thực thi (28/11/2026)
+
+T0–T5 xong trên `feature/laravel-p10-scheduler` (từ `main` = `ce7b6da`, code đến `a5da5e4` + docs). Chưa merge `main`, chưa push.
+
+### Commit
+
+| Task | Commit |
+|---|---|
+| T0 | `4a72cdc` plan · `512f650` ghi review đầu phase |
+| T1 | `091e3f1` command · `f4310c8`, `2cd3f87` sửa review |
+| T2 | `8d3578e` lịch · `cd6c178`, `fff4e02` sửa review |
+| T3 | `1bcf13a` bộ đếm riêng dòng · `66a8ba3` compose |
+| T4 | `022c99b` xóa runner cũ |
+| T5 | `a5da5e4` sửa review toàn nhánh · docs |
+
+### Review (Codex chỉ đọc, `service_tier` default)
+
+T1: 2 lượt `CHANGES_REQUESTED` rồi `APPROVED`. T2: 2 lượt `CHANGES_REQUESTED` rồi `APPROVED`. Toàn nhánh: 1 lượt `CHANGES_REQUESTED` rồi `APPROVED` tại `a5da5e4`. Quota cuối: 5h 84%, tuần 52%. Finding không sửa, lý do ở các mục trên: đối số lạ in ra stderr, hai lần chờ khóa trên `cache_locks`, file output ở `/tmp`, `APP_CONFIG_CACHE` ở `/tmp`.
+
+### Test cuối phase (tại `a5da5e4`, stack verify, số dòng 37 bảng trước = sau)
+
+| Suite | Kết quả | Baseline P9 | Chênh lệch |
+|---|---|---|---|
+| unit | 502 / 1129 | 495 / 1203 | −6 `SchedulerLoopTest`, +3 `ScheduleOutputTest`, +10 `ScheduleSettingsTest` |
+| feature | 830 / 12162 | 807 / 11668 | +23 `tests/Feature/Console` (recovery 10, lịch 1, overlap 6, compose 6) |
+| integration (38 phút) | 1564 / 33031 | 1563 / 32947 | `ExpireHoldsCliTest` 6→7, `ExpireBookingsCliTest` 5→6, `SchedulerCliTest` 5→4 |
+| destructive (disposable `cbp10disposable20261128b`, đã `down -v`) | 17 / 2388 | 17 / 2388 | không |
+| jsdom | 9/9 | 9/9 | không |
+
+T3: disposable `cbp10disposable20261128a` (đã `down -v`), `scheduler` mới `healthy`, in bộ đếm; khóa thử cấp cho `scheduler` bằng file override ngoài repo.
+
+Chuyển ca: `testReconcileCliRejectsArgumentsBeforeOpeningDatabase` sang `ExpiryCommandRecoveryTest`; `testSchedulerRunsReconcilePaymentsAndReportsThreeJobs` được thay bằng ca `schedule:run` thật; ca `SchedulerLoopTest` theo bảng ở T4; ca "option lạ" tách riêng vì exit 1 (Q-P10-8).
+
+### Lệch và giới hạn đã ghi
+
+1. Hạn mỗi job chỉ nhận 1..60 s (plan gốc ghi 1..110).
+2. Job khác loại có thể chạy đan nhau khi một lượt dài hơn một phút.
+3. Trên dev, boot artisan 11–13 s: heartbeat cách nhau khoảng 20–40 s, mỗi job chạy lại sau khoảng 40–60 s (không đúng 30 s).
+4. `docker stop` kill scheduler (không có `pcntl`); mutex của job đang chạy còn lại, job đó nghỉ tối đa 2 phút (đã thấy ở smoke).
+5. Vòng lặp trong phút của framework đọc bảng `cache` liên tục khi rảnh (chưa đo tải).
+6. DB mất: framework in lỗi (SQL bảng `cache`, host) ra docker log.
+7. `compose.verify.yaml` không cấp `CINEMA_APP_KEYS` cho `scheduler` (như trước P10): bật profile `scheduler` mà không override thì job đối soát lỗi.
+8. `config:cache` đã tách đường dẫn theo container dev; vẫn chưa chạy `config:cache`/`optimize` (`optimize` còn ghi cache route chung, chưa kiểm).
+9. `--timeout` của worker vẫn không hiệu lực (không `pcntl`).
+10. Ngoài bảng quyền: đã chạy `composer dump-autoload` trong container verify sau khi xóa file (chỉ sinh lại autoload trong `vendor/`).
+11. Một file rỗng `getMessage()` + backtick xuất hiện ở gốc repo trong lượt Codex review T1 (đã xóa); file rỗng cũ `fail()` + backtick còn nguyên.
+
+### Smoke dev `localhost:8080`
+
+- Áp compose: `up -d --no-deps app scheduler` và `--profile dev up -d --no-deps worker`; `db`, `mailpit` không bị tạo lại. Ba container dùng `/tmp/cinema-config.php`, chưa có cache. Mã nguồn bind mount hiện `rwxrwxrwx` trong container.
+- Admin tạm, phim, phòng 2×3, suất publish; hold A (chỉ giữ) và hold B → đơn → 1 attempt fake. Cho hold A và đơn quá hạn lúc 12:07:40 UTC, không gửi request nào nữa: hold A `expired` sau 22 s, đơn `expired` sau 59 s, ghế về `available`, attempt `expired` và được đối soát (`claimed=1 … deferred=1`). Dòng bộ đếm đứng riêng. `scheduler`, `worker` `healthy`, `/health` 200.
+- Đã xóa: user 18 (2 `user_roles`, `user_sessions` 46–48), phim 8, phòng 6 (ghế 109–114), suất 11 (6 `showtime_seats`), hold 25–26, đơn 17 (`booking_items` 25), `payment_transactions` 15, `payment_notifications` 26, `idempotency_keys` 39–40, 3 `sessions`, 16 key `cache`. Số dòng mọi bảng khớp trước smoke (trừ `cache_locks`, đổi theo job đang chạy). Suất thử id 5 còn `open`.
+- Không kiểm trên trình duyệt (P10 không đổi giao diện).
