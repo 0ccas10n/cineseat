@@ -46,10 +46,12 @@ $app = Application::configure(basePath: dirname(__DIR__))
             // API công khai không thuộc nhóm `web`.
             Route::middleware([])->group(base_path('routes/public.php'));
 
-            // Quản trị: CSRF do AdminGate kiểm theo thứ tự cũ (đăng nhập → quyền → token).
-            Route::middleware(['web', AdminExactPath::class, AdminGate::class])
-                ->withoutMiddleware(PreventRequestForgery::class)
-                ->group(base_path('routes/admin.php'));
+            // Quản trị và staff: CSRF do AdminGate kiểm theo thứ tự cũ (đăng nhập → quyền → token).
+            foreach (['routes/admin.php', 'routes/staff.php'] as $guarded) {
+                Route::middleware(['web', AdminExactPath::class, AdminGate::class])
+                    ->withoutMiddleware(PreventRequestForgery::class)
+                    ->group(base_path($guarded));
+            }
 
             // Giữ ghế/đặt vé: VisitorApiGate kiểm phiên → CSRF → rate limit theo thứ tự cũ.
             Route::middleware(['web', AdminExactPath::class, VisitorApiGate::class])

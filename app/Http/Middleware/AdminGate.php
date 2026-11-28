@@ -17,14 +17,16 @@ use PDOException;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * Guard của route quản trị Laravel, cùng thứ tự với `RoleMiddleware` cũ: đăng nhập → quyền theo map
- * route trong config → CSRF. Không dùng CSRF của framework vì nó cho qua request `same-origin`
+ * Guard của route quản trị và staff trên Laravel, cùng thứ tự với `RoleMiddleware` cũ: đăng nhập → quyền theo
+ * map route trong config → CSRF. Không dùng CSRF của framework vì nó cho qua request `same-origin`
  * không có token. Chạy sau `ValidateVisitorSession`, nên user bị khóa hoặc visitor bị thu hồi đã bị đăng xuất.
- * shortcut: song song với `RoleMiddleware` (staff, path chưa chuyển), gộp khi xóa Router cũ ở P11.
+ * shortcut: song song với `RoleMiddleware` (path chưa chuyển), gộp khi xóa Router cũ ở P11.
  */
 final class AdminGate
 {
     private const CSRF_REQUIRED_METHODS = ['POST', 'PUT', 'PATCH', 'DELETE'];
+
+    private const CHECKIN_API = '/api/staff/checkins';
 
     public function handle(Request $request, Closure $next): Response
     {
@@ -42,8 +44,12 @@ final class AdminGate
             'forbidden', 'invalid_csrf' => 403,
             default => 503,
         };
-        if (str_starts_with(AdminExactPath::rawPath($request), '/api/')) {
-            return AdminResponses::guardJson($status, $failure);
+        $path = AdminExactPath::rawPath($request);
+        if (str_starts_with($path, '/api/')) {
+            $response = AdminResponses::guardJson($status, $failure);
+
+            // Chỉ API check-in gửi `no-store` khi bị chặn, như guard cũ.
+            return $path === self::CHECKIN_API ? $response->header('Cache-Control', 'no-store') : $response;
         }
 
         return match ($status) {

@@ -6,7 +6,6 @@ use App\Controllers\AccountBookingController;
 use App\Controllers\GuardFailurePage;
 use App\Controllers\GuestBookingController;
 use App\Controllers\HealthController;
-use App\Controllers\StaffCheckinController;
 use App\Core\AppContext;
 use App\Core\Request;
 use App\Core\Response;
@@ -18,7 +17,6 @@ use App\Services\BookingQueries;
 use App\Services\Payment\PaymentGatewayRegistry;
 use App\Services\Crypto\TokenVault;
 use App\Services\Ticket\BookingTicketReadService;
-use App\Services\Ticket\TicketCheckinService;
 use App\Services\Ticket\TicketQueries;
 use App\Services\Ticket\TicketQrRenderer;
 
@@ -90,19 +88,6 @@ $database = $context->database();
         '/api/bookings/view',
         static fn (Request $request): Response => $guestBookingControllerFactory()->view($request)
     );
-    $staffCheckinControllerFactory = static fn (): StaffCheckinController => new StaffCheckinController(
-        $context,
-        $view,
-        static fn (): TicketCheckinService => new TicketCheckinService(app('db')->connection(), $displayTimezone)
-    );
-    $router->get(
-        '/staff/checkin',
-        static fn (Request $request): Response => $staffCheckinControllerFactory()->page($request)
-    );
-    $router->post(
-        '/api/staff/checkins',
-        static fn (Request $request): Response => $staffCheckinControllerFactory()->checkIn($request)
-    );
     $guardFailurePage = new GuardFailurePage($view);
 
     $assignNav = static function () use ($context, $view): void {
@@ -153,7 +138,8 @@ $database = $context->database();
             return $guardFailurePage->response($code);
         }
 
-        // Vùng staff (F1b): cùng chuỗi kiểm tra permission; `/staffing`, `/api/staff-x` không khớp.
+        // Vùng staff (F1b), path chưa khai báo hoặc sai method: cùng chuỗi kiểm tra permission;
+        // `/staffing`, `/api/staff-x` không khớp.
         if ($path === '/api/staff' || str_starts_with($path, '/api/staff/')) {
             $failure = (new RoleMiddleware($context))->handle($request);
             return $path === '/api/staff/checkins' ? $failure?->withHeader('Cache-Control', 'no-store') : $failure;
@@ -162,10 +148,6 @@ $database = $context->database();
             $code = (new RoleMiddleware($context))->authorize($request);
             if (($code === null || $code === RoleMiddleware::FORBIDDEN) && $isHtmlRead($request)) {
                 $assignNav();
-            }
-            if ($code === null) {
-                // shortcut: ngoài vùng /staff thì staff vào bằng bookmark, thêm menu staff toàn cục khi có thêm trang staff.
-                $view->assign('staff_nav', true);
             }
             return $code === null ? null : $guardFailurePage->response($code);
         }
@@ -310,6 +292,8 @@ $database = $context->database();
         '/api/bookings/pay' => ['post'],
         '/api/bookings/payment-status' => ['get'],
         '/payments/return' => ['get'],
+        '/staff/checkin' => ['get'],
+        '/api/staff/checkins' => ['post'],
     ];
     if ($context->appEnv() !== 'production' && $paymentRegistry->isEnabled('fake')) {
         $movedRoutes += ['/payments/fake/pay' => ['get'], '/api/payments/fake/ipn' => ['post']];

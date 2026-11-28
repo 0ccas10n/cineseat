@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 
-const viewPath = new URL('../../app/Views/staff/checkin.php', import.meta.url);
+const viewPath = new URL('../../resources/views/staff/checkin.blade.php', import.meta.url);
 const scriptPath = process.env.STAFF_CHECKIN_JS || new URL('../../public/assets/js/staff-checkin.js', import.meta.url);
 const token = 'a'.repeat(43);
 const api = '/api/staff/checkins';
@@ -23,10 +23,10 @@ const outcomes = [
 ];
 
 const {JSDOM} = createRequire(import.meta.url)('jsdom');
-const html = fs.readFileSync(viewPath, 'utf8')
-    .replace('<?= $this->e($csrf_token) ?>', csrf)
-    .replace('<?= $this->e($csrf_header) ?>', 'X-CSRF-Token');
-assert.ok(!html.includes('<?'), 'View phải render được trong jsdom.');
+const html = fs.readFileSync(viewPath, 'utf8').match(/@section\('content'\)([\s\S]*?)@endsection/)[1]
+    .replace('{{ $csrf_token }}', csrf)
+    .replace('{{ $csrf_header }}', 'X-CSRF-Token');
+assert.ok(!/\{\{|\{!!|@\w/.test(html), 'View phải render được trong jsdom.');
 const source = fs.existsSync(scriptPath) ? fs.readFileSync(scriptPath, 'utf8') : '';
 
 async function scenario(run) {
