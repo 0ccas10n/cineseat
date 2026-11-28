@@ -4,9 +4,6 @@ declare(strict_types=1);
 
 namespace App\Tests\Feature\Payment;
 
-use App\Core\AppContext;
-use App\Core\Database;
-use App\Core\Router;
 use App\Http\LegacyBridge;
 use App\Services\VisitorService;
 use App\Tests\Integration\Auth\AuthFixtureTrait;
@@ -19,7 +16,7 @@ use Symfony\Component\HttpFoundation\Response;
 
 /**
  * Review Focus 5: mọi route POST, trừ IPN, từ chối phiên đã đăng nhập nhưng thiếu token CSRF và không ghi
- * bảng nghiệp vụ. Danh sách lấy từ route đã đăng ký (Laravel lẫn Router cũ) nên route mới tự vào ca.
+ * bảng nghiệp vụ. Danh sách lấy từ route đã đăng ký nên route mới tự vào ca.
  */
 final class CsrfCoverageTest extends TestCase
 {
@@ -90,19 +87,6 @@ final class CsrfCoverageTest extends TestCase
         foreach ($app['router']->getRoutes() as $route) {
             if (in_array('POST', $route->methods(), true) && $route->getControllerClass() !== LegacyBridge::class) {
                 $paths['/' . ltrim($route->uri(), '/')] = true;
-            }
-        }
-        $request = Request::create('/');
-        $app->instance('request', $request);
-        $router = new Router();
-        $config = require dirname(__DIR__, 3) . '/config/cinema/app.php';
-        (require dirname(__DIR__, 3) . '/routes/legacy.php')(
-            $router,
-            new AppContext($config, new Database(null, $this->authPdo()))
-        );
-        foreach ($router->getRoutes() as $path => $methods) {
-            if (isset($methods['POST'])) {
-                $paths[$path] = true;
             }
         }
         $this->releaseLegacyApp($app);

@@ -4,11 +4,9 @@ declare(strict_types=1);
 
 namespace App\Tests\Feature\Auth;
 
-use App\Core\AppContext;
 use App\Core\Database;
 use App\Core\Request;
 use App\Core\Response;
-use App\Core\Router;
 use App\Tests\Support\FaultInjectingPdo;
 use App\Tests\Support\LegacyHttpDispatch;
 use PDO;
@@ -18,6 +16,7 @@ use PHPUnit\Framework\TestCase;
 /** Kiểm menu và session qua router thật, với fixture rollback trên DB verify. */
 final class AuthNavigationTest extends TestCase
 {
+    use \App\Tests\Support\GuardProbeRoute;
     use LegacyHttpDispatch;
 
     private const SESSION_SQL = '/\buser_sessions\b/i';
@@ -180,11 +179,14 @@ final class AuthNavigationTest extends TestCase
     {
         $session = $this->session('customer');
         $path = '/staff/guard-test-probe';
-        $config = require dirname(__DIR__, 3) . '/config/cinema/app.php';
-        $config['permissions']['routes']['GET ' . $path] = 'checkin.perform';
-        $context = new AppContext($config, new Database(null, $this->pdo));
+        $permissions = (require dirname(__DIR__, 3) . '/config/cinema/app.php')['permissions'];
+        $permissions['routes']['GET ' . $path] = 'checkin.perform';
 
-        $response = $this->dispatch($path, $session['secret'], context: $context);
+        $response = $this->dispatch(
+            $path,
+            $session['secret'],
+            configure: $this->guardProbe($path, ['GET'], $permissions)
+        );
 
         $this->assertSame(403, $response->getStatus());
         $this->assertAuthenticatedMenu($response);
@@ -238,7 +240,7 @@ final class AuthNavigationTest extends TestCase
         $confirmation = $this->dispatch('/logout', $secret);
         $this->assertSame(200, $confirmation->getStatus());
         $response = $this->dispatch('/logout', $secret, method: 'POST', post: [
-            $this->context()->csrf->fieldName() => $this->logoutToken($this->logoutForm($confirmation)),
+            '_token' => $this->logoutToken($this->logoutForm($confirmation)),
         ]);
         $this->assertSame(302, $response->getStatus());
         $this->assertSame('/', $response->getHeaders()['Location'] ?? null);
@@ -257,8 +259,7 @@ final class AuthNavigationTest extends TestCase
     public function testLogoutPostWithoutCsrfStillForbidden(?string $token): void
     {
         $session = $this->session('customer');
-        $csrf = $this->context()->csrf;
-        $post = $token === null ? [] : [$csrf->fieldName() => $token];
+        $post = $token === null ? [] : ['_token' => $token];
         $response = $this->dispatch('/logout', $session['secret'], method: 'POST', post: $post);
         $this->assertSame(403, $response->getStatus());
         $this->assertArrayNotHasKey('Set-Cookie', $response->getHeaders());
@@ -282,7 +283,7 @@ final class AuthNavigationTest extends TestCase
 
     private function logoutToken(\DOMElement $form): string
     {
-        $field = $this->context()->csrf->fieldName();
+        $field = '_token';
         foreach ($form->getElementsByTagName('input') as $input) {
             if ($input->getAttribute('type') === 'hidden' && $input->getAttribute('name') === $field) {
                 $token = $input->getAttribute('value');
@@ -293,18 +294,13 @@ final class AuthNavigationTest extends TestCase
         $this->fail('Form đăng xuất thiếu trường CSRF.');
     }
 
-    private function context(): AppContext
-    {
-        return new AppContext(require dirname(__DIR__, 3) . '/config/cinema/app.php', new Database(null, $this->pdo));
-    }
-
     private function dispatch(
         string $path,
         ?string $secret = null,
         array $query = [],
         string $method = 'GET',
         array $post = [],
-        ?AppContext $context = null
+        ?\Closure $configure = null
     ): Response {
         $request = Request::forTest(
             $method,
@@ -313,20 +309,8 @@ final class AuthNavigationTest extends TestCase
             post: $post,
             cookies: $secret === null ? [] : ['cinema_session' => $secret]
         );
-        if ($context === null) {
-            return $this->dispatchLegacy($request, $this->pdo);
-        }
 
-        // Bảng quyền riêng của ca chỉ áp được khi gọi Router cũ trực tiếp, trên session Laravel của cookie.
-        $this->startLegacySession($secret, $this->pdo);
-        $router = new Router();
-        (require dirname(__DIR__, 3) . '/routes/legacy.php')($router, $context);
-        $result = $router->dispatch($request);
-        if (is_string($result)) {
-            $result = new Response(http_response_code(), [], $result);
-        }
-        $this->assertInstanceOf(Response::class, $result);
-        return $result;
+        return $this->dispatchLegacy($request, $this->pdo, $configure);
     }
 
     private function assertGuestMenu(Response $response): void

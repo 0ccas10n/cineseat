@@ -526,7 +526,7 @@ final class HoldIdempotencyApiTest extends TestCase
         return $this->dispatchOn($this->pdo, $request);
     }
 
-    /** Dispatch qua routes thật với AppContext dựng trên `$pdo` (dùng cho FaultInjectingPdo). */
+    /** Dispatch qua routes thật trên `$pdo` (dùng cho FaultInjectingPdo). */
     private function dispatchOn(PDO $pdo, Request $request): Response
     {
         $response = $this->dispatchLegacy($request, $pdo);

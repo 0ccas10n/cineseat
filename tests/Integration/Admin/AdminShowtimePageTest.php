@@ -4,11 +4,9 @@ declare(strict_types=1);
 
 namespace App\Tests\Integration\Admin;
 
-use App\Core\AppContext;
 use App\Core\Database;
 use App\Core\Request;
 use App\Core\Response;
-use App\Core\Router;
 use App\Tests\Integration\Auth\AuthFixtureTrait;
 use App\Tests\Support\LegacyHttpDispatch;
 use DateTimeImmutable;
@@ -715,15 +713,11 @@ final class AdminShowtimePageTest extends TestCase
     /** Trang ghi phải mang token CSRF của chính session đang xem và tên header API chấp nhận. */
     private function assertCsrfAttributes(string $body, int $sessionId): void
     {
-        $context = new AppContext($this->appConfig, $this->database);
         $token = (string) $this->csrfTokenFromCookie($this->sessionCookies[$sessionId]);
         // Token CSRF là session()->token() của Laravel (Q-P4-3).
         $this->assertMatchesRegularExpression('/\A[A-Za-z0-9]{40}\z/', $token);
         $this->assertStringContainsString('data-csrf-token="' . $token . '"', $body);
-        $this->assertStringContainsString(
-            'data-csrf-header="' . htmlspecialchars($context->csrf->headerName(), ENT_QUOTES, 'UTF-8') . '"',
-            $body
-        );
+        $this->assertStringContainsString('data-csrf-header="X-CSRF-Token"', $body);
     }
 
     /** @return array{userId:int,sessionId:int,secret:string} */

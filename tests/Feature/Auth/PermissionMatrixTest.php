@@ -9,7 +9,6 @@ use App\Core\Database;
 use App\Core\Permissions;
 use App\Core\Request;
 use App\Core\Response;
-use App\Core\Router;
 use App\Middleware\RoleMiddleware;
 use App\Models\User;
 use App\Tests\Integration\Auth\AuthFixtureTrait;
@@ -127,18 +126,16 @@ final class PermissionMatrixTest extends TestCase
 
     public function testProtectedRoutesMatchPermissionMapExactly(): void
     {
-        $router = $this->router(new AppContext($this->appConfig, $this->database));
         $permissions = new Permissions($this->appConfig['permissions']);
 
         $protected = array_filter(
-            $router->getRoutes(),
+            $this->registeredRoutes(),
             fn(string $path): bool => $this->isProtected($path),
             ARRAY_FILTER_USE_KEY
         );
         $this->assertNotEmpty($protected);
-        foreach ($protected as $path => $handlers) {
+        foreach ($protected as $path => $registered) {
             $mapped = array_keys($permissions->methodsForPath($path));
-            $registered = array_keys($handlers);
             sort($mapped);
             sort($registered);
             $this->assertSame($registered, $mapped, $path);
@@ -147,7 +144,7 @@ final class PermissionMatrixTest extends TestCase
         foreach (array_keys($this->appConfig['permissions']['routes']) as $key) {
             [$method, $path] = explode(' ', $key, 2);
             $this->assertArrayHasKey($path, $protected, "map thừa path: {$key}");
-            $this->assertArrayHasKey($method, $protected[$path], "map thừa method: {$key}");
+            $this->assertContains($method, $protected[$path], "map thừa method: {$key}");
         }
     }
 
@@ -167,7 +164,6 @@ final class PermissionMatrixTest extends TestCase
         yield 'PUT movies' => ['PUT', '/api/admin/movies', true];
         yield 'DELETE movie detail' => ['DELETE', '/api/admin/movies/detail', true];
         yield 'PATCH publish' => ['PATCH', '/api/admin/showtimes/publish', true];
-        yield 'HEAD rooms' => ['HEAD', '/api/admin/rooms', false];
         yield 'GET movie update' => ['GET', '/api/admin/movies/update', false];
         yield 'POST movies page' => ['POST', '/admin/movies', true];
     }
@@ -176,25 +172,19 @@ final class PermissionMatrixTest extends TestCase
     public function testRegisteredPathWrongMethodIs405ForAuthorizedUser(string $method, string $path, bool $csrf): void
     {
         $fixture = $this->fixture(['admin']);
-        $context = new AppContext($this->appConfig, $this->database);
-        $router = $this->router($context);
-        $allowed = array_keys($router->getRoutes()[$path]);
+        $allowed = $this->registeredRoutes()[$path];
         $this->assertNotContains($method, $allowed);
-        $before = $this->rowCounts();
 
-        http_response_code(200);
-        $result = $router->dispatch($this->request($method, $path, $fixture, csrf: $csrf));
+        $result = $this->dispatch($this->request($method, $path, $fixture, csrf: $csrf));
 
         if (str_starts_with($path, '/api/admin/')) {
             $this->assertJsonBlocked($result, 405, 'method_not_allowed');
             $this->assertSame(implode(', ', $allowed), $result->getHeaders()['Allow'] ?? null);
             $this->assertSame('no-store', $result->getHeaders()['Cache-Control'] ?? null);
         } else {
-            $this->assertIsString($result, 'Guard phải nhường Router, không trả Response chặn.');
-            $this->assertSame(405, http_response_code());
-            $this->assertStringContainsString('<code>' . implode(', ', $allowed) . '</code>', $result);
+            $this->assertSame(405, $result->getStatus(), 'Guard phải nhường 405, không chặn.');
+            $this->assertStringContainsString('<code>' . implode(', ', $allowed) . '</code>', $result->getBody());
         }
-        $this->assertSame($before, $this->rowCounts());
     }
 
     public function testWrongMethodMutationWithoutCsrfIsInvalidCsrf(): void
@@ -217,11 +207,10 @@ final class PermissionMatrixTest extends TestCase
             403,
             'forbidden'
         );
-        $this->assertJsonBlocked(
-            $this->dispatch($this->request('HEAD', '/api/admin/rooms', $customer)),
-            403,
-            'forbidden'
-        );
+        // `HEAD` khớp route `GET` thật nên không có body.
+        $head = $this->dispatch($this->request('HEAD', '/api/admin/rooms', $customer));
+        $this->assertSame(403, $head->getStatus());
+        $this->assertSame('', $head->getBody());
         $this->assertJsonBlocked(
             $this->dispatch($this->request('DELETE', '/api/admin/movies')),
             401,
@@ -392,19 +381,29 @@ final class PermissionMatrixTest extends TestCase
         return (new RoleMiddleware(new AppContext($this->appConfig, $this->database)))->authorize($request);
     }
 
-    private function router(AppContext $context): Router
+    /**
+     * Method thật (không kể `HEAD` tự sinh) của từng path đã đăng ký, bỏ route fallback.
+     *
+     * @return array<string, list<string>>
+     */
+    private function registeredRoutes(): array
     {
-        $router = new Router();
-        $registerRoutes = require dirname(__DIR__, 3) . '/routes/legacy.php';
-        $registerRoutes($router, $context);
-        return $router;
+        $this->startLegacySession(null, $this->authPdo());
+        $routes = [];
+        foreach ($this->legacyDirectApp['router']->getRoutes() as $route) {
+            if (!$route->isFallback) {
+                $path = '/' . ltrim($route->uri(), '/');
+                $routes[$path] = [...($routes[$path] ?? []), ...array_diff($route->methods(), ['HEAD'])];
+            }
+        }
+
+        return $routes;
     }
 
-    private function dispatch(Request $request): mixed
+    private function dispatch(Request $request): Response
     {
         $before = $this->rowCounts();
-        $this->startLegacySession($request->getCookie('cinema_session'), $this->authPdo());
-        $result = $this->router(new AppContext($this->appConfig, $this->database))->dispatch($request);
+        $result = $this->dispatchLegacy($request, $this->authPdo());
         $this->assertSame($before, $this->rowCounts());
         return $result;
     }
