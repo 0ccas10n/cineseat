@@ -69,11 +69,12 @@ final class UnmatchedRequestContractTest extends TestCase
             ['PUT', '/', 'anon', false, self::fragment405('PUT', '/', 'GET')],
             ['PUT', '/login', 'anon', false, self::fragment404()],
             ['POST', '/showtimes/seats', 'anon', false, self::fragment405('POST', '/showtimes/seats', 'GET')],
-            ['GET', '/showtimes/seats/', 'anon', false, self::page404(self::GUEST_NAV)],
-            ['GET', '/checkout/', 'customer', false, self::page404(self::MEMBER_NAV)],
+            // Route web khớp rồi mới bị từ chối nên cookie XSRF của framework vẫn được phát.
+            ['GET', '/showtimes/seats/', 'anon', false, self::withXsrf(self::page404(self::GUEST_NAV))],
+            ['GET', '/checkout/', 'customer', false, self::withXsrf(self::page404(self::MEMBER_NAV))],
             ['POST', '/health', 'anon', false, self::fragment405('POST', '/health', 'GET')],
-            ['HEAD', '/health', 'anon', false, self::head(405, 'text/html; charset=utf-8')],
-            ['HEAD', '/bookings/view', 'anon', false, self::head(405, 'text/html; charset=utf-8')],
+            ['HEAD', '/health', 'anon', false, self::noSession(self::head(405, 'text/html; charset=utf-8'))],
+            ['HEAD', '/bookings/view','anon', false, self::head(405, 'text/html; charset=utf-8')],
             ['POST', '/bookings/view', 'anon', false, self::fragment405('POST', '/bookings/view', 'GET')],
 
             // API ngoài các vùng có guard.
@@ -81,7 +82,7 @@ final class UnmatchedRequestContractTest extends TestCase
             ['POST', '/api/nope', 'customer', false, self::api(404, 'not_found')],
             ['POST', '/api/showtime-seats', 'anon', false, self::api405('GET')],
             ['OPTIONS', '/api/concessions', 'anon', false, self::api405('GET')],
-            ['GET', '/api/showtime-seats/', 'anon', false, self::api(404, 'not_found')],
+            ['GET', '/api/showtime-seats/', 'anon', false, self::noSession(self::api(404, 'not_found'))],
             ['POST', '/api/%62ookings/view', 'visitor', false, self::api(404, 'not_found')],
 
             // API quản trị: đăng nhập → quyền → CSRF → 405.
@@ -163,6 +164,21 @@ final class UnmatchedRequestContractTest extends TestCase
             ['PUT', '/payments/fake/pay', 'customer', false, self::fragment405('PUT', '/payments/fake/pay', 'GET')],
             ['GET', '/api/payments/fake/ipn', 'anon', false, self::api405('POST')],
             ['GET', '/payments/return/', 'anon', false, self::page404(self::GUEST_NAV)],
+            ['HEAD', '/api/bookings/payment-status', 'visitor', false,
+                self::head(405, 'application/json; charset=utf-8', 'no-store', 'GET')],
+            ['PUT', '/api/holds', 'anon', false, self::api405('POST')],
+
+            // Vùng được so theo segment trên path thô.
+            ['GET', '/api-x', 'anon', false, self::page404(self::GUEST_NAV)],
+            ['GET', '/administrator', 'anon', false, self::page404(self::GUEST_NAV)],
+            ['GET', '/staffing', 'customer', false, self::page404(self::MEMBER_NAV)],
+            ['GET', '/accounts', 'anon', false, self::page404(self::GUEST_NAV)],
+            ['GET', '/%61pi/nope', 'anon', false, self::page404(self::GUEST_NAV)],
+            ['GET', '/%61dmin/x', 'anon', false, self::page404(self::GUEST_NAV)],
+
+            // `/health` nằm ngoài phiên: biến thể path nhận 404 với menu khách kể cả khi đã đăng nhập.
+            ['GET', '/health/', 'customer', false, self::noSession(self::page404(self::GUEST_NAV))],
+            ['GET', '/%68ealth', 'customer', false, self::noSession(self::page404(self::GUEST_NAV))],
         ];
 
         foreach ($rows as $row) {
@@ -188,7 +204,7 @@ final class UnmatchedRequestContractTest extends TestCase
     {
         yield 'trang cổng giả' => ['GET', '/payments/fake/pay', 'customer', self::page404(self::MEMBER_NAV)];
         yield 'sai method trên trang' => ['PUT', '/payments/fake/pay', 'anon', self::fragment404()];
-        yield 'IPN giả' => ['POST', '/api/payments/fake/ipn', 'anon', self::api(404, 'not_found')];
+        yield 'IPN giả' => ['POST', '/api/payments/fake/ipn', 'anon', self::noSession(self::api(404, 'not_found'))];
         yield 'sai method trên IPN' => ['GET', '/api/payments/fake/ipn', 'anon', self::api(404, 'not_found')];
     }
 
@@ -232,12 +248,29 @@ final class UnmatchedRequestContractTest extends TestCase
         // Không đọc visitor thì lỗi storage không đổi kết quả.
         yield 'trang công khai ghi' => ['POST', '/nope', 'customer', self::fragment404()];
         yield 'API không guard' => ['GET', '/api/nope', 'customer', self::api(404, 'not_found')];
+        yield 'HEAD trên route thật' => ['HEAD', '/api/bookings/payment-status', 'customer',
+            ['status' => 503, 'type' => 'text/html; charset=utf-8', 'cache' => 'no-store',
+                'referrer' => 'no-referrer', 'body' => '']];
+        yield 'POST sai method cùng path' => ['POST', '/api/bookings/payment-status', 'customer',
+            ['status' => 503, 'type' => 'application/json; charset=utf-8', 'cache' => 'no-store', 'body' => '{"ok":false}']];
+
+        // Lỗi ngoài bước đọc visitor: phiên Laravel hỏng ra trang 503 chung, tra quyền hỏng ra 503 của vùng.
+        $generic = ['referrer' => 'no-referrer', 'cache' => 'no-store'] + $plain;
+        yield 'đọc phiên Laravel' => ['POST', '/nope', 'customer', $generic, '/from `sessions`/i'];
+        yield 'tra quyền API' => ['PUT', '/api/admin/movies', 'admin',
+            self::guard(503, 'service_unavailable'), '/`user_roles`/i'];
+        yield 'tra quyền trang' => ['POST', '/admin/movies', 'admin', $page, '/`user_roles`/i'];
     }
 
     /** @param array<string, mixed> $expected */
     #[DataProvider('storageFailures')]
-    public function test_visitor_storage_failure(string $method, string $uri, string $actor, array $expected): void
-    {
+    public function test_storage_failure(
+        string $method,
+        string $uri,
+        string $actor,
+        array $expected,
+        string $failing = '/from `user_sessions`/i'
+    ): void {
         $session = $this->session($actor);
         $pdo = new FaultInjectingPdo(
             sprintf(
@@ -248,19 +281,86 @@ final class UnmatchedRequestContractTest extends TestCase
             (string) getenv('CINEMA_DB_USER'),
             (string) getenv('CINEMA_DB_PASSWORD')
         );
-        $pdo->failExecute('/from `user_sessions`/i', 10, 1234);
+        $pdo->failExecute($failing, 10, 1234);
         $log = (string) tempnam(sys_get_temp_dir(), 'p11-unmatched-');
         $previous = ini_set('error_log', $log);
 
         try {
-            $response = $this->send($method, $uri, $session, false, $pdo);
+            $response = $this->send($method, $uri, $session, true, $pdo);
+            $logged = (string) file_get_contents($log);
         } finally {
             ini_set('error_log', (string) $previous);
             @unlink($log);
         }
 
-        $this->assertGreaterThan(0, $pdo->executeCount('/from `user_sessions`/i'), 'Lỗi tiêm phải được chạm tới.');
-        $this->assertContract($expected, $response);
+        $this->assertGreaterThan(0, $pdo->executeCount($failing), 'Lỗi tiêm phải được chạm tới.');
+        $this->assertStringNotContainsString('injected by', $logged, 'Log không được chứa message của lỗi.');
+        // Cookie khi lỗi phụ thuộc chỗ lỗi nổ ra, không thuộc hợp đồng.
+        $this->assertContract(['cookies' => null] + $expected, $response);
+    }
+
+    /** @return iterable<string, array{string, string, string, array<string,string>, array<string,string>, ?string, int}> */
+    public static function tokenSources(): iterable
+    {
+        $form = 'application/x-www-form-urlencoded';
+        $valid = '{token}';
+
+        yield 'token ở query bị bỏ qua' => ['POST', '/api/holds/x', 'visitor', ['_token' => $valid], [], null, 403];
+        yield 'token trong JSON bị bỏ qua' => ['POST', '/api/holds/x', 'visitor', [],
+            ['CONTENT_TYPE' => 'application/json'], '{"_token":"{token}"}', 403];
+        yield 'body rỗng đè header đúng' => ['POST', '/api/admin/movies/detail', 'admin', [],
+            ['CONTENT_TYPE' => $form, 'HTTP_X_CSRF_TOKEN' => $valid], '_token=', 403];
+        yield 'body đúng, không header' => ['POST', '/api/holds/x', 'visitor', [],
+            ['CONTENT_TYPE' => $form], '_token={token}', 404];
+        yield 'same-origin không token' => ['POST', '/api/holds/x', 'visitor', [],
+            ['HTTP_SEC_FETCH_SITE' => 'same-origin'], null, 403];
+        yield 'DELETE chỉ nhận header' => ['DELETE', '/api/admin/movies/archive', 'admin', [],
+            ['HTTP_X_CSRF_TOKEN' => $valid], null, 405];
+        yield 'DELETE same-origin không token' => ['DELETE', '/api/admin/movies/archive', 'admin', [],
+            ['HTTP_SEC_FETCH_SITE' => 'same-origin'], null, 403];
+        yield 'DELETE không đọc token trong body' => ['DELETE', '/api/admin/movies/archive', 'admin', [],
+            ['CONTENT_TYPE' => $form], '_token={token}', 403];
+        yield 'trang quản trị bỏ token ở query' => ['POST', '/admin/movies', 'admin', ['_token' => $valid], [], null, 403];
+    }
+
+    /**
+     * @param array<string,string> $query
+     * @param array<string,string> $server
+     */
+    #[DataProvider('tokenSources')]
+    public function test_csrf_token_sources(
+        string $method,
+        string $path,
+        string $actor,
+        array $query,
+        array $server,
+        ?string $body,
+        int $status
+    ): void {
+        $session = $this->session($actor);
+        $fill = static fn (string $value): string => str_replace('{token}', (string) $session['token'], $value);
+        $post = [];
+        $attributes = [];
+        if ($body !== null) {
+            $attributes['__rawBody'] = $fill($body);
+            if (($server['CONTENT_TYPE'] ?? '') === 'application/x-www-form-urlencoded') {
+                parse_str($fill($body), $post);
+            }
+        }
+        $server = array_map($fill, $server) + ['REMOTE_ADDR' => '192.0.2.20'];
+        $request = new LegacyRequest(
+            $method,
+            $path,
+            array_map($fill, $query),
+            $post,
+            $server,
+            ['cinema_session' => $session['cookie']],
+            $attributes + (isset($server['CONTENT_TYPE']) ? ['__contentType' => $server['CONTENT_TYPE']] : [])
+        );
+
+        $this->dispatchLegacy($request);
+
+        $this->assertSame($status, $this->legacyLastKernelResponse?->getStatusCode());
     }
 
     /** @return array{cookie: ?string, token: ?string} */
@@ -318,6 +418,15 @@ final class UnmatchedRequestContractTest extends TestCase
         if (isset($expected['allow'])) {
             $this->assertSame($expected['allow'], $response->headers->get('Allow'), 'Allow');
         }
+        // Bị guard chặn hoặc không tồn tại thì không được lộ method.
+        if (in_array($expected['status'], [302, 401, 403, 404], true)) {
+            $this->assertNull($response->headers->get('Allow'), 'Allow');
+        }
+        $cookies = array_key_exists('cookies', $expected) ? $expected['cookies'] : ['cinema_session'];
+        if ($cookies !== null) {
+            $names = array_map(static fn ($cookie): string => $cookie->getName(), $response->headers->getCookies());
+            $this->assertSame($cookies, $names, 'cookie');
+        }
         if (array_key_exists('body', $expected)) {
             $this->assertSame($expected['body'], $body);
         }
@@ -349,6 +458,26 @@ final class UnmatchedRequestContractTest extends TestCase
     private static function label(string $method, string $uri, string $actor, bool $csrf): string
     {
         return $method . ' ' . $uri . ' [' . $actor . ($csrf ? ', csrf' : '') . ']';
+    }
+
+    /**
+     * Request không thuộc nhóm `web`: không phát cookie phiên.
+     *
+     * @param array<string, mixed> $expected
+     * @return array<string, mixed>
+     */
+    private static function noSession(array $expected): array
+    {
+        return ['cookies' => []] + $expected;
+    }
+
+    /**
+     * @param array<string, mixed> $expected
+     * @return array<string, mixed>
+     */
+    private static function withXsrf(array $expected): array
+    {
+        return ['cookies' => ['XSRF-TOKEN', 'cinema_session']] + $expected;
     }
 
     /** @return array<string, mixed> */
