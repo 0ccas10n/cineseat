@@ -34,13 +34,13 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 
 ## Công việc hiện tại (snapshot)
 
-**28/11/2026 — P9 (14.9 Vé của tôi, link xem đơn của khách, staff check-in) XONG ✅ trên `feature/laravel-p9-tickets-checkin` (từ `main` = `606b096`, code đến `162707f` + docs), chưa merge, chưa push.**
+**28/11/2026 — P9 (14.9 Vé của tôi, link xem đơn của khách, staff check-in) XONG ✅ trên `feature/laravel-p9-tickets-checkin` (từ `main` = `606b096`, code đến `162707f` + docs), đã fast-forward vào `main` theo yêu cầu người dùng ngày 28/11, chưa push.**
 - 6 route (`/account/bookings{,/show}`, `/bookings/view`, `/api/bookings/view`, `/staff/checkin`, `/api/staff/checkins`) chạy trên Laravel; check-in và phía đọc vé trên connection Laravel. Mới: `TicketQueries`, `AccountGate`, `LegacyHead`, `routes/{account,staff}.php`. Xóa ba controller cũ và sáu model legacy.
 - Commit, review (Codex `APPROVED` T2–T6 và toàn nhánh), số test, **lệch và giới hạn**, smoke, danh sách dữ liệu đã xóa: mục "Kết quả thực thi" của plan `docs/plans/2026-11-28-laravel-p9-tickets-checkin.md`.
 - **Baseline cho P10 (code `162707f`):** unit 495/1203, feature 807/11668, integration 1563/32947, destructive 17/2388, jsdom 9/9; 37 bảng DB test sạch.
 - **Stack:** verify `cbcancelapiverify20261030a` và dev đang chạy (`scheduler`, `worker` healthy); disposable P9 đã gỡ. Sau khi tắt máy: `docker compose ... start`, không `up`, không `down -v`.
 - File rỗng ``fail()`` + backtick ở gốc repo vẫn còn (chưa được duyệt xóa).
-- **Tiếp:** merge `main` và push do người dùng quyết (P8 trên `main` cũng chưa push); P10 mở phiên mới (quyền xin lại).
+- **Tiếp:** push do người dùng quyết (repo chưa cấu hình remote nên P8, P9 mới chỉ ở máy này); P10 mở phiên mới, tách nhánh từ `main` (quyền xin lại).
 
 **28/11/2026 — P8 (14.8 Payment core, vé, access token, queue email) ĐÓNG ✅ trên `feature/laravel-p8-payment` (từ `main` = `83ea15e`, code đến `ae44c17` + docs), đã fast-forward vào `main` theo yêu cầu người dùng ngày 28/11, chưa push.**
 - 5 route thanh toán chạy trên Laravel; payment core, reconciler trên connection Laravel; email xác nhận là job `queue:work database` đẩy trong transaction confirm, gửi bằng Mailable. Xóa outbox worker, mailer cũ, `PdoConnection::borrow()`, năm model legacy payment.
