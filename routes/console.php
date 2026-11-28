@@ -46,10 +46,6 @@ foreach (['cinema:expire-holds', 'cinema:expire-bookings', 'cinema:reconcile-pay
         ->sendOutputTo(sys_get_temp_dir() . '/' . str_replace(':', '-', $command) . '.schedule.log')
         // Chỉ dòng bộ đếm ra log của container; thông báo khác của job có thể chứa dữ liệu.
         ->thenWithOutput(static function (Stringable $output): void {
-            $counters = ScheduleOutput::counters((string) $output);
-            if ($counters !== '') {
-                // `schedule:run` đang viết dở dòng "Running [...]": xuống dòng để bộ đếm đứng riêng.
-                fwrite(STDOUT, "\n" . $counters);
-            }
+            fwrite(STDOUT, ScheduleOutput::logChunk((string) $output));
         });
 }

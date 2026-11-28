@@ -192,3 +192,8 @@ Nguồn: `storage/logs/codex-p10-invariants.md` (gitignore; `service_tier` defau
 - Hạn job chỉ nhận **1..60 s** (thay "1..110"): mutex 120 s tính từ trước câu INSERT, câu đó có thể chờ khóa 50 s. Config giữ chuỗi thô, `ScheduleSettings::commandTimeout()` kiểm lúc đăng ký lịch.
 - Không đổi: file output của job ở `/tmp` tên cố định, quyền mặc định. Container `scheduler` chỉ có một người dùng, nội dung chỉ gồm ID suất và tên class.
 - Chấp nhận, không đổi mutex 2 phút đã duyệt: trần 60 s chỉ chừa **một** lần chờ khóa. Hai lần chờ liên tiếp trên `cache_locks` (câu ghi mutex rồi câu dọn khóa hết hạn chạy ngẫu nhiên 2%), tổng trên 60 s, có thể cho job sống lâu hơn mutex và bị chạy trùng. Chỉ `scheduler` ghi bảng này, và chạy trùng an toàn (cùng hậu quả với mục r2.2).
+
+**Sau review toàn nhánh**
+- Bộ đếm: `schedule:work` cắt `\n` ở đầu mỗi đoạn output chuyển tiếp, nên đoạn ghi bắt đầu bằng dấu cách rồi mới xuống dòng (`ScheduleOutput::logChunk()`).
+- Triển khai: README ghi quy trình dừng `scheduler` trước khi lấy code mới và tạo lại container.
+- Không đổi: `APP_CONFIG_CACHE` ở `/tmp` của container. Đây là stack dev; mã nguồn bind mount (gồm `artisan`, `bootstrap/`) mà `app` thấy đã ghi được nên đường dẫn này không mở thêm quyền (kiểm quyền file ở smoke dev). Môi trường triển khai thật phải chọn đường dẫn người dùng web không ghi được.

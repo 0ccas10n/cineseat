@@ -116,6 +116,37 @@ docker compose exec app php /var/www/html/scripts/db_check.php
 docker compose exec db mysql -ucinema_app -p
 ```
 
+### Job định kỳ và cập nhật từ bản dùng `bin/scheduler.php` (P10)
+
+Service `scheduler` chạy `php artisan schedule:work`: mỗi 30 giây (thực tế chậm hơn nếu máy boot PHP chậm) chạy
+`cinema:expire-holds`, `cinema:expire-bookings`, `cinema:reconcile-payments`; log có dòng bộ đếm như
+`expired_holds=0 showtimes=0`.
+
+Máy đang chạy compose cũ phải dừng `scheduler` **trước** khi lấy code mới, rồi tạo lại container (`start`/`restart`
+giữ lệnh cũ trỏ tới script đã xóa):
+
+```powershell
+docker compose stop scheduler
+```
+
+Sau đó lấy code mới (`git pull` hoặc đổi nhánh), rồi:
+
+```powershell
+docker compose up -d --no-deps app scheduler
+```
+
+Nếu đang dùng profile `dev`:
+
+```powershell
+docker compose --profile dev up -d --no-deps worker
+```
+
+Kiểm tra `scheduler` là `healthy` (khoảng 1–2 phút) và log có bộ đếm:
+
+```powershell
+docker compose logs --tail 40 scheduler
+```
+
 ## Cổng và bí mật
 
 - Web chỉ bind `127.0.0.1:8080` trên host (không public ra mạng ngoài).
