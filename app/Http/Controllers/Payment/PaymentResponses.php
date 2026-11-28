@@ -6,7 +6,7 @@ namespace App\Http\Controllers\Payment;
 
 use App\Contracts\Payment\InvalidSignature;
 use App\Contracts\Payment\UnsupportedProvider;
-use App\Core\ExceptionSummary;
+use App\Support\ExceptionSummary;
 use App\Services\Crypto\TokenVault;
 use App\Services\Payment\PaymentException;
 use App\Services\Payment\PaymentGatewayRegistry;

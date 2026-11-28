@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Middleware;
 
-use App\Core\Permissions;
+use App\Services\Auth\Permissions;
 use App\Http\Requests\Admin\FormBody;
 use App\Http\Responses\AdminResponses;
 use App\Services\Auth\ServiceUnavailableException;

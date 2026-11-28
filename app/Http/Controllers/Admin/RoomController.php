@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Admin;
 
-use App\Core\ExceptionSummary;
+use App\Support\ExceptionSummary;
 use App\Http\Requests\Admin\PaginationRequest;
 use App\Http\Requests\Admin\RoomCreateRequest;
 use App\Http\Requests\Admin\RoomDetailRequest;

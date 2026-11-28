@@ -2,9 +2,9 @@
 
 declare(strict_types=1);
 
-namespace App\Tests\Unit\Core;
+namespace App\Tests\Unit\Services\Auth;
 
-use App\Core\Permissions;
+use App\Services\Auth\Permissions;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -38,7 +38,7 @@ final class PermissionsTest extends TestCase
 
     private function realConfig(): array
     {
-        return require dirname(__DIR__, 3) . '/config/cinema/permissions.php';
+        return require dirname(__DIR__, 4) . '/config/cinema/permissions.php';
     }
 
     private function permissions(): Permissions
@@ -65,7 +65,7 @@ final class PermissionsTest extends TestCase
 
     public function testAppConfigLoadsSamePermissionConfig(): void
     {
-        $app = require dirname(__DIR__, 3) . '/config/cinema/app.php';
+        $app = require dirname(__DIR__, 4) . '/config/cinema/app.php';
         $this->assertSame($this->realConfig(), $app['permissions']);
     }
 

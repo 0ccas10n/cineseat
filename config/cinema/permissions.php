@@ -6,7 +6,7 @@ declare(strict_types=1);
  * config/permissions.php — RBAC theo permission (F1b, TASKS 13.2).
  *
  * - `permissions`: danh sách permission hợp lệ; role/route tham chiếu tên ngoài
- *   danh sách ⇒ App\Core\Permissions ném lỗi cấu hình khi boot.
+ *   danh sách ⇒ App\Services\Auth\Permissions ném lỗi cấu hình khi boot.
  * - `roles`: mã role (bảng `roles.code`) → permission. Role không có ở đây không được cấp gì.
  * - `routes`: "METHOD /path" khớp chính xác Request::getPath() → permission. Phải trùng đúng tập
  *   route Router đăng ký trong /api/admin, /admin, /api/staff, /staff; path chưa map ⇒ 403.

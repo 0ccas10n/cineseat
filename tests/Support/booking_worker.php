@@ -16,7 +16,7 @@ declare(strict_types=1);
  * Với `hold`, <code> là seat_id cần giữ. Kết quả ghi JSON vào <result>.
  */
 
-use App\Core\ExceptionSummary;
+use App\Support\ExceptionSummary;
 use App\Services\BookingException;
 use App\Services\BookingService;
 use App\Services\HoldService;

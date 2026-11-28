@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Feature\Admin;
 
-use App\Core\Permissions;
+use App\Services\Auth\Permissions;
 use App\Http\LegacyBridge;
 use App\Http\Middleware\AdminExactPath;
 use App\Http\Middleware\AdminGate;

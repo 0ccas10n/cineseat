@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Booking;
 
-use App\Core\ExceptionSummary;
+use App\Support\ExceptionSummary;
 use App\Http\Requests\Booking\HoldCreateRequest;
 use App\Http\Requests\Booking\HoldCurrentRequest;
 use App\Http\Requests\Booking\HoldReleaseRequest;

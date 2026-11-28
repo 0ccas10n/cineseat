@@ -6,7 +6,7 @@ declare(strict_types=1);
 
 namespace App\Http\Responses;
 
-use App\Core\ExceptionSummary;
+use App\Support\ExceptionSummary;
 use Illuminate\Http\Response;
 use PDOException;
 use Throwable;

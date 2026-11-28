@@ -6,7 +6,7 @@ namespace App\Tests\Feature\Auth;
 
 use App\Core\AppContext;
 use App\Core\Database;
-use App\Core\Permissions;
+use App\Services\Auth\Permissions;
 use App\Core\Request;
 use App\Core\Response;
 use App\Middleware\RoleMiddleware;
