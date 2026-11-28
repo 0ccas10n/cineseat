@@ -5,11 +5,12 @@ declare(strict_types=1);
 namespace App\Tests\Integration\Booking;
 
 use App\Services\BookingService;
+use App\Tests\Support\ArtisanProcessTrait;
 use App\Tests\Support\LaravelConnection;
 use PHPUnit\Framework\TestCase;
 
 /**
- * CLI `bin/expire-bookings.php` (Task 6, ca B04 mở rộng): chạy thật như process riêng
+ * Lệnh `cinema:expire-bookings` (Task 6, ca B04 mở rộng): chạy thật như process riêng
  * trên verify DB, khuôn `tests/Integration/Hold/ExpireHoldsCliTest.php` (F1d Task 5).
  *
  * @group integration
@@ -17,6 +18,7 @@ use PHPUnit\Framework\TestCase;
 final class ExpireBookingsCliTest extends TestCase
 {
     use BookingFixtureTrait;
+    use ArtisanProcessTrait;
 
     private BookingService $service;
 
@@ -65,6 +67,16 @@ final class ExpireBookingsCliTest extends TestCase
         $this->assertSame('pending_payment', $seatB['status']);
     }
 
+    public function testRejectsUnknownOption(): void
+    {
+        $before = $this->databaseState();
+        $run = $this->runCli(['--foo']);
+
+        $this->assertSame(1, $run['exit']);
+        $this->assertStringContainsString('--foo', $run['stdout'] . $run['stderr']);
+        $this->assertSame($before, $this->databaseState(), 'Option lạ không được chạm DB.');
+    }
+
     /** @param list<string> $args */
     #[\PHPUnit\Framework\Attributes\DataProvider('badLimitProvider')]
     public function testRejectsBadArguments(string $arg): void
@@ -84,31 +96,18 @@ final class ExpireBookingsCliTest extends TestCase
             'zero' => ['--limit=0'],
             'too large' => ['--limit=1001'],
             'not a number' => ['--limit=abc'],
-            'unknown option' => ['--foo'],
+            'leading zero' => ['--limit=05'],
         ];
     }
 
     /**
-     * Chạy CLI như process riêng, cùng env verify của container.
+     * Chạy lệnh artisan như process riêng, cùng env verify của container.
      *
      * @param list<string> $args
-     * @return array{exit:int,stdout:string,stderr:string}
+     * @return array{exit:int|null,stdout:string,stderr:string}
      */
     private function runCli(array $args = []): array
     {
-        $pipes = [];
-        $proc = proc_open(
-            [PHP_BINARY, dirname(__DIR__, 3) . '/bin/expire-bookings.php', ...$args],
-            [['pipe', 'r'], ['pipe', 'w'], ['pipe', 'w']],
-            $pipes
-        );
-        $this->assertIsResource($proc);
-        fclose($pipes[0]);
-        $stdout = (string) stream_get_contents($pipes[1]);
-        $stderr = (string) stream_get_contents($pipes[2]);
-        fclose($pipes[1]);
-        fclose($pipes[2]);
-
-        return ['exit' => proc_close($proc), 'stdout' => $stdout, 'stderr' => $stderr];
+        return $this->runArtisan(['cinema:expire-bookings', ...$args]);
     }
 }

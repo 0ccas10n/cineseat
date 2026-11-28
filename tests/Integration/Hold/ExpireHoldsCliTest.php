@@ -5,11 +5,12 @@ declare(strict_types=1);
 namespace App\Tests\Integration\Hold;
 
 use App\Services\HoldService;
+use App\Tests\Support\ArtisanProcessTrait;
 use App\Tests\Support\LaravelConnection;
 use PHPUnit\Framework\TestCase;
 
 /**
- * CLI `bin/expire-holds.php` (Task 5, ca H06/H07): chạy thật như process riêng trên
+ * Lệnh `cinema:expire-holds` (Task 5, ca H06/H07): chạy thật như process riêng trên
  * verify DB. DB là nguồn sự thật nên chạy lại sau restart vẫn đúng và không làm gì thêm.
  *
  * @group integration
@@ -17,6 +18,7 @@ use PHPUnit\Framework\TestCase;
 final class ExpireHoldsCliTest extends TestCase
 {
     use HoldFixtureTrait;
+    use ArtisanProcessTrait;
 
     private HoldService $service;
 
@@ -82,6 +84,16 @@ final class ExpireHoldsCliTest extends TestCase
         $this->assertSame((string) $this->holdByCode($fresh['publicCode'])['id'], (string) $seat['hold_id']);
     }
 
+    public function testRejectsUnknownOption(): void
+    {
+        $before = $this->databaseState();
+        $run = $this->runCli(['--foo']);
+
+        $this->assertSame(1, $run['exit']);
+        $this->assertStringContainsString('--foo', $run['stdout'] . $run['stderr']);
+        $this->assertSame($before, $this->databaseState(), 'Option lạ không được chạm DB.');
+    }
+
     /** @param list<string> $args */
     #[\PHPUnit\Framework\Attributes\DataProvider('badLimitProvider')]
     public function testCliRejectsBadLimit(string $arg): void
@@ -99,31 +111,18 @@ final class ExpireHoldsCliTest extends TestCase
             'zero' => ['--limit=0'],
             'too large' => ['--limit=1001'],
             'not a number' => ['--limit=abc'],
-            'unknown option' => ['--foo'],
+            'leading zero' => ['--limit=05'],
         ];
     }
 
     /**
-     * Chạy CLI như process riêng, cùng env verify của container.
+     * Chạy lệnh artisan như process riêng, cùng env verify của container.
      *
      * @param list<string> $args
-     * @return array{exit:int,stdout:string,stderr:string}
+     * @return array{exit:int|null,stdout:string,stderr:string}
      */
     private function runCli(array $args = []): array
     {
-        $pipes = [];
-        $proc = proc_open(
-            [PHP_BINARY, dirname(__DIR__, 3) . '/bin/expire-holds.php', ...$args],
-            [['pipe', 'r'], ['pipe', 'w'], ['pipe', 'w']],
-            $pipes
-        );
-        $this->assertIsResource($proc);
-        fclose($pipes[0]);
-        $stdout = (string) stream_get_contents($pipes[1]);
-        $stderr = (string) stream_get_contents($pipes[2]);
-        fclose($pipes[1]);
-        fclose($pipes[2]);
-
-        return ['exit' => proc_close($proc), 'stdout' => $stdout, 'stderr' => $stderr];
+        return $this->runArtisan(['cinema:expire-holds', ...$args]);
     }
 }
