@@ -150,6 +150,14 @@ final class Wave1Test extends TestCase
         // Chạy lại trên DB đã đủ migration: không áp thêm gì, không đổi lịch sử cũ.
         $history = 'SELECT version, checksum FROM schema_migrations ORDER BY version';
         $before = $this->pdo->query($history)->fetchAll(PDO::FETCH_ASSOC);
+        // Còn migration chờ thì lệnh dưới sẽ đổi schema: dừng trước khi gọi.
+        $applied = $this->pdo->query('SELECT migration FROM migrations')->fetchAll(PDO::FETCH_COLUMN);
+        $files = array_map(
+            static fn (string $file): string => basename($file, '.php'),
+            glob(dirname(__DIR__, 3) . '/database/migrations/*.php') ?: []
+        );
+        $this->assertNotEmpty($files);
+        $this->assertSame([], array_values(array_diff($files, $applied)), 'DB test còn migration chưa chạy.');
 
         $run = $this->runArtisan(['migrate', '--no-interaction']);
 

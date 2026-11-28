@@ -22,6 +22,7 @@ trait DestructiveDatabaseTrait
     protected function setUp(): void
     {
         $this->assertDestructiveGuard();
+        $this->assertSchemaClientTarget();
         $this->assertSame([], $this->tables(), 'destructive: DB phải rỗng khi bắt đầu test');
         $this->ownsDatabase = true;
     }
@@ -79,8 +80,14 @@ trait DestructiveDatabaseTrait
         if ($identity['uuid'] !== $expectedUuid) {
             $this->fail('destructive guard: @@server_uuid khác CINEMA_VERIFY_SERVER_UUID');
         }
+    }
 
-        // `artisan migrate` nạp dump bằng client `mysql`: client phải tới đúng đích vừa kiểm.
+    /**
+     * `artisan migrate` nạp dump bằng client `mysql`: client phải tới đúng đích vừa kiểm. Chỉ kiểm trước khi
+     * test ghi; dọn DB đi qua PDO nên không phụ thuộc client.
+     */
+    private function assertSchemaClientTarget(): void
+    {
         $select = 'SELECT CONCAT_WS(0x7c, DATABASE(), CURRENT_USER(), VERSION(), @@server_uuid)';
         $client = $this->runProcess([
             'mysql',
