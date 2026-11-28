@@ -124,12 +124,14 @@ docker compose exec app php bin/migrate.php status --allow-dev-db
 ```
 
 ```powershell
-docker compose exec db mysql -ucinema_app -p cinema_booking -e "SELECT version FROM schema_migrations ORDER BY version"
+docker compose exec db sh -c 'MYSQL_PWD="$MYSQL_PASSWORD" mysql -u"$MYSQL_USER" "$MYSQL_DATABASE" -e "SELECT DATABASE(); SELECT version FROM schema_migrations ORDER BY version"'
 ```
 
-Lệnh `status` thoát mã 0 cả khi có lỗi, nên phải đọc output. Dừng, không chạy `up`, nếu có dòng `MISMATCH`, nếu một
-bản `pending` đứng trước một bản `applied` (lịch sử đứt đoạn), hoặc bảng có bản ngoài 001–009 (`status` không liệt kê
-bản đó). `cinema:baseline-mark` chỉ báo lỗi đầu tiên, nên thiếu migration vẫn có thể che một lỗi lệch checksum phía
+Cả hai lệnh phải đọc cùng một database: tên ở dòng `Database name` của `status` trùng kết quả `SELECT DATABASE()`, và
+là database bạn muốn nâng. Dừng, không chạy `up`, nếu một trong hai lệnh lỗi. `status` vẫn thoát mã 0 khi phát hiện
+lệch checksum, nên phải đọc output: dừng nếu có dòng `MISMATCH`, nếu một bản `pending` đứng trước một bản `applied`
+(lịch sử đứt đoạn), hoặc nếu danh sách từ bảng có tên không trùng nguyên văn một dòng `applied` của `status` (bản
+ngoài 001–009 không được `status` liệt kê). `cinema:baseline-mark` chỉ báo lỗi đầu tiên, nên thiếu migration vẫn có thể che một lỗi lệch checksum phía
 sau. Chỉ khi các bản `applied` liền nhau từ 001, không lệch và phần còn lại `pending` thì chạy:
 
 ```powershell
