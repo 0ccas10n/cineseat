@@ -176,3 +176,21 @@ Baseline (cuối P8, không chạy lại đầu phase): unit 495/1203, feature 7
 - **`ValidateVisitorSession`** dùng chung mọi route: chỉ thêm path vào danh sách hoãn; T-đủ sau T6.
 - **Ma trận path lệch** giữa Laravel và Router cũ: T1 ghim trước khi chuyển.
 - **Thời lượng:** roadmap ước 3 ngày công; full suite khoảng 40 phút, chạy hai lần. Điểm dừng an toàn: sau T3 hoặc sau bất kỳ task HTTP nào đã `APPROVED`; dừng thì ghi HANDOFF, phiên mới xin lại quyền.
+
+## r2 — Bổ sung sau Codex đầu phase (28/11/2026)
+
+Nguồn: `storage/logs/codex-p9-invariants.md` (gitignore; account một, `service_tier` default, chỉ đọc, 5h 4%, tuần 21%). Mục r2 **thắng** phần trên khi khác nhau. T0: verify UUID `ac980b57-…`, D8, 37 bảng, `jobs`/`failed_jobs` rỗng; dev đã dừng `scheduler`, `worker`.
+
+| Mã (mục báo cáo) | Task | Xử lý |
+|---|---|---|
+| 1.1 | T4–T6 | Guard chạy trước 404/405 như cũ; T1 đã ghim trong ma trận |
+| 1.2, 2.5 | T1, T4, T6 | CSRF, token vé và token đơn chỉ đọc từ body form (`FormBody`); ca `test_api_reads_token_and_csrf_from_form_body_only` ở T1 |
+| 1.3, 2.2, 3.3 | T3, T5, T6 | Tra đơn và kiểm quyền (chủ đơn hoặc hash token) **rồi mới** dựng `TokenVault`; vault lỗi: đơn người khác và token sai vẫn 404, đơn được phép đọc mới 503 |
+| 1.4, 2.1 | T3 | Lệch số vé hoặc lệch `seat_id` ⇒ 503, không trả QR; thêm ca |
+| 1.5, 2.3 | T2 | Giữ thứ tự quyết định (`ticket_void` → `already_checked_in` → cửa sổ); ghim hai mốc biên chính xác và lệch 1 µs bằng `SET timestamp` trên PDO của service, quét lại sau giờ đóng, vé đã quét mà suất bị hủy |
+| 1.6 | T4 | Audit actor `staff` cho cả admin; IP `/24`, `/48`, không hợp lệ ⇒ `null` |
+| 2.4 | T2 | Lỗi `1213` ở câu khóa: một lần thử, không đổi vé/audit, lượt quét sau chạy được trên cùng service |
+| 2.6 | T8 | `Allow` của 405 HTML đặt qua SAPI nên CLI không thấy: kiểm bằng `curl -I` trên dev |
+| 3.1 | T6 | `/api/bookings/view` **không** vào danh sách hoãn: lỗi đọc phiên giữ 503 HTML chung như cũ; JSON 503 private chỉ cho lỗi trong controller |
+| 3.2 | T6 | 401/403 của guard API khách không có `no-store`/`Referrer-Policy` ở tầng ứng dụng, giữ như cũ (T1 ghim) |
+| 3.4 | T5 | Handler 405 cũ đã render trực tiếp; chỉ hook 503 và handler 404 cần bỏ controller |
