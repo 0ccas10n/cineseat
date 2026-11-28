@@ -28,7 +28,8 @@ final class AccountGate
         }
 
         try {
-            $user = Auth::user();
+            // Đọc lại sau bước gia hạn visitor: tài khoản bị khóa giữa request không được xem tiếp.
+            $user = Auth::user()?->fresh();
         } catch (PDOException | ServiceUnavailableException) {
             return AdminResponses::unavailablePage();
         }

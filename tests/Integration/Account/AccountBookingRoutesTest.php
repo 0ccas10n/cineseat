@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\Integration\Account;
 
 use App\Core\Request;
+use App\Http\Controllers\Account\BookingController;
 use App\Core\Response;
 use App\Core\View;
 use App\Services\BookingService;
@@ -12,6 +13,8 @@ use App\Tests\Integration\Outbox\OutboxFixtureTrait;
 use App\Tests\Support\FaultInjectingPdo;
 use App\Tests\Support\LaravelConnection;
 use App\Tests\Support\LegacyHttpDispatch;
+use Illuminate\Database\Connection;
+use Illuminate\Http\Request as HttpRequest;
 use PDO;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -328,13 +331,66 @@ final class AccountBookingRoutesTest extends TestCase
         }
     }
 
-    public function test_last_allowed_page_links_back_only(): void
+    /** @return iterable<string,array{string,bool}> */
+    public static function lastPages(): iterable
     {
-        $response = $this->get(self::LIST_PATH, ['page' => '9999'], $this->session($this->makeCustomer()['userId']));
+        yield 'áp chót' => ['9998', true];
+        yield 'cuối' => ['9999', false];
+    }
 
-        $this->assertSuccessfulPage($response);
-        $this->assertStringContainsString('href="/account/bookings?page=9998"', $response->getBody());
-        $this->assertStringNotContainsString('Trang sau', $response->getBody());
+    /**
+     * Truy vấn trả đủ 11 dòng (còn trang sau) nhưng trang 9999 là trang cuối được phép. Dựng 100.000 đơn thật là
+     * không đáng, nên ca này gọi thẳng controller với connection trả sẵn dòng.
+     */
+    #[DataProvider('lastPages')]
+    public function test_next_link_stops_at_the_last_allowed_page(string $page, bool $hasNext): void
+    {
+        $row = (object) [
+            'public_code' => str_repeat('a', 48),
+            'status' => 'confirmed',
+            'total_vnd' => 1,
+            'created_at' => '2030-01-01 00:00:00.000000',
+            'movie_title' => 'Phim',
+            'starts_at' => '2030-01-02 00:00:00.000000',
+        ];
+        $connection = $this->createStub(Connection::class);
+        $connection->method('select')->willReturn(array_fill(0, 11, $row));
+        $app = $this->bootLegacyApp($this->pdo);
+        $request = HttpRequest::create(self::LIST_PATH, 'GET', ['page' => $page]);
+        $app->instance('request', $request);
+
+        $response = (new BookingController($connection))->index($request);
+
+        $body = (string) $response->getContent();
+        $this->releaseLegacyApp($app);
+        $this->assertSame(200, $response->getStatusCode());
+        $this->assertSame(10, substr_count($body, self::SHOW_PATH . '?code='));
+        $this->assertStringContainsString('Trang trước', $body);
+        $this->assertSame($hasNext, str_contains($body, 'Trang sau'));
+    }
+
+    /** Khóa tài khoản commit ngay sau bước gia hạn visitor: guard phải thấy, như guard cũ đọc lại sau bước đó. */
+    public function test_account_locked_during_the_request_is_redirected(): void
+    {
+        $booking = $this->confirmedBooking(guest: false)['booking'];
+        $userId = (int) $booking['user_id'];
+        $session = $this->session($userId);
+        $this->pdo->prepare('UPDATE user_sessions SET expires_at = UTC_TIMESTAMP(6) + INTERVAL 1 HOUR WHERE id = ?')
+            ->execute([$session['id']]);
+        $fault = $this->faultConnection();
+        $locked = 0;
+        $fault->afterExecute('/\A\s*update `user_sessions`/i', function () use ($userId, &$locked): void {
+            $lock = $this->pdo->prepare("UPDATE users SET status = 'locked' WHERE id = ?");
+            $lock->execute([$userId]);
+            $locked = $lock->rowCount();
+        });
+
+        $response = $this->get(self::SHOW_PATH, ['code' => $booking['public_code']], $session, $fault);
+
+        $this->assertSame(1, $locked);
+        $this->assertSame(302, $response->getStatus());
+        $this->assertSame('/login', $response->getHeaders()['Location'] ?? null);
+        $this->assertFalse(str_contains($response->getBody(), 'data:image/svg+xml'));
     }
 
     public function testBareAccountPathIsUncached404ForAuthenticatedUser(): void
