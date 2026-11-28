@@ -11,6 +11,7 @@ use App\Core\Response;
 use App\Models\User;
 use App\Services\Auth\AreaAccess;
 use App\Services\VisitorService;
+use Carbon\CarbonImmutable;
 use App\Tests\Integration\Auth\AuthFixtureTrait;
 use Illuminate\Http\Request as HttpRequest;
 use Illuminate\Support\Facades\Gate;
@@ -481,14 +482,17 @@ final class PermissionMatrixTest extends TestCase
         $admin = $this->fixture(['admin']);
         $decision = $this->decideAs(
             $this->request('GET', '/api/admin/movies', $admin),
-            function (AreaAccess $access, HttpRequest $http) use ($admin): ?string {
-                // Middleware phiên đã cho qua, visitor hết hạn trước khi guard quyết định.
+            function (AreaAccess $access, HttpRequest $http): ?string {
+                // Như sau middleware phiên: visitor đã nhớ trên request, hết hạn trước khi guard quyết định.
+                $visitor = $this->legacyDirectApp->make(VisitorService::class)->current();
+                $this->assertNotNull($visitor);
                 $this->assertNotNull(\Illuminate\Support\Facades\Auth::user());
-                $this->authPdo()->prepare(
-                    "UPDATE user_sessions SET created_at = '2000-01-01', expires_at = '2000-01-02' WHERE id = ?"
-                )->execute([$admin['sessionId']]);
-
-                return $access->authorizeUnmatched($http);
+                CarbonImmutable::setTestNow($visitor->expires_at->addSecond());
+                try {
+                    return $access->authorizeUnmatched($http);
+                } finally {
+                    CarbonImmutable::setTestNow();
+                }
             }
         );
 
