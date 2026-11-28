@@ -3,15 +3,30 @@
 declare(strict_types=1);
 
 /**
- * Cấu hình bin/scheduler.php (F1d D6) — nơi duy nhất đăng ký job định kỳ.
+ * Cấu hình job định kỳ đăng ký ở routes/console.php.
  *
- * - interval_seconds: chu kỳ tick (1..3600).
- * - job_timeout_seconds: hạn mỗi job (1..interval_seconds); quá hạn ⇒ SIGKILL.
- * - jobs: tên (^[a-z0-9-]{1,40}$) ⇒ [đường dẫn script tương đối repo, ...tham số].
- *   M2d đăng ký thêm job ở đây (reconcile-payments).
+ * - command_timeout_seconds: hạn mỗi job (1..110, env CINEMA_SCHEDULER_COMMAND_TIMEOUT), quá hạn ⇒ SIGKILL.
+ * - overlap_expires_minutes: tuổi mutex chống chạy chồng; luôn dài hơn hạn của job.
+ * - heartbeat: file `scheduler` chạm mỗi lượt cho healthcheck (env CINEMA_SCHEDULER_HEARTBEAT, rỗng ⇒ không ghi).
+ *
+ * Ba khóa interval_seconds, job_timeout_seconds, jobs chỉ còn bin/scheduler.php dùng.
  */
 
 return [
+    'command_timeout_seconds' => (static function (): int {
+        $value = (string) getenv('CINEMA_SCHEDULER_COMMAND_TIMEOUT');
+        if ($value === '') {
+            return 60;
+        }
+        if (preg_match('/\A[1-9][0-9]{0,2}\z/', $value) !== 1 || (int) $value > 110) {
+            throw new InvalidArgumentException('CINEMA_SCHEDULER_COMMAND_TIMEOUT phải là số nguyên 1..110.');
+        }
+
+        return (int) $value;
+    })(),
+    'overlap_expires_minutes' => 2,
+    'heartbeat' => (string) getenv('CINEMA_SCHEDULER_HEARTBEAT'),
+
     'interval_seconds' => 30,
     'job_timeout_seconds' => 25,
     'jobs' => [
