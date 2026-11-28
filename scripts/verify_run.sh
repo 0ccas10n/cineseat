@@ -166,6 +166,17 @@ case "$status" in
         ;;
 esac
 
+# `artisan migrate` nạp dump vào DB rỗng bằng client `mysql` ở tiến trình riêng, đọc thêm option file của
+# client. Gọi cùng client với cùng host/port/user như Laravel để chắc nó tới đúng server vừa kiểm.
+client_uuid=$(MYSQL_PWD="$CINEMA_DB_PASSWORD" mysql \
+    --user="${CINEMA_DB_USER:-}" --host="${CINEMA_DB_HOST:-db}" --port="${CINEMA_DB_PORT:-3306}" --ssl=off \
+    --batch --skip-column-names --database="$CINEMA_DB_NAME" --execute='SELECT @@server_uuid') || {
+    echo "[verify] REFUSED: mysql client identity query failed." >&2
+    exit 3
+}
+[ "$client_uuid" = "$CINEMA_VERIFY_SERVER_UUID" ] \
+    || fail "The mysql client reaches a different server than CINEMA_VERIFY_SERVER_UUID."
+
 echo "[verify] ok: database identity matched explicit verify target"
 
 # --- 4. Migrate ------------------------------------------------------
