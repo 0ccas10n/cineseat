@@ -4,13 +4,12 @@ declare(strict_types=1);
 
 namespace App\Tests\Integration\Admin;
 
-use App\Core\AppContext;
 use App\Core\Database;
 use App\Core\Request;
 use App\Core\Response;
-use App\Core\Router;
 use App\Tests\Integration\Auth\AuthFixtureTrait;
 use App\Services\VisitorService;
+use App\Tests\Support\GuardProbeRoute;
 use App\Tests\Support\LegacyHttpDispatch;
 use App\Tests\Support\RoleGuardFailingPdo;
 use DateTimeImmutable;
@@ -25,6 +24,7 @@ use PHPUnit\Framework\TestCase;
 final class AdminRouteGuardTest extends TestCase
 {
     use AuthFixtureTrait;
+    use GuardProbeRoute;
     use LegacyHttpDispatch;
 
     private const PROBE_PATH = '/api/admin/guard-test-probe';
@@ -32,7 +32,6 @@ final class AdminRouteGuardTest extends TestCase
     private Database $database;
     private array $appConfig;
     private bool $identityVerified = false;
-    private bool $probeRan = false;
 
     /** @var array<string, int> */
     private array $baseline = [];
@@ -142,12 +141,12 @@ final class AdminRouteGuardTest extends TestCase
 
     public function testAdministratorPathIsPublicAndReachesProbeWithoutSession(): void
     {
-        $this->assertProbeResponse($this->dispatchProbe(Request::forTest('POST', '/api/administrator')));
+        $this->assertNotGuarded($this->dispatchProbe(Request::forTest('POST', '/api/administrator'), null, false));
     }
 
     public function testAdminOtherPathIsPublicAndReachesProbeWithoutSession(): void
     {
-        $this->assertProbeResponse($this->dispatchProbe(Request::forTest('POST', '/api/admin-other')));
+        $this->assertNotGuarded($this->dispatchProbe(Request::forTest('POST', '/api/admin-other'), null, false));
     }
 
     public function testAdminGetWithoutCsrfReachesProbe(): void
@@ -438,45 +437,32 @@ final class AdminRouteGuardTest extends TestCase
         ));
     }
 
-    /** Mỗi request tạo context/router mới, gắn cookie như front controller. */
-    private function dispatchProbe(Request $request, ?Database $database = null): Response
+    /** Gửi qua kernel thật; probe đi cùng chuỗi middleware của route quản trị. */
+    private function dispatchProbe(Request $request, ?Database $database = null, bool $probe = true): Response
     {
         $before = $this->rowCounts();
-        $this->probeRan = false;
-        // Probe và bảng quyền chỉ có trong test nên gọi Router trực tiếp, trên session Laravel của cookie.
-        $this->startLegacySession($request->getCookie('cinema_session'), ($database ?? $this->database)->pdo());
-        $context = new AppContext($this->appConfig, $database ?? $this->database);
-        $router = new Router();
-        $registerRoutes = require dirname(__DIR__, 3) . '/routes/legacy.php';
-        $registerRoutes($router, $context);
+        $configure = $this->guardProbe(
+            $request->getPath(),
+            $probe ? [$request->getMethod()] : [],
+            $this->appConfig['permissions']
+        );
 
-        // Probe không gọi Creator/Publisher và không có endpoint production.
-        $probe = function (Request $request): Response {
-            $this->probeRan = true;
-            return new Response(
-                200,
-                ['Content-Type' => 'application/json; charset=utf-8'],
-                '{"ok":true,"probe":true}'
-            );
-        };
-        match ($request->getMethod()) {
-            'GET' => $router->get($request->getPath(), $probe),
-            'POST' => $router->post($request->getPath(), $probe),
-            'PUT' => $router->put($request->getPath(), $probe),
-            'DELETE' => $router->delete($request->getPath(), $probe),
-            // Router chưa có patch(); hook test chạy sau guard production.
-            'PATCH' => $router->before($probe),
-            default => throw new \LogicException('Unsupported probe method'),
-        };
-
-        $response = $router->dispatch($request);
-        $this->assertInstanceOf(Response::class, $response);
-        $response = $context->attachSessionCookie($response);
+        $response = $this->dispatchLegacy($request, ($database ?? $this->database)->pdo(), $configure);
 
         // Không tạo session/showtime/inventory, kể cả request bị chặn.
         $this->assertSame($before, $this->rowCounts());
         $this->assertArrayNotHasKey('Set-Cookie', $response->getHeaders());
         return $response;
+    }
+
+    /** Ngoài vùng `/api/admin`: không bị guard chặn, chỉ là path không tồn tại. */
+    private function assertNotGuarded(Response $response): void
+    {
+        $this->assertSame(404, $response->getStatus());
+        $this->assertSame(
+            ['ok' => false, 'error' => 'not_found'],
+            json_decode($response->getBody(), true, 512, JSON_THROW_ON_ERROR)
+        );
     }
 
     private function assertBlocked(Response $response, int $status, string $error): void

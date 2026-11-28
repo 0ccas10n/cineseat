@@ -14,6 +14,7 @@ use Illuminate\Routing\Route;
 use App\Models\User;
 use App\Services\VisitorService;
 use Carbon\CarbonImmutable;
+use Closure;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Contracts\Http\Kernel as HttpKernel;
 use Illuminate\Cookie\CookieValuePrefix;
@@ -63,9 +64,13 @@ trait LegacyHttpDispatch
     private static array $legacyPendingPrefixes = [];
     private static bool $legacyShutdownRegistered = false;
 
-    protected function dispatchLegacy(LegacyRequest $request, ?PDO $pdo = null): LegacyResponse
+    /** @param null|Closure(Application):void $configure đăng ký probe hoặc đổi binding sau khi app boot. */
+    protected function dispatchLegacy(LegacyRequest $request, ?PDO $pdo = null, ?Closure $configure = null): LegacyResponse
     {
         $app = $this->bootLegacyApp($pdo);
+        if ($configure !== null) {
+            $configure($app);
+        }
         $httpRequest = $this->toHttpRequest($request);
         $requestCookie = (string) $request->getCookie($this->legacyCookieName());
         $requestSessionId = $this->sessionIdFromCookie($requestCookie);

@@ -4,8 +4,6 @@ declare(strict_types=1);
 
 namespace App\Tests\Feature\Public;
 
-use App\Core\AppContext;
-use App\Core\Router;
 use App\Http\Controllers\Public\ConcessionController;
 use App\Http\Controllers\Public\HomeController;
 use App\Http\Controllers\Public\ShowtimeSeatController;
@@ -130,7 +128,7 @@ final class PublicHttpContractTest extends ModelTestCase
 
     /**
      * `Allow` của 405 HTML đi qua `header()` của SAPI nên không nằm trong response của kernel:
-     * kiểm danh sách method ở Router cũ, header thật kiểm khi smoke qua Apache.
+     * kiểm danh sách method trong body, header thật kiểm khi smoke qua Apache.
      */
     #[DataProvider('movedPages')]
     public function test_moved_routes_keep_405_with_allow(string $path): void
@@ -139,10 +137,7 @@ final class PublicHttpContractTest extends ModelTestCase
 
         $this->assertStringContainsString('<h2>Phương thức không được phép</h2>', $body);
         $this->assertStringNotContainsString('<!DOCTYPE html>', $body);
-
-        $router = new Router();
-        (require base_path('routes/legacy.php'))($router, new AppContext(require base_path('config/cinema/app.php')));
-        $this->assertSame(['GET'], array_keys($router->getRoutes()[$path]));
+        $this->assertStringContainsString('Phương thức được phép: <code>GET</code>', $body);
     }
 
     public function test_unknown_html_path_keeps_both_404_shapes(): void

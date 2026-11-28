@@ -4,13 +4,12 @@ declare(strict_types=1);
 
 namespace App\Tests\Feature\Auth;
 
-use App\Core\AppContext;
 use App\Core\Database;
 use App\Core\Permissions;
 use App\Core\Request;
 use App\Core\Response;
-use App\Core\Router;
 use App\Tests\Integration\Auth\AuthFixtureTrait;
+use App\Tests\Support\GuardProbeRoute;
 use App\Tests\Support\LegacyHttpDispatch;
 use App\Tests\Support\RoleGuardFailingPdo;
 use PHPUnit\Framework\TestCase;
@@ -24,6 +23,7 @@ use PHPUnit\Framework\TestCase;
 final class StaffRouteGuardTest extends TestCase
 {
     use AuthFixtureTrait;
+    use GuardProbeRoute;
     use LegacyHttpDispatch;
 
     private const API_PROBE = '/api/staff/guard-test-probe';
@@ -32,7 +32,6 @@ final class StaffRouteGuardTest extends TestCase
     private Database $database;
     private array $appConfig;
     private bool $identityVerified = false;
-    private bool $probeRan = false;
 
     /** @var array<string,int> */
     private array $baseline = [];
@@ -149,16 +148,15 @@ final class StaffRouteGuardTest extends TestCase
     public function testStaffWrongMethodOnStaffProbeIs405(): void
     {
         $staff = $this->fixture('staff');
-        http_response_code(200);
 
-        $result = $this->dispatch($this->request('DELETE', self::API_PROBE, $staff, csrf: true), ['GET', 'POST']);
+        $result = $this->dispatch($this->request('DELETE', '/api/staff/checkins', $staff, csrf: true), []);
 
         $this->assertFalse($this->probeRan);
         $this->assertInstanceOf(Response::class, $result);
         $this->assertSame(405, $result->getStatus());
         $this->assertSame('application/json; charset=utf-8', $result->getHeaders()['Content-Type'] ?? null);
         $this->assertSame('no-store', $result->getHeaders()['Cache-Control'] ?? null);
-        $this->assertSame('GET, POST', $result->getHeaders()['Allow'] ?? null);
+        $this->assertSame('POST', $result->getHeaders()['Allow'] ?? null);
         $this->assertSame(
             ['ok' => false, 'error' => 'method_not_allowed'],
             json_decode($result->getBody(), true, 512, JSON_THROW_ON_ERROR)
@@ -169,7 +167,7 @@ final class StaffRouteGuardTest extends TestCase
     {
         $customer = $this->fixture('customer');
         $this->assertBlocked(
-            $this->dispatch($this->request('DELETE', self::API_PROBE, $customer, csrf: true), ['GET', 'POST']),
+            $this->dispatch($this->request('DELETE', '/api/staff/checkins', $customer, csrf: true), []),
             403,
             'forbidden'
         );
@@ -178,7 +176,10 @@ final class StaffRouteGuardTest extends TestCase
     public function testStaffPrefixBoundary(): void
     {
         foreach (['/staffing', '/api/staff-x', '/api/staffs'] as $path) {
-            $this->assertProbe($this->dispatch(Request::forTest('GET', $path), ['GET']));
+            // Ngoài vùng staff: không bị guard chặn, chỉ là path không tồn tại.
+            $response = $this->dispatch(Request::forTest('GET', $path), []);
+            $this->assertInstanceOf(Response::class, $response);
+            $this->assertSame(404, $response->getStatus(), $path);
         }
         $this->assertBlocked($this->dispatch(Request::forTest('GET', '/api/staff'), ['GET']), 401, 'unauthenticated');
     }
@@ -263,7 +264,7 @@ final class StaffRouteGuardTest extends TestCase
     }
 
     /**
-     * Router thật + probe đăng ký cho đúng các method truyền vào (không phụ thuộc method request).
+     * Kernel thật; probe đăng ký cho đúng các method truyền vào (không phụ thuộc method request).
      *
      * @param list<string> $probeMethods
      */
@@ -273,30 +274,13 @@ final class StaffRouteGuardTest extends TestCase
         ?array $appConfig = null,
         ?Database $database = null
     ): mixed {
-        $this->probeRan = false;
-        // Probe và bảng quyền chỉ có trong test nên gọi Router trực tiếp, trên session Laravel của cookie.
-        $this->startLegacySession($request->getCookie('cinema_session'), ($database ?? $this->database)->pdo());
-        if ($appConfig !== null) {
-            // Gate (P4 T4) đọc bảng quyền từ container, không từ AppContext.
-            $this->legacyDirectApp->instance(Permissions::class, new Permissions($appConfig['permissions']));
-        }
-        $context = new AppContext($appConfig ?? $this->appConfig, $database ?? $this->database);
-        $router = new Router();
-        $registerRoutes = require dirname(__DIR__, 3) . '/routes/legacy.php';
-        $registerRoutes($router, $context);
+        $configure = $this->guardProbe(
+            $request->getPath(),
+            $probeMethods,
+            ($appConfig ?? $this->appConfig)['permissions']
+        );
 
-        $probe = function (): Response {
-            $this->probeRan = true;
-            return new Response(200, ['Content-Type' => 'application/json; charset=utf-8'], '{"ok":true,"probe":true}');
-        };
-        foreach ($probeMethods as $method) {
-            match ($method) {
-                'GET' => $router->get($request->getPath(), $probe),
-                'POST' => $router->post($request->getPath(), $probe),
-            };
-        }
-
-        return $router->dispatch($request);
+        return $this->dispatchLegacy($request, ($database ?? $this->database)->pdo(), $configure);
     }
 
     private function assertBlocked(mixed $response, int $status, string $error): void

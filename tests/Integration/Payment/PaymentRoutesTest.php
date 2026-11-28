@@ -4,11 +4,9 @@ declare(strict_types=1);
 
 namespace App\Tests\Integration\Payment;
 
-use App\Core\AppContext;
 use App\Core\Database;
 use App\Core\Request;
 use App\Core\Response;
-use App\Core\Router;
 use App\Services\BookingService;
 use App\Services\Crypto\TokenVault;
 use App\Services\Payment\PaymentGatewayRegistry;
@@ -231,7 +229,6 @@ final class PaymentRoutesTest extends TestCase
         [$other] = $this->fixture();
         $this->json($this->dispatch($this->get('/api/bookings/payment-status', ['code' => $booking['code']], $other)), 404);
         $this->json($this->dispatch($this->get('/api/bookings/payment-status', ['code' => ['bad']], $session)), 422);
-        $context = new AppContext($this->config, $this->database);
         $user = $this->makeCustomer();
         // Đăng nhập trên chính visitor của khách (thay rotateSession cũ).
         $rotated = $this->loginCookie($user['userId'], $this->pdo, $session['id']);
@@ -299,14 +296,11 @@ final class PaymentRoutesTest extends TestCase
     {
         $this->config['app_env'] = 'production';
         $this->config['payment']['enabled_providers'] = [];
-        $router = $this->router(new AppContext($this->config, $this->database));
-        $this->assertArrayNotHasKey('/payments/fake/pay', $router->getRoutes());
-        $this->assertArrayNotHasKey('/api/payments/fake/ipn', $router->getRoutes());
-        $router->dispatch(Request::forTest('GET', '/payments/fake/pay'));
-        $this->assertSame(404, http_response_code());
-        $router->dispatch(Request::forTest('POST', '/api/payments/fake/ipn'));
-        $this->assertSame(404, http_response_code());
-        $this->stopLegacySession();
+        foreach ([['GET', '/payments/fake/pay'], ['POST', '/api/payments/fake/ipn']] as [$method, $path]) {
+            $response = $this->dispatch(Request::forTest($method, $path));
+            $this->assertSame(404, $response->getStatus(), $path);
+            $this->assertArrayNotHasKey('Allow', $response->getHeaders(), $path);
+        }
         $this->withLegacyEnv($this->legacyEnv(), function (): void {
             $app = $this->bootLegacyApp($this->pdo);
             foreach ([['GET', '/payments/fake/pay'], ['POST', '/api/payments/fake/ipn']] as [$method, $path]) {
@@ -805,14 +799,6 @@ final class PaymentRoutesTest extends TestCase
             'CINEMA_PAYMENT_PROVIDERS' => implode(',', $this->config['payment']['enabled_providers']),
             'CINEMA_PAYMENT_FAKE_SECRET' => (string) ($this->config['payment']['fake']['secret'] ?? ''),
         ];
-    }
-
-    private function router(AppContext $context): Router
-    {
-        $this->startLegacySession(null, $this->pdo);
-        $router = new Router();
-        (require dirname(__DIR__, 3) . '/routes/legacy.php')($router, $context);
-        return $router;
     }
 
     private function dispatch(Request $request): Response
