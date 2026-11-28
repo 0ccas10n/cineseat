@@ -4,8 +4,8 @@
 # Các service mặc định:
 #   - app:       PHP 8.4 + Apache, build từ docker/php/Dockerfile.
 #   - db:        MySQL 8.4, có healthcheck và named volume.
-#   - scheduler: cùng image app, chạy bin/scheduler.php (vòng 30 s, job trong
-#                config/cinema/scheduler.php); healthcheck theo heartbeat (F1d).
+#   - scheduler: cùng image app, chạy `artisan schedule:work` (job mỗi 30 s trong
+#                routes/console.php); healthcheck theo heartbeat.
 # Profile dev thêm Mailpit để nhận thư và worker chạy hàng đợi email (`queue:work`).
 #
 # Quy tắc:
@@ -42,6 +42,8 @@ services:
       CINEMA_DB_PASSWORD: ${CINEMA_DB_PASSWORD:?CINEMA_DB_PASSWORD is required}
       # Khóa TokenVault (F1c). Trống ⇒ dev chỉ cảnh báo [boot]; production bắt buộc có.
       CINEMA_APP_KEYS: ${CINEMA_APP_KEYS:-}
+      # Cache cấu hình riêng của container: bind mount chung không mang env của service này sang service khác.
+      APP_CONFIG_CACHE: /tmp/cinema-config.php
     networks:
       - cinema_net
 
@@ -73,11 +75,11 @@ services:
     networks:
       - cinema_net
 
-  # F1d: tiến trình nền, cùng image app (không build riêng, không publish cổng).
-  # Dừng bằng SIGTERM của `docker stop`; healthcheck đọc heartbeat do scheduler ghi mỗi tick.
+  # Tiến trình nền, cùng image app (không build riêng, không publish cổng). Image không có pcntl nên
+  # `docker stop` chờ hết hạn rồi kill; job đang giữ mutex được chạy lại sau tối đa 2 phút.
   scheduler:
     image: cinema_booking_app:dev
-    command: ["php", "bin/scheduler.php"]
+    command: ["php", "artisan", "schedule:work"]
     working_dir: /var/www/html
     restart: unless-stopped
     depends_on:
@@ -86,6 +88,7 @@ services:
     volumes:
       - ./:/var/www/html
     environment:
+      APP_KEY: ${APP_KEY:-}
       CINEMA_APP_ENV: ${CINEMA_APP_ENV:-development}
       CINEMA_DB_HOST: db
       CINEMA_DB_PORT: 3306
@@ -93,12 +96,18 @@ services:
       CINEMA_DB_USER: ${CINEMA_DB_USER:-cinema_app}
       CINEMA_DB_PASSWORD: ${CINEMA_DB_PASSWORD:?CINEMA_DB_PASSWORD is required}
       CINEMA_APP_KEYS: ${CINEMA_APP_KEYS:-}
+      APP_CONFIG_CACHE: /tmp/cinema-config.php
+      # `schedule:run` chạm file này mỗi lượt; healthcheck chỉ đọc tuổi của nó.
+      CINEMA_SCHEDULER_HEARTBEAT: /tmp/cinema-scheduler.heartbeat
     healthcheck:
-      test: ["CMD", "php", "bin/scheduler.php", "--health", "--max-age=90"]
+      test:
+        - CMD-SHELL
+        - 'f=/tmp/cinema-scheduler.heartbeat; test -f "$$f" && test $$(( $$(date +%s) - $$(stat -c %Y "$$f") )) -le 150'
       interval: 30s
       timeout: 10s
       retries: 3
-      start_period: 45s
+      # `schedule:work` chạy lượt đầu ở đầu phút kế tiếp, cộng thời gian boot.
+      start_period: 90s
     networks:
       - cinema_net
 
@@ -135,6 +144,7 @@ services:
       CINEMA_APP_URL: ${CINEMA_APP_URL:-}
       CINEMA_MAIL_DSN: ${CINEMA_MAIL_DSN:-}
       CINEMA_MAIL_FROM: ${CINEMA_MAIL_FROM:-}
+      APP_CONFIG_CACHE: /tmp/cinema-config.php
       # Worker chạm file này mỗi vòng lặp; healthcheck chỉ đọc tuổi của nó.
       CINEMA_WORKER_HEARTBEAT: /tmp/cinema-worker.heartbeat
     healthcheck:

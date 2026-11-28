@@ -128,11 +128,11 @@ services:
   # F1d D8: scheduler nằm sau profile `scheduler` ⇒ KHÔNG chạy khi `up` không kèm
   # `--profile scheduler`. Verify stack dùng chung KHÔNG bật service này (tránh đua với
   # ExpireHoldsCliTest/SchedulerCliTest và không thu hồi hold của DB dùng chung); chỉ bật
-  # trong disposable verify stack ở acceptance S5 Step 4. Không container_name, không ports.
+  # trong disposable verify stack để nghiệm thu. Không container_name, không ports.
   scheduler:
     profiles: ["scheduler"]
     image: cinema_booking_app:dev
-    command: ["php", "bin/scheduler.php"]
+    command: ["php", "artisan", "schedule:work"]
     working_dir: /var/www/html
     depends_on:
       db:
@@ -147,12 +147,16 @@ services:
       CINEMA_DB_USER: ${CINEMA_DB_USER:-cinema_app}
       CINEMA_DB_PASSWORD: ${CINEMA_DB_PASSWORD:?CINEMA_DB_PASSWORD is required}
       CINEMA_VERIFY_STACK: "1"
+      CINEMA_SCHEDULER_HEARTBEAT: /tmp/cinema-scheduler.heartbeat
     healthcheck:
-      test: ["CMD", "php", "bin/scheduler.php", "--health", "--max-age=90"]
+      test:
+        - CMD-SHELL
+        - 'f=/tmp/cinema-scheduler.heartbeat; test -f "$$f" && test $$(( $$(date +%s) - $$(stat -c %Y "$$f") )) -le 150'
       interval: 30s
       timeout: 10s
       retries: 3
-      start_period: 45s
+      # `schedule:work` chạy lượt đầu ở đầu phút kế tiếp, cộng thời gian boot.
+      start_period: 90s
     networks:
       - verify_net
 
