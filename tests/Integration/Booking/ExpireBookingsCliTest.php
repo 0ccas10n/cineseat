@@ -6,6 +6,7 @@ namespace App\Tests\Integration\Booking;
 
 use App\Services\BookingService;
 use App\Tests\Support\ArtisanProcessTrait;
+use App\Tests\Support\ForeignCandidateGuard;
 use App\Tests\Support\LaravelConnection;
 use PHPUnit\Framework\TestCase;
 
@@ -19,6 +20,7 @@ final class ExpireBookingsCliTest extends TestCase
 {
     use BookingFixtureTrait;
     use ArtisanProcessTrait;
+    use ForeignCandidateGuard;
 
     private BookingService $service;
 
@@ -108,6 +110,8 @@ final class ExpireBookingsCliTest extends TestCase
      */
     private function runCli(array $args = []): array
     {
+        $this->assertNoForeignCandidate();
+
         return $this->runArtisan(['cinema:expire-bookings', ...$args]);
     }
 }

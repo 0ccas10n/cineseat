@@ -6,6 +6,7 @@ namespace App\Tests\Integration\Hold;
 
 use App\Services\HoldService;
 use App\Tests\Support\ArtisanProcessTrait;
+use App\Tests\Support\ForeignCandidateGuard;
 use App\Tests\Support\LaravelConnection;
 use PHPUnit\Framework\TestCase;
 
@@ -19,6 +20,7 @@ final class ExpireHoldsCliTest extends TestCase
 {
     use HoldFixtureTrait;
     use ArtisanProcessTrait;
+    use ForeignCandidateGuard;
 
     private HoldService $service;
 
@@ -123,6 +125,8 @@ final class ExpireHoldsCliTest extends TestCase
      */
     private function runCli(array $args = []): array
     {
+        $this->assertNoForeignCandidate();
+
         return $this->runArtisan(['cinema:expire-holds', ...$args]);
     }
 }
