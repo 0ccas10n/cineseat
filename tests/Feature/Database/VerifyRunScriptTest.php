@@ -20,19 +20,25 @@ final class VerifyRunScriptTest extends TestCase
     private const SCRIPT = 'scripts/verify_run.sh';
     private const OTHER_UUID = '00000000-0000-0000-0000-000000000000';
 
+    // `SHIM_PROBE_QUERY` đổi câu truy vấn danh tính của probe, để dựng server báo sai tài khoản hay phiên bản.
     private const PHP_SHIM = <<<'SH'
         #!/bin/sh
         case "$1" in
             artisan|*vendor/bin/phpunit)
-                echo "$*" >> "$SHIM_LOG"
+                echo "$*" >> "$SHIM_LOG" || exit 97
                 if [ "$1 $2" = "artisan migrate" ]; then exit "${SHIM_MIGRATE_EXIT:-0}"; fi
                 exit 0
                 ;;
         esac
+        if [ "$#" -eq 0 ] && [ -n "$SHIM_PROBE_QUERY" ]; then
+            sed "s|VerifyTarget::QUERY|\"$SHIM_PROBE_QUERY\"|" | "$SHIM_REAL_PHP"
+            exit
+        fi
         exec "$SHIM_REAL_PHP" "$@"
         SH;
 
-    private string $shims = '';
+    /** Thư mục shim do ca này tạo; null thì `tearDown` không xóa gì. */
+    private ?string $shims = null;
 
     protected function setUp(): void
     {
@@ -40,19 +46,25 @@ final class VerifyRunScriptTest extends TestCase
         $this->assertSame('cinema_booking_test', getenv('CINEMA_DB_NAME'));
         $this->assertNotEmpty(getenv('CINEMA_VERIFY_SERVER_UUID'));
 
-        $this->shims = sys_get_temp_dir() . '/verify-shim-' . bin2hex(random_bytes(8));
-        $this->assertTrue(mkdir($this->shims, 0700));
+        $directory = sys_get_temp_dir() . '/verify-shim-' . bin2hex(random_bytes(8));
+        $this->assertTrue(mkdir($directory, 0700));
+        $this->shims = $directory;
         $this->shim('php', self::PHP_SHIM);
     }
 
     protected function tearDown(): void
     {
-        foreach (glob($this->shims . '/*') ?: [] as $file) {
-            unlink($file);
+        // `tearDown` vẫn chạy khi `setUp` fail: chỉ xóa đúng file của thư mục đã tạo.
+        if ($this->shims === null) {
+            return;
         }
-        if (is_dir($this->shims)) {
-            rmdir($this->shims);
+        foreach (['php', 'mysql', 'calls.log', 'config.php'] as $file) {
+            if (is_file($this->shims . '/' . $file)) {
+                unlink($this->shims . '/' . $file);
+            }
         }
+        rmdir($this->shims);
+        $this->shims = null;
     }
 
     public function test_verified_target_migrates_then_seeds_then_tests(): void
@@ -109,17 +121,48 @@ final class VerifyRunScriptTest extends TestCase
         $this->assertRefused($this->script($env, $remove), $exit, $message);
     }
 
-    /** `artisan migrate` nạp dump bằng client `mysql`: client tới server khác thì phải dừng. */
-    public function test_refuses_when_mysql_client_reaches_another_server(): void
+    /** @return iterable<string, array{string, string}> truy vấn thay thế và thông báo phải thấy */
+    public static function probeMismatches(): iterable
     {
-        $this->shim('mysql', "#!/bin/sh\necho " . self::OTHER_UUID . "\n");
+        yield 'sai tài khoản sau khi kết nối' => [
+            "SELECT DATABASE() AS database_name, 'root@localhost' AS account, VERSION() AS version, "
+                . '@@server_uuid AS server_uuid',
+            'database account does not match',
+        ];
+        yield 'sai phiên bản' => [
+            "SELECT DATABASE() AS database_name, CURRENT_USER() AS account, '8.4.10' AS version, "
+                . '@@server_uuid AS server_uuid',
+            'server version does not match',
+        ];
+    }
 
-        $this->assertRefused($this->script(), 2, 'mysql client reaches a different server');
+    #[DataProvider('probeMismatches')]
+    public function test_refuses_identity_mismatch_without_any_write(string $query, string $message): void
+    {
+        $this->assertRefused($this->script(['SHIM_PROBE_QUERY' => $query]), 2, $message);
+    }
+
+    /** @return iterable<string, array{string}> dòng danh tính client trả về, `{uuid}` là UUID đã kiểm */
+    public static function otherClientTargets(): iterable
+    {
+        yield 'server khác' => ['cinema_booking_test|cinema_app@%|8.4.11|' . self::OTHER_UUID];
+        yield 'schema khác trên cùng server' => ['cinema_booking|cinema_app@%|8.4.11|{uuid}'];
+        yield 'tài khoản khác' => ['cinema_booking_test|root@%|8.4.11|{uuid}'];
+    }
+
+    /** `artisan migrate` nạp dump bằng client `mysql`: client tới đích khác thì phải dừng. */
+    #[DataProvider('otherClientTargets')]
+    public function test_refuses_when_mysql_client_reaches_another_target(string $identity): void
+    {
+        $identity = str_replace('{uuid}', (string) getenv('CINEMA_VERIFY_SERVER_UUID'), $identity);
+        $this->shim('mysql', "#!/bin/sh\necho '" . $identity . "'");
+
+        $this->assertRefused($this->script(), 2, 'mysql client reaches a different target');
     }
 
     public function test_refuses_when_mysql_client_cannot_connect(): void
     {
-        $this->shim('mysql', "#!/bin/sh\nexit 1\n");
+        $this->shim('mysql', "#!/bin/sh\nexit 1");
 
         $this->assertRefused($this->script(), 3, 'mysql client identity query failed');
     }
@@ -133,6 +176,16 @@ final class VerifyRunScriptTest extends TestCase
 
         $this->assertRefused($run, 2, 'config cache');
         $this->assertStringNotContainsString('database identity', $run['output']);
+    }
+
+    /** @return list<string> */
+    private function calls(string $log): array
+    {
+        $calls = file($log, FILE_IGNORE_NEW_LINES);
+        // Không đọc được log thì không được coi là "chưa gọi gì".
+        $this->assertIsArray($calls);
+
+        return $calls;
     }
 
     private function shim(string $name, string $script): void
@@ -150,7 +203,7 @@ final class VerifyRunScriptTest extends TestCase
     private function script(array $env = [], array $remove = []): array
     {
         $log = $this->shims . '/calls.log';
-        file_put_contents($log, '');
+        $this->assertSame(0, file_put_contents($log, ''));
         $run = $this->runProcess(
             // `--filter` không khớp ca nào: dù shim hỏng cũng không kéo cả suite chạy lồng.
             ['sh', self::SCRIPT, '--filter', 'VerifyRunScriptNeverMatches'],
@@ -167,7 +220,7 @@ final class VerifyRunScriptTest extends TestCase
         return [
             'exit' => $run['exit'],
             'output' => $run['stdout'] . $run['stderr'],
-            'calls' => file($log, FILE_IGNORE_NEW_LINES) ?: [],
+            'calls' => $this->calls($log),
         ];
     }
 
