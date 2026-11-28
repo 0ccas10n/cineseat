@@ -46,6 +46,17 @@ final class VisitorService
         return $visitor;
     }
 
+    /** Visitor còn hiệu lực của request, đã gia hạn nếu tới hạn; guard gọi ngay trước khi quyết định. */
+    public function refresh(): ?UserSession
+    {
+        $visitor = $this->current();
+        if ($visitor !== null) {
+            $this->touch($visitor);
+        }
+
+        return $visitor;
+    }
+
     /** Ghi nhớ visitor đã đọc cho request hiện tại (theo request, không sống qua request khác). */
     public function remember(?UserSession $visitor): void
     {

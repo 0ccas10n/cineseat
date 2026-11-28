@@ -499,6 +499,29 @@ final class PermissionMatrixTest extends TestCase
         $this->assertSame(AreaAccess::UNAUTHENTICATED, $decision);
     }
 
+    public function test_unmatched_guard_extends_visitor_when_due(): void
+    {
+        $admin = $this->fixture(['admin']);
+        $this->decideAs(
+            $this->request('GET', '/api/admin/movies', $admin),
+            function (AreaAccess $access, HttpRequest $http): ?string {
+                $visitor = $this->legacyDirectApp->make(VisitorService::class)->current();
+                $this->assertNotNull($visitor);
+                $before = $visitor->expires_at;
+                // Middleware phiên đã chạy; khoảng gia hạn trôi qua trước khi guard quyết định.
+                CarbonImmutable::setTestNow(CarbonImmutable::now('UTC')->addSeconds(120));
+                try {
+                    $this->assertNull($access->authorizeUnmatched($http));
+                } finally {
+                    CarbonImmutable::setTestNow();
+                }
+                $this->assertTrue($visitor->fresh()->expires_at->greaterThan($before->addSeconds(60)));
+
+                return null;
+            }
+        );
+    }
+
     public function test_deferred_storage_failure_wins_over_unauthenticated(): void
     {
         foreach (['authorizeRoute', 'authorizeUnmatched'] as $method) {

@@ -141,10 +141,7 @@ final class UnmatchedController
     /** API giữ ghế/đặt vé: gia hạn visitor; riêng `POST` đòi phiên (401) rồi CSRF (403). */
     private function guardVisitorApi(Request $request): ?Response
     {
-        $visitor = $this->visitors->current();
-        if ($visitor !== null) {
-            $this->visitors->touch($visitor);
-        }
+        $visitor = $this->visitors->refresh();
         if ($request->getRealMethod() !== 'POST') {
             return null;
         }

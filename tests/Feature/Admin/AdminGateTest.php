@@ -147,7 +147,10 @@ final class AdminGateTest extends TestCase
     public function test_admin_routes_are_not_served_by_fallback(): void
     {
         $app = $this->bootLegacyApp($this->authPdo());
-        foreach (array_keys($this->movedRoutes($app)) as $key) {
+        // Danh sách kỳ vọng lấy từ bảng quyền, độc lập với router.
+        $expected = preg_grep('#\A\S+ /(api/)?admin/#', array_keys($app['config']['cinema.permissions.routes']));
+        $this->assertGreaterThan(20, count($expected));
+        foreach ($expected as $key) {
             [$method, $path] = explode(' ', $key, 2);
             $route = $app['router']->getRoutes()->match(Request::create($path, $method));
             $this->assertNotSame(UnmatchedController::class, $route->getControllerClass(), $key);
