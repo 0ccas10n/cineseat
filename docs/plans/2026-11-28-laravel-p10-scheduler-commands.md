@@ -200,7 +200,7 @@ Nguồn: `storage/logs/codex-p10-invariants.md` (gitignore; `service_tier` defau
 
 ## Kết quả thực thi (28/11/2026)
 
-T0–T5 xong trên `feature/laravel-p10-scheduler` (từ `main` = `ce7b6da`, code đến `a5da5e4` + docs). Chưa merge `main`, chưa push.
+T0–T5 xong trên `feature/laravel-p10-scheduler` (từ `main` = `ce7b6da`, code đến `a5da5e4` + docs), đã fast-forward vào `main` theo yêu cầu người dùng ngày 28/11, chưa push.
 
 ### Commit
 

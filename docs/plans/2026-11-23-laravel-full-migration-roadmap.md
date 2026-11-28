@@ -194,7 +194,7 @@ Mỗi batch làm theo cùng một mẫu:
 - Test: port `Hold/SchedulerCliTest`, `test_scheduler_no_overlap_two_instances`.
 - [x] Đổi compose cần duyệt; áp bằng `up -d --no-deps <svc>`, **không** `down -v`.
 
-**P10 xong 28/11/2026** trên nhánh `feature/laravel-p10-scheduler` (code đến `a5da5e4` + docs), chưa merge `main`, chưa push. `scheduler` chạy `schedule:work`; job đăng ký bằng `Schedule::exec` kèm `timeout` thay cho `Schedule::command` (image không có `pcntl`); `worker` đã đổi ở P8. Đã làm trước một phần việc P11: xóa 4 script scheduler/expire/reconcile trong `bin/` và `PdoConnection`. Kết quả và giới hạn: mục "Kết quả thực thi" của plan `docs/plans/2026-11-28-laravel-p10-scheduler-commands.md`.
+**P10 xong 28/11/2026** trên nhánh `feature/laravel-p10-scheduler` (code đến `a5da5e4` + docs), đã fast-forward vào `main` theo yêu cầu người dùng ngày 28/11, chưa push. `scheduler` chạy `schedule:work`; job đăng ký bằng `Schedule::exec` kèm `timeout` thay cho `Schedule::command` (image không có `pcntl`); `worker` đã đổi ở P8. Đã làm trước một phần việc P11: xóa 4 script scheduler/expire/reconcile trong `bin/` và `PdoConnection`. Kết quả và giới hạn: mục "Kết quả thực thi" của plan `docs/plans/2026-11-28-laravel-p10-scheduler-commands.md`.
 
 ## P11 — Gỡ code cũ và nghiệm thu chuyển đổi
 
