@@ -19,7 +19,6 @@ use PDOException;
  *
  * - `loadSession()` chỉ đọc visitor hiện tại; `refreshSession()` gia hạn visitor.
  * - Lỗi storage (PDOException) nổi lên bridge → 503. Không có visitor khác với lỗi.
- * - Chỉ những chỗ cần token CSRF mới tạo visitor (`createGuestSession()`, Q-P4-5).
  */
 final class AppContext
 {
@@ -75,11 +74,6 @@ final class AppContext
         return $this->appConfig['payment'] ?? [];
     }
 
-    public function appKeys(): string
-    {
-        return (string) ($this->appConfig['app_keys'] ?? '');
-    }
-
     /** 16 byte ngẫu nhiên → 32 hex; không đọc header client, không trả ra response (D7). */
     public function requestId(): string
     {
@@ -127,16 +121,6 @@ final class AppContext
     public function currentSessionRow(): ?array
     {
         return $this->currentSession;
-    }
-
-    /**
-     * Visitor cho trang/API cần token CSRF (Q-P4-5): dùng visitor hiện có hoặc tạo mới.
-     *
-     * @return array{id:int}
-     */
-    public function createGuestSession(Request $request): array
-    {
-        return ['id' => (int) app(VisitorService::class)->ensure()->id];
     }
 
     /** Không còn tác dụng: Laravel tự phát cookie session. */

@@ -26,9 +26,4 @@ final class LegacyCsrf
 
         return is_string($expected) && $expected !== '' && is_string($token) && hash_equals($expected, $token);
     }
-
-    public function getOrCreateToken(int $visitorId): string
-    {
-        return (string) session()->token();
-    }
 }

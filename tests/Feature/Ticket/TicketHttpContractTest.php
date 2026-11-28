@@ -129,6 +129,12 @@ final class TicketHttpContractTest extends TestCase
                 $json(405, self::NOT_ALLOWED, true) + ['allow' => 'POST']];
         }
 
+        // Method ghi khác trên API staff: CSRF vẫn được kiểm trước 405.
+        yield 'staff PUT staff api no csrf' => ['staff', 'PUT', $staffApi, false,
+            $json(403, self::INVALID_CSRF, true)];
+        yield 'staff PUT staff api' => ['staff', 'PUT', $staffApi, true,
+            $json(405, self::NOT_ALLOWED, true) + ['allow' => 'POST']];
+
         // Path không đúng nguyên văn.
         foreach ([
             'trailing slash' => 'http://localhost/account/bookings/?v=1',
