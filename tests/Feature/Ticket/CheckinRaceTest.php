@@ -67,6 +67,7 @@ final class CheckinRaceTest extends TestCase
         $connectionIds = [];
         $outputs = [];
         $exits = [];
+        $untrackedKill = false;
         $this->cleanupBlocked = 'Chưa xác nhận các worker race check-in đã nhả khóa.';
         try {
             $this->assertTrue($coordinator->beginTransaction());
@@ -114,12 +115,22 @@ final class CheckinRaceTest extends TestCase
                 if ($status['running']) {
                     proc_terminate($worker['process'], 9);
                 }
-                $outputs[$index] = trim((string) stream_get_contents($worker['out']));
+                $rest = (string) stream_get_contents($worker['out']);
+                // Vòng đọc connection id có thể dừng giữa chừng: lấy nốt id còn trong pipe.
+                if (!isset($connectionIds[$index]) && preg_match('/\A([1-9]\d*)\n/', $rest, $match) === 1) {
+                    $connectionIds[$index] = (int) $match[1];
+                    $rest = substr($rest, strlen($match[0]));
+                }
+                $untrackedKill = $untrackedKill || ($status['running'] && !isset($connectionIds[$index]));
+                $outputs[$index] = trim($rest);
                 fclose($worker['out']);
                 $closed = proc_close($worker['process']);
                 $exits[$index] = $status['running'] || $status['exitcode'] === -1 ? $closed : $status['exitcode'];
             }
-            $this->waitForConnectionsClosed($observer, $connectionIds);
+            // Worker bị kill mà không biết connection id: MySQL có thể còn giữ transaction của nó.
+            if (!$untrackedKill) {
+                $this->waitForConnectionsClosed($observer, $connectionIds);
+            }
         }
 
         $this->assertSame(array_fill(0, self::WORKERS, 0), array_values($exits), implode(' | ', $outputs));
