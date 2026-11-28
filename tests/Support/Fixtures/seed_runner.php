@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 /**
- * database/seeds/dev/seed_runner.php — chạy fixture đợt 1 trong transaction.
+ * tests/Support/Fixtures/seed_runner.php — fixture đợt 1–3 cho integration test.
  *
  * Phạm vi đợt 1 (theo kế hoạch 2026-10-18-wave1-seed.md, mục phạm vi):
  *   3 roles (admin / staff / customer).
@@ -37,8 +37,7 @@ use PDOException;
 
 const FIXTURE_CINEMA_CODE = 'FIXTURE-CINEMA';
 
-// DB cấm (copy cùng guardrail trong bin/seed.php để runner đứng độc lập
-// cũng có thể bảo vệ khi gọi trực tiếp từ test/CLI khác).
+// DB cấm: runner tự bảo vệ vì được gọi trực tiếp từ test.
 const SEED_FORBIDDEN_DATABASES_RUNNER = [
     'cinema_booking',
     'mysql',
@@ -53,8 +52,7 @@ const FIXTURE_ROOM_CODES = [
 ];
 
 /**
- * Áp dụng guardrail giống bin/seed.php NHƯNG dùng exception thay vì exit(),
- * để có thể gọi từ test bắt được. Trả về [pdo, dbName] nếu pass.
+ * Guardrail dùng exception để test bắt được. Trả về [pdo, dbName] nếu pass.
  *
  * @throws \RuntimeException khi vi phạm
  */
@@ -463,7 +461,7 @@ function runWave2(PDO $pdo, string $dbName, string $appEnv): int
         )->fetchColumn();
         if ($cinemaId === 0) {
             throw new \RuntimeException(
-                'Seed đợt 1 chưa chạy. Chạy `php bin/seed.php seed` trước.'
+                'Seed đợt 1 chưa chạy. Chạy `run()` trước.'
             );
         }
         $room1Id = (int) $pdo->query(
@@ -492,7 +490,7 @@ function runWave2(PDO $pdo, string $dbName, string $appEnv): int
         ) {
             throw new \RuntimeException(
                 'Thiếu fixture đợt 1 (cinema/room/movie/seat_type). '
-                . 'Chạy `php bin/seed.php seed` trước.'
+                . 'Chạy `run()` trước.'
             );
         }
 

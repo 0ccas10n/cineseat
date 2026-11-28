@@ -10,8 +10,8 @@ use PHPUnit\Framework\TestCase;
 /**
  * @group destructive
  *
- * Hai ca cần database RỖNG (F1d S3, D1–D4): seed từ chối khi chưa migrate, và chu trình
- * migrate up → down → up. Chỉ chạy qua `phpunit.destructive.xml` trên disposable verify
+ * Hai ca cần database RỖNG (F1d S3, D1–D4): seed từ chối khi chưa migrate, và lượt bị từ chối ở `setUp`
+ * không xóa dữ liệu. Chỉ chạy qua `phpunit.destructive.xml` trên disposable verify
  * stack (MySQL mới); suite mặc định loại cả thư mục lẫn group này.
  *
  * Mỗi test tự sở hữu DB: setUp chạy guard rồi yêu cầu DB rỗng, chỉ khi cả hai đạt mới nhận ownership;
@@ -22,39 +22,16 @@ final class FreshDatabaseTest extends TestCase
 {
     use DestructiveDatabaseTrait;
 
-    private const MIGRATION_COUNT = 9;
-
     public function testSeedRefusesOnUnmigratedDatabase(): void
     {
-        $run = $this->cli([PHP_BINARY, 'bin/seed.php', 'seed'], ['CINEMA_APP_ENV' => 'dev']);
+        $run = $this->cli(
+            [PHP_BINARY, 'artisan', 'db:seed', '--no-interaction', '--force'],
+            ['CINEMA_APP_ENV' => 'dev']
+        );
 
         $this->assertNotSame(0, $run['exit'], $this->describe($run));
-        $this->assertStringContainsString('migrate', $run['stderr']);
+        $this->assertStringContainsString('Schema not ready', $run['stdout'] . $run['stderr']);
         $this->assertSame([], $this->tables(), 'seed không được tạo object nào trên DB chưa migrate');
-    }
-
-    public function testMigrateUpDownUpCycleOnFreshDatabase(): void
-    {
-        $up = $this->cli([PHP_BINARY, 'bin/migrate.php', 'up'], ['CINEMA_APP_ENV' => 'test']);
-        $this->assertSame(0, $up['exit'], $this->describe($up));
-        $after1 = $this->tables();
-        foreach (['schema_migrations', 'cinemas', 'seat_holds', 'idempotency_keys', 'audit_logs'] as $table) {
-            $this->assertContains($table, $after1);
-        }
-        $this->assertSame(self::MIGRATION_COUNT, $this->countRows('schema_migrations'));
-
-        $down = $this->cli([PHP_BINARY, 'bin/migrate.php', 'down'], ['CINEMA_APP_ENV' => 'test']);
-        $this->assertSame(0, $down['exit'], $this->describe($down));
-        $afterDown = $this->tables();
-        $this->assertSame([], array_values(array_diff($afterDown, ['schema_migrations'])));
-        if (in_array('schema_migrations', $afterDown, true)) {
-            $this->assertSame(0, $this->countRows('schema_migrations'));
-        }
-
-        $upAgain = $this->cli([PHP_BINARY, 'bin/migrate.php', 'up'], ['CINEMA_APP_ENV' => 'test']);
-        $this->assertSame(0, $upAgain['exit'], $this->describe($upAgain));
-        $this->assertSame($after1, $this->tables());
-        $this->assertSame(self::MIGRATION_COUNT, $this->countRows('schema_migrations'));
     }
 
     /**

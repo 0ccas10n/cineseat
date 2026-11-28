@@ -7,7 +7,7 @@ namespace App\Database;
 use Illuminate\Database\Events\SchemaDumped;
 use RuntimeException;
 
-// Giữ lịch sử migration để bin/migrate.php nhận ra schema nạp từ dump Laravel.
+// Giữ lịch sử migration 001–009 trong dump: DB nạp từ dump có `schema_migrations` như DB cũ.
 final class AppendLegacyMigrationRows
 {
     public function handle(SchemaDumped $event): void

@@ -89,7 +89,7 @@ final class Wave4Test extends TestCase
             "SELECT COUNT(*) FROM showtimes WHERE movie_title_snapshot = 'w2show-open-1'"
         )->fetchColumn();
         if ($open1Count === 0) {
-            require_once __DIR__ . '/../../../database/seeds/dev/seed_runner.php';
+            require_once __DIR__ . '/../../Support/Fixtures/seed_runner.php';
             $rc1 = \CinemaBooking\Seed\run(
                 $this->pdo, 'cinema_booking_test', 'dev'
             );
@@ -153,7 +153,7 @@ final class Wave4Test extends TestCase
         foreach (self::WAVE4_TABLES as $t) {
             $this->assertContains(
                 $t, $existing,
-                "Bảng đợt 4 '{$t}' chưa có. Chạy 'php bin/migrate.php up' trước."
+                "Bảng đợt 4 '{$t}' chưa có. Chạy 'php artisan migrate' trước."
             );
         }
     }

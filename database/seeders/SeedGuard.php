@@ -54,7 +54,7 @@ final class SeedGuard
         $missing = array_diff(self::EXPECTED_TABLES, $existing);
         if ($missing !== []) {
             throw new RuntimeException(
-                'Schema not ready. Missing: ' . implode(', ', $missing) . '. Run: php bin/migrate.php up'
+                'Schema not ready. Missing: ' . implode(', ', $missing) . '. Run: php artisan migrate'
             );
         }
     }

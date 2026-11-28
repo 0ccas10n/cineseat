@@ -133,7 +133,7 @@ final class Wave2Test extends TestCase
             $this->assertContains(
                 $t,
                 $existing,
-                "Bảng đợt 2 '{$t}' chưa có. Chạy 'php bin/migrate.php up' trước."
+                "Bảng đợt 2 '{$t}' chưa có. Chạy 'php artisan migrate' trước."
             );
         }
     }

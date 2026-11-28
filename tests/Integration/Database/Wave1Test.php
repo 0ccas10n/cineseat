@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Integration\Database;
 
+use App\Tests\Support\ArtisanProcessTrait;
 use PDO;
 use PDOException;
 use PHPUnit\Framework\TestCase;
@@ -44,12 +45,13 @@ final class Wave1Test extends TestCase
         'movies', 'genres', 'movie_genres',
     ];
 
+    use ArtisanProcessTrait;
+
     private PDO $pdo;
 
     protected function setUp(): void
     {
-        // Verify đang ở đúng DB trước mọi thao tác ghi (giống guardrail
-        // bin/migrate.php — không hardcode tên DB trong code).
+        // Verify đang ở đúng DB trước mọi thao tác ghi.
         $dsn = sprintf(
             'mysql:host=%s;port=%s;dbname=cinema_booking_test;charset=utf8mb4',
             getenv('CINEMA_DB_HOST') ?: 'db',
@@ -75,7 +77,7 @@ final class Wave1Test extends TestCase
 
     /**
      * Yêu cầu schema_migrations có wave 1. Nếu không, mark test fail với
-     * thông báo rõ — KHÔNG tự ý chạy bin/migrate.php up để tránh tác động
+     * thông báo rõ — KHÔNG tự ý chạy migrate để tránh tác động
      * lên DB đang có dữ liệu (theo lệnh người dùng).
      */
     private function requireSchemaReady(): void
@@ -86,7 +88,7 @@ final class Wave1Test extends TestCase
         );
         if ($row === null) {
             $this->fail(
-                'Schema chưa migrate đợt 1. Cần chạy `php bin/migrate.php up` '
+                'Schema chưa migrate đợt 1. Cần chạy `php artisan migrate` '
                 . "trên CINEMA_DB_NAME=cinema_booking_test trước khi chạy test này. "
                 . "(Test KHÔNG tự chạy migrate để tránh tác động DB đang có dữ liệu.)"
             );
@@ -143,22 +145,18 @@ final class Wave1Test extends TestCase
 
     // ================== 3. Idempotent up ==================
 
-    public function testBinMigrateUpIsIdempotentOnAlreadyAppliedVersion(): void
+    public function testArtisanMigrateIsNoOpOnMigratedDatabase(): void
     {
-        // Gọi bin/migrate.php up qua subprocess — phải là no-op vì version
-        // đã áp dụng (không in "[up] applied ..."). Đây là phần "chạy up
-        // lại idempotent" của tiêu chí 3.1.4 — phần KHÔNG phá dữ liệu.
-        $env = $this->buildMigrateEnv();
-        $proc = $this->runMigrate(['up'], $env);
-        $this->assertSame(0, $proc['exit'], 'bin/migrate.php up phải thoát 0');
-        // Không được in ra "[up] applied <version>" cho version đã apply.
-        $this->assertStringNotContainsString(
-            '[up]   applied ' . self::WAVE1_VERSION,
-            $proc['stdout'],
-            'Phiên bản đã apply không được apply lại'
-        );
-        // Phải in thông báo "done" và "Total: 1 file(s); 1 applied." ở status.
-        // (Idempotent up chỉ skip; status hiện không in ở chế độ up. Đó là OK.)
+        // Chạy lại trên DB đã đủ migration: không áp thêm gì, không đổi lịch sử cũ.
+        $history = 'SELECT version, checksum FROM schema_migrations ORDER BY version';
+        $before = $this->pdo->query($history)->fetchAll(PDO::FETCH_ASSOC);
+
+        $run = $this->runArtisan(['migrate', '--no-interaction']);
+
+        $output = $run['stdout'] . $run['stderr'];
+        $this->assertSame(0, $run['exit'], $output);
+        $this->assertStringContainsString('Nothing to migrate', $output);
+        $this->assertSame($before, $this->pdo->query($history)->fetchAll(PDO::FETCH_ASSOC));
     }
 
     // ================== 4. FK constraints (6 cases) ==================
@@ -544,47 +542,5 @@ final class Wave1Test extends TestCase
         $stmt->execute($params);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
         return $row === false ? null : $row;
-    }
-
-    /**
-     * @return array<string, string>
-     */
-    private function buildMigrateEnv(): array
-    {
-        $env = [
-            'CINEMA_APP_ENV'  => 'test',
-            'CINEMA_DB_NAME'  => 'cinema_booking_test',
-            'CINEMA_DB_USER'  => getenv('CINEMA_DB_USER') ?: 'cinema_app',
-            'CINEMA_DB_PASSWORD' => getenv('CINEMA_DB_PASSWORD') ?: '',
-            'CINEMA_DB_HOST'  => getenv('CINEMA_DB_HOST') ?: 'db',
-            'CINEMA_DB_PORT'  => getenv('CINEMA_DB_PORT') ?: '3306',
-            'PATH'            => getenv('PATH') ?: '/usr/local/bin:/usr/bin:/bin',
-        ];
-        return $env;
-    }
-
-    /**
-     * @param array<int, string> $argv
-     * @param array<string, string> $env
-     * @return array{exit: int, stdout: string, stderr: string}
-     */
-    private function runMigrate(array $argv, array $env): array
-    {
-        $script = '/var/www/html/bin/migrate.php';
-        $cmd = 'php ' . escapeshellarg($script) . ' ' . implode(' ', array_map('escapeshellarg', $argv));
-        $descriptors = [
-            0 => ['pipe', 'r'],
-            1 => ['pipe', 'w'],
-            2 => ['pipe', 'w'],
-        ];
-        $proc = proc_open($cmd, $descriptors, $pipes, '/var/www/html', $env);
-        $this->assertNotFalse($proc, 'proc_open phải khởi tạo được');
-        fclose($pipes[0]);
-        $stdout = stream_get_contents($pipes[1]);
-        $stderr = stream_get_contents($pipes[2]);
-        fclose($pipes[1]);
-        fclose($pipes[2]);
-        $exit = proc_close($proc);
-        return ['exit' => $exit, 'stdout' => $stdout, 'stderr' => $stderr];
     }
 }

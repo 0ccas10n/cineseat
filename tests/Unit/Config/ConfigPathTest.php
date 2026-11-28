@@ -29,7 +29,7 @@ final class ConfigPathTest extends TestCase
         $root = dirname(__DIR__, 3);
         $matches = [];
 
-        foreach (['app', 'bin', 'public', 'routes', 'tests', 'scripts'] as $directory) {
+        foreach (['app', 'public', 'routes', 'tests', 'scripts'] as $directory) {
             $files = new RecursiveIteratorIterator(
                 new RecursiveDirectoryIterator($root . '/' . $directory, RecursiveDirectoryIterator::SKIP_DOTS)
             );

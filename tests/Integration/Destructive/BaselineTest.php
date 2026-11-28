@@ -53,55 +53,6 @@ final class BaselineTest extends TestCase
         $this->assertExpectedMigrationHistory();
     }
 
-    public function test_fresh_migrate_equals_legacy_schema(): void
-    {
-        $this->migrateLegacy();
-        $legacyTables = $this->tables();
-        $legacySchema = $this->legacySnapshot();
-        $legacyHistory = $this->legacyMigrationHistory();
-
-        $this->resetDatabase();
-        $migrate = $this->artisan('migrate');
-        $this->assertSame(0, $migrate['exit'], $this->describe($migrate));
-
-        $actual = $this->tables();
-        $this->assertSame($legacyTables, array_values(array_diff($actual, self::FRAMEWORK_TABLES)));
-        $this->assertSame($legacySchema, $this->legacySnapshot());
-        $this->assertSame(self::FRAMEWORK_TABLES, array_values(array_intersect(self::FRAMEWORK_TABLES, $actual)));
-        foreach (self::FRAMEWORK_TABLES as $table) {
-            $ddl = $this->showCreate($table);
-            $this->assertStringContainsString('ENGINE=InnoDB', $ddl, $table);
-            $this->assertStringContainsString('COLLATE=utf8mb4_0900_ai_ci', $ddl, $table);
-        }
-
-        $this->assertExpectedMigrationHistory();
-        $this->assertSame($legacyHistory, $this->legacyMigrationHistory());
-
-        $status = $this->cli([PHP_BINARY, 'bin/migrate.php', 'status'], ['CINEMA_APP_ENV' => 'test']);
-        $this->assertSame(0, $status['exit'], $this->describe($status));
-        $output = $status['stdout'] . $status['stderr'];
-        $this->assertStringContainsString('Total: 9 file(s); 9 applied.', $output);
-        $this->assertStringNotContainsString('pending', $output);
-        $this->assertStringNotContainsString('MISMATCH', $output);
-    }
-
-    public function test_legacy_down_refused_after_baseline_mark(): void
-    {
-        $this->migrateLegacy();
-        $mark = $this->artisan('cinema:baseline-mark');
-        $this->assertSame(0, $mark['exit'], $this->describe($mark));
-        $legacySchema = $this->legacySnapshot();
-
-        $down = $this->cli([PHP_BINARY, 'bin/migrate.php', 'down'], ['CINEMA_APP_ENV' => 'test']);
-        $this->assertSame(15, $down['exit'], $this->describe($down));
-        $this->assertStringContainsString(
-            "Refusing 'down': Laravel legacy baseline is marked; roll back through a coordinated procedure.",
-            $down['stderr']
-        );
-        $this->assertSame(9, $this->countRows('schema_migrations'));
-        $this->assertSame($legacySchema, $this->legacySnapshot());
-    }
-
     public function test_graceful_migrate_still_fails_on_refusal(): void
     {
         $this->migrateLegacy();
@@ -128,7 +79,10 @@ final class BaselineTest extends TestCase
 
     public function test_mark_refuses_incomplete_or_tampered_legacy(): void
     {
-        $this->migrateLegacy(['--to=2026_11_04_008_idempotency_lease_token']);
+        $this->migrateLegacy();
+        $this->assertSame(1, $this->pdo()->exec(
+            "DELETE FROM schema_migrations WHERE version = '2026_11_16_009_payment_provider_fake'"
+        ));
         $incomplete = $this->artisan('cinema:baseline-mark');
         $this->assertSame(1, $incomplete['exit'], $this->describe($incomplete));
         $this->assertStringContainsString('Missing legacy migration', $incomplete['stdout'] . $incomplete['stderr']);
@@ -209,18 +163,15 @@ final class BaselineTest extends TestCase
         $this->assertSame(self::EXPECTED_MIGRATIONS, $rows);
     }
 
-    /** @return list<array{version: string, checksum: string}> */
-    private function legacyMigrationHistory(): array
+    /** DB cũ chưa đánh dấu: nạp dump (giữ lịch sử 001–009 trong `schema_migrations`) rồi bỏ bảng framework. */
+    private function migrateLegacy(): void
     {
-        return $this->pdo()->query('SELECT version, checksum FROM schema_migrations ORDER BY version')
-            ->fetchAll(PDO::FETCH_ASSOC);
-    }
-
-    /** @param list<string> $arguments */
-    private function migrateLegacy(array $arguments = []): void
-    {
-        $run = $this->cli([PHP_BINARY, 'bin/migrate.php', 'up', ...$arguments], ['CINEMA_APP_ENV' => 'test']);
+        $run = $this->artisan('migrate');
         $this->assertSame(0, $run['exit'], $this->describe($run));
+        foreach (self::FRAMEWORK_TABLES as $table) {
+            $this->pdo()->exec("DROP TABLE `{$table}`");
+        }
+        $this->assertSame(9, $this->countRows('schema_migrations'));
     }
 
     /**

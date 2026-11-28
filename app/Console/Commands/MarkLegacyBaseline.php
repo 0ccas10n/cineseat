@@ -44,7 +44,6 @@ final class MarkLegacyBaseline extends Command
             $repository = $migrator->getRepository();
             if (!$repository->repositoryExists()) {
                 // shortcut: một lượt có thể lỗi và cần chạy lại, tuần tự hóa bước tạo repository khi cho phép nhiều lượt mark đồng thời.
-                // shortcut: repository có thể còn rỗng nếu lịch sử legacy đổi trước khi khóa, phối hợp khóa khi cho phép mark chạy cùng bin/migrate.php.
                 $repository->createRepository();
             }
 
