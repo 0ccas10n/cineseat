@@ -8,11 +8,12 @@ use App\Core\AppContext;
 use App\Core\Request;
 use App\Core\Response;
 use App\Core\View;
-use App\Legacy\Models\Booking;
-use App\Legacy\Models\BookingAccessToken;
+use App\Database\OwnedTransaction;
+use App\Services\BookingQueries;
 use App\Services\Crypto\TokenVault;
 use App\Services\Crypto\TokenVaultException;
 use App\Services\Ticket\BookingTicketReadService;
+use App\Services\Ticket\TicketQueries;
 use Closure;
 use PDOException;
 use UnexpectedValueException;
@@ -26,8 +27,8 @@ final class GuestBookingController
     public function __construct(
         private readonly AppContext $context,
         private readonly View $view,
-        private readonly Booking $bookings,
-        private readonly BookingAccessToken $accessTokens,
+        private readonly BookingQueries $bookings,
+        private readonly TicketQueries $tickets,
         private readonly Closure $readServiceFactory
     ) {
     }
@@ -68,8 +69,11 @@ final class GuestBookingController
         }
 
         try {
-            $bookingId = $this->accessTokens->findActiveBookingIdByHash(TokenVault::hashToken($token));
-            $booking = $bookingId === null ? null : $this->bookings->findById($bookingId);
+            $booking = OwnedTransaction::read(function () use ($token): ?array {
+                $bookingId = $this->tickets->activeBookingIdByTokenHash(TokenVault::hashToken($token));
+
+                return $bookingId === null ? null : $this->bookings->find($bookingId);
+            });
             if ($booking === null) {
                 return $this->notFound();
             }

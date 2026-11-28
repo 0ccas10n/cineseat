@@ -4,10 +4,10 @@ declare(strict_types=1);
 
 namespace App\Tests\Integration\GuestView;
 
-use App\Core\Database;
-use App\Legacy\Models\BookingAccessToken;
 use App\Services\Crypto\TokenVault;
+use App\Services\Ticket\TicketQueries;
 use App\Tests\Integration\Outbox\OutboxFixtureTrait;
+use App\Tests\Support\LaravelConnection;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -32,7 +32,7 @@ final class BookingAccessTokenLookupTest extends TestCase
         $fixture = $this->confirmedBooking(guest: true);
         $hash = TokenVault::hashToken($fixture['payload']['accessToken']);
 
-        $this->assertSame((int) $fixture['booking']['id'], $this->lookup()->findActiveBookingIdByHash($hash));
+        $this->assertSame((int) $fixture['booking']['id'], $this->lookup()->activeBookingIdByTokenHash($hash));
     }
 
     public function testExpiredRevokedAndUnknownReturnNull(): void
@@ -43,13 +43,13 @@ final class BookingAccessTokenLookupTest extends TestCase
 
         $this->pdo->prepare('UPDATE booking_access_tokens
             SET expires_at = UTC_TIMESTAMP(6) - INTERVAL 1 SECOND WHERE token_hash = ?')->execute([$hash]);
-        $this->assertNull($lookup->findActiveBookingIdByHash($hash));
+        $this->assertNull($lookup->activeBookingIdByTokenHash($hash));
 
         $this->pdo->prepare('UPDATE booking_access_tokens
             SET expires_at = UTC_TIMESTAMP(6) + INTERVAL 1 DAY, revoked_at = UTC_TIMESTAMP(6)
             WHERE token_hash = ?')->execute([$hash]);
-        $this->assertNull($lookup->findActiveBookingIdByHash($hash));
-        $this->assertNull($lookup->findActiveBookingIdByHash(random_bytes(32)));
+        $this->assertNull($lookup->activeBookingIdByTokenHash($hash));
+        $this->assertNull($lookup->activeBookingIdByTokenHash(random_bytes(32)));
     }
 
     public function testBoundaryUsesDatabaseClock(): void
@@ -62,7 +62,7 @@ final class BookingAccessTokenLookupTest extends TestCase
             date_default_timezone_set('Pacific/Kiritimati');
             $this->pdo->prepare('UPDATE booking_access_tokens
                 SET expires_at = UTC_TIMESTAMP(6) + INTERVAL 5 SECOND WHERE token_hash = ?')->execute([$hash]);
-            $this->assertSame((int) $fixture['booking']['id'], $this->lookup()->findActiveBookingIdByHash($hash));
+            $this->assertSame((int) $fixture['booking']['id'], $this->lookup()->activeBookingIdByTokenHash($hash));
         } finally {
             date_default_timezone_set($timezone);
         }
@@ -72,7 +72,7 @@ final class BookingAccessTokenLookupTest extends TestCase
     public function testRejectsWrongHashLength(string $hash): void
     {
         $this->expectException(InvalidArgumentException::class);
-        $this->lookup()->findActiveBookingIdByHash($hash);
+        $this->lookup()->activeBookingIdByTokenHash($hash);
     }
 
     public static function wrongHashLengths(): iterable
@@ -82,8 +82,8 @@ final class BookingAccessTokenLookupTest extends TestCase
         yield 'hex 64 ký tự' => [str_repeat('a', 64)];
     }
 
-    private function lookup(): BookingAccessToken
+    private function lookup(): TicketQueries
     {
-        return new BookingAccessToken(new Database(null, $this->pdo));
+        return new TicketQueries(LaravelConnection::on($this->pdo));
     }
 }

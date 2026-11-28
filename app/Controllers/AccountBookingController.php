@@ -8,9 +8,11 @@ use App\Core\AppContext;
 use App\Core\Request;
 use App\Core\Response;
 use App\Core\View;
-use App\Legacy\Models\Booking;
+use App\Database\OwnedTransaction;
+use App\Services\BookingQueries;
 use App\Services\Crypto\TokenVaultException;
 use App\Services\Ticket\BookingTicketReadService;
+use App\Services\Ticket\TicketQueries;
 use Closure;
 use PDOException;
 use UnexpectedValueException;
@@ -25,7 +27,8 @@ final class AccountBookingController
     public function __construct(
         private readonly AppContext $context,
         private readonly View $view,
-        private readonly Booking $bookings,
+        private readonly BookingQueries $bookings,
+        private readonly TicketQueries $tickets,
         private readonly Closure $readServiceFactory
     ) {
     }
@@ -40,7 +43,9 @@ final class AccountBookingController
         $page = (int) $rawPage;
         $userId = (int) $this->context->currentSessionRow()['user_id'];
         try {
-            $rows = $this->bookings->findPageByUser($userId, self::PAGE_SIZE + 1, ($page - 1) * self::PAGE_SIZE);
+            $rows = OwnedTransaction::read(
+                fn (): array => $this->tickets->pageByUser($userId, self::PAGE_SIZE + 1, ($page - 1) * self::PAGE_SIZE)
+            );
         } catch (PDOException) {
             return $this->unavailable();
         }
@@ -70,7 +75,7 @@ final class AccountBookingController
 
         $userId = (int) $this->context->currentSessionRow()['user_id'];
         try {
-            $booking = $this->bookings->findByPublicCode($code);
+            $booking = OwnedTransaction::read(fn (): ?array => $this->bookings->findByCode($code));
             if ($booking === null || $booking['user_id'] === null || (int) $booking['user_id'] !== $userId) {
                 return $this->notFound();
             }

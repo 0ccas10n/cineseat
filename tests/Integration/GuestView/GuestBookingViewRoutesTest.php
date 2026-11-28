@@ -8,10 +8,10 @@ use App\Core\Database;
 use App\Core\Request;
 use App\Core\Response;
 use App\Core\View;
-use App\Legacy\Models\BookingAccessToken;
 use App\Services\BookingService;
 use App\Services\Crypto\TokenVault;
 use App\Services\Crypto\TokenVaultException;
+use App\Services\Payment\PaymentRecordQueries;
 use App\Services\Ticket\TicketQrRenderer;
 use App\Tests\Integration\Outbox\OutboxFixtureTrait;
 use App\Tests\Support\FaultInjectingPdo;
@@ -195,6 +195,32 @@ final class GuestBookingViewRoutesTest extends TestCase
         $this->assertDeletedBookingNotFound($unknown, $session, (int) $fixture['booking']['showtime_id']);
     }
 
+    /** Token được kiểm trước khi dựng vault: khóa thiếu không biến 404 thành 503. */
+    public function test_unknown_token_stays_404_with_missing_app_keys(): void
+    {
+        $session = $this->session();
+        $expected = $this->dispatch('POST', self::API, $session, ['token' => $this->unknownToken()]);
+
+        $this->assertNotFound($expected);
+        $this->assertSameNotFound(
+            $expected,
+            $this->dispatch('POST', self::API, $session, ['token' => $this->unknownToken()], keySpec: '')
+        );
+    }
+
+    public function test_ticket_mismatch_is_503_without_qr(): void
+    {
+        $fixture = $this->confirmedBooking(seatCount: 2);
+        $this->pdo->prepare('DELETE FROM tickets WHERE id = ?')
+            ->execute([$fixture['payload']['tickets'][1]['ticketId']]);
+
+        $response = $this->dispatch('POST', self::API, $this->session(), ['token' => $fixture['payload']['accessToken']]);
+
+        $this->assertSame(503, $response->getStatus());
+        $this->assertSame(['ok' => false, 'error' => 'service_unavailable'], $this->json($response));
+        $this->assertPrivate($response, 'application/json');
+    }
+
     public function testTokenFromOtherBookingTypeNotAccepted(): void
     {
         $fixture = $this->confirmedBooking();
@@ -317,7 +343,7 @@ final class GuestBookingViewRoutesTest extends TestCase
         $booking = $this->bookingByCode($code);
         $this->assertSame('pending_payment', $booking['status']);
         $token = $this->unknownToken();
-        (new BookingAccessToken($database))->insert([
+        (new PaymentRecordQueries(LaravelConnection::on($this->pdo)))->insertAccessToken([
             'bookingId' => (int) $booking['id'],
             'tokenHash' => TokenVault::hashToken($token),
             'expiresAt' => $booking['expires_at'],
@@ -356,7 +382,7 @@ final class GuestBookingViewRoutesTest extends TestCase
         $id = $this->track('bookings');
         $raw = $this->unknownToken();
         $now = $this->pdo->query('SELECT UTC_TIMESTAMP(6)')->fetchColumn();
-        (new BookingAccessToken(new Database(null, $this->pdo)))->insert([
+        (new PaymentRecordQueries(LaravelConnection::on($this->pdo)))->insertAccessToken([
             'bookingId' => $id,
             'tokenHash' => TokenVault::hashToken($raw),
             'expiresAt' => $this->pdo->query('SELECT UTC_TIMESTAMP(6) + INTERVAL 1 DAY')->fetchColumn(),
@@ -370,7 +396,8 @@ final class GuestBookingViewRoutesTest extends TestCase
             $this->assertSame(1, $delete->rowCount());
         });
         $actual = $this->dispatch('POST', self::API, $session, ['token' => $raw], pdo: $fault);
-        $this->assertSame(1, $fault->executeCount('/FROM bookings\b/'));
+        $this->assertSame(1, $fault->executeCount(self::TOKEN_LOOKUP));
+        $this->assertSame(1, $fault->executeCount('/from\s+`?bookings`?\b/i'));
         $this->assertSameNotFound($expected, $actual);
     }
 
