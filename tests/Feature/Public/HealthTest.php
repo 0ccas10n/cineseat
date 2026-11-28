@@ -21,6 +21,12 @@ final class HealthTest extends TestCase
         $this->assertSame(HealthController::class, $route->getControllerClass());
     }
 
+    public function test_head_is_405_with_allow(): void
+    {
+        $this->call('HEAD', '/health')->assertStatus(405)->assertHeader('Allow', 'GET')
+            ->assertHeaderMissing('Set-Cookie');
+    }
+
     public function test_returns_200_with_database_time(): void
     {
         $response = $this->get('/health')->assertOk();

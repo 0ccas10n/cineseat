@@ -283,7 +283,8 @@ final class Wave1Test extends TestCase
             "INSERT INTO users (email, password_hash, full_name) "
             . "VALUES ('w1test-uq-1@example.com', 'x', 'UQ User')",
             "INSERT INTO users (email, password_hash, full_name) "
-            . "VALUES ('w1test-uq-1@example.com', 'y', 'Dup')",
+            // Khác hoa thường vẫn phải trùng: collation không phân biệt hoa thường.
+            . "VALUES ('W1TEST-UQ-1@EXAMPLE.COM', 'y', 'Dup')",
         ];
         // rooms: UQ(cinema_id, code) — cần cinema_id có sẵn
         yield 'rooms(cinema_id, code) trùng' => [
@@ -382,6 +383,9 @@ final class Wave1Test extends TestCase
                 "Driver code 1062 (Duplicate entry) phải có trên bảng {$table}; actual="
                 . $thrown->getMessage()
             );
+            if ($table === 'users') {
+                $this->assertStringContainsString('uq_users_email', $thrown->getMessage());
+            }
         } finally {
             if ($this->pdo->inTransaction()) {
                 $this->pdo->rollBack();

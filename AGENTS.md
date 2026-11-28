@@ -165,7 +165,7 @@ Service PHP trong compose tên là `app` (không phải `php` như ví dụ 5.2)
 ```bash
 docker compose exec app php artisan --version
 docker compose exec app php artisan route:list
-docker compose exec app php artisan migrate --pretend   # xem trước, ghi DB thật cần duyệt
+docker compose exec app php artisan migrate:status      # chỉ đọc; chạy migrate (ghi DB) cần duyệt
 docker compose -f compose.verify.yaml -p <project> exec -T -e CINEMA_VERIFY_SERVER_UUID=<uuid> app vendor/bin/phpunit
 ```
 

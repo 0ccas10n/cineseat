@@ -126,14 +126,10 @@ final class PublicHttpContractTest extends ModelTestCase
         $this->assertSame('/movies/', $this->app['request']->getPathInfo(), 'Request phải còn `/` cuối.');
     }
 
-    /**
-     * `Allow` của 405 HTML đi qua `header()` của SAPI nên không nằm trong response của kernel:
-     * kiểm danh sách method trong body, header thật kiểm khi smoke qua Apache.
-     */
     #[DataProvider('movedPages')]
     public function test_moved_routes_keep_405_with_allow(string $path): void
     {
-        $body = (string) $this->post($path)->assertStatus(405)->getContent();
+        $body = (string) $this->post($path)->assertStatus(405)->assertHeader('Allow', 'GET')->getContent();
 
         $this->assertStringContainsString('<h2>Phương thức không được phép</h2>', $body);
         $this->assertStringNotContainsString('<!DOCTYPE html>', $body);
