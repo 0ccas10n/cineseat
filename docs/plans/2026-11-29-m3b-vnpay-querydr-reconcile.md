@@ -186,8 +186,9 @@ Script tạm ngoài repo, chạy trong container `app` dev, gọi QueryDR sandbo
 - T2: `VnpayGateway::paidAtUtc()` thành public static để `VnpayQueryDr` dùng chung. `vnp_Amount` response được hiểu là × 100 như tài liệu; nếu sai, mọi kết quả "đã thu" thành nghi ngờ (xem D2 sửa) nên QueryDR không xác nhận được đơn nào cho tới khi đối chiếu một response thật.
 - **D2 sửa theo người dùng (29/11, sau review T2), tới khi có response thật:** (1) query báo đã thu mà số tiền khác số phải thu ⇒ nghi ngờ (review `amount_mismatch`, không hủy đơn, không yêu cầu hoàn); (2) `02` chỉ là thất bại khi link thanh toán đã hết hạn lúc **gửi** query, trước đó là đang chờ. `PaymentQuery` thêm `amountVnd`. Hệ quả: mất IPN thì khách hủy không trả lại được trên đơn đó trong thời gian còn hạn.
 - Giữ nguyên (review T2 lượt 3): `vnp_Command` vắng vẫn nhận vì tài liệu ghi field này tùy chọn; có mặt mà khác `querydr` thì từ chối.
-- Theo review toàn nhánh: review do thông báo mở ra **giữ lease** để query đang chạy vẫn ghi được kết quả; đơn có lượt còn lease hạn thì chưa mở lượt mới (tối đa 60 giây); mã cổng của kết quả không thu nằm trong khóa dedupe.
-- Giữ nguyên (review toàn nhánh), chỉ với lượt còn `pending` đối soát: hủy hoặc hết hạn đơn vẫn xóa lease và hẹn hỏi ngay (thiết kế M2d, có test). Lượt `manual_review` thì giữ lease (lượt review thứ hai), vì không được hỏi lại. Kết quả đang bay bị bỏ rồi được hỏi lại; có thể gặp `94` và chờ thêm 300 giây, không mất tiền.
+- **Quy tắc lease, người dùng duyệt 29/11 sau ba lượt review toàn nhánh** (thay D6 khi đang query và đổi hành vi M2d): (1) chỉ query giữ lease, hoặc hết hạn 60 giây, mới nhả lease; IPN, hủy và hết hạn đơn không xóa. (2) Còn lease thì không ai chuyển lượt khỏi `pending` đối soát; query đó hoặc lượt sau quyết định theo review còn mở. (3) Query lỗi hoặc quá chậm không đẩy lượt có review sang `manual_review`; hỏi lại tới khi ghi được hoặc quá 24 giờ. Hệ quả: hủy đơn giữa query thì kết quả được ghi ngay (tiền muộn ⇒ yêu cầu hoàn).
+- Theo review toàn nhánh: đơn có lượt còn lease hạn thì chưa mở lượt mới; mã cổng của kết quả không thu nằm trong khóa dedupe.
+- Không có query đang chạy thì thông báo nghi ngờ vẫn chuyển `manual_review` ngay như M3a. Kết quả đang bay bị bỏ rồi được hỏi lại; có thể gặp `94` và chờ thêm 300 giây, không mất tiền.
 
 ## Giới hạn đã biết
 
