@@ -6,6 +6,7 @@ namespace App\Tests\Integration\Payment;
 
 use App\Contracts\Payment\CreateResult;
 use App\Contracts\Payment\QueryResult;
+use App\Contracts\Payment\VerifiedNotification;
 use App\Contracts\PaymentGateway;
 use App\Database\UtcMySqlConnection;
 use App\Services\BookingService;
@@ -169,16 +170,88 @@ final class VnpayReconcileTest extends TestCase
         $this->assertSame(0, $this->countWhere('tickets', 'booking_id', $fx['booking_id']));
     }
 
-    /** Một lượt đối soát với cổng giả trả đúng `$result`. @return array<string,int> */
-    private function reconcile(QueryResult $result): array
+    #[DataProvider('ipnOutcomesDuringQuery')]
+    public function testCapturedQueryIsNotLostWhenIpnArrivesDuringQuery(string $ipnOutcome): void
     {
-        $registry = $this->registry($result);
+        $fx = $this->attempt();
+        $ref = (string) $this->row($fx['id'])['merchant_ref'];
+
+        $run = $this->reconcile(new QueryResult('captured', 75000, [], '14900004'), function () use ($ref, $ipnOutcome): void {
+            $ipn = new VerifiedNotification($ref, null, 75000, $ipnOutcome, random_bytes(32), null, []);
+            (new PaymentService($this->database, $this->registry(), $this->vault))->applyVerified('vnpay', $ipn, '', 'ipn');
+        });
+
+        $this->assertSame([1, 0], [$run['resolved'], $run['failed']]);
+        $row = $this->row($fx['id']);
+        $this->assertSame(
+            ['succeeded', 75000, 'settled', null],
+            [$row['status'], (int) $row['captured_amount_vnd'], $row['reconciliation_state'], $row['reconcile_locked_by']]
+        );
+        $this->assertSame('confirmed', $this->bookingByCode($fx['bookingCode'])['status']);
+        $this->assertSame(1, $this->countWhere('tickets', 'booking_id', $fx['booking_id']));
+        $this->assertSame(2, $this->countWhere('payment_notifications', 'transaction_id', $fx['id']));
+    }
+
+    public static function ipnOutcomesDuringQuery(): array
+    {
+        return ['IPN thất bại' => [VerifiedNotification::FAILED], 'IPN đã thu' => [VerifiedNotification::CAPTURED]];
+    }
+
+    public function testFailedIpnDuringQueryIsSettledByThatQuery(): void
+    {
+        $fx = $this->attempt();
+        $ref = (string) $this->row($fx['id'])['merchant_ref'];
+
+        $this->reconcile(new QueryResult('failed', null, []), function () use ($ref): void {
+            $ipn = new VerifiedNotification($ref, null, 75000, VerifiedNotification::FAILED, random_bytes(32), null, []);
+            (new PaymentService($this->database, $this->registry(), $this->vault))->applyVerified('vnpay', $ipn, '', 'ipn');
+            $this->assertNotNull($this->pdo->query('SELECT reconcile_locked_by FROM payment_transactions')->fetchColumn(),
+                'IPN không được xóa lease đang còn hạn.');
+        });
+
+        $row = $this->row($fx['id']);
+        $this->assertSame(['failed', 'settled', null], [$row['status'], $row['reconciliation_state'], $row['reconcile_locked_by']]);
+    }
+
+    #[DataProvider('undecidedStatuses')]
+    public function testMismatchedQueryNeverMovesCreatingAttempt(string $status): void
+    {
+        $fx = $this->attempt();
+        $this->pdo->prepare("UPDATE payment_transactions SET status = 'creating', payment_url_ciphertext = NULL,
+            created_at = DATE_SUB(UTC_TIMESTAMP(6), INTERVAL 61 SECOND) WHERE id = ?")->execute([$fx['id']]);
+
+        $this->reconcile(new QueryResult($status, null, [], null, null, 76000));
+
+        $row = $this->row($fx['id']);
+        $this->assertSame(['creating', 'manual_review'], [$row['status'], $row['reconciliation_state']]);
+        $this->assertSame([['amount_mismatch', 'amount_mismatch_without_capture']], $this->reviews($fx['id']));
+    }
+
+    public function testSuspectWithDifferentProviderCodesIsAuditedAgain(): void
+    {
+        $fx = $this->attempt();
+        $suspect = static fn (string $code): QueryResult => new QueryResult('suspect', null, ['vnp_TransactionStatus' => $code]);
+
+        foreach (['07', '04', '04'] as $code) {
+            $this->pdo->prepare("UPDATE payment_transactions SET reconciliation_state = 'pending', next_reconcile_at = NULL
+                WHERE id = ?")->execute([$fx['id']]);
+            $this->assertSame(0, $this->reconcile($suspect($code))['failed']);
+        }
+
+        $this->assertSame(2, $this->countWhere('payment_notifications', 'transaction_id', $fx['id']));
+        $this->assertSame('manual_review', $this->row($fx['id'])['reconciliation_state']);
+    }
+
+    /** Một lượt đối soát với cổng giả trả đúng `$result`. @return array<string,int> */
+    private function reconcile(QueryResult $result, ?\Closure $duringQuery = null): array
+    {
+        $registry = $this->registry($result, $duringQuery);
 
         return (new PaymentReconciler($this->database, $registry, new PaymentService($this->database, $registry, $this->vault)))->run();
     }
 
     /** Tạo lượt bằng adapter thật; query bị thay bằng cổng giả mang cùng mã merchant. */
-    private function registry(?QueryResult $result = null): PaymentGatewayRegistry
+    private function registry(?QueryResult $result = null, ?\Closure $duringQuery = null): PaymentGatewayRegistry
     {
         $overrides = [];
         if ($result !== null) {
@@ -187,7 +260,13 @@ final class VnpayReconcileTest extends TestCase
             $gateway->method('merchantAccountCode')->willReturn('TESTTMN1');
             $gateway->method('protocolVersion')->willReturn('2.1.0');
             $gateway->method('createPayment')->willReturn(new CreateResult('https://example.test/pay', null, [], CreateResult::ACCEPTED));
-            $gateway->method('query')->willReturn($result);
+            $gateway->method('query')->willReturnCallback(static function () use ($result, $duringQuery): QueryResult {
+                if ($duringQuery !== null) {
+                    $duringQuery();
+                }
+
+                return $result;
+            });
             $overrides['vnpay'] = $gateway;
         }
 

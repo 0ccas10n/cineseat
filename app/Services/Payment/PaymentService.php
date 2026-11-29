@@ -333,11 +333,16 @@ final class PaymentService
 
     /**
      * Thông báo đã chốt kết quả thì thôi hỏi cổng ngay trong cùng transaction: còn review mở ⇒ chờ người đối
-     * soát; đã thu hoặc thất bại chắc chắn ⇒ `settled`. Đường query tự làm việc này khi kết thúc lease.
+     * soát; đã thu hoặc thất bại chắc chắn ⇒ `settled`. Lượt đang được hỏi (lease còn hạn) thì để đường query
+     * tự chốt: xóa lease sẽ bỏ mất kết quả đã thu tiền mà query sắp mang về.
      */
     private function settleAfterNotification(int $attemptId, string $observed, string $now): void
     {
         $current = $this->payments->find($attemptId);
+        if ($current['reconcile_locked_until'] !== null
+            && $this->utc((string) $current['reconcile_locked_until']) > $this->utc($now)) {
+            return;
+        }
         if ($this->records->hasOpenReview($attemptId)) {
             $state = 'manual_review';
         } elseif ($current['reconciliation_state'] !== 'manual_review'
@@ -348,6 +353,7 @@ final class PaymentService
         }
         if ($current['reconciliation_state'] === $state && $current['next_reconcile_at'] === null
             && $current['reconcile_locked_by'] === null) {
+            // Không đổi gì: giữ nguyên `version`.
             return;
         }
         if ($this->payments->setReconciliation($attemptId, $state, null, $now) !== 1) {
@@ -391,6 +397,10 @@ final class PaymentService
         if ($mismatch) {
             $identity[] = $query->observedAmountVnd;
         }
+        if ($query->status === 'suspect') {
+            // Mã cổng khác nhau là bằng chứng đối soát khác nhau, phải lưu cả hai.
+            $identity[] = $this->queryEvidence($query->rawSafe);
+        }
         $key = hash('sha256', json_encode($identity, JSON_THROW_ON_ERROR), true);
         // Kết quả có hệ quả: đã thu, thất bại, nghi ngờ, hoặc bất kỳ kết quả nào báo sai số tiền.
         $decisive = in_array($query->status, ['captured', 'failed', 'suspect'], true) || $mismatch;
@@ -424,7 +434,8 @@ final class PaymentService
             $outcome = $decisive
                 ? new ApplyOutcome(ApplyOutcome::REPLAYED, (string) $booking['public_code'], $id) : $ignored;
         }
-        if ($attempt['status'] === 'creating') {
+        // Lệch tiền thì giữ nguyên trạng thái lượt như đường IPN, kể cả lượt còn `creating`.
+        if ($attempt['status'] === 'creating' && !$mismatch) {
             if ($query->status === 'pending') {
                 if ($this->payments->markQueryPending($id, $now) !== 1) {
                     throw PaymentException::of(PaymentException::INCONSISTENT_STATE, 'Không chuyển được creating đã nhận.');
