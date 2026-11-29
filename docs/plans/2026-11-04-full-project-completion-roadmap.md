@@ -327,6 +327,8 @@ Mỗi milestone liệt kê: mục tiêu · TASKS mapping · API/schema/UI · mig
 
 ### M4 — payOS + MoMo sandbox (4 batch) — bước 10 (Q17, Q18)
 
+> **29/11/2026 (Q20):** MoMo hoãn. M4 chỉ còn M4a–M4b (payOS); các dòng MoMo, M4c–M4d và ca test riêng của MoMo giữ lại để mở sau.
+
 - **payOS (M4a–M4b, Q17):** chi tiết ở `TASKS.md` 9.10–9.11 và `requirements.md` Q17 — migration thêm `'payos'`, link VietQR, webhook HMAC-SHA256, ánh xạ `orderCode` ↔ `merchant_ref`, query/reconcile, UI chọn cổng VNPay/payOS, smoke tiền thật số nhỏ; test P05, P06, P09, P22, P23. Plan batch viết riêng (skill `writing-plans`).
 - **MoMo (M4c–M4d, Q18 — mở lại 23/11/2026):** các dòng dưới đây; không cần migration (`'momo'` đã có trong cả hai CHECK).
 - **Interfaces:** `MomoGateway` — MoMo One-Time/captureWallet theo docs portal v3, endpoint `/v2/gateway/api/create`: create (`requestType`, HMAC-SHA256 theo thứ tự field contract, timeout ≥ 30 s ⇒ `startAttempt` trả 202 `processing` nếu vượt ngưỡng web), IPN `POST /api/payments/momo/ipn` (ack HTTP 204), query `/v2/gateway/api/query`. Verify `partnerCode`, `orderId`, `amount`, chữ ký response create.

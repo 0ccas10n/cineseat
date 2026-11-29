@@ -34,6 +34,10 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 
 ## Công việc hiện tại (snapshot)
 
+**29/11/2026 — Q20: hoãn MoMo (chỉ docs).** M4 còn M4a–M4b (payOS, TASKS 9.10–9.11); 9.7–9.8 ⛔. Nghiệm thu gồm VNPay sandbox + payOS.
+- **payOS:** người dùng đã tạo kênh thanh toán; ba khóa đã lộ trong ảnh gửi qua chat nên được khuyên **tạo lại** rồi tự ghi vào `.env` (chưa xác nhận đã làm). Không dùng khóa cũ.
+- **Plan giao diện** `docs/plans/2026-11-29-ui-refresh-web-admin.md` (phiên khác, chưa commit) dùng chung thư mục: chạy lần lượt với M4.
+
 **29/11/2026 — M3b (9.6 VNPay QueryDR + đối soát) ĐÓNG ✅ kèm giới hạn (người dùng chấp nhận ngày 29/11 nghiệm thu bằng test tự động; chưa RUN thành công QueryDR sandbox (trả `99`)) trên `feature/m3b-vnpay-querydr` (từ `main` = `53e50f8`, mã đến `14c49e4` + docs), đã fast-forward vào `main` theo yêu cầu người dùng ngày 29/11, chưa push.**
 - **QueryDR sandbox trả `99 Unexpected error` cho mọi request** (kể cả sai chữ ký), nên định dạng response mới theo tài liệu. Đã siết: lệch tiền chỉ là nghi ngờ; `02` chỉ đóng lượt sau khi link hết hạn. Gọi không có `User-Agent` bị 403.
 - Mới: `VnpayQueryDr`, contract `PacesQueries`, `QueryFailed`, lệnh `cinema:resolve-payment-review`; đối soát bỏ qua cổng tắt (`skipped`), VNPay hỏi sau 180 s rồi mỗi 300 s; lượt có kết quả `settled` ngay; review chưa `resolved` chặn thu tiếp. Không migration, không dependency mới.
