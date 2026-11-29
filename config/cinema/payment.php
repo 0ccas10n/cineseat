@@ -17,6 +17,8 @@ declare(strict_types=1);
  */
 $configuredProviders = getenv('CINEMA_PAYMENT_PROVIDERS');
 $defaultProviders = (getenv('CINEMA_APP_ENV') ?: 'development') === 'production' ? '' : 'fake';
+// Chỉ chưa đặt hoặc rỗng mới dùng mặc định: giá trị sai (kể cả "0") phải bị registry từ chối.
+$appUrl = (string) getenv('CINEMA_APP_URL');
 
 return [
     'enabled_providers' => array_values(array_filter(
@@ -31,6 +33,6 @@ return [
     'vnpay' => [
         'tmn_code' => getenv('CINEMA_VNPAY_TMN_CODE') ?: '',
         'hash_secret' => getenv('CINEMA_VNPAY_HASH_SECRET') ?: '',
-        'return_base_url' => getenv('CINEMA_APP_URL') ?: 'http://localhost:8080',
+        'return_base_url' => $appUrl !== '' ? $appUrl : 'http://localhost:8080',
     ],
 ];

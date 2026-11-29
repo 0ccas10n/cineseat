@@ -81,6 +81,12 @@ final class PaymentGatewayRegistryTest extends TestCase
             'base có khoảng trắng' => [['return_base_url' => 'https://a test'] + self::VNPAY_CONFIG, 'test'],
             'base scheme khác' => [['return_base_url' => 'ftp://a.test'] + self::VNPAY_CONFIG, 'test'],
             'base xuống dòng' => [['return_base_url' => "https://a.test\n"] + self::VNPAY_CONFIG, 'test'],
+            'base ipv6 sai' => [['return_base_url' => 'http://[ab]:8080'] + self::VNPAY_CONFIG, 'test'],
+            'base ipv4 trong ngoặc' => [['return_base_url' => 'http://[127.0.0.1]'] + self::VNPAY_CONFIG, 'test'],
+            'base nhãn rỗng' => [['return_base_url' => 'https://a..test'] + self::VNPAY_CONFIG, 'test'],
+            'base nhãn bắt đầu gạch' => [['return_base_url' => 'https://a.-b.test'] + self::VNPAY_CONFIG, 'test'],
+            'base nhãn quá dài' => [['return_base_url' => 'https://' . str_repeat('a', 64) . '.test'] + self::VNPAY_CONFIG, 'test'],
+            'base là số 0' => [['return_base_url' => '0'] + self::VNPAY_CONFIG, 'test'],
             'production' => [self::VNPAY_CONFIG, 'production'],
         ];
     }
@@ -125,6 +131,11 @@ final class PaymentGatewayRegistryTest extends TestCase
                 ['tmn_code' => '', 'hash_secret' => '', 'return_base_url' => 'http://localhost:8080'],
                 (require $file)['vnpay']
             );
+            // Giá trị sai phải tới được bộ kiểm tra, không âm thầm đổi thành mặc định.
+            putenv('CINEMA_APP_URL=0');
+            $this->assertSame('0', (require $file)['vnpay']['return_base_url']);
+            putenv('CINEMA_APP_URL=');
+            $this->assertSame('http://localhost:8080', (require $file)['vnpay']['return_base_url']);
             putenv('CINEMA_VNPAY_TMN_CODE=ENVTMN01');
             putenv('CINEMA_VNPAY_HASH_SECRET=env-secret');
             putenv('CINEMA_APP_URL=https://demo.example.test');

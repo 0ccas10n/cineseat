@@ -83,14 +83,17 @@ final class PaymentGatewayRegistry
     /** `http(s)://host[:port][/path]`: không tài khoản, query hay fragment; tối đa 170 byte. */
     private static function isReturnBaseUrl(string $url): bool
     {
-        $pattern = '~\Ahttps?://(?:\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?)'
-            . '(?::([0-9]{1,5}))?(?:/[^\s?#]*)?\z~D';
-        if (strlen($url) > 170 || preg_match($pattern, $url, $match) !== 1) {
+        $pattern = '~\Ahttps?://(?:\[(?<ipv6>[^\]]*)\]|(?<host>[A-Za-z0-9.-]+))(?::(?<port>[0-9]{1,5}))?(?:/[^\s?#]*)?\z~D';
+        if (strlen($url) > 170 || preg_match($pattern, $url, $match, PREG_UNMATCHED_AS_NULL) !== 1) {
             return false;
         }
-        $port = $match[1] ?? '';
+        $validHost = $match['host'] === null
+            ? filter_var($match['ipv6'], FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) !== false
+            // Kiểm từng nhãn DNS (không rỗng, không bắt đầu/kết thúc bằng `-`, tối đa 63 ký tự).
+            : filter_var($match['host'], FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME) !== false;
+        $port = $match['port'];
 
-        return $port === '' || ((int) $port >= 1 && (int) $port <= 65535);
+        return $validHost && ($port === null || ((int) $port >= 1 && (int) $port <= 65535));
     }
 
     /** @return list<string> */
