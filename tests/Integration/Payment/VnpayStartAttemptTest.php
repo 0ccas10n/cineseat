@@ -63,7 +63,12 @@ final class VnpayStartAttemptTest extends TestCase
         $bookingCode = $this->pendingBooking();
 
         $view = $this->service()->startAttempt(
-            $bookingCode, 'vnpay', $this->customer['userId'], $this->customer['sessionId'], null, '203.0.113.9'
+            $bookingCode,
+            'vnpay',
+            $this->customer['userId'],
+            $this->customer['sessionId'],
+            null,
+            '203.0.113.9'
         );
 
         $this->assertSame('pending', $view['status']);
@@ -207,7 +212,9 @@ final class VnpayStartAttemptTest extends TestCase
     private function gatewayDouble(\Closure $beforeCreate): PaymentGateway
     {
         $inner = new VnpayGateway(
-            self::VNPAY['tmn_code'], self::VNPAY['hash_secret'], self::VNPAY['return_base_url']
+            self::VNPAY['tmn_code'],
+            self::VNPAY['hash_secret'],
+            self::VNPAY['return_base_url']
         );
 
         return new class ($inner, $beforeCreate) implements PaymentGateway, RecordsCreateMetadata {

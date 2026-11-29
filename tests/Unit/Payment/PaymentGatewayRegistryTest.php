@@ -87,6 +87,8 @@ final class PaymentGatewayRegistryTest extends TestCase
             'base nhãn bắt đầu gạch' => [['return_base_url' => 'https://a.-b.test'] + self::VNPAY_CONFIG, 'test'],
             'base nhãn quá dài' => [['return_base_url' => 'https://' . str_repeat('a', 64) . '.test'] + self::VNPAY_CONFIG, 'test'],
             'base là số 0' => [['return_base_url' => '0'] + self::VNPAY_CONFIG, 'test'],
+            'base ipv4 quá miền' => [['return_base_url' => 'http://127.0.0.256'] + self::VNPAY_CONFIG, 'test'],
+            'base ipv4 thiếu nhóm' => [['return_base_url' => 'http://127.0.1'] + self::VNPAY_CONFIG, 'test'],
             'production' => [self::VNPAY_CONFIG, 'production'],
         ];
     }

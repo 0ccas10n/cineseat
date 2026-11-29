@@ -19,7 +19,8 @@ final class HideGatewayReturnQuery
 
     public function handle(Request $request, Closure $next): Response
     {
-        if ($request->is('payments/return')) {
+        // Cắt `/` sau khi giải mã: `return%2F` cũng là biến thể của trang này.
+        if (trim($request->decodedPath(), '/') === 'payments/return') {
             $request->server->set(
                 'QUERY_STRING',
                 http_build_query(array_intersect_key($request->query->all(), self::KEPT))
