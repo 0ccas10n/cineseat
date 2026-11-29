@@ -656,7 +656,12 @@ final class VnpayIpnTest extends TestCase
     {
         $connection = LaravelConnection::on($this->pdo);
 
-        return (new PaymentQueries($connection))->dueReconcileIds('2100-01-01 00:00:00.000000', 20, 60);
+        return (new PaymentQueries($connection))->dueReconcileIds(
+            '2100-01-01 00:00:00.000000',
+            20,
+            60,
+            $this->registry()->queryTargets()
+        );
     }
 
     /** @return array{0:array<string,mixed>,1:array<string,mixed>,2:array<string,mixed>} phiên, đơn, attempt vnpay */

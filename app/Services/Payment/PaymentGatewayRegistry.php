@@ -130,6 +130,30 @@ final class PaymentGatewayRegistry
         return (new FakeGateway((string) $this->fakeConfig['secret']))->notificationFields($merchantRef, $amountVnd, $result);
     }
 
+    /**
+     * Bộ (cổng, mã merchant, phiên bản) mà đối soát hỏi được lúc này: cổng đang bật và đã có adapter.
+     *
+     * @return list<array{provider:string,merchantAccountCode:string,protocolVersion:string}>
+     */
+    public function queryTargets(): array
+    {
+        $targets = [];
+        foreach ($this->enabledProviders as $provider) {
+            try {
+                $gateway = $this->forProvider($provider);
+            } catch (UnsupportedProvider) {
+                continue;
+            }
+            $targets[] = [
+                'provider' => $provider,
+                'merchantAccountCode' => $gateway->merchantAccountCode(),
+                'protocolVersion' => $gateway->protocolVersion(),
+            ];
+        }
+
+        return $targets;
+    }
+
     public function isEnabled(string $provider): bool
     {
         return in_array($provider, $this->enabledProviders, true);

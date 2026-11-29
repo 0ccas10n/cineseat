@@ -110,7 +110,7 @@ final class ExpiryCommandRecoveryTest extends TestCase
         foreach ([
             [['cinema:expire-holds', '--limit=1000'], 'expired_holds=0 showtimes=0'],
             [['cinema:expire-bookings', '--limit=1000'], 'expired_bookings=0 showtimes=0'],
-            [['cinema:reconcile-payments', '--limit=20', '--budget=20'], 'claimed=0 queried=0 resolved=0 deferred=0 failed=0'],
+            [['cinema:reconcile-payments', '--limit=20', '--budget=20'], 'claimed=0 queried=0 resolved=0 deferred=0 failed=0 skipped=0'],
         ] as [$command, $counters]) {
             $run = $this->runArtisan($command, ['CINEMA_APP_KEYS' => 'k1:' . base64_encode(str_repeat('a', 32))]);
             $this->assertSame(0, $run['exit'], $run['stdout'] . $run['stderr']);
@@ -165,7 +165,7 @@ final class ExpiryCommandRecoveryTest extends TestCase
         ]);
 
         $this->assertSame(0, $run['exit'], $run['stdout'] . $run['stderr']);
-        $this->assertStringContainsString("claimed=0 queried=0 resolved=0 deferred=0 failed=0\n", $run['stdout']);
+        $this->assertStringContainsString("claimed=0 queried=0 resolved=0 deferred=0 failed=0 skipped=0\n", $run['stdout']);
     }
 
     /** Đường confirm qua app đã boot: đơn, vé và job email được commit cùng nhau. */
@@ -202,7 +202,7 @@ final class ExpiryCommandRecoveryTest extends TestCase
         $output = Artisan::output();
 
         $this->assertSame(0, $exit, $output);
-        $this->assertStringContainsString('claimed=1 queried=1 resolved=1 deferred=0 failed=0', $output);
+        $this->assertStringContainsString('claimed=1 queried=1 resolved=1 deferred=0 failed=0 skipped=0', $output);
         $booking = $this->bookingByCode($code);
         $this->assertSame('confirmed', $booking['status']);
         $this->assertSame(1, (int) $this->pdo->query('SELECT COUNT(*) FROM tickets WHERE booking_id=' . (int) $booking['id'])->fetchColumn());

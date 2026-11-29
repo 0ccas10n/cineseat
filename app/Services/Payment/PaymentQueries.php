@@ -196,19 +196,79 @@ final class PaymentQueries
         );
     }
 
-    /** Cold scan; NULL đến hạn ngay, dùng created_at để không mất thứ tự chờ. @return list<int> */
-    public function dueReconcileIds(string $now, int $limit, int $creatingGraceSeconds): array
-    {
-        return array_values(array_map(static fn (object $row): int => (int) $row->id, $this->connection->select(
-            "SELECT p.id FROM payment_transactions p WHERE p.reconciliation_state = 'pending'
+    /** Điều kiện đến hạn dùng chung; tham số: now, now, now, số giây grace của `creating`. */
+    private const DUE = "p.reconciliation_state = 'pending'
              AND (p.next_reconcile_at IS NULL OR p.next_reconcile_at <= ?)
              AND (p.reconcile_locked_until IS NULL OR p.reconcile_locked_until <= ?)
              AND (p.status <> 'creating' OR p.created_at <= DATE_SUB(?, INTERVAL ? SECOND))
              AND NOT EXISTS (SELECT 1 FROM payment_notifications n WHERE n.transaction_id=p.id
-                             AND n.result_code='deferred_review')
-             ORDER BY COALESCE(p.next_reconcile_at, p.created_at), p.id LIMIT " . $limit,
-            [$now, $now, $now, $creatingGraceSeconds]
+                             AND n.result_code='deferred_review')";
+
+    /**
+     * Cold scan; NULL đến hạn ngay, dùng created_at để không mất thứ tự chờ. Chỉ lấy lượt thuộc cổng hỏi
+     * được, để lượt của cổng đã tắt không bị claim và không chiếm chỗ trong limit.
+     *
+     * @param list<array{provider:string,merchantAccountCode:string,protocolVersion:string}> $targets
+     * @return list<int>
+     */
+    public function dueReconcileIds(string $now, int $limit, int $creatingGraceSeconds, array $targets): array
+    {
+        if ($targets === []) {
+            return [];
+        }
+        [$matches, $bindings] = $this->targetClause($targets);
+
+        return array_values(array_map(static fn (object $row): int => (int) $row->id, $this->connection->select(
+            'SELECT p.id FROM payment_transactions p WHERE ' . self::DUE . ' AND (' . $matches . ')
+             ORDER BY COALESCE(p.next_reconcile_at, p.created_at), p.id LIMIT ' . $limit,
+            [$now, $now, $now, $creatingGraceSeconds, ...$bindings]
         )));
+    }
+
+    /**
+     * Số lượt đến hạn nhưng không cổng nào đang bật hỏi được.
+     *
+     * @param list<array{provider:string,merchantAccountCode:string,protocolVersion:string}> $targets
+     */
+    public function countSkippedDue(string $now, int $creatingGraceSeconds, array $targets): int
+    {
+        $bindings = [$now, $now, $now, $creatingGraceSeconds];
+        $exclude = '';
+        if ($targets !== []) {
+            [$matches, $targetBindings] = $this->targetClause($targets);
+            $exclude = ' AND NOT (' . $matches . ')';
+            array_push($bindings, ...$targetBindings);
+        }
+
+        return (int) $this->connection->selectOne(
+            'SELECT COUNT(*) AS total FROM payment_transactions p WHERE ' . self::DUE . $exclude,
+            $bindings
+        )->total;
+    }
+
+    /**
+     * @param non-empty-list<array{provider:string,merchantAccountCode:string,protocolVersion:string}> $targets
+     * @return array{0:string,1:list<string>}
+     */
+    private function targetClause(array $targets): array
+    {
+        $bindings = [];
+        foreach ($targets as $target) {
+            array_push($bindings, $target['provider'], $target['merchantAccountCode'], $target['protocolVersion']);
+        }
+        $one = '(p.provider = ? AND p.merchant_account_code = ? AND p.protocol_version = ?)';
+
+        return [implode(' OR ', array_fill(0, count($targets), $one)), $bindings];
+    }
+
+    /** Hẹn lần hỏi đầu mà không đụng lease; lượt đã rời `pending` đối soát thì giữ nguyên. */
+    public function scheduleFirstQuery(int $id, string $nextAt, string $now): int
+    {
+        return $this->write(
+            "UPDATE payment_transactions SET next_reconcile_at = ?, version = version + 1, updated_at = ?
+             WHERE id = ? AND reconciliation_state = 'pending' AND status IN ('pending', 'unknown')",
+            [$nextAt, $now, $id]
+        );
     }
 
     public function claimReconcile(int $id, string $owner, string $now, string $until): int

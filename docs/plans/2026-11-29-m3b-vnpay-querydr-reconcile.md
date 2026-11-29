@@ -174,6 +174,8 @@ Script tạm ngoài repo, chạy trong container `app` dev, gọi QueryDR sandbo
 - Sau T1 (QueryDR sandbox lỗi) người dùng duyệt đổi thứ tự: T3 → T4 → T5 → đo lại → T2 → T6. Phần `QueryResult` (`suspect`, `observedAmountVnd`) cùng `QueryResultTest` chuyển từ T2 sang T3.
 - T3 đổi hai ca cũ theo D6: capture thứ hai mâu thuẫn trên lượt đã `settled` nay chuyển `manual_review` (`PaymentServiceApplyVerifiedTest`); ca query trên lượt đã thu phải mở lại `pending` trước (`PaymentReconcilerTest`).
 - `safe_payload` của query: `PaymentService` lọc theo allowlist bốn mã VNPay, giá trị chỉ chữ số.
+- Ngoại lệ D6 (theo review T3): thông báo tới khi lượt còn lease hạn thì không đóng phần đối soát, để query đang chạy tự chốt. Sau IPN thất bại như vậy, query chưa ngã ngũ hoặc lỗi sẽ hẹn lại và tới mốc 24 giờ có thể vào `manual_review`.
+- T4 thêm ngoài danh sách: contract `QueryFailed` (mã lý do an toàn; T2 ném) và `ScheduleOutput` cho dòng `query_failed` khớp mẫu chặt ra log container (nếu không, dòng lý do của D3 bị bộ lọc nuốt); vì vậy T4 hơn 10 file. `SchedulerOverlapTest` đổi chuỗi bộ đếm.
 
 ## Giới hạn đã biết
 

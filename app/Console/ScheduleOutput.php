@@ -7,7 +7,9 @@ namespace App\Console;
 /** Lọc output của job định kỳ trước khi đưa ra log của container. */
 final class ScheduleOutput
 {
-    private const COUNTER_LINE = '/\A[a-z_]+=\d+( [a-z_]+=\d+)*\z/';
+    /** Dòng bộ đếm, hoặc dòng lý do query lỗi của đối soát (mọi phần đều từ tập ký tự cố định). */
+    private const ALLOWED_LINE = '/\A(?:[a-z_]+=\d+(?: [a-z_]+=\d+)*'
+        . '|\[reconcile-payments\] query_failed provider=[a-z]+ attempt=\d+ reason=[a-z0-9_]+)\z/';
 
     /**
      * Đoạn ghi ra stdout của `schedule:run`, nơi dòng "Running [...]" còn đang viết dở. Bắt đầu bằng dấu cách
@@ -20,10 +22,10 @@ final class ScheduleOutput
         return $counters === '' ? '' : " \n" . $counters;
     }
 
-    /** Chỉ giữ các dòng bộ đếm dạng `a=1 b=2`, mỗi dòng kết thúc bằng `\n`. */
+    /** Chỉ giữ dòng khớp đúng mẫu cho phép, mỗi dòng kết thúc bằng `\n`. */
     public static function counters(string $output): string
     {
-        $lines = preg_grep(self::COUNTER_LINE, preg_split('/\r?\n/', $output) ?: []) ?: [];
+        $lines = preg_grep(self::ALLOWED_LINE, preg_split('/\r?\n/', $output) ?: []) ?: [];
 
         return $lines === [] ? '' : implode("\n", $lines) . "\n";
     }
