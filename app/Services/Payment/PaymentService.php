@@ -94,8 +94,14 @@ final class PaymentService
 
         $gateway = $this->registry->forProvider($provider);
         $result = $this->callGatewayOutsideTransaction($gateway, new PaymentRequest(
-            $bookingId, $merchantRef, $amountVnd, "Thanh toán đơn {$merchantRef}",
-            $bookingCode, $createdAt, $expiresAt, $clientIp
+            $bookingId,
+            $merchantRef,
+            $amountVnd,
+            "Thanh toán đơn {$merchantRef}",
+            $bookingCode,
+            $createdAt,
+            $expiresAt,
+            $clientIp
         ));
 
         if ($result?->outcome === CreateResult::ACCEPTED && $provider === 'fake') {
@@ -728,8 +734,12 @@ final class PaymentService
             }
 
             return [
-                $attemptId, $bookingId, $merchantRef, (int) $booking['total_vnd'],
-                $now, (string) $booking['expires_at'],
+                $attemptId,
+                $bookingId,
+                $merchantRef,
+                (int) $booking['total_vnd'],
+                $now,
+                (string) $booking['expires_at'],
             ];
         });
     }

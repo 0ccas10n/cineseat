@@ -406,13 +406,18 @@ final class PaymentRoutesTest extends TestCase
     {
         [$session, $booking] = $this->fixture();
         $this->config['payment']['enabled_providers'] = ['fake', 'vnpay'];
-        $request = fn (): Request => Request::forTest('POST', '/api/bookings/pay',
+        $request = fn (): Request => Request::forTest(
+            'POST',
+            '/api/bookings/pay',
             post: ['booking_code' => $booking['code'], 'provider' => 'vnpay'],
             server: [
-                'HTTP_X_CSRF_TOKEN' => $session['csrf'], 'HTTP_IDEMPOTENCY_KEY' => 'vnpay-http-key',
-                'REMOTE_ADDR' => '198.51.100.23', 'HTTP_X_FORWARDED_FOR' => '203.0.113.99',
+                'HTTP_X_CSRF_TOKEN' => $session['csrf'],
+                'HTTP_IDEMPOTENCY_KEY' => 'vnpay-http-key',
+                'REMOTE_ADDR' => '198.51.100.23',
+                'HTTP_X_FORWARDED_FOR' => '203.0.113.99',
             ],
-            cookies: ['cinema_session' => $session['secret']]);
+            cookies: ['cinema_session' => $session['secret']]
+        );
 
         $first = $this->json($this->dispatch($request()), 201);
         $second = $this->dispatch($request());
