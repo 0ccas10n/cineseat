@@ -84,6 +84,26 @@ final class PayosStartAttemptTest extends TestCase
         );
     }
 
+    public function testReplayWithholdsLinkOfAnotherPayosChannel(): void
+    {
+        $view = $this->start($this->pendingBooking(), 'payos');
+        $id = (int) $this->paymentByCode($view['paymentCode'])['id'];
+        $replay = function (array $payos, array $enabled) use ($id): ?string {
+            $registry = PaymentGatewayRegistry::fromConfig(['enabled_providers' => $enabled, 'payos' => $payos], 'test');
+
+            return (new PaymentService(LaravelConnection::on($this->pdo), $registry, $this->tokenVault))->replayAttempt(
+                $this->customer['userId'],
+                $this->customer['sessionId'],
+                $id
+            )['redirectUrl'];
+        };
+
+        $this->assertSame($view['redirectUrl'], $replay(self::PAYOS, ['payos']));
+        // Kênh khác (hoặc cổng đã tắt) thì khoản trả qua link cũ không được đối soát: không đưa khách sang đó.
+        $this->assertNull($replay(['client_id' => 'another-client'] + self::PAYOS, ['payos']));
+        $this->assertNull($replay(self::PAYOS, []));
+    }
+
     public function testOtherProvidersKeepHexRef(): void
     {
         $view = $this->start($this->pendingBooking(), 'fake');

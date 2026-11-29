@@ -169,6 +169,8 @@
                                 // shortcut: chỉ khi storage liên tục không ghi được key mới từ lúc nhận failed/expired qua các lần bấm lại đến khi reload thì có thể mất key mới; nâng cấp khi có nguồn trạng thái attempt từ server trước khi bấm.
                             }
                         }
+                        // Lượt đã đóng: khách được chọn lại cổng (ví dụ đơn vượt trần của cổng vừa chọn).
+                        providersBox.querySelectorAll('input').forEach(function (input) { input.disabled = false; });
                         showMessage('Lượt thanh toán trước không thành công. Bấm Thanh toán để thử lượt mới.', 'warning');
                         return;
                     }
