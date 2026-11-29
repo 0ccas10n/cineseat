@@ -183,8 +183,8 @@ Script tạm ngoài repo, chạy trong container `app` dev, gọi QueryDR sandbo
 - Giữ nguyên (review T4 lượt 2): lượt VNPay kẹt `creating` do tiến trình chết vẫn được hỏi sau 60 giây. Khách chưa bao giờ nhận URL của lượt đó nên hỏi sớm không bỏ lỡ khoản thu nào.
 - Theo review T5: lệnh đóng review từ chối khi lượt còn lease (`REVIEW_BUSY`, thay cho ý "fence query" của Task 5); review đã đóng mà có bằng chứng mới cùng lý do thì mở lại, ghi audit `payment_review.reopened`.
 - Giữ nguyên (review T5): chặn lượt mới vẫn chỉ theo hai lý do `unknown_outcome`/`amount_mismatch` như M3a; D8 đổi tập **trạng thái**. `late_capture` và `duplicate_capture` luôn đi cùng đơn đã đóng hoặc đã xác nhận.
-- T2: `VnpayGateway::paidAtUtc()` thành public static để `VnpayQueryDr` dùng chung. `vnp_Amount` response được hiểu là × 100 như tài liệu; nếu sai, kết quả "đã thu" sẽ bị ghi lệch tiền (đơn hủy, yêu cầu hoàn), nên phải đối chiếu một response thật trước khi dựa vào QueryDR.
-- **D2 sửa theo người dùng (29/11, sau review T2), tới khi có response thật:** (1) query báo đã thu mà số tiền khác số phải thu ⇒ nghi ngờ (review `amount_mismatch`, không hủy đơn, không yêu cầu hoàn); (2) `02` chỉ là thất bại khi link thanh toán đã hết hạn, trước đó là đang chờ. `PaymentQuery` thêm `amountVnd`. Hệ quả: mất IPN thì khách hủy không trả lại được trên đơn đó trong thời gian còn hạn.
+- T2: `VnpayGateway::paidAtUtc()` thành public static để `VnpayQueryDr` dùng chung. `vnp_Amount` response được hiểu là × 100 như tài liệu; nếu sai, mọi kết quả "đã thu" thành nghi ngờ (xem D2 sửa) nên QueryDR không xác nhận được đơn nào cho tới khi đối chiếu một response thật.
+- **D2 sửa theo người dùng (29/11, sau review T2), tới khi có response thật:** (1) query báo đã thu mà số tiền khác số phải thu ⇒ nghi ngờ (review `amount_mismatch`, không hủy đơn, không yêu cầu hoàn); (2) `02` chỉ là thất bại khi link thanh toán đã hết hạn lúc **gửi** query, trước đó là đang chờ. `PaymentQuery` thêm `amountVnd`. Hệ quả: mất IPN thì khách hủy không trả lại được trên đơn đó trong thời gian còn hạn.
 
 ## Giới hạn đã biết
 
