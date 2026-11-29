@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\Integration\Payment;
 
 use App\Tests\Support\LaravelConnection;
+use App\Contracts\Payment\VerifiedNotification;
 use App\Services\Audit\AuditActor;
 use App\Services\Payment\RefundException;
 use App\Services\Payment\RefundLedger;
@@ -84,6 +85,77 @@ final class RefundLedgerTest extends TestCase
         $this->assertSame(['approved', $this->actor->userId, 2], [$row['status'], (int) $row['approved_by'], (int) $row['version']]);
         $this->assertSame('refund_required', $this->review($fx['review'])['status']);
         $this->assertSame(['refund.approved'], $this->auditActions('refund', $fx['refund']));
+        $this->assertSame(['payment_review.refund_required'], $this->auditActions('payment_review', $fx['review']));
+        $audit = $this->one("SELECT * FROM audit_logs WHERE entity_type = 'refund' AND entity_id = ?", $fx['refund']);
+        $this->assertStringContainsString('late_capture', (string) $audit['after_safe']);
+    }
+
+    public function testEvidenceTextStaysOutOfAudit(): void
+    {
+        $fx = $this->lateCapture();
+        $this->processing($fx['refund']);
+        $this->settle($fx['refund'], 'succeeded', 'R-AUD', 'sao ke 0123456789', $this->past());
+
+        $rows = $this->all("SELECT * FROM audit_logs WHERE entity_type = 'refund' AND entity_id = ?", $fx['refund']);
+        $this->assertStringNotContainsString('0123456789', json_encode($rows, JSON_THROW_ON_ERROR));
+    }
+
+    public function testActorWithoutUserRejected(): void
+    {
+        $fx = $this->lateCapture();
+        $system = new AuditActor('system', null, null, null);
+        foreach ([
+            fn () => $this->ledger()->approve($fx['refund'], 1, $system),
+            fn () => $this->ledger()->cancel($fx['refund'], 1, 'x', $system),
+            fn () => $this->ledger()->recordExternal($fx['id'], 1, 'EXT-S', 'x', $this->past(), $system),
+        ] as $work) {
+            $this->assertRefused('invalid_input', $work);
+        }
+        $this->assertCount(1, $this->refundsOf($fx['id']));
+    }
+
+    /** Chuyển thiếu: không ghi `succeeded`; ghi `failed`, nhập khoản đã chuyển, rồi yêu cầu phần còn lại. */
+    public function testShortTransferIsRecordedAsExternalAmount(): void
+    {
+        $fx = $this->lateCapture();
+        $this->processing($fx['refund']);
+        $this->settle($fx['refund'], 'failed', null, 'chi chuyen 30000');
+        $this->external($fx['id'], 30000, 'EXT-SHORT');
+
+        $rest = $this->ledger()->request($fx['id'], 'phần còn thiếu', $this->actor);
+
+        $this->assertSame(45000, (int) $this->refund($rest)['amount_vnd']);
+        $this->assertNotSame('resolved', $this->review($fx['review'])['status']);
+    }
+
+    /** Tín hiệu mâu thuẫn tới sau khi đã hoàn đủ: review mới thuộc loại đóng tay được, review tiền giữ nguyên. */
+    public function testLateFailedMismatchAfterFullRefundDoesNotReopenMoneyReview(): void
+    {
+        $fx = $this->lateCapture();
+        $this->processing($fx['refund']);
+        $this->settle($fx['refund'], 'succeeded', 'R-LATE', 'ticket', $this->past());
+
+        $this->notify($fx, 'failed-after-refund', 76000, VerifiedNotification::FAILED);
+
+        $reviews = $this->all('SELECT reason, status FROM payment_reviews WHERE transaction_id = ? ORDER BY id', $fx['id']);
+        $this->assertSame(
+            [['late_capture', 'resolved'], ['unknown_outcome', 'open']],
+            array_map(static fn (array $r): array => [$r['reason'], $r['status']], $reviews)
+        );
+    }
+
+    /** Dữ liệu cũ `deferred_review` vẫn bị cách ly: hoàn đủ không đưa lượt ra khỏi hàng đối soát tay. */
+    public function testLegacyDeferredReviewStaysInManualReview(): void
+    {
+        $fx = $this->lateCapture();
+        $this->pdo->prepare("UPDATE payment_notifications SET result_code = 'deferred_review' WHERE transaction_id = ?")
+            ->execute([$fx['id']]);
+        $this->processing($fx['refund']);
+
+        $this->settle($fx['refund'], 'succeeded', 'R-DEF', 'ticket', $this->past());
+
+        $this->assertSame('resolved', $this->review($fx['review'])['status']);
+        $this->assertSame('manual_review', $this->row($fx['id'])['reconciliation_state']);
     }
 
     public function testApproveRejectsWhenReservedSumExceedsCapture(): void
@@ -212,7 +284,10 @@ final class RefundLedgerTest extends TestCase
             [$row['status'], (int) $row['captured_amount_vnd'], $row['reconciliation_state']]
         );
         $this->assertSame('cancelled', $this->bookingByCode($fx['bookingCode'])['status']);
-        $this->assertSame(['payment_review.resolved'], $this->auditActions('payment_review', $fx['review']));
+        $this->assertSame(
+            ['payment_review.refund_required', 'payment_review.resolved'],
+            $this->auditActions('payment_review', $fx['review'])
+        );
         // Đã thành công thì không đổi được nữa.
         $this->assertRefused('invalid_state', fn () => $this->ledger()->cancel($fx['refund'], (int) $done['version'], 'x', $this->actor));
         $this->assertRefused('invalid_state', fn () => $this->settle($fx['refund'], 'failed', null, 'x'));

@@ -580,11 +580,13 @@ final class PaymentService
         // Kết quả không thu tiền mà sai số tiền thì không dùng để đổi trạng thái. Query thất bại không mang số tiền.
         if ($notification->outcome !== VerifiedNotification::CAPTURED && $notification->amountVnd > 0
             && $notification->amountVnd !== (int) $attempt['amount_vnd']) {
+            // Lượt đã thu mà lại báo không thu là tín hiệu mâu thuẫn (D11): không mở lại review tiền, có thể
+            // đã hoàn đủ và đóng.
             return $this->holdForReview(
                 $notificationId,
                 $booking,
                 $attemptId,
-                ApplyOutcome::AMOUNT_MISMATCH,
+                $attempt['status'] === 'succeeded' ? ApplyOutcome::UNKNOWN_OUTCOME : ApplyOutcome::AMOUNT_MISMATCH,
                 'amount_mismatch_without_capture',
                 $now
             );

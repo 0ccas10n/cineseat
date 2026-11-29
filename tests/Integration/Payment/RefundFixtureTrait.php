@@ -116,13 +116,13 @@ trait RefundFixtureTrait
     }
 
     /** Dòng `requested` thứ hai như pipeline tạo cho lý do review khác trên cùng khoản thu. */
-    private function forceRequested(int $transactionId, int $amount): int
+    private function forceRequested(int $transactionId, int $amount, ?int $reviewId = null): int
     {
-        $this->pdo->prepare("INSERT INTO refunds (public_code, transaction_id, amount_vnd, currency, refund_ref, provider,
-                merchant_account_code, reason, status, created_at, updated_at)
-            SELECT ?, id, ?, 'VND', ?, provider, merchant_account_code, 'fixture', 'requested', UTC_TIMESTAMP(6), UTC_TIMESTAMP(6)
-            FROM payment_transactions WHERE id = ?")
-            ->execute([bin2hex(random_bytes(24)), $amount, bin2hex(random_bytes(24)), $transactionId]);
+        $this->pdo->prepare("INSERT INTO refunds (public_code, transaction_id, review_id, amount_vnd, currency, refund_ref,
+                provider, merchant_account_code, reason, status, created_at, updated_at)
+            SELECT ?, id, ?, ?, 'VND', ?, provider, merchant_account_code, 'fixture', 'requested', UTC_TIMESTAMP(6),
+                UTC_TIMESTAMP(6) FROM payment_transactions WHERE id = ?")
+            ->execute([bin2hex(random_bytes(24)), $reviewId, $amount, bin2hex(random_bytes(24)), $transactionId]);
 
         return (int) $this->pdo->lastInsertId();
     }
