@@ -178,6 +178,7 @@ Script tạm ngoài repo, chạy trong container `app` dev, gọi QueryDR sandbo
 - T4 thêm ngoài danh sách: contract `QueryFailed` (mã lý do an toàn; T2 ném) và `ScheduleOutput` cho dòng `query_failed` khớp mẫu chặt ra log container (nếu không, dòng lý do của D3 bị bộ lọc nuốt); vì vậy T4 hơn 10 file. `SchedulerOverlapTest` đổi chuỗi bộ đếm.
 - Theo review T4: bộ lọc cổng so nhị phân; mốc 24 giờ chỉ áp sau lượt đã hỏi cổng (sửa hành vi M2d); lịch đầu tính từ `created_at` và không đè lượt đã có lịch, đã hỏi hay đang claim.
 - Giữ nguyên: lượt có audit `deferred_review` (dữ liệu cũ) vẫn bị quarantine dù cổng tắt. Đó là chốt an toàn không gọi cổng, không phải truy vấn đến hạn của D7.
+- Giữ nguyên (review T4 lượt 2): lượt VNPay kẹt `creating` do tiến trình chết vẫn được hỏi sau 60 giây. Khách chưa bao giờ nhận URL của lượt đó nên hỏi sớm không bỏ lỡ khoản thu nào.
 
 ## Giới hạn đã biết
 
