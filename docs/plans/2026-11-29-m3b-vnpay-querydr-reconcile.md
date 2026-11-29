@@ -186,6 +186,8 @@ Script tạm ngoài repo, chạy trong container `app` dev, gọi QueryDR sandbo
 - T2: `VnpayGateway::paidAtUtc()` thành public static để `VnpayQueryDr` dùng chung. `vnp_Amount` response được hiểu là × 100 như tài liệu; nếu sai, mọi kết quả "đã thu" thành nghi ngờ (xem D2 sửa) nên QueryDR không xác nhận được đơn nào cho tới khi đối chiếu một response thật.
 - **D2 sửa theo người dùng (29/11, sau review T2), tới khi có response thật:** (1) query báo đã thu mà số tiền khác số phải thu ⇒ nghi ngờ (review `amount_mismatch`, không hủy đơn, không yêu cầu hoàn); (2) `02` chỉ là thất bại khi link thanh toán đã hết hạn lúc **gửi** query, trước đó là đang chờ. `PaymentQuery` thêm `amountVnd`. Hệ quả: mất IPN thì khách hủy không trả lại được trên đơn đó trong thời gian còn hạn.
 - Giữ nguyên (review T2 lượt 3): `vnp_Command` vắng vẫn nhận vì tài liệu ghi field này tùy chọn; có mặt mà khác `querydr` thì từ chối.
+- Theo review toàn nhánh: review do thông báo mở ra **giữ lease** để query đang chạy vẫn ghi được kết quả; đơn có lượt còn lease hạn thì chưa mở lượt mới (tối đa 60 giây); mã cổng của kết quả không thu nằm trong khóa dedupe.
+- Giữ nguyên (review toàn nhánh): hủy hoặc hết hạn đơn vẫn xóa lease và hẹn hỏi ngay (thiết kế M2d, có test). Kết quả đang bay bị bỏ rồi được hỏi lại; có thể gặp `94` và chờ thêm 300 giây, không mất tiền.
 
 ## Giới hạn đã biết
 

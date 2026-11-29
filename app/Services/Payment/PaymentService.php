@@ -400,9 +400,10 @@ final class PaymentService
         if ($mismatch) {
             $identity[] = $query->observedAmountVnd;
         }
-        if ($query->status === 'suspect') {
-            // Mã cổng khác nhau là bằng chứng đối soát khác nhau, phải lưu cả hai.
-            $identity[] = $this->queryEvidence($query->rawSafe);
+        $evidence = $this->queryEvidence($query->rawSafe);
+        if ($query->status !== 'captured' && $evidence !== []) {
+            // Mã cổng khác nhau là bằng chứng đối soát khác nhau, phải lưu cả hai. Đã thu thì định danh theo tiền.
+            $identity[] = $evidence;
         }
         $key = hash('sha256', json_encode($identity, JSON_THROW_ON_ERROR), true);
         // Kết quả có hệ quả: đã thu, thất bại, nghi ngờ, hoặc bất kỳ kết quả nào báo sai số tiền.
@@ -639,7 +640,7 @@ final class PaymentService
         string $now
     ): ApplyOutcome {
         $reviewId = $this->recordReview($attemptId, $reason, $now, $notes);
-        if ($this->payments->setReconciliation($attemptId, 'manual_review', null, $now) !== 1) {
+        if ($this->payments->holdForManualReview($attemptId, $now) !== 1) {
             throw PaymentException::of(PaymentException::INCONSISTENT_STATE, 'Không chuyển được attempt sang đối soát tay.');
         }
         $this->records->markNotificationProcessed($notificationId, $reason, $now);
@@ -858,6 +859,17 @@ final class PaymentService
         return $this->transaction($context, function () use ($bookingCode, $provider, $userId, $sessionId, $claim): array {
             [$booking, $now] = $this->lockOwnedPendingBooking($bookingCode, $userId, $sessionId);
             $bookingId = (int) $booking['id'];
+
+            // Lượt đã đóng nhưng đang được hỏi (lease còn hạn) có thể sắp báo đã thu: chưa mở link thứ hai.
+            foreach ($this->payments->lockByBooking($bookingId) as $previous) {
+                if ($previous['reconcile_locked_until'] !== null
+                    && $this->utc((string) $previous['reconcile_locked_until']) > $this->utc($now)) {
+                    throw PaymentException::of(
+                        PaymentException::ATTEMPT_IN_PROGRESS,
+                        'Booking có một lượt thanh toán đang được đối soát.'
+                    );
+                }
+            }
 
             if ($this->payments->lockActiveByBooking($bookingId) !== null) {
                 throw PaymentException::of(

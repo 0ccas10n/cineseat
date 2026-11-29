@@ -186,6 +186,19 @@ final class PaymentQueries
         );
     }
 
+    /**
+     * Chuyển sang chờ người đối soát mà GIỮ lease: query đang chạy vẫn ghi được kết quả (có thể là đã thu tiền).
+     * Không claim mới được vì claim đòi `pending`. Caller đã giữ khóa attempt.
+     */
+    public function holdForManualReview(int $id, string $now): int
+    {
+        return $this->write(
+            "UPDATE payment_transactions SET reconciliation_state = 'manual_review', next_reconcile_at = NULL,
+             version = version + 1, updated_at = ? WHERE id = ?",
+            [$now, $id]
+        );
+    }
+
     /** Caller đã giữ khóa attempt; thay state sẽ vô hiệu lease cũ nếu có. */
     public function setReconciliation(int $id, string $state, ?string $nextAt, string $now): int
     {
