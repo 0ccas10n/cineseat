@@ -1,0 +1,183 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Tests\Integration\Payment;
+
+use App\Services\BookingService;
+use App\Services\Crypto\TokenVault;
+use App\Services\Payment\PaymentGatewayRegistry;
+use App\Services\Payment\PaymentService;
+use App\Services\Payment\PayosGateway;
+use App\Tests\Integration\Booking\BookingFixtureTrait;
+use App\Tests\Support\LaravelConnection;
+use Illuminate\Http\Client\Factory;
+use Illuminate\Http\Client\Request;
+use PHPUnit\Framework\TestCase;
+
+/**
+ * Tạo attempt payOS (M4) trên booking thật, HTTP giả: `merchant_ref` là `orderCode` số, URL lưu mã hóa, lượt bị
+ * cổng từ chối thôi đối soát.
+ *
+ * @group integration
+ */
+final class PayosStartAttemptTest extends TestCase
+{
+    use BookingFixtureTrait;
+
+    private const CHECKSUM_KEY = 'payos-integration-checksum';
+    private const PAYOS = [
+        'client_id' => 'integration-client',
+        'api_key' => 'integration-api-key',
+        'checksum_key' => self::CHECKSUM_KEY,
+        'return_base_url' => 'http://localhost:8080',
+        // Giá ghế của fixture lớn hơn trần mặc định.
+        'max_amount_vnd' => '100000000',
+    ];
+
+    private BookingService $bookingService;
+    private TokenVault $tokenVault;
+    /** @var array{userId:int,sessionId:int} */
+    private array $customer;
+    /** @var list<array<string,mixed>> body từng request gửi tới payOS giả */
+    private array $sent = [];
+
+    protected function setUp(): void
+    {
+        $this->setUpHoldFixture();
+        $this->bookingService = new BookingService(LaravelConnection::on($this->pdo));
+        $this->tokenVault = TokenVault::fromKeySpec('k1:' . base64_encode(random_bytes(32)));
+        $this->lockAndSnapshot();
+    }
+
+    protected function tearDown(): void
+    {
+        $this->tearDownHoldFixture('PayosStartAttemptTest');
+    }
+
+    public function testStartAttemptStoresNumericRefAndEncryptedUrl(): void
+    {
+        $bookingCode = $this->pendingBooking();
+
+        $view = $this->start($bookingCode, 'payos');
+
+        $this->assertSame('pending', $view['status']);
+        $row = $this->paymentByCode($view['paymentCode']);
+        $this->assertSame(
+            ['payos', substr(hash('sha256', 'integration-client'), 0, 32), 'v2'],
+            [$row['provider'], $row['merchant_account_code'], $row['protocol_version']]
+        );
+        $this->assertMatchesRegularExpression('/\A[1-9][0-9]{12,15}\z/', $row['merchant_ref']);
+        $this->assertNull($row['gateway_transaction_id']);
+        $this->assertSame('pending', $row['reconciliation_state']);
+        $this->assertCount(1, $this->sent);
+        $this->assertSame((int) $row['merchant_ref'], $this->sent[0]['orderCode']);
+        $this->assertSame((int) $row['amount_vnd'], $this->sent[0]['amount']);
+        $this->assertStringEndsWith('/payments/return?provider=payos&booking=' . $bookingCode, $this->sent[0]['returnUrl']);
+        $this->assertSame($this->sent[0]['returnUrl'], $this->sent[0]['cancelUrl']);
+        $this->assertStringNotContainsString('payos', $row['payment_url_ciphertext']);
+        $url = $this->tokenVault->decrypt($row['payment_url_ciphertext'], $row['encryption_key_id']);
+        $this->assertSame([PayosGateway::CHECKOUT_PREFIX . 'abc123', $view['redirectUrl']], [$url, $url]);
+        $this->assertSame(
+            substr((string) $this->bookingByCode($bookingCode)['expires_at'], 0, 19) . '.000000',
+            $row['gateway_expires_at']
+        );
+    }
+
+    public function testOtherProvidersKeepHexRef(): void
+    {
+        $view = $this->start($this->pendingBooking(), 'fake');
+
+        $this->assertMatchesRegularExpression(
+            '/\A[0-9a-f]{48}\z/',
+            $this->paymentByCode($view['paymentCode'])['merchant_ref']
+        );
+    }
+
+    public function testRejectedAttemptIsSettled(): void
+    {
+        $bookingCode = $this->pendingBooking();
+
+        $view = $this->start($bookingCode, 'payos', ['code' => '231', 'desc' => 'trùng']);
+
+        $this->assertSame(['failed', null], [$view['status'], $view['redirectUrl']]);
+        $row = $this->paymentByCode($view['paymentCode']);
+        $this->assertSame(
+            ['settled', null, null],
+            [$row['reconciliation_state'], $row['next_reconcile_at'], $row['reconcile_locked_by']]
+        );
+        // Lượt bị từ chối không chặn lượt mới trên cùng đơn.
+        $this->assertSame('pending', $this->start($bookingCode, 'payos')['status']);
+    }
+
+    public function testTransportFailureLeavesUnknownAttemptForReconcile(): void
+    {
+        $view = $this->start($this->pendingBooking(), 'payos', null, 503);
+
+        $this->assertSame(['unknown', null], [$view['status'], $view['redirectUrl']]);
+        $this->assertSame('pending', $this->paymentByCode($view['paymentCode'])['reconciliation_state']);
+    }
+
+    /**
+     * @param ?array<string,mixed> $reply response thay cho response tạo link hợp lệ
+     * @return array{outcome:string, paymentCode:string, redirectUrl:?string, status:string}
+     */
+    private function start(string $bookingCode, string $provider, ?array $reply = null, int $status = 200): array
+    {
+        $http = new Factory();
+        $http->preventStrayRequests();
+        $http->fake(function (Request $request) use ($http, $reply, $status) {
+            $this->sent[] = $request->data();
+
+            return $http->response($reply ?? $this->created($request->data()), $status);
+        });
+        $registry = PaymentGatewayRegistry::fromConfig(
+            ['enabled_providers' => ['fake', 'payos'], 'fake' => ['secret' => 'fake-secret'], 'payos' => self::PAYOS],
+            'test',
+            [],
+            $http
+        );
+
+        return (new PaymentService(LaravelConnection::on($this->pdo), $registry, $this->tokenVault))->startAttempt(
+            $bookingCode,
+            $provider,
+            $this->customer['userId'],
+            $this->customer['sessionId']
+        );
+    }
+
+    /** @param array<string,mixed> $body @return array<string,mixed> */
+    private function created(array $body): array
+    {
+        $data = [
+            'amount' => $body['amount'], 'orderCode' => $body['orderCode'], 'status' => 'PENDING',
+            'checkoutUrl' => PayosGateway::CHECKOUT_PREFIX . 'abc123',
+        ];
+        $canonical = "amount={$data['amount']}&checkoutUrl={$data['checkoutUrl']}"
+            . "&orderCode={$data['orderCode']}&status=PENDING";
+
+        return ['code' => '00', 'data' => $data, 'signature' => hash_hmac('sha256', $canonical, self::CHECKSUM_KEY)];
+    }
+
+    private function pendingBooking(): string
+    {
+        $fx = $this->makeFixture();
+        $this->customer = $this->makeCustomer();
+        $holdCode = $this->holdFor($this->customer['sessionId'], $fx['showtimeId'], [$fx['seats'][0]]);
+
+        return $this->bookingService->createFromHold(
+            $this->customer['sessionId'], $this->customer['userId'], $holdCode
+        )['code'];
+    }
+
+    /** @return array<string,mixed> */
+    private function paymentByCode(string $code): array
+    {
+        $statement = $this->pdo->prepare('SELECT * FROM payment_transactions WHERE public_code = ?');
+        $statement->execute([$code]);
+        $row = $statement->fetch();
+        $this->assertIsArray($row, 'Không thấy payment_transactions của test.');
+
+        return $row;
+    }
+}

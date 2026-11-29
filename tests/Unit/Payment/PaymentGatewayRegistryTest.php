@@ -8,6 +8,7 @@ use App\Contracts\Payment\UnsupportedProvider;
 use App\Contracts\Payment\InvalidSignature;
 use App\Services\Payment\FakeGateway;
 use App\Services\Payment\PaymentGatewayRegistry;
+use App\Services\Payment\PayosGateway;
 use App\Services\Payment\VnpayGateway;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -26,9 +27,9 @@ final class PaymentGatewayRegistryTest extends TestCase
 
     public function testAvailableProvidersExcludesUnimplementedAndDisabledAdapters(): void
     {
-        $actual = (new PaymentGatewayRegistry(['fake', 'payos', 'momo'], 'test', self::FAKE_CONFIG))->availableProviders();
+        $actual = (new PaymentGatewayRegistry(['fake', 'momo'], 'test', self::FAKE_CONFIG))->availableProviders();
         $this->assertSame([['code' => 'fake', 'label' => 'Thanh toán giả lập (dev/test)']], $actual);
-        $this->assertSame([], (new PaymentGatewayRegistry(['payos', 'momo'], 'production', []))->availableProviders());
+        $this->assertSame([], (new PaymentGatewayRegistry(['momo'], 'production', []))->availableProviders());
         $this->assertSame([], (new PaymentGatewayRegistry([], 'test', []))->availableProviders());
     }
 
@@ -46,6 +47,58 @@ final class PaymentGatewayRegistryTest extends TestCase
         $gateway = $registry->forProvider('vnpay');
         $this->assertInstanceOf(VnpayGateway::class, $gateway);
         $this->assertSame('TESTTMN1', $gateway->merchantAccountCode());
+    }
+
+    private const PAYOS_CONFIG = [
+        'client_id' => 'unit-client', 'api_key' => 'unit-api-key', 'checksum_key' => 'unit-checksum-key',
+        'return_base_url' => 'http://localhost:8080', 'max_amount_vnd' => '10000',
+    ];
+
+    public function testEnabledPayosBuildsItsAdapterAndQueryTarget(): void
+    {
+        $registry = PaymentGatewayRegistry::fromConfig(
+            ['enabled_providers' => ['payos'], 'payos' => self::PAYOS_CONFIG],
+            'development'
+        );
+
+        $gateway = $registry->forProvider('payos');
+        $this->assertInstanceOf(PayosGateway::class, $gateway);
+        $this->assertSame(
+            [['provider' => 'payos', 'merchantAccountCode' => $gateway->merchantAccountCode(), 'protocolVersion' => 'v2']],
+            $registry->queryTargets()
+        );
+    }
+
+    /** @return array<string,array{0:array<string,string>,1:string}> */
+    public static function rejectedPayosConfigs(): array
+    {
+        return [
+            'thiếu cả khối' => [[], 'test'],
+            'thiếu client id' => [['client_id' => ''] + self::PAYOS_CONFIG, 'test'],
+            'thiếu api key' => [['api_key' => ''] + self::PAYOS_CONFIG, 'test'],
+            'thiếu checksum key' => [['checksum_key' => ''] + self::PAYOS_CONFIG, 'test'],
+            'base sai' => [['return_base_url' => 'localhost'] + self::PAYOS_CONFIG, 'test'],
+            'trần rỗng' => [['max_amount_vnd' => ''] + self::PAYOS_CONFIG, 'test'],
+            'trần 0' => [['max_amount_vnd' => '0'] + self::PAYOS_CONFIG, 'test'],
+            'trần âm' => [['max_amount_vnd' => '-1'] + self::PAYOS_CONFIG, 'test'],
+            'trần chữ' => [['max_amount_vnd' => '10k'] + self::PAYOS_CONFIG, 'test'],
+            'production' => [self::PAYOS_CONFIG, 'production'],
+        ];
+    }
+
+    /** @param array<string,string> $config */
+    #[DataProvider('rejectedPayosConfigs')]
+    public function testPayosGuards(array $config, string $env): void
+    {
+        try {
+            PaymentGatewayRegistry::fromConfig(['enabled_providers' => ['payos'], 'payos' => $config], $env);
+            $this->fail('Cấu hình payOS sai phải làm boot thất bại.');
+        } catch (RuntimeException $e) {
+            $this->assertStringContainsString('payos', $e->getMessage());
+            foreach (['unit-client', 'unit-api-key', 'unit-checksum-key'] as $secret) {
+                $this->assertStringNotContainsString($secret, $e->getMessage());
+            }
+        }
     }
 
     public function testDisabledVnpayNeedsNoConfigAndIsUnsupported(): void
@@ -222,7 +275,7 @@ final class PaymentGatewayRegistryTest extends TestCase
 
     public function testRegistryRefusesFakeInProduction(): void
     {
-        $registry = new PaymentGatewayRegistry(['momo', 'payos'], 'production', self::FAKE_CONFIG);
+        $registry = new PaymentGatewayRegistry(['momo'], 'production', self::FAKE_CONFIG);
 
         $this->assertFalse($registry->isEnabled('fake'));
         $this->expectException(UnsupportedProvider::class);
@@ -233,7 +286,7 @@ final class PaymentGatewayRegistryTest extends TestCase
     {
         $this->expectException(RuntimeException::class);
         $this->expectExceptionMessage('production');
-        new PaymentGatewayRegistry(['payos', 'fake'], 'production', self::FAKE_CONFIG);
+        new PaymentGatewayRegistry(['momo', 'fake'], 'production', self::FAKE_CONFIG);
     }
 
     public function testBootFailsWhenFakeEnabledWithoutSecret(): void
@@ -244,7 +297,7 @@ final class PaymentGatewayRegistryTest extends TestCase
 
     public function testUnimplementedProviderThrowsUnsupportedProvider(): void
     {
-        $registry = new PaymentGatewayRegistry(['momo', 'payos', 'fake'], 'development', self::FAKE_CONFIG);
+        $registry = new PaymentGatewayRegistry(['momo', 'fake'], 'development', self::FAKE_CONFIG);
 
         foreach (['momo', 'payos', 'stripe'] as $provider) {
             try {

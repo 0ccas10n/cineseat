@@ -14,11 +14,16 @@ declare(strict_types=1);
  *
  * `vnpay` (sandbox) không có mặc định cho mã merchant và secret; return URL dựng từ `CINEMA_APP_URL`,
  * là địa chỉ khách dùng để mở ứng dụng.
+ *
+ * `payos` không có sandbox (tiền thật): không mặc định cho ba khóa; trần mỗi lượt mặc định 10.000 VND, giá trị sai
+ * bị registry từ chối.
  */
 $configuredProviders = getenv('CINEMA_PAYMENT_PROVIDERS');
 $defaultProviders = (getenv('CINEMA_APP_ENV') ?: 'development') === 'production' ? '' : 'fake';
 // Chỉ chưa đặt hoặc rỗng mới dùng mặc định: giá trị sai (kể cả "0") phải bị registry từ chối.
 $appUrl = (string) getenv('CINEMA_APP_URL');
+$returnBaseUrl = $appUrl !== '' ? $appUrl : 'http://localhost:8080';
+$payosMax = (string) getenv('CINEMA_PAYOS_MAX_AMOUNT_VND');
 
 return [
     'enabled_providers' => array_values(array_filter(
@@ -33,6 +38,13 @@ return [
     'vnpay' => [
         'tmn_code' => getenv('CINEMA_VNPAY_TMN_CODE') ?: '',
         'hash_secret' => getenv('CINEMA_VNPAY_HASH_SECRET') ?: '',
-        'return_base_url' => $appUrl !== '' ? $appUrl : 'http://localhost:8080',
+        'return_base_url' => $returnBaseUrl,
+    ],
+    'payos' => [
+        'client_id' => getenv('CINEMA_PAYOS_CLIENT_ID') ?: '',
+        'api_key' => getenv('CINEMA_PAYOS_API_KEY') ?: '',
+        'checksum_key' => getenv('CINEMA_PAYOS_CHECKSUM_KEY') ?: '',
+        'return_base_url' => $returnBaseUrl,
+        'max_amount_vnd' => $payosMax !== '' ? $payosMax : '10000',
     ],
 ];

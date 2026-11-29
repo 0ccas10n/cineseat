@@ -15,8 +15,8 @@ use RuntimeException;
  * Production guard lớp 1 (Q7): production liệt kê `fake` ⇒ constructor ném ngay (boot
  * fail-closed, không lọc âm thầm); ngoài danh sách đã bật ⇒ `UnsupportedProvider`. Lớp 3
  * (allowlist trong `PaymentService::startAttempt`) chặn độc lập, không dựa vào lớp này.
- * `vnpay` chỉ sandbox: bật ở production hoặc thiếu cấu hình cũng ném ngay. Cổng chưa có adapter
- * (payOS, MoMo) luôn `UnsupportedProvider` kể cả khi đã bật.
+ * `vnpay` chỉ sandbox: bật ở production hoặc thiếu cấu hình cũng ném ngay. `payos` (tiền thật, chỉ để demo —
+ * Q17) cũng vậy. Cổng chưa có adapter (MoMo) luôn `UnsupportedProvider` kể cả khi đã bật.
  */
 final class PaymentGatewayRegistry
 {
@@ -30,6 +30,8 @@ final class PaymentGatewayRegistry
      *        của một provider đã bật bằng test double (ví dụ kiểm gateway chạy ngoài transaction,
      *        giả lập outcome unknown/exception). Không bỏ qua guard `isEnabled`.
      * @param array{tmn_code?:string,hash_secret?:string,return_base_url?:string} $vnpayConfig
+     * @param array{client_id?:string,api_key?:string,checksum_key?:string,return_base_url?:string,
+     *              max_amount_vnd?:string} $payosConfig
      */
     public function __construct(
         array $enabledProviders,
@@ -37,7 +39,8 @@ final class PaymentGatewayRegistry
         private readonly array $fakeConfig,
         private readonly array $testOverrides = [],
         private readonly array $vnpayConfig = [],
-        private readonly ?Factory $http = null
+        private readonly ?Factory $http = null,
+        private readonly array $payosConfig = []
     ) {
         $providers = array_values(array_unique(array_filter(
             array_map('trim', $enabledProviders),
@@ -64,11 +67,29 @@ final class PaymentGatewayRegistry
                 );
             }
         }
+        if (in_array('payos', $providers, true)) {
+            if ($appEnv === 'production') {
+                throw new RuntimeException('Provider payos chỉ để demo, không được bật ở production.');
+            }
+            // Thông báo không chứa giá trị cấu hình.
+            if (
+                (string) ($payosConfig['client_id'] ?? '') === '' || (string) ($payosConfig['api_key'] ?? '') === ''
+                || (string) ($payosConfig['checksum_key'] ?? '') === ''
+                || !self::isReturnBaseUrl((string) ($payosConfig['return_base_url'] ?? ''))
+                || preg_match('/\A[1-9][0-9]{0,11}\z/D', (string) ($payosConfig['max_amount_vnd'] ?? '')) !== 1
+            ) {
+                throw new RuntimeException(
+                    'Provider payos được bật nhưng payment.payos (client_id, api_key, checksum_key, return_base_url, '
+                    . 'max_amount_vnd) không hợp lệ.'
+                );
+            }
+        }
         $this->enabledProviders = $providers;
     }
 
     /**
-     * @param array{enabled_providers?:list<string>,fake?:array<string,string>,vnpay?:array<string,string>} $paymentConfig
+     * @param array{enabled_providers?:list<string>,fake?:array<string,string>,vnpay?:array<string,string>,
+     *              payos?:array<string,string>} $paymentConfig
      * @param array<string,PaymentGateway> $testOverrides
      */
     public static function fromConfig(
@@ -83,7 +104,8 @@ final class PaymentGatewayRegistry
             $paymentConfig['fake'] ?? [],
             $testOverrides,
             $paymentConfig['vnpay'] ?? [],
-            $http
+            $http,
+            $paymentConfig['payos'] ?? []
         );
     }
 
@@ -185,6 +207,14 @@ final class PaymentGatewayRegistry
                 (string) $this->vnpayConfig['tmn_code'],
                 (string) $this->vnpayConfig['hash_secret'],
                 (string) $this->vnpayConfig['return_base_url'],
+                $this->http
+            ),
+            'payos' => new PayosGateway(
+                (string) $this->payosConfig['client_id'],
+                (string) $this->payosConfig['api_key'],
+                (string) $this->payosConfig['checksum_key'],
+                (string) $this->payosConfig['return_base_url'],
+                (int) $this->payosConfig['max_amount_vnd'],
                 $this->http
             ),
             default => throw UnsupportedProvider::of($provider),
