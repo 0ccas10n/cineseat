@@ -226,6 +226,29 @@ Quyền xin lại ở đầu phiên phase B theo bảng dưới. Mỗi task gồ
 
 **Điểm dừng khi thiếu quota:** sau commit đã `APPROVED` của một task bất kỳ; ghi `HANDOFF.md` và nhắc người dùng. A1–A2 dùng được ngay qua test; từ A5 mới dùng được trên giao diện.
 
+## Kết quả thực thi
+
+| Phần | Commit | Codex (chỉ đọc, `service_tier` default) |
+|---|---|---|
+| A0 plan, mốc DB (37 bảng) | `1fcbb05` | — |
+| A1 sổ hoàn tiền | `d8e3380`, `4f1c5d9`, `07d37fd`, `2ff5be8` | `APPROVED` lượt 4 (tại `2ff5be8`) |
+
+Bản tóm tắt từng lượt ở `storage/logs/codex-m7-a1*.md` (không commit). Test trên stack verify: `tests/Integration/Payment` tại `07d37fd` `OK (381 tests, 7149 assertions)`; sau `2ff5be8` chỉ chạy lại hai class của sổ hoàn tiền, `OK (21 tests, 485 assertions)`. Số dòng DB test khớp A0. Unit, feature, jsdom và full suite chưa chạy.
+
+### Lệch so với plan (A1)
+
+- Thêm file `tests/Integration/Payment/RefundFixtureTrait.php` (dùng lại ở A2). `PaymentRecordQueries::resolveReview()` đã nhận `?int $resolvedBy` (phần của A2).
+- `RefundException` thêm `invalid_input`, `commit_unknown`; A4 trả `invalid_input`, `evidence_required` là 400 và `commit_unknown` là 503.
+- Sổ chỉ nhận actor loại `staff`. Audit refund có `reason`, **không** có `evidence_reference`; duyệt ghi thêm audit `payment_review.refund_required`.
+- `PaymentService`: thông báo không thu tiền sai số trên lượt **đã thu** vẫn trả `amount_mismatch` cho cổng nhưng review lưu là `unknown_outcome`.
+- Hoàn đủ không đưa lượt còn thông báo `deferred_review` cũ ra khỏi `manual_review`.
+- Chuyển tiền hoàn khác số của yêu cầu: giữ D5; ghi `failed`, nhập số đã chuyển bằng "hoàn ngoài", yêu cầu phần còn lại. Bước xác nhận ở A5 phải hiện số tiền và nêu quy trình này.
+- Không sửa theo review: hoàn đủ đóng mọi review tiền của lượt, kể cả `amount_mismatch` ghi trước khi thu (D7); `refund_worker.php` không tự kiểm server UUID (theo mẫu sẵn có).
+
+### Cần người dùng quyết trước A2
+
+- Review `amount_mismatch` ghi trước khi thu trên lượt sau đó **thắng** (đã phát vé) thì không hoàn được (D3) và theo D7 cũng không đóng tay được. Đề xuất: cho đóng tay mã `no_extra_funds` đối với mọi review của lượt thắng.
+
 ## Giới hạn dự kiến
 
 - shortcut: khoản chuyển lần hai vào cùng một lượt (payOS chuyển bù) không vào sổ vì hạn mức là tiền thu đã ghi; trả tay rồi đóng review mã `extra_funds_returned_externally`.

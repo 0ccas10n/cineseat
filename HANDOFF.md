@@ -34,6 +34,13 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 
 ## Công việc hiện tại (snapshot)
 
+**30/11/2026 — M7 phase A (M7b, TASKS 12.2) ĐANG LÀM, dừng sau A1 trên `feature/m7b-payments-refunds` (từ `main` = `a60afd4`), chưa merge, chưa push.**
+- Plan `docs/plans/2026-11-30-m7-admin-ops-refunds.md`: người dùng đã duyệt D1–D17 và quyền P1–P8 ngày 30/11 (quyền thuộc lượt duyệt đó; phiên mới xin lại).
+- A0 và A1 (sổ hoàn tiền `RefundLedger`, chưa có route hay giao diện) xong, Codex `APPROVED` tại `2ff5be8`. Test, lệch và finding không sửa: mục "Kết quả thực thi" của plan.
+- **Cần người dùng quyết trước A2:** cách đóng review `amount_mismatch` trên lượt đã thắng (mục cuối "Kết quả thực thi").
+- **Tiếp:** A2 đối soát tay, rồi A3–A7; làm trong phiên mới, cùng nhánh. A6 và smoke chưa gọi payOS lần nào.
+- **Stack:** verify `cbcancelapiverify20261030a` đang chạy (UUID `ac980b57-d44b-11f1-bed6-eea7761b6d84`), số dòng 37 bảng không đổi; dev không đụng tới trong phiên này.
+
 **30/11/2026 — M4a–M4b (payOS, TASKS 9.10–9.11) XONG ✅ trên `feature/m4-payos` (từ `main` = `99bbb56`, mã đến `a399506` + docs), đã fast-forward vào `main` theo yêu cầu người dùng ngày 30/11, chưa push.**
 - Mới: `PayosGateway`, `PayosSignature`, `PayosPaymentStatus`, contract `GeneratesMerchantRef`, `PayosWebhookController`, route `POST /api/payments/payos/webhook`, migration `2026_11_29_000004_payment_provider_payos`. Không dependency mới. `payos` mặc định tắt, trần 10.000đ mỗi lượt, không bật ở production; bật theo README mục "Thanh toán payOS VietQR".
 - **Đổi hành vi chung:** lượt cổng trả `rejected` được `settled` ngay; thông báo `ignored` (chưa thanh toán) không đổi gì; replay không trả link khi cổng tắt hoặc khác kênh; checkout cho chọn lại cổng sau lượt thất bại.
