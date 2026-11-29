@@ -333,7 +333,7 @@ final class PaymentService
     }
 
     /**
-     * Thông báo đã chốt kết quả thì thôi hỏi cổng ngay trong cùng transaction: còn review mở ⇒ chờ người đối
+     * Thông báo đã chốt kết quả thì thôi hỏi cổng ngay trong cùng transaction: còn review chưa xong ⇒ chờ người đối
      * soát; đã thu hoặc thất bại chắc chắn ⇒ `settled`. Lượt đang được hỏi (lease còn hạn) thì để đường query
      * tự chốt: xóa lease sẽ bỏ mất kết quả đã thu tiền mà query sắp mang về.
      */
@@ -344,7 +344,7 @@ final class PaymentService
             && $this->utc((string) $current['reconcile_locked_until']) > $this->utc($now)) {
             return;
         }
-        if ($this->records->hasOpenReview($attemptId)) {
+        if ($this->records->hasUnresolvedReview($attemptId)) {
             $state = 'manual_review';
         } elseif ($current['reconciliation_state'] !== 'manual_review'
             && ($current['status'] === 'succeeded' || $observed === VerifiedNotification::FAILED)) {
@@ -449,8 +449,8 @@ final class PaymentService
             }
         }
         $current = $this->payments->find($id);
-        $openReview = $this->records->hasOpenReview($id);
-        $state = $current['reconciliation_state'] === 'manual_review' || $openReview
+        $unresolved = $this->records->hasUnresolvedReview($id);
+        $state = $current['reconciliation_state'] === 'manual_review' || $unresolved
             ? 'manual_review' : ($current['status'] === 'succeeded' || $query->status === 'failed' ? 'settled' : 'pending');
         // Mốc 24 giờ chỉ chốt sau một lượt đã hỏi cổng: hết budget không được dừng đối soát một khoản có thể đã thu.
         if ($state === 'pending' && $queryAttempted

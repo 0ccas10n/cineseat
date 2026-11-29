@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Payment;
 
 use Illuminate\Database\Connection;
+use Illuminate\Database\Query\Builder;
 use InvalidArgumentException;
 
 /**
@@ -114,8 +115,8 @@ final class PaymentRecordQueries
     }
 
     /**
-     * Đơn còn khoản thu chưa xác định (review `unknown_outcome` hoặc `amount_mismatch` mở trên bất kỳ attempt
-     * nào; lệch tiền có thu thì đơn đã đóng, nên review này chỉ còn trên đơn chờ khi kết quả không rõ). Gọi trong transaction
+     * Đơn còn khoản thu chưa xác định (review `unknown_outcome` hoặc `amount_mismatch` chưa `resolved` trên bất kỳ
+     * attempt nào; lệch tiền có thu thì đơn đã đóng, nên review này chỉ còn trên đơn chờ khi kết quả không rõ). Gọi trong transaction
      * READ COMMITTED đã khóa suất → đơn: mọi đường ghi review đều cần hai khóa đó nên đọc thường là đủ, không
      * khóa thêm hàng review.
      */
@@ -123,19 +124,41 @@ final class PaymentRecordQueries
     {
         return $this->connection->selectOne(
             "SELECT r.id FROM payment_transactions p JOIN payment_reviews r ON r.transaction_id = p.id
-             WHERE p.booking_id = ? AND r.status = 'open'
+             WHERE p.booking_id = ? AND r.status <> 'resolved'
                AND r.reason IN ('unknown_outcome', 'amount_mismatch') LIMIT 1",
             [$bookingId],
             false
         ) !== null;
     }
 
-    public function hasOpenReview(int $attemptId): bool
+    /** Đang điều tra hay chờ hoàn tiền vẫn là chưa xong: chỉ `resolved` mới thôi chặn. */
+    public function hasUnresolvedReview(int $attemptId): bool
     {
         return $this->connection->table('payment_reviews')
             ->where('transaction_id', $attemptId)
-            ->where('status', 'open')
+            ->where('status', '<>', 'resolved')
             ->exists();
+    }
+
+    /** Đọc không khóa để biết lượt cần khóa trước. @return array<string,mixed>|null */
+    public function findReview(int $reviewId): ?array
+    {
+        return self::row($this->reviewById($reviewId)->first());
+    }
+
+    /** @return array<string,mixed>|null */
+    public function lockReviewById(int $reviewId): ?array
+    {
+        return self::row($this->reviewById($reviewId)->lockForUpdate()->first());
+    }
+
+    public function resolveReview(int $reviewId, string $resolutionCode, string $reference, string $now): int
+    {
+        return $this->connection->affectingStatement(
+            "UPDATE payment_reviews SET status = 'resolved', resolution_code = ?, action_reference = ?,
+             resolved_at = ?, updated_at = ? WHERE id = ? AND status <> 'resolved'",
+            [$resolutionCode, $reference, $now, $now, $reviewId]
+        );
     }
 
     /** @param array{publicCode:string,transactionId:int,reviewId:int,amountVnd:int,refundRef:string,provider:string,merchantAccountCode:string,reason:string,now:string} $row */
@@ -222,6 +245,13 @@ final class PaymentRecordQueries
              VALUES (?, ?, 'view_booking', ?, ?, ?)",
             [$row['bookingId'], $row['tokenHash'], $row['expiresAt'], $row['now'], $row['now']]
         );
+    }
+
+    private function reviewById(int $reviewId): Builder
+    {
+        return $this->connection->table('payment_reviews')
+            ->select(['id', 'transaction_id', 'reason', 'status'])
+            ->where('id', $reviewId);
     }
 
     /** @param list<mixed> $bindings */

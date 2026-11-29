@@ -21,6 +21,9 @@ final class PaymentException extends RuntimeException
     /** Ca ngoài phạm vi M2b (late/duplicate/mismatch) — D1 plan M2b, chờ M2c xử lý thật. */
     public const OUTCOME_REQUIRES_REVIEW = 'OUTCOME_REQUIRES_REVIEW';
     public const CALLER_TRANSACTION = 'CALLER_TRANSACTION';
+    public const REVIEW_NOT_FOUND = 'REVIEW_NOT_FOUND';
+    /** Review đã đóng, thuộc loại có tiền, hoặc lượt đã ghi nhận thu tiền. */
+    public const REVIEW_NOT_RESOLVABLE = 'REVIEW_NOT_RESOLVABLE';
     public const COMMIT_OUTCOME_UNKNOWN = 'COMMIT_OUTCOME_UNKNOWN';
     public const TRANSACTION_CLOSE_FAILED = 'TRANSACTION_CLOSE_FAILED';
     public const ROLLBACK_FAILED = 'ROLLBACK_FAILED';
