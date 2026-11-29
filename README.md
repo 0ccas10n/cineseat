@@ -271,8 +271,9 @@ Xác nhận thanh toán đến theo hai đường:
   khi thử, như phần VNPay.
 
 Giới hạn: không có webhook thì khoản tiền tới sau khi lượt đã đóng không được ghi nhận (đối chiếu trên my.payos.vn);
-đơn bị hủy không hủy link trên payOS (link tự hết hạn theo đơn); khách chuyển lệch số tiền thì đơn bị hủy và tạo yêu cầu
-hoàn; **hoàn tiền làm thủ công**.
+đơn bị hủy không hủy link trên payOS (link tự hết hạn theo đơn). Khách chuyển lệch số tiền: webhook báo về thì đơn bị
+hủy và tạo yêu cầu hoàn; chỉ đối soát thấy (`UNDERPAID`) thì lượt chờ người đối soát, đơn giữ nguyên, chưa có yêu cầu
+hoàn. **Hoàn tiền làm thủ công.**
 
 ## Lấy code mới
 

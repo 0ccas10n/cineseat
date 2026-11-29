@@ -690,6 +690,8 @@ async function main() {
         t.$('checkout-pay').click(); await t.settle();
         const first = t.posts()[0]?.headers['Idempotency-Key'];
         check('terminal replay waits for another click ' + status, t.posts().length, 1);
+        check('terminal replay lets the customer pick a gateway again ' + status,
+            [...t.doc.querySelectorAll('[name="payment-provider"]')].some((input) => input.disabled), false);
         check('failedReplayClearsKeyAndNextClickUsesNewKey ' + status,
             t.navigations.length === 0 && t.window.sessionStorage.getItem('checkout:pay:' + BOOKING_CODE + ':fake') !== first && t.message().includes('Bấm Thanh toán'), true);
         t.$('checkout-pay').click(); await t.settle();
