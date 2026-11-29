@@ -97,7 +97,8 @@ final class PaymentReconciler
                 $attempt['protocol_version'],
                 $attempt['provider_created_at'],
                 $attempt['provider_created_at_raw'],
-                $attempt['gateway_expires_at']
+                $attempt['gateway_expires_at'],
+                (int) $attempt['amount_vnd']
             );
             $run['queried']++;
             $started = hrtime(true);

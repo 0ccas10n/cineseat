@@ -16,7 +16,8 @@ final readonly class PaymentQuery
         public ?string $protocolVersion = null,
         public ?string $providerCreatedAt = null,
         public ?string $providerCreatedAtRaw = null,
-        public ?string $gatewayExpiresAt = null
+        public ?string $gatewayExpiresAt = null,
+        public ?int $amountVnd = null
     ) {
     }
 }
