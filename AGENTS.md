@@ -228,7 +228,7 @@ docker compose -f compose.verify.yaml -p <project> exec -T -e CINEMA_VERIFY_SERV
 
 ## 8. AI Skills đã cài trong workspace
 
-Workspace có đúng **7 skill** trong `.agents/skills/` (6 skill nguồn ngoài + `run-tests` riêng của dự án). Claude Code nhận diện qua bản trỏ trong `.claude/skills/` (riêng `code-review` mang tên `repo-code-review`). Chỉ đọc `SKILL.md` phù hợp với tình huống hiện tại; **không nạp tất cả trong mọi lượt**. Việc một công cụ có tự discovery/invoke skill hay không phụ thuộc runtime và phải được xác minh trong phiên mới; luôn có thể làm theo skill bằng cách đọc file tương ứng.
+Workspace có đúng **9 skill** trong `.agents/skills/` (8 skill nguồn ngoài + `run-tests` riêng của dự án). Claude Code nhận diện qua bản trỏ trong `.claude/skills/` (riêng `code-review` mang tên `repo-code-review`). Chỉ đọc `SKILL.md` phù hợp với tình huống hiện tại; **không nạp tất cả trong mọi lượt**. Việc một công cụ có tự discovery/invoke skill hay không phụ thuộc runtime và phải được xác minh trong phiên mới; luôn có thể làm theo skill bằng cách đọc file tương ứng.
 
 | Tình huống | Skill cần đọc |
 |---|---|
@@ -239,6 +239,8 @@ Workspace có đúng **7 skill** trong `.agents/skills/` (6 skill nguồn ngoài
 | Trước khi tuyên bố hoàn tất/fixed/passing hoặc trước commit/PR | `.agents/skills/verification-before-completion/SKILL.md` |
 | Có spec cho task nhiều bước và cần lập implementation plan trước code | `.agents/skills/writing-plans/SKILL.md` |
 | Chạy test (PHPUnit trong stack verify, test JS jsdom) và báo kết quả | `.agents/skills/run-tests/SKILL.md` |
+| Chọn hướng thẩm mỹ, font, màu, bố cục khi làm mới hoặc làm lại giao diện | `.agents/skills/frontend-design/SKILL.md` |
+| Rà, chỉnh giao diện có sẵn (critique, audit, polish, typeset, layout, adapt…) | `.agents/skills/impeccable/SKILL.md` — không chạy launcher/engine, không bật hook (thư mục `scripts/` không được cài; `docs/ai-tooling.md` mục 3.7) |
 
 **Quy tắc dùng skill trong dự án:**
 

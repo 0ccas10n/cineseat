@@ -51,6 +51,20 @@ SOFTWARE.
 
 ---
 
+## anthropics/skills — `frontend-design`
+
+- **Nội dung sao chép:** thư mục `skills/frontend-design/` (`SKILL.md`, `LICENSE.txt`), không sửa, tại `.agents/skills/frontend-design/`.
+- **Nguồn:** https://github.com/anthropics/skills, commit `e4bb5d960d87126ff3b3a8af1a104b7db67560ba` (2026-11-16).
+- **Bản quyền:** Anthropic (chủ repo); `LICENSE.txt` gốc không ghi dòng bản quyền riêng.
+- **Giấy phép:** Apache License 2.0; văn bản đầy đủ đi kèm tại `.agents/skills/frontend-design/LICENSE.txt`.
+
+## pbakaus/impeccable — skill `impeccable`
+
+- **Nội dung sao chép:** `SKILL.md`, `agents/`, `reference/` của thư mục `.agents/skills/impeccable/` (57 file, không sửa), tại `.agents/skills/impeccable/`. Không sao chép `scripts/`.
+- **Nguồn:** https://github.com/pbakaus/impeccable, commit `89dd7ea1627fa5a68fc528212293fa9e46ee8972` (2026-11-28), skill version 4.12.0.
+- **Bản quyền:** Copyright 2025 Paul Bakaus (theo `LICENSE` gốc).
+- **Giấy phép:** Apache License 2.0; `LICENSE` và `NOTICE.md` gốc lưu nguyên văn tại `.agents/skills/_licenses/impeccable/`. Theo `NOTICE.md`, `reference/ios.md` và `reference/android.md` được chắt lọc từ https://github.com/ehmo/platform-design-skills (MIT, tác giả ehmo).
+
 ## Composer dependencies (runtime)
 
 Composer cài các thư viện dưới đây vào `vendor/`. Workspace không phân phối mã nguồn của các thư viện này. Bảng lấy từ `composer.lock` (76 gói runtime, không gồm gói dev); mỗi gói kèm file giấy phép trong thư mục của nó. Gói ghi "hoặc" cho chọn một trong các giấy phép.
@@ -153,6 +167,8 @@ Composer cài các thư viện dưới đây vào `vendor/`. Workspace không ph
 ---
 
 ## Lịch sử cập nhật
+
+- **29/11/2026:** thêm `anthropics/skills` (`frontend-design`) và `pbakaus/impeccable` (skill `impeccable`), Apache-2.0.
 
 - **29/11/2026 (P11):** sinh lại bảng Composer runtime từ `composer.lock` (thêm `laravel/framework` và dependency đi kèm).
 
