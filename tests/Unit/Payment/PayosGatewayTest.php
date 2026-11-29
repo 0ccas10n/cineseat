@@ -182,6 +182,9 @@ final class PayosGatewayTest extends TestCase
             'số tiền khác' => ['amount'],
             'checkoutUrl host lạ' => ['host'],
             'checkoutUrl có query' => ['query'],
+            'hạn link muộn hơn hạn gửi' => ['later'],
+            'thiếu hạn link' => ['noexpiry'],
+            'mã lỗi nhưng kèm dữ liệu' => ['errordata'],
         ];
     }
 
@@ -203,6 +206,9 @@ final class PayosGatewayTest extends TestCase
                 'amount' => $http->response($this->created($request, ['amount' => 1])),
                 'host' => $http->response($this->created($request, ['checkoutUrl' => 'https://evil.test/web/abc'])),
                 'query' => $http->response($this->created($request, ['checkoutUrl' => PayosGateway::CHECKOUT_PREFIX . 'abc?x=1'])),
+                'later' => $http->response($this->created($request, ['expiredAt' => $request['expiredAt'] + 1])),
+                'noexpiry' => $http->response($this->created($request, ['expiredAt' => null])),
+                'errordata' => $http->response(['code' => '20'] + $good),
             };
         });
 

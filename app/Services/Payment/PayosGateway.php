@@ -128,16 +128,22 @@ final class PayosGateway implements PaymentGateway, RecordsCreateMetadata, Gener
         if (!is_string($code) || preg_match('/\A[0-9]{1,4}\z/D', $code) !== 1) {
             return $this->failedCreate(CreateResult::UNKNOWN, ['reason' => 'format']);
         }
-        if ($code !== '00') {
-            return $this->failedCreate(CreateResult::REJECTED, ['payos_code' => $code]);
-        }
         $data = $decoded['data'] ?? null;
+        if ($code !== '00') {
+            // Lỗi của payOS không mang `data`; mã lỗi kèm dữ liệu là response mâu thuẫn, chưa chắc link không có.
+            return $data === null
+                ? $this->failedCreate(CreateResult::REJECTED, ['payos_code' => $code])
+                : $this->failedCreate(CreateResult::UNKNOWN, ['reason' => 'format']);
+        }
         if (!is_array($data) || !$this->isSigned($data, $decoded['signature'] ?? null)) {
             return $this->failedCreate(CreateResult::UNKNOWN, ['reason' => 'signature']);
         }
         $url = $data['checkoutUrl'] ?? null;
+        $expiredAt = $data['expiredAt'] ?? null;
         if (
             ($data['orderCode'] ?? null) !== $orderCode || ($data['amount'] ?? null) !== $request->amountVnd
+            // Link sống lâu hơn hạn đã gửi thì khách trả được sau khi ghế đã nhả.
+            || !is_int($expiredAt) || $expiredAt > $body['expiredAt']
             || !is_string($url)
             || preg_match('~\A' . preg_quote(self::CHECKOUT_PREFIX, '~') . '[A-Za-z0-9]+\z~D', $url) !== 1
         ) {

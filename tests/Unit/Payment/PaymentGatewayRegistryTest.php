@@ -77,6 +77,7 @@ final class PaymentGatewayRegistryTest extends TestCase
             'thiếu client id' => [['client_id' => ''] + self::PAYOS_CONFIG, 'test'],
             'thiếu api key' => [['api_key' => ''] + self::PAYOS_CONFIG, 'test'],
             'thiếu checksum key' => [['checksum_key' => ''] + self::PAYOS_CONFIG, 'test'],
+            'checksum key chỉ khoảng trắng' => [['checksum_key' => " 	"] + self::PAYOS_CONFIG, 'test'],
             'base sai' => [['return_base_url' => 'localhost'] + self::PAYOS_CONFIG, 'test'],
             'trần rỗng' => [['max_amount_vnd' => ''] + self::PAYOS_CONFIG, 'test'],
             'trần 0' => [['max_amount_vnd' => '0'] + self::PAYOS_CONFIG, 'test'],
