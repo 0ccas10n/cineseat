@@ -26,11 +26,15 @@ use Throwable;
  * `requested` chưa giữ chỗ. Khoản thu đã phát vé không hoàn qua sổ này.
  *
  * Mỗi hàm nhận `AuditActor` có user (cột người duyệt, người làm). Từ chối bằng `RefundException`.
+ *
+ * Tiền chuyển khác số của yêu cầu thì không ghi `succeeded`: ghi `failed`, nhập khoản đã chuyển bằng
+ * `recordExternal()`, rồi yêu cầu phần còn lại.
  */
 final class RefundLedger
 {
     private const AUDIT_FIELDS = [
-        'refund' => ['status', 'transaction_id', 'amount_vnd', 'provider_refund_id', 'evidence_reference'],
+        // Không có `evidence_reference`: nội dung chứng từ chỉ nằm ở bảng refunds, không chép vào audit.
+        'refund' => ['status', 'transaction_id', 'amount_vnd', 'reason', 'provider_refund_id'],
     ] + PaymentReviewResolver::AUDIT_FIELDS;
     private const RESERVING = ['approved', 'processing', 'unknown', 'succeeded'];
     private const OPEN = ['requested', 'approved', 'processing', 'unknown'];
@@ -45,7 +49,7 @@ final class RefundLedger
     {
         $reason = $this->text($reason, 255, RefundException::INVALID_INPUT);
 
-        return $this->withCapture($transactionId, function (array $scope) use ($reason, $actor): int {
+        return $this->withCapture($transactionId, $actor, function (array $scope) use ($reason, $actor): int {
             $this->assertRefundable($scope);
             if ($this->withStatus($scope, self::OPEN) !== []) {
                 throw RefundException::of(RefundException::ACTIVE_REFUND_EXISTS);
@@ -63,21 +67,28 @@ final class RefundLedger
 
     public function approve(int $refundId, int $version, AuditActor $actor): void
     {
-        $this->withRefund($refundId, function (array $scope, array $refund) use ($version, $actor): void {
+        $this->withRefund($refundId, $actor, function (array $scope, array $refund) use ($version, $actor): void {
             $this->assertStep($refund, ['requested'], $version);
             $this->assertRefundable($scope);
             if ((int) $refund['amount_vnd'] > $this->remaining($scope)) {
                 throw RefundException::of(RefundException::OVER_LIMIT);
             }
             $this->change($scope, $refund, $actor, 'refund.approved', ['status' => 'approved', 'approved_by' => $actor->userId]);
-            (new RefundQueries($this->connection))->markRefundRequired((int) $scope['attempt']['id'], $scope['now']);
+            $queries = new RefundQueries($this->connection);
+            foreach ($scope['reviews'] as $review) {
+                if (in_array($review['status'], ['open', 'investigating'], true)) {
+                    $queries->markRefundRequired((int) $review['id'], $scope['now']);
+                    $this->audit($scope['pdo'], $actor, 'payment_review.refund_required', 'payment_review', (int) $review['id'],
+                        ['status' => $review['status']], ['status' => 'refund_required']);
+                }
+            }
         });
     }
 
     /** Đánh dấu TRƯỚC khi chuyển tiền ngoài hệ thống: crash giữa chừng thì không ai chuyển lại một cách mù. */
     public function markProcessing(int $refundId, int $version, AuditActor $actor): void
     {
-        $this->withRefund($refundId, function (array $scope, array $refund) use ($version, $actor): void {
+        $this->withRefund($refundId, $actor, function (array $scope, array $refund) use ($version, $actor): void {
             $this->assertStep($refund, ['approved'], $version);
             $this->assertRefundable($scope);
             $this->change($scope, $refund, $actor, 'refund.processing', ['status' => 'processing', 'executed_by' => $actor->userId]);
@@ -106,7 +117,7 @@ final class RefundLedger
         $providerRefundId = $succeeded ? $this->text($providerRefundId, 64, RefundException::EVIDENCE_REQUIRED) : null;
         $refundedAt = $succeeded ? $this->timestamp($refundedAtUtc) : null;
 
-        $this->withRefund($refundId, function (array $scope, array $refund) use (
+        $this->withRefund($refundId, $actor, function (array $scope, array $refund) use (
             $version, $outcome, $providerRefundId, $evidence, $refundedAt, $actor, $succeeded
         ): void {
             if ($refund['status'] === $outcome && $refund['evidence_reference'] === $evidence
@@ -132,7 +143,7 @@ final class RefundLedger
     public function cancel(int $refundId, int $version, string $reason, AuditActor $actor): void
     {
         $reason = $this->text($reason, 255, RefundException::INVALID_INPUT);
-        $this->withRefund($refundId, function (array $scope, array $refund) use ($version, $reason, $actor): void {
+        $this->withRefund($refundId, $actor, function (array $scope, array $refund) use ($version, $reason, $actor): void {
             $this->assertStep($refund, ['requested', 'approved'], $version);
             $this->change($scope, $refund, $actor, 'refund.cancelled', ['status' => 'cancelled', 'evidence_reference' => $reason]);
         });
@@ -154,7 +165,7 @@ final class RefundLedger
             throw RefundException::of(RefundException::INVALID_INPUT);
         }
 
-        return $this->withCapture($transactionId, function (array $scope) use (
+        return $this->withCapture($transactionId, $actor, function (array $scope) use (
             $amountVnd, $providerRefundId, $evidence, $refundedAt, $actor
         ): int {
             $this->assertRefundable($scope);
@@ -218,20 +229,22 @@ final class RefundLedger
                 ['status' => $review['status']],
                 ['status' => 'resolved', 'resolution_code' => 'refunded', 'action_reference' => $reference]);
         }
-        // `manual_review` không có lease; lượt còn `pending` đối soát thì để đường query tự chốt.
-        if ($scope['attempt']['reconciliation_state'] === 'manual_review' && !$records->hasUnresolvedReview($transactionId)) {
+        // `manual_review` không có lease; lượt còn `pending` đối soát thì để đường query tự chốt. Lượt còn thông
+        // báo `deferred_review` cũ vẫn bị cách ly: đối soát sẽ kéo nó về lại nếu chốt ở đây.
+        if ($scope['attempt']['reconciliation_state'] === 'manual_review' && !$records->hasUnresolvedReview($transactionId)
+            && !$records->hasDeferredReview($transactionId)) {
             (new PaymentQueries($this->connection))->setReconciliation($transactionId, 'settled', null, $scope['now']);
         }
     }
 
     /** @param callable(array<string,mixed>,array<string,mixed>):void $work */
-    private function withRefund(int $refundId, callable $work): void
+    private function withRefund(int $refundId, AuditActor $actor, callable $work): void
     {
         $transactionId = OwnedTransaction::read(fn (): ?int => (new RefundQueries($this->connection))->transactionIdOf($refundId));
         if ($transactionId === null) {
             throw RefundException::of(RefundException::NOT_FOUND);
         }
-        $this->withCapture($transactionId, function (array $scope) use ($refundId, $work): void {
+        $this->withCapture($transactionId, $actor, function (array $scope) use ($refundId, $work): void {
             $refund = array_column($scope['refunds'], null, 'id')[$refundId] ?? null;
             if ($refund === null) {
                 throw RefundException::of(RefundException::NOT_FOUND);
@@ -248,8 +261,11 @@ final class RefundLedger
      * @param callable(array<string,mixed>):T $work
      * @return T
      */
-    private function withCapture(int $transactionId, callable $work): mixed
+    private function withCapture(int $transactionId, AuditActor $actor, callable $work): mixed
     {
+        if ($actor->userId === null) {
+            throw RefundException::of(RefundException::INVALID_INPUT);
+        }
         if (OwnedTransaction::callerHasTransaction($this->connection)) {
             throw new LogicException('RefundLedger phải sở hữu transaction.');
         }

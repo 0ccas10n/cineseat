@@ -29,9 +29,12 @@ final class RefundApproveRaceTest extends TestCase
     public function testConcurrentApproveKeepsSumWithinCapture(): void
     {
         $fx = $this->lateCapture();
-        $second = $this->forceRequested($fx['id'], 75000);
+        $this->pdo->prepare("INSERT INTO payment_reviews (transaction_id, reason, status, created_at, updated_at)
+            VALUES (?, 'duplicate_capture', 'open', UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))")->execute([$fx['id']]);
+        $second = $this->forceRequested($fx['id'], 75000, (int) $this->pdo->lastInsertId());
+        $admins = [$this->actor->userId, $this->makeCustomer()['userId']];
 
-        $outcomes = $this->race($fx['showtimeId'], [$fx['refund'], $second]);
+        $outcomes = $this->race($fx['showtimeId'], [$fx['refund'], $second], $admins);
 
         sort($outcomes);
         $this->assertSame(['approved', 'over_limit'], $outcomes);
@@ -42,9 +45,10 @@ final class RefundApproveRaceTest extends TestCase
 
     /**
      * @param list<int> $refundIds
+     * @param list<int> $actorIds người duyệt của từng process
      * @return list<string>
      */
-    private function race(int $showtimeId, array $refundIds): array
+    private function race(int $showtimeId, array $refundIds, array $actorIds): array
     {
         $dir = sys_get_temp_dir() . '/refundrace-' . bin2hex(random_bytes(6));
         mkdir($dir, 0700, true);
@@ -60,7 +64,7 @@ final class RefundApproveRaceTest extends TestCase
                 $pipes = [];
                 $proc = proc_open(
                     [PHP_BINARY, dirname(__DIR__, 2) . '/Support/refund_worker.php', $dsn, (string) getenv('CINEMA_DB_USER'),
-                        (string) $refundId, (string) $this->actor->userId, $barrier, $ready, $result],
+                        (string) $refundId, (string) $actorIds[$i], $barrier, $ready, $result],
                     [['pipe', 'r'], ['pipe', 'w'], ['pipe', 'w']],
                     $pipes,
                     null,

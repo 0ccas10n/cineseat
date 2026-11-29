@@ -57,12 +57,9 @@ final class RefundQueries
     }
 
     /** Đã duyệt hoàn thì review chờ hoàn tiền; vẫn chưa `resolved` nên vẫn chặn như trước. */
-    public function markRefundRequired(int $transactionId, string $now): void
+    public function markRefundRequired(int $reviewId, string $now): void
     {
-        $this->connection->table('payment_reviews')
-            ->where('transaction_id', $transactionId)
-            ->whereIn('reason', self::CAPTURE_REASONS)
-            ->whereIn('status', ['open', 'investigating'])
+        $this->connection->table('payment_reviews')->where('id', $reviewId)
             ->update(['status' => 'refund_required', 'updated_at' => $now]);
     }
 
