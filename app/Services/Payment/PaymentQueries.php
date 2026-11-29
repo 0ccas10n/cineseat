@@ -162,6 +162,16 @@ final class PaymentQueries
         );
     }
 
+    /** Nhận mã giao dịch cổng cho lượt đã thu chưa có mã: khoản chuyển khác về sau sẽ lộ là mâu thuẫn. */
+    public function adoptGatewayTransactionId(int $id, string $gatewayTransactionId, string $now): int
+    {
+        return $this->write(
+            "UPDATE payment_transactions SET gateway_transaction_id = ?, version = version + 1, updated_at = ?
+             WHERE id = ? AND status = 'succeeded' AND gateway_transaction_id IS NULL",
+            [$gatewayTransactionId, $now, $id]
+        );
+    }
+
     /** Notification báo thất bại đóng được cả `pending`/`unknown`, khác `markFailed()` lúc tạo. */
     public function markFailedByNotification(int $id, string $now): int
     {

@@ -154,11 +154,27 @@ final class PaymentRecordQueries
             ->update(['status' => 'investigating', 'updated_at' => $now]);
     }
 
-    /** Mã tham chiếu bằng chứng của người vận hành trên review còn mở. */
+    public const MANUAL_CAPTURE_NOTE = 'manual_capture';
+
+    /** Đánh dấu review của khoản thu ghi tay, kèm mã tham chiếu bằng chứng của người vận hành. */
     public function annotateReview(int $reviewId, string $reference, string $now): void
     {
-        $this->connection->table('payment_reviews')->where('id', $reviewId)
-            ->update(['action_reference' => $reference, 'updated_at' => $now]);
+        $this->connection->table('payment_reviews')->where('id', $reviewId)->update(
+            ['action_reference' => $reference, 'notes' => self::MANUAL_CAPTURE_NOTE, 'updated_at' => $now]
+        );
+    }
+
+    /** Khoản thu của lượt do người ghi nhận, nên hệ thống chưa từng thấy mã giao dịch của cổng. */
+    public function isRecordedByHand(int $attemptId): bool
+    {
+        return $this->connection->table('payment_reviews')
+            ->where('transaction_id', $attemptId)->where('notes', self::MANUAL_CAPTURE_NOTE)->exists();
+    }
+
+    /** Thông báo mới nhất của lượt (0 nếu chưa có): mốc "người vận hành đã xem tới đâu". */
+    public function latestNotificationId(int $attemptId): int
+    {
+        return (int) $this->connection->table('payment_notifications')->where('transaction_id', $attemptId)->max('id');
     }
 
     public function closeDeferredNotifications(int $attemptId, string $resultCode, string $now): void

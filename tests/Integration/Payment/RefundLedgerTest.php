@@ -148,8 +148,8 @@ final class RefundLedgerTest extends TestCase
         );
     }
 
-    /** Dữ liệu cũ `deferred_review` vẫn bị cách ly: hoàn đủ không đưa lượt ra khỏi hàng đối soát tay. */
-    public function testLegacyDeferredReviewStaysInManualReview(): void
+    /** Tiền đã về khách: thông báo `deferred_review` cũ không được giữ lượt trong hàng đối soát tay mãi. */
+    public function testFullRefundReleasesLegacyDeferredAttempt(): void
     {
         $fx = $this->lateCapture();
         $this->pdo->prepare("UPDATE payment_notifications SET result_code = 'deferred_review' WHERE transaction_id = ?")
@@ -159,7 +159,11 @@ final class RefundLedgerTest extends TestCase
         $this->settle($fx['refund'], 'succeeded', 'R-DEF', 'ticket', $this->past());
 
         $this->assertSame('resolved', $this->review($fx['review'])['status']);
-        $this->assertSame('manual_review', $this->row($fx['id'])['reconciliation_state']);
+        $this->assertSame('settled', $this->row($fx['id'])['reconciliation_state']);
+        $this->assertSame([], $this->all(
+            "SELECT id FROM payment_notifications WHERE transaction_id = ? AND result_code = 'deferred_review'",
+            $fx['id']
+        ));
     }
 
     public function testApproveRejectsWhenReservedSumExceedsCapture(): void

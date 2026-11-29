@@ -10,6 +10,7 @@ use App\Services\Payment\ManualReconciliation;
 use App\Services\Payment\PaymentException;
 use App\Services\Payment\PaymentGatewayRegistry;
 use App\Services\Payment\PaymentReconciler;
+use App\Services\Payment\RefundLedger;
 use App\Tests\Support\LaravelConnection;
 use PHPUnit\Framework\TestCase;
 
@@ -254,6 +255,75 @@ final class ManualReconciliationTest extends TestCase
         $this->assertSame(['payment_review.resolved'], $this->auditActions('payment_review', $review));
     }
 
+    public function testConflictReviewOfUntrackedCaptureNeedsRefundFirst(): void
+    {
+        $fx = $this->unbackedCapture();
+        foreach (['no_extra_funds', 'extra_funds_returned_externally'] as $code) {
+            $this->assertNotResolvable($fx['review'], $code);
+        }
+        $ledger = new RefundLedger(LaravelConnection::on($this->pdo));
+        $refund = $ledger->request($fx['id'], 'thu mà không phát vé', $this->actor);
+        $ledger->approve($refund, 1, $this->actor);
+        $ledger->markProcessing($refund, 2, $this->actor);
+        $this->assertNotResolvable($fx['review'], 'no_extra_funds');
+        $ledger->recordResult($refund, 3, 'succeeded', 'R-UNBACKED', 'ticket', $this->past(), $this->actor);
+
+        $this->resolveAs($fx['review'], 'no_extra_funds');
+
+        $this->assertSame('resolved', $this->review($fx['review'])['status']);
+        $this->assertSame('settled', $this->row($fx['id'])['reconciliation_state']);
+    }
+
+    public function testSecondTransferAfterManualCaptureOpensReview(): void
+    {
+        $fx = $this->attempt();
+        $this->cancel($fx);
+        $this->capture($fx['id'], 75000);
+
+        $this->assertSame('replayed', $this->transfer($fx, 'BANK-1'));
+        $this->assertSame('BANK-1', $this->row($fx['id'])['gateway_transaction_id']);
+        $this->assertSame('replayed', $this->transfer($fx, 'BANK-1'));
+        $this->assertSame('unknown_outcome', $this->transfer($fx, 'BANK-2'));
+        $this->assertCount(1, $this->refundsOf($fx['id']));
+    }
+
+    public function testStaleViewCannotResolveReview(): void
+    {
+        $money = $this->lateCapture();
+        $this->transfer($money, 'BANK-X', 74000);
+        $conflict = (int) $this->one(
+            "SELECT id FROM payment_reviews WHERE transaction_id = ? AND reason = 'unknown_outcome'",
+            $money['id']
+        )['id'];
+        $seen = $this->latestNotification($money['id']);
+        $this->transfer($money, 'BANK-Y', 73000);
+        $this->assertRefused(PaymentException::STALE_VIEW, fn () => $this->resolveAs($conflict, 'no_extra_funds', $seen));
+        $this->assertSame('open', $this->review($conflict)['status']);
+        $this->resolveAs($conflict, 'no_extra_funds');
+
+        $uncaptured = $this->suspect();
+        $seen = $this->latestNotification($uncaptured['id']);
+        $this->notify($uncaptured, 'suspect-new', 75000, VerifiedNotification::SUSPECT);
+        $this->assertRefused(PaymentException::STALE_VIEW, fn () => $this->resolveAs(
+            $uncaptured['review'], 'confirmed_not_captured', $seen
+        ));
+        $this->assertSame('open', $this->review($uncaptured['review'])['status']);
+    }
+
+    public function testClosingLastReviewReleasesLegacyDeferredAttempt(): void
+    {
+        $fx = $this->attempt();
+        $this->notify($fx, 'odd', 76000, VerifiedNotification::FAILED);
+        $this->defer($fx['id']);
+        $this->notify($fx, 'paid', 75000, VerifiedNotification::CAPTURED);
+        $review = (int) $this->one('SELECT id FROM payment_reviews WHERE transaction_id = ?', $fx['id'])['id'];
+
+        $this->resolveAs($review, 'no_extra_funds');
+        $this->reconcile();
+
+        $this->assertSame('settled', $this->row($fx['id'])['reconciliation_state']);
+    }
+
     public function testNewEvidenceReopensManuallyResolvedReview(): void
     {
         $fx = $this->suspect();
@@ -310,9 +380,34 @@ final class ManualReconciliationTest extends TestCase
         return $this->manual()->recordCapture($attemptId, $amount, self::REFERENCE, $this->past(), $this->actor);
     }
 
-    private function resolveAs(int $reviewId, string $code): void
+    private function resolveAs(int $reviewId, string $code, ?int $seen = null): void
     {
-        $this->manual()->resolveReview($reviewId, $code, self::REFERENCE, $this->actor);
+        $seen ??= (int) ($this->all('SELECT MAX(n.id) AS id FROM payment_notifications n
+            JOIN payment_reviews r ON r.transaction_id = n.transaction_id WHERE r.id = ?', $reviewId)[0]['id'] ?? 0);
+        $this->manual()->resolveReview($reviewId, $code, self::REFERENCE, $seen, $this->actor);
+    }
+
+    private function latestNotification(int $attemptId): int
+    {
+        return (int) $this->one('SELECT MAX(id) AS id FROM payment_notifications WHERE transaction_id = ?', $attemptId)['id'];
+    }
+
+    private function transfer(array $fx, string $bankReference, int $amount = 75000): string
+    {
+        $notification = new VerifiedNotification($fx['ref'], $bankReference, $amount, VerifiedNotification::CAPTURED,
+            hash('sha256', $fx['ref'] . $bankReference, true), null, []);
+
+        return $this->paymentService()->applyVerified('fake', $notification, $bankReference, 'ipn')->outcome;
+    }
+
+    /** Đã thu, đơn không có vé, chỉ có review `unknown_outcome` (như khi pipeline thấy ghế lệch lúc xác nhận). */
+    private function unbackedCapture(): array
+    {
+        $fx = $this->lateCapture();
+        $this->pdo->prepare('DELETE FROM refunds WHERE transaction_id = ?')->execute([$fx['id']]);
+        $this->pdo->prepare("UPDATE payment_reviews SET reason = 'unknown_outcome' WHERE id = ?")->execute([$fx['review']]);
+
+        return $fx;
     }
 
     private function past(): string
