@@ -329,7 +329,9 @@ final class PaymentService
             }
 
             $outcome = $this->branchAndApply($notification, $notificationId, $booking, $attempt, $showtime, $now);
-            $this->settleAfterNotification($attemptId, $notification->outcome, $now);
+            if ($notification->outcome !== VerifiedNotification::IGNORED) {
+                $this->settleAfterNotification($attemptId, $notification->outcome, $now);
+            }
 
             return $outcome;
         });
