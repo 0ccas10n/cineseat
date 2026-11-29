@@ -205,6 +205,29 @@ final class VnpayGatewayTest extends TestCase
         }
     }
 
+    /** Giá trị ngoài miền DATETIME của MySQL hay không phải UTF-8 không được làm rollback giao dịch đã ký đúng. */
+    public function testSignedButUnstorableOptionalValuesAreDropped(): void
+    {
+        foreach (['00000101000000', '00010101000000', '09991231235959'] as $payDate) {
+            $verified = $this->gateway()->verifyNotification($this->signed(['vnp_PayDate' => $payDate]), [], '');
+            $this->assertNull($verified->providerPaidAt, $payDate);
+        }
+        $this->assertSame(
+            '9999-12-31 16:59:59.000000',
+            $this->gateway()->verifyNotification($this->signed(['vnp_PayDate' => '99991231235959']), [], '')->providerPaidAt
+        );
+        foreach (["\xff\xfe", 'co khoang trang', '', str_repeat('A', 21), "NCB\n"] as $bad) {
+            $query = $this->signed(['vnp_BankCode' => $bad, 'vnp_CardType' => $bad, 'vnp_PayDate' => $bad]);
+            $verified = $this->gateway()->verifyNotification($query, [], '');
+            $this->assertEqualsCanonicalizing(
+                ['vnp_TxnRef', 'vnp_Amount', 'vnp_ResponseCode', 'vnp_TransactionStatus', 'vnp_TransactionNo'],
+                array_keys($verified->rawSafe),
+                bin2hex($bad)
+            );
+            $this->assertIsString(json_encode($verified->rawSafe, JSON_THROW_ON_ERROR));
+        }
+    }
+
     /** @return array<string,array{0:array<string,mixed>}> field null ⇒ bỏ hẳn; chữ ký vẫn đúng với dữ liệu gửi */
     public static function malformedButSigned(): array
     {
