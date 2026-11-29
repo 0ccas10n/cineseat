@@ -142,7 +142,7 @@ final class PaymentController
 
     public function returned(Request $request): Response
     {
-        return $this->pageResponse($this->read(function () use ($request): Response {
+        $response = $this->pageResponse($this->read(function () use ($request): Response {
             $provider = $request->query->all()['provider'] ?? null;
             if (!is_string($provider) || !in_array($provider, array_column($this->reads()->availableProviders(), 'code'), true)) {
                 return $this->error(404, 'booking_not_found');
@@ -156,6 +156,10 @@ final class PaymentController
 
             return $this->htmlPage('payments.return', ['status' => $status, 'provider' => $provider, 'message' => 'Đang tải…'], 200);
         }));
+        // URL quay về từ cổng mang chữ ký và mã giao dịch: không gửi sang trang khác, kể cả trang lỗi.
+        $response->headers->set('Referrer-Policy', 'no-referrer');
+
+        return $response;
     }
 
     /**
