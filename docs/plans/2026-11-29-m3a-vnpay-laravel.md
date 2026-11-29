@@ -2,7 +2,7 @@
 
 > **For agentic workers:** Claude Code là writer duy nhất, làm trong một phiên (native, không sub-agent). Codex CLI review chỉ đọc theo commit; task thanh toán phải `APPROVED` mới đi tiếp. TDD theo skill `tdd`. Bước dùng checkbox.
 >
-> **Trạng thái:** 29/11/2026 — người dùng duyệt P1–P6, đã thực thi xong trên `feature/m3a-vnpay` (mục "Kết quả thực thi" ở cuối). Smoke sandbox bỏ qua theo người dùng: **chưa RUN sandbox**. Chưa merge, chưa push. Thay cho nháp untracked `2026-11-23-m3a-vnpay-create-ipn-return.md` (viết trước Laravel; không sửa, không xóa).
+> **Trạng thái:** 29/11/2026 — người dùng duyệt P1–P6, đã thực thi xong trên `feature/m3a-vnpay` (mục "Kết quả thực thi" ở cuối). Smoke sandbox bỏ qua theo người dùng: **chưa RUN sandbox**. Sau đó đã fast-forward vào `main` theo yêu cầu người dùng ngày 29/11, chưa push. Thay cho nháp untracked `2026-11-23-m3a-vnpay-create-ipn-return.md` (viết trước Laravel; không sửa, không xóa).
 
 **Goal:** Bật provider `vnpay` (sandbox, API 2.1.0) cạnh `fake`: `POST /api/bookings/pay` trả URL `vpcpay.html` đã ký; `GET /api/payments/vnpay/ipn` xác minh chữ ký rồi đi qua `PaymentService::applyVerified`; `/payments/return` chỉ đọc DB.
 
