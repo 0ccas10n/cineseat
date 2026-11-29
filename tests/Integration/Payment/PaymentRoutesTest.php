@@ -285,6 +285,22 @@ final class PaymentRoutesTest extends TestCase
         $this->assertSame($before, $this->databaseState());
     }
 
+    public function testPayosReturnMiddlewareDropsEveryGatewayParameter(): void
+    {
+        $request = \Illuminate\Http\Request::create(
+            '/payments/return?provider=payos&booking=abc&code=00&id=x&cancel=false&status=PAID&orderCode=1'
+        );
+
+        (new \App\Http\Middleware\HideGatewayReturnQuery())->handle(
+            $request,
+            static fn () => new \Symfony\Component\HttpFoundation\Response()
+        );
+
+        // `code` ở đây là mã của payOS, không phải mã đơn.
+        $this->assertSame(['provider' => 'payos', 'booking' => 'abc'], $request->query->all());
+        $this->assertSame('http://localhost/payments/return?booking=abc&provider=payos', $request->fullUrl());
+    }
+
     public function testReturnAndFakePageAreReadOnly(): void
     {
         [$session, $booking] = $this->fixture();
