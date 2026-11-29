@@ -256,18 +256,23 @@ final class PaymentQueries
         foreach ($targets as $target) {
             array_push($bindings, $target['provider'], $target['merchantAccountCode'], $target['protocolVersion']);
         }
-        $one = '(p.provider = ? AND p.merchant_account_code = ? AND p.protocol_version = ?)';
+        // So từng byte như PHP: collation của bảng không phân biệt hoa thường, lượt gần giống sẽ bị claim
+        // rồi làm hỏng cả lượt đối soát.
+        $one = '(p.provider COLLATE utf8mb4_0900_bin = ? AND p.merchant_account_code COLLATE utf8mb4_0900_bin = ?'
+            . ' AND p.protocol_version COLLATE utf8mb4_0900_bin = ?)';
 
         return [implode(' OR ', array_fill(0, count($targets), $one)), $bindings];
     }
 
-    /** Hẹn lần hỏi đầu mà không đụng lease; lượt đã rời `pending` đối soát thì giữ nguyên. */
-    public function scheduleFirstQuery(int $id, string $nextAt, string $now): int
+    /** Hẹn lần hỏi đầu, tính từ lúc tạo; lượt đã có lịch, đã được hỏi hay đang bị claim thì giữ nguyên. */
+    public function scheduleFirstQuery(int $id, int $delaySeconds, string $now): int
     {
         return $this->write(
-            "UPDATE payment_transactions SET next_reconcile_at = ?, version = version + 1, updated_at = ?
-             WHERE id = ? AND reconciliation_state = 'pending' AND status IN ('pending', 'unknown')",
-            [$nextAt, $now, $id]
+            "UPDATE payment_transactions SET next_reconcile_at = DATE_ADD(created_at, INTERVAL ? SECOND),
+             version = version + 1, updated_at = ?
+             WHERE id = ? AND reconciliation_state = 'pending' AND status IN ('pending', 'unknown')
+             AND next_reconcile_at IS NULL AND last_queried_at IS NULL AND reconcile_locked_by IS NULL",
+            [$delaySeconds, $now, $id]
         );
     }
 

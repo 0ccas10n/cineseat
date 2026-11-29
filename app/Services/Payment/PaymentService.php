@@ -452,7 +452,9 @@ final class PaymentService
         $openReview = $this->records->hasOpenReview($id);
         $state = $current['reconciliation_state'] === 'manual_review' || $openReview
             ? 'manual_review' : ($current['status'] === 'succeeded' || $query->status === 'failed' ? 'settled' : 'pending');
-        if ($state === 'pending' && $this->utc((string) $current['created_at'])->modify('+24 hours') <= $this->utc($now)) {
+        // Mốc 24 giờ chỉ chốt sau một lượt đã hỏi cổng: hết budget không được dừng đối soát một khoản có thể đã thu.
+        if ($state === 'pending' && $queryAttempted
+            && $this->utc((string) $current['created_at'])->modify('+24 hours') <= $this->utc($now)) {
             $this->recordReview($id, ApplyOutcome::UNKNOWN_OUTCOME, $now, 'reconcile_horizon');
             $state = 'manual_review';
         }
@@ -481,11 +483,9 @@ final class PaymentService
     private function scheduleFirstQuery(int $attemptId, string $provider, string $now): void
     {
         $gateway = $this->registry->forProvider($provider);
-        if (!$gateway instanceof PacesQueries) {
-            return;
+        if ($gateway instanceof PacesQueries) {
+            $this->payments->scheduleFirstQuery($attemptId, $gateway->firstQueryDelaySeconds(), $now);
         }
-        $next = $this->utc($now)->modify('+' . $gateway->firstQueryDelaySeconds() . ' seconds')->format('Y-m-d H:i:s.u');
-        $this->payments->scheduleFirstQuery($attemptId, $next, $now);
     }
 
     /**
