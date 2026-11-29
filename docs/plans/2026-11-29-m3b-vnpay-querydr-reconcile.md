@@ -189,8 +189,14 @@ Script tạm ngoài repo, chạy trong container `app` dev, gọi QueryDR sandbo
 - **Quy tắc lease, người dùng duyệt 29/11 sau ba lượt review toàn nhánh** (thay D6 khi đang query và đổi hành vi M2d): (1) chỉ query giữ lease, hoặc hết hạn 60 giây, mới nhả lease; IPN, hủy và hết hạn đơn không xóa. (2) Còn lease thì không ai chuyển lượt khỏi `pending` đối soát; query đó hoặc lượt sau quyết định theo review còn mở. (3) Query lỗi hoặc quá chậm không đẩy lượt có review sang `manual_review`; hỏi lại tới khi ghi được hoặc quá 24 giờ. Hệ quả: hủy đơn giữa query thì kết quả được ghi ngay (tiền muộn ⇒ yêu cầu hoàn).
 - Theo review toàn nhánh: đơn có lượt còn lease hạn thì chưa mở lượt mới; mã cổng của kết quả không thu nằm trong khóa dedupe.
 - Không có query đang chạy thì thông báo nghi ngờ vẫn chuyển `manual_review` ngay như M3a. Kết quả đang bay bị bỏ rồi được hỏi lại; có thể gặp `94` và chờ thêm 300 giây, không mất tiền.
+- Review toàn nhánh lượt 4: query chưa ngã ngũ khi có review mở thì hỏi tiếp (tới mốc 24 giờ).
 
 ## Giới hạn đã biết
+
+**Người dùng chấp nhận ngày 29/11 (review toàn nhánh lượt 4), không sửa ở M3b.** Cả hai cần query đã có câu trả lời nhưng không ghi được (kẹt khóa hoặc quá 5 giây):
+
+- Một thông báo khác tới sau khi lease hết hạn và trước lần hỏi bù (tối đa khoảng 90 giây) chuyển lượt sang `manual_review` hoặc `settled`: ngừng hỏi, thiếu vé hoặc thiếu yêu cầu hoàn nếu IPN thành công không tới.
+- IPN báo thất bại mâu thuẫn với query "đã thu": khách mở được lượt mới trước lần hỏi bù. Thu hai lần được ghi nhận bù bằng yêu cầu hoàn khi lần hỏi sau ghi được.
 
 - shortcut: lượt của cổng đang tắt nằm chờ vô hạn, chỉ thấy ở `skipped=N`; M7 thêm màn đối soát tay.
 - shortcut: đóng review chỉ có kết luận "không thu"; hoàn tiền và đóng review có tiền ở M7b.
