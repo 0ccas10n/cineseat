@@ -166,6 +166,21 @@ final class PayosWebhookTest extends TestCase
         $this->assertSame('confirmed', $this->bookingByCode($booking['code'])['status']);
     }
 
+    public function testUnpaidWebhookLeavesAttemptWithOpenReviewInReconciliation(): void
+    {
+        [, , $row] = $this->attempt();
+        // Review mở mà lượt còn đang đối soát (query đang chạy lúc tiền về): "chưa thanh toán" không được chốt hộ.
+        $this->pdo->prepare(
+            "INSERT INTO payment_reviews (transaction_id, reason, status, notes, created_at, updated_at)
+             VALUES (?, 'unknown_outcome', 'open', 'test', UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))"
+        )->execute([$row['id']]);
+        $before = $this->attemptById((int) $row['id']);
+
+        $this->assertAck($this->dispatch($this->webhook($this->signed($row, ['code' => '01']))), 200, true);
+
+        $this->assertSame($before, $this->attemptById((int) $row['id']));
+    }
+
     public function testInvalidSignatureReturns400(): void
     {
         [, , $row] = $this->attempt();
