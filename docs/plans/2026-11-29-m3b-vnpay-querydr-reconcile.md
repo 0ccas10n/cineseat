@@ -2,7 +2,7 @@
 
 > **For agentic workers:** Claude Code là writer duy nhất, làm trong một phiên (native, không sub-agent ghi code). Codex CLI review chỉ đọc theo commit, tắt fast; task thanh toán phải `APPROVED` mới đi tiếp. TDD theo skill `tdd`. Bước dùng checkbox.
 >
-> **Trạng thái:** 29/11/2026 — người dùng duyệt D1–D11 và quyền P1–P7, đang thực thi trên `feature/m3b-vnpay-querydr`.
+> **Trạng thái:** 29/11/2026 — thực thi xong trên `feature/m3b-vnpay-querydr`, mã đến `14c49e4`, **chưa merge, chưa push**. QueryDR **chưa đạt trên sandbox** (xem "Kết quả thực thi").
 
 **Goal:** `cinema:reconcile-payments` hỏi VNPay bằng QueryDR để chốt lượt thanh toán không nhận được IPN; lượt đã có kết quả thì thôi đối soát; cổng tắt không làm dừng cả lượt; có đường đóng review để khách trả lại được.
 
@@ -204,3 +204,49 @@ Script tạm ngoài repo, chạy trong container `app` dev, gọi QueryDR sandbo
 - shortcut: đóng review chỉ có kết luận "không thu"; hoàn tiền và đóng review có tiền ở M7b.
 - Lượt khách bỏ dở trả `91` suốt 24 giờ rồi vào `manual_review` (hành vi mốc 24 giờ sẵn có).
 - Chưa có IPN thật (cần tunnel, Q9).
+
+## Kết quả thực thi (29/11/2026)
+
+Thứ tự thật: T0, T1, T3, T4, T5, T2, T6. Nhánh từ `main` = `53e50f8`, 31 file, không migration, không dependency mới.
+
+| Phần | Commit | Codex (chỉ đọc, `service_tier` default) |
+|---|---|---|
+| T0, T1 plan và đo | `0a250ed`, `6404c7b` | — |
+| T3 `suspect`, settle | `03bdbe8`, `b589395` | `APPROVED` lượt 2 |
+| T4 lọc cổng, nhịp hỏi | `a6eb48e`, `2f2ecd6`, `8d8e2f4` | `APPROVED` lượt 2 |
+| T5 đóng review | `11053d5`, `4d99cad`, `8bbf56f` | `APPROVED` lượt 2 |
+| T2 adapter QueryDR | `6fbb63e`, `d468359`, `ba4917e`, `2ecba79`, `8c689bb` | `APPROVED` lượt 3 (tại `2ecba79`) |
+| T6 toàn nhánh | `b9e131f`, `422a3f0`, `2163b44`, `14c49e4`, `0fbdc54`, `99e0e9b` | `APPROVED` lượt 6 (tại `0fbdc54`), sau khi người dùng chấp nhận hai giới hạn |
+
+Bản tóm tắt từng lượt ở `storage/logs/codex-m3b-*.md` (không commit).
+
+### Test cuối phase (một lần, trên `99e0e9b`, stack verify `cbcancelapiverify20261030a`)
+
+| Nhóm | Kết quả (ca / assertion) | Mốc M3a |
+|---|---|---|
+| unit | OK, 555 / 1208 | 488 / 1116 |
+| feature | OK, 1000 / 15093 | 1000 / 15093 |
+| integration | OK, 1624 / 33797 | 1553 / 32687 |
+| jsdom | 9/9 file đạt | 9/9 |
+
+Không có warning, deprecation, skipped hay incomplete trong output. Số dòng mọi bảng DB test khớp T0. Destructive không chạy (nhánh không đổi `database/`). `graphify update .` đã chạy.
+
+### Smoke dev (29/11, không tunnel)
+
+| Kiểm | Kết quả thật |
+|---|---|
+| Lịch hỏi đầu | `next_reconcile_at` = `created_at` + 180 s |
+| `scheduler` hỏi VNPay thật | Lượt hỏi đầu sau 196 s; log container có `query_failed provider=vnpay attempt=19 reason=api_99` và `claimed=1 queried=1 resolved=0 deferred=0 failed=1 skipped=0`; lượt giữ `pending`, hẹn đúng 300 s sau |
+| Tắt `vnpay` khi còn lượt đến hạn (hủy đơn thử) | `claimed=0 queried=0 resolved=0 deferred=0 failed=0 skipped=1`; hàng lượt không đổi (`version` giữ nguyên) |
+| `scheduler`, trang chủ | `healthy`, HTTP 200 |
+
+**Chưa đạt / chưa RUN:** QueryDR xác nhận được đơn đã trả hoặc đã hủy (sandbox trả `99` cho mọi request lúc 15:06, 17:34, 18:49 và trong smoke), nên mục (1), (2) của Task 6 không chạy và người dùng không phải thanh toán; định dạng response, chữ ký response, đơn vị `vnp_Amount`, `TransactionStatus` đang chờ/hủy **chưa xác minh**; IPN thật (cần tunnel); `cinema:resolve-payment-review` trên dev (chỉ có test, kể cả chạy artisan thật trên verify).
+
+Dữ liệu smoke đã xóa: suất 14 (80 `showtime_seats`), phiên khách 54, đơn 21 (1 `booking_items`), hold 1 hàng, lượt thanh toán 19, 1 phiên do `curl` tạo. Số dòng mọi bảng dev khớp trước smoke, trừ `cache_locks` thêm một mutex của scheduler. `app`, `scheduler` đã tạo lại không có `vnpay`.
+
+### Follow-up
+
+- Hỏi `hotrovnpay@vnpay.vn` vì sao `querydr` trả `99` (terminal có được dùng API này không). Khi có response thật: đối chiếu chữ ký, field vắng, `vnp_Amount`, `TransactionStatus`; rồi xem lại hai chỗ siết D2 và nhịp 180/300.
+- M7b: màn đối soát tay, đóng review có tiền, hoàn tiền; thấy lượt `skipped`.
+- Hai giới hạn được chấp nhận ở mục "Giới hạn đã biết" (cần lưu trạng thái "cần hỏi lại" nếu muốn đóng).
+- Từ M3a, còn mở: checkout không phục hồi đơn chờ ở tab mới; IPN thật qua tunnel.
