@@ -43,7 +43,8 @@ services:
       # Khóa TokenVault (F1c). Trống ⇒ dev chỉ cảnh báo [boot]; production bắt buộc có.
       CINEMA_APP_KEYS: ${CINEMA_APP_KEYS:-}
       # Cổng thanh toán: `app` và `scheduler` phải nhận cùng giá trị (đối soát cần đúng cổng đã tạo lượt).
-      CINEMA_PAYMENT_PROVIDERS: ${CINEMA_PAYMENT_PROVIDERS-fake}
+      # Không ghi giá trị: chỉ truyền khi `.env` hoặc shell có đặt; chưa đặt thì ứng dụng chọn theo môi trường.
+      CINEMA_PAYMENT_PROVIDERS:
       CINEMA_VNPAY_TMN_CODE: ${CINEMA_VNPAY_TMN_CODE:-}
       CINEMA_VNPAY_HASH_SECRET: ${CINEMA_VNPAY_HASH_SECRET:-}
       CINEMA_APP_URL: ${CINEMA_APP_URL:-}
@@ -101,7 +102,7 @@ services:
       CINEMA_DB_USER: ${CINEMA_DB_USER:-cinema_app}
       CINEMA_DB_PASSWORD: ${CINEMA_DB_PASSWORD:?CINEMA_DB_PASSWORD is required}
       CINEMA_APP_KEYS: ${CINEMA_APP_KEYS:-}
-      CINEMA_PAYMENT_PROVIDERS: ${CINEMA_PAYMENT_PROVIDERS-fake}
+      CINEMA_PAYMENT_PROVIDERS:
       CINEMA_VNPAY_TMN_CODE: ${CINEMA_VNPAY_TMN_CODE:-}
       CINEMA_VNPAY_HASH_SECRET: ${CINEMA_VNPAY_HASH_SECRET:-}
       CINEMA_APP_URL: ${CINEMA_APP_URL:-}

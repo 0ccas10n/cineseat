@@ -80,11 +80,9 @@ $app = Application::configure(basePath: dirname(__DIR__))
     )
     ->withMiddleware(static function (Middleware $middleware): void {
         $middleware->alias(['visitor' => EnsureVisitor::class, 'auth.throttle' => AuthRateLimit::class]);
-        $middleware->appendToGroup('web', [
-            EnforceAuthAbsoluteLifetime::class,
-            ValidateVisitorSession::class,
-            HideGatewayReturnQuery::class,
-        ]);
+        $middleware->appendToGroup('web', [EnforceAuthAbsoluteLifetime::class, ValidateVisitorSession::class]);
+        // Đứng đầu nhóm: tham số cổng bị bỏ trước khi mở phiên hay middleware khác có thể ném lỗi.
+        $middleware->prependToGroup('web', HideGatewayReturnQuery::class);
         $middleware->prependToPriorityList(AuthenticatesRequests::class, EnforceAuthAbsoluteLifetime::class);
         $middleware->prependToPriorityList(EnforceAuthAbsoluteLifetime::class, PreventRequestForgery::class);
         // Đăng ký sau hai dòng trên nên nằm ngay trước Authenticate: hết hạn tuyệt đối được xử lý trước visitor.
