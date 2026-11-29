@@ -24,6 +24,8 @@ final class CsrfCoverageTest extends TestCase
     use DispatchesHttp;
 
     private const IPN = '/api/payments/fake/ipn';
+    /** Webhook payOS cũng do máy chủ cổng gọi: chữ ký là chốt xác thực, không phải CSRF. */
+    private const WEBHOOK = '/api/payments/payos/webhook';
 
     /** Bảng mà chính request và fixture đăng nhập được phép ghi; mọi bảng còn lại phải giữ nguyên giá trị. */
     private const SESSION_TABLES = ['sessions', 'user_sessions', 'cache', 'cache_locks'];
@@ -53,7 +55,7 @@ final class CsrfCoverageTest extends TestCase
         $paths = $this->postPaths();
         // Chốt chống ca rỗng: mỗi nhóm guard phải có mặt trong danh sách.
         foreach (['/login', '/register', '/logout', '/api/admin/movies', '/api/holds', '/api/bookings/pay',
-            '/api/bookings/view', '/api/staff/checkins', self::IPN] as $expected) {
+            '/api/bookings/view', '/api/staff/checkins', self::IPN, self::WEBHOOK] as $expected) {
             $this->assertContains($expected, $paths);
         }
         $user = $this->seedUserFixture('csrf-' . bin2hex(random_bytes(8)) . '@example.com');
@@ -64,7 +66,7 @@ final class CsrfCoverageTest extends TestCase
         }
         $before = $this->tableChecksums();
 
-        foreach (array_diff($paths, [self::IPN]) as $path) {
+        foreach (array_diff($paths, [self::IPN, self::WEBHOOK]) as $path) {
             $login = $this->loginCookie($user, $this->authPdo());
             $this->trackSessionId($login['visitorId']);
 
