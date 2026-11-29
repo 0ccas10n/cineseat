@@ -109,7 +109,7 @@ flowchart TD
 
 Controller chỉ đọc request, xác thực/authorize, gọi service, trả HTML/JSON. Service sở hữu transaction và invariant. Repository chỉ truy xuất/khóa dữ liệu; không commit riêng. View không truy vấn DB hay tính tổng giá. Adapter không thay đổi trạng thái booking trực tiếp. Worker gọi lại cùng service, tránh một bộ nghiệp vụ riêng cho cron.
 
-Cấu trúc **dự kiến**, chưa tạo các file sau:
+Cấu trúc **dự kiến** của bản thiết kế đầu (trước khi chuyển Laravel); cấu trúc hiện hành ở `AGENTS.md` mục 2. Adapter thanh toán nằm ở `app/Services/Payment/` (`FakeGateway`, `VnpayGateway`), không ở `app/Infrastructure/Payments/`:
 
 ~~~text
 main-project/

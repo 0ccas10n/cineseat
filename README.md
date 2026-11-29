@@ -321,7 +321,8 @@ trong `config/cinema/permissions.php`.
 - Web bind `127.0.0.1:8080`; MySQL không publish ra host.
 - Mật khẩu và khóa nằm trong `.env` (đã gitignore). Không commit `.env`.
 - `APP_ENV` của ứng dụng là `CINEMA_APP_ENV`. Production bắt buộc có `APP_KEY`, `CINEMA_APP_KEYS`, và không được bật
-  cổng thanh toán `fake` hay `vnpay` (`compose.yaml` là stack dev, mặc định bật `fake`).
+  cổng thanh toán `fake` hay `vnpay`. Không đặt `CINEMA_PAYMENT_PROVIDERS` thì dev bật `fake`, production không bật
+  cổng nào.
 - Production bắt buộc HTTPS: kết thúc TLS ở reverse proxy hoặc trên Apache.
 - Không chạy `docker compose down -v`: lệnh này xóa volume dữ liệu.
 
