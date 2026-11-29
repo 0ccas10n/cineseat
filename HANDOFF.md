@@ -34,11 +34,11 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 
 ## Công việc hiện tại (snapshot)
 
-**30/11/2026 — M7 phase A (M7b, TASKS 12.2) ĐANG LÀM, dừng sau A1 trên `feature/m7b-payments-refunds` (từ `main` = `a60afd4`), chưa merge, chưa push.**
+**30/11/2026 — M7 phase A (M7b, TASKS 12.2) ĐANG LÀM, dừng sau A2 trên `feature/m7b-payments-refunds` (từ `main` = `a60afd4`), chưa merge, chưa push.**
 - Plan `docs/plans/2026-11-30-m7-admin-ops-refunds.md`: người dùng đã duyệt D1–D17 và quyền P1–P8 ngày 30/11 (quyền thuộc lượt duyệt đó; phiên mới xin lại).
-- A0 và A1 (sổ hoàn tiền `RefundLedger`, chưa có route hay giao diện) xong, Codex `APPROVED` tại `2ff5be8`. Test, lệch và finding không sửa: mục "Kết quả thực thi" của plan.
-- **Đã quyết (30/11):** review của lượt đã phát vé đóng tay được, mã `no_extra_funds` (D7 bổ sung, làm ở A2).
-- **Tiếp:** A2 đối soát tay, rồi A3–A7; làm trong phiên mới, cùng nhánh. A6 và smoke chưa gọi payOS lần nào.
+- A0, A1 (`RefundLedger`) và A2 (`ManualReconciliation`) xong, Codex `APPROVED` tại `2ff5be8` và `625d6ca`. Chưa có route hay giao diện. Test, lệch (có việc A3–A4 phải làm theo) và finding không sửa: mục "Kết quả thực thi" của plan.
+- **Đã quyết (30/11):** review của lượt đã phát vé đóng tay được, mã `no_extra_funds` (đã làm ở A2).
+- **Tiếp:** A3 API đọc, rồi A4–A7; nên làm trong phiên mới, cùng nhánh. A6 và smoke chưa gọi payOS lần nào. Unit, feature, jsdom và full suite chưa chạy (trừ `tests/Unit/Payment`).
 - **Stack:** verify `cbcancelapiverify20261030a` đang chạy (UUID `ac980b57-d44b-11f1-bed6-eea7761b6d84`), số dòng 37 bảng không đổi; dev không đụng tới trong phiên này.
 
 **30/11/2026 — M4a–M4b (payOS, TASKS 9.10–9.11) XONG ✅ trên `feature/m4-payos` (từ `main` = `99bbb56`, mã đến `a399506` + docs), đã fast-forward vào `main` theo yêu cầu người dùng ngày 30/11, chưa push.**
