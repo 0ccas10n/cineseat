@@ -7,6 +7,7 @@ namespace App\Services\Payment;
 use App\Contracts\Payment\CreateResult;
 use App\Contracts\Payment\QueryResult;
 use App\Contracts\Payment\PaymentRequest;
+use App\Contracts\Payment\RecordsCreateMetadata;
 use App\Contracts\Payment\VerifiedNotification;
 use App\Contracts\Payment\InvalidSignature;
 use App\Contracts\PaymentGateway;
@@ -73,7 +74,8 @@ final class PaymentService
         string $provider,
         ?int $userId,
         int $sessionId,
-        ?IdempotencyClaim $claim = null
+        ?IdempotencyClaim $claim = null,
+        ?string $clientIp = null
     ): array {
         // Lớp chặn thứ ba: kiểm allowlist TRƯỚC khi mở transaction. Dùng CÙNG danh sách
         // `enabledProviders` mà constructor registry đã duyệt (lớp 1) — không độc lập với
@@ -87,10 +89,14 @@ final class PaymentService
             );
         }
 
-        [$attemptId, $bookingId, $merchantRef, $amountVnd] = $this->createAttempt($bookingCode, $provider, $userId, $sessionId, $claim);
+        [$attemptId, $bookingId, $merchantRef, $amountVnd, $createdAt, $expiresAt]
+            = $this->createAttempt($bookingCode, $provider, $userId, $sessionId, $claim);
 
         $gateway = $this->registry->forProvider($provider);
-        $result = $this->callGatewayOutsideTransaction($gateway, $bookingId, $merchantRef, $amountVnd);
+        $result = $this->callGatewayOutsideTransaction($gateway, new PaymentRequest(
+            $bookingId, $merchantRef, $amountVnd, "Thanh toán đơn {$merchantRef}",
+            $bookingCode, $createdAt, $expiresAt, $clientIp
+        ));
 
         if ($result?->outcome === CreateResult::ACCEPTED && $provider === 'fake') {
             try {
@@ -655,7 +661,7 @@ final class PaymentService
             && str_contains($e->getMessage(), 'uq_payment_notifications_provider_event');
     }
 
-    /** @return array{0:int,1:int,2:string,3:int} attemptId, bookingId, merchantRef, amountVnd */
+    /** @return array{0:int,1:int,2:string,3:int,4:string,5:string} attemptId, bookingId, merchantRef, amountVnd, giờ tạo, hạn đơn */
     private function createAttempt(
         string $bookingCode,
         string $provider,
@@ -691,7 +697,10 @@ final class PaymentService
                     'requestId' => bin2hex(random_bytes(24)),
                     'encryptionKeyId' => $this->tokenVault->activeKeyId(),
                     'now' => $now,
-                ]);
+                    // Ghi trước khi gọi cổng: IPN tới sớm hay tiến trình chết vẫn còn dữ liệu đối soát.
+                ] + ($gatewayConfig instanceof RecordsCreateMetadata
+                    ? $gatewayConfig->createMetadata($now, (string) $booking['expires_at'])
+                    : []));
             } catch (PDOException $e) {
                 // Lớp chặn cuối dưới DB (UQ active_booking_id) — pre-check trên đã khóa booking
                 // nên đường này chỉ tới nếu có bug/đường ghi khác bỏ qua khóa; dịch thành lỗi
@@ -718,7 +727,10 @@ final class PaymentService
                 );
             }
 
-            return [$attemptId, $bookingId, $merchantRef, (int) $booking['total_vnd']];
+            return [
+                $attemptId, $bookingId, $merchantRef, (int) $booking['total_vnd'],
+                $now, (string) $booking['expires_at'],
+            ];
         });
     }
 
@@ -766,12 +778,8 @@ final class PaymentService
     }
 
     /** Gọi "thế giới ngoài" — KHÔNG được có transaction DB đang mở khi vào đây. */
-    private function callGatewayOutsideTransaction(
-        PaymentGateway $gateway,
-        int $bookingId,
-        string $merchantRef,
-        int $amountVnd
-    ): ?CreateResult {
+    private function callGatewayOutsideTransaction(PaymentGateway $gateway, PaymentRequest $request): ?CreateResult
+    {
         if (OwnedTransaction::callerHasTransaction($this->connection)) {
             throw PaymentException::of(
                 PaymentException::INCONSISTENT_STATE,
@@ -779,7 +787,7 @@ final class PaymentService
             );
         }
         try {
-            return $gateway->createPayment(new PaymentRequest($bookingId, $merchantRef, $amountVnd, "Thanh toán đơn {$merchantRef}"));
+            return $gateway->createPayment($request);
         } catch (Throwable) {
             // Không biết gateway đã nhận yêu cầu chưa ⇒ coi như unknown, không giả định rejected.
             return null;

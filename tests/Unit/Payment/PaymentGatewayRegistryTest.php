@@ -8,6 +8,8 @@ use App\Contracts\Payment\UnsupportedProvider;
 use App\Contracts\Payment\InvalidSignature;
 use App\Services\Payment\FakeGateway;
 use App\Services\Payment\PaymentGatewayRegistry;
+use App\Services\Payment\VnpayGateway;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 
@@ -18,12 +20,101 @@ final class PaymentGatewayRegistryTest extends TestCase
 {
     private const FAKE_CONFIG = ['secret' => 'unit-secret', 'merchant_account_code' => 'FAKE', 'protocol_version' => 'fake-v1'];
 
+    private const VNPAY_CONFIG = [
+        'tmn_code' => 'TESTTMN1', 'hash_secret' => 'unit-vnpay-secret', 'return_base_url' => 'http://localhost:8080',
+    ];
+
     public function testAvailableProvidersExcludesUnimplementedAndDisabledAdapters(): void
     {
-        $actual = (new PaymentGatewayRegistry(['fake', 'vnpay', 'payos', 'momo'], 'test', self::FAKE_CONFIG))->availableProviders();
+        $actual = (new PaymentGatewayRegistry(['fake', 'payos', 'momo'], 'test', self::FAKE_CONFIG))->availableProviders();
         $this->assertSame([['code' => 'fake', 'label' => 'Thanh toán giả lập (dev/test)']], $actual);
-        $this->assertSame([], (new PaymentGatewayRegistry(['vnpay', 'payos', 'momo'], 'production', []))->availableProviders());
+        $this->assertSame([], (new PaymentGatewayRegistry(['payos', 'momo'], 'production', []))->availableProviders());
         $this->assertSame([], (new PaymentGatewayRegistry([], 'test', []))->availableProviders());
+    }
+
+    public function testEnabledVnpayIsOfferedWithItsRedirectPrefix(): void
+    {
+        $registry = PaymentGatewayRegistry::fromConfig(
+            ['enabled_providers' => ['vnpay', 'fake'], 'fake' => self::FAKE_CONFIG, 'vnpay' => self::VNPAY_CONFIG],
+            'development'
+        );
+
+        $this->assertSame([
+            ['code' => 'fake', 'label' => 'Thanh toán giả lập (dev/test)'],
+            ['code' => 'vnpay', 'label' => 'VNPay (sandbox)', 'redirect_prefix' => VnpayGateway::PAY_URL],
+        ], $registry->availableProviders());
+        $gateway = $registry->forProvider('vnpay');
+        $this->assertInstanceOf(VnpayGateway::class, $gateway);
+        $this->assertSame('TESTTMN1', $gateway->merchantAccountCode());
+    }
+
+    public function testDisabledVnpayNeedsNoConfigAndIsUnsupported(): void
+    {
+        $registry = new PaymentGatewayRegistry(['fake'], 'test', self::FAKE_CONFIG);
+
+        $this->expectException(UnsupportedProvider::class);
+        $registry->forProvider('vnpay');
+    }
+
+    /** @return array<string,array{0:array<string,string>,1:string}> */
+    public static function rejectedVnpayConfigs(): array
+    {
+        return [
+            'thiếu cả khối' => [[], 'test'],
+            'tmn rỗng' => [['tmn_code' => ''] + self::VNPAY_CONFIG, 'test'],
+            'tmn 7 ký tự' => [['tmn_code' => 'TESTTMN'] + self::VNPAY_CONFIG, 'test'],
+            'tmn ký tự lạ' => [['tmn_code' => 'TEST-MN1'] + self::VNPAY_CONFIG, 'test'],
+            'tmn xuống dòng' => [['tmn_code' => "TESTTMN1\n"] + self::VNPAY_CONFIG, 'test'],
+            'thiếu secret' => [['hash_secret' => ''] + self::VNPAY_CONFIG, 'test'],
+            'base rỗng' => [['return_base_url' => ''] + self::VNPAY_CONFIG, 'test'],
+            'base không scheme' => [['return_base_url' => 'localhost:8080'] + self::VNPAY_CONFIG, 'test'],
+            'base có query' => [['return_base_url' => 'http://localhost?a=1'] + self::VNPAY_CONFIG, 'test'],
+            'base quá dài' => [['return_base_url' => 'https://a.test/' . str_repeat('a', 170)] + self::VNPAY_CONFIG, 'test'],
+            'production' => [self::VNPAY_CONFIG, 'production'],
+        ];
+    }
+
+    /** @param array<string,string> $config */
+    #[DataProvider('rejectedVnpayConfigs')]
+    public function testEnabledVnpayFailsClosed(array $config, string $env): void
+    {
+        // Không gọi `fail()` trong `try`: lỗi assertion của PHPUnit cũng là RuntimeException.
+        $rejection = null;
+        try {
+            new PaymentGatewayRegistry(['vnpay'], $env, [], [], $config);
+        } catch (RuntimeException $e) {
+            $rejection = $e;
+        }
+        $this->assertNotNull($rejection, 'Cấu hình vnpay phải bị từ chối.');
+        $this->assertStringContainsString('vnpay', $rejection->getMessage());
+        $this->assertStringNotContainsString('unit-vnpay-secret', $rejection->getMessage());
+    }
+
+    public function testVnpayConfigReadsEnvironment(): void
+    {
+        $names = ['CINEMA_VNPAY_TMN_CODE', 'CINEMA_VNPAY_HASH_SECRET', 'CINEMA_APP_URL'];
+        $previous = array_combine($names, array_map('getenv', $names));
+        try {
+            foreach ($names as $name) {
+                putenv($name);
+            }
+            $file = dirname(__DIR__, 3) . '/config/cinema/payment.php';
+            $this->assertSame(
+                ['tmn_code' => '', 'hash_secret' => '', 'return_base_url' => 'http://localhost:8080'],
+                (require $file)['vnpay']
+            );
+            putenv('CINEMA_VNPAY_TMN_CODE=ENVTMN01');
+            putenv('CINEMA_VNPAY_HASH_SECRET=env-secret');
+            putenv('CINEMA_APP_URL=https://demo.example.test');
+            $this->assertSame(
+                ['tmn_code' => 'ENVTMN01', 'hash_secret' => 'env-secret', 'return_base_url' => 'https://demo.example.test'],
+                (require $file)['vnpay']
+            );
+        } finally {
+            foreach ($previous as $name => $value) {
+                putenv($value === false ? $name : $name . '=' . $value);
+            }
+        }
     }
 
     public function testFakeNotificationFieldsUseTrustedConfigAndGuard(): void
@@ -96,7 +187,7 @@ final class PaymentGatewayRegistryTest extends TestCase
 
     public function testRegistryRefusesFakeInProduction(): void
     {
-        $registry = new PaymentGatewayRegistry(['momo', 'vnpay'], 'production', self::FAKE_CONFIG);
+        $registry = new PaymentGatewayRegistry(['momo', 'payos'], 'production', self::FAKE_CONFIG);
 
         $this->assertFalse($registry->isEnabled('fake'));
         $this->expectException(UnsupportedProvider::class);
@@ -107,7 +198,7 @@ final class PaymentGatewayRegistryTest extends TestCase
     {
         $this->expectException(RuntimeException::class);
         $this->expectExceptionMessage('production');
-        new PaymentGatewayRegistry(['vnpay', 'fake'], 'production', self::FAKE_CONFIG);
+        new PaymentGatewayRegistry(['payos', 'fake'], 'production', self::FAKE_CONFIG);
     }
 
     public function testBootFailsWhenFakeEnabledWithoutSecret(): void
@@ -118,9 +209,9 @@ final class PaymentGatewayRegistryTest extends TestCase
 
     public function testUnimplementedProviderThrowsUnsupportedProvider(): void
     {
-        $registry = new PaymentGatewayRegistry(['momo', 'vnpay', 'fake'], 'development', self::FAKE_CONFIG);
+        $registry = new PaymentGatewayRegistry(['momo', 'payos', 'fake'], 'development', self::FAKE_CONFIG);
 
-        foreach (['momo', 'vnpay', 'stripe'] as $provider) {
+        foreach (['momo', 'payos', 'stripe'] as $provider) {
             try {
                 $registry->forProvider($provider);
                 $this->fail("{$provider} phải bị từ chối (chưa có adapter).");

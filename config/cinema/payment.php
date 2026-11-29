@@ -11,6 +11,9 @@ declare(strict_types=1);
  *
  * `fake.secret` không phải bí mật thật — FakeGateway không nhận tiền — nhưng vẫn đọc từ env
  * để dev/test có thể đổi; mặc định ghi rõ không dùng cho production.
+ *
+ * `vnpay` (sandbox) không có mặc định cho mã merchant và secret; return URL dựng từ `CINEMA_APP_URL`,
+ * là địa chỉ khách dùng để mở ứng dụng.
  */
 $configuredProviders = getenv('CINEMA_PAYMENT_PROVIDERS');
 $defaultProviders = (getenv('CINEMA_APP_ENV') ?: 'development') === 'production' ? '' : 'fake';
@@ -24,5 +27,10 @@ return [
         'secret' => getenv('CINEMA_PAYMENT_FAKE_SECRET') ?: 'fake-dev-secret-not-for-production',
         'merchant_account_code' => 'FAKE',
         'protocol_version' => 'fake-v1',
+    ],
+    'vnpay' => [
+        'tmn_code' => getenv('CINEMA_VNPAY_TMN_CODE') ?: '',
+        'hash_secret' => getenv('CINEMA_VNPAY_HASH_SECRET') ?: '',
+        'return_base_url' => getenv('CINEMA_APP_URL') ?: 'http://localhost:8080',
     ],
 ];

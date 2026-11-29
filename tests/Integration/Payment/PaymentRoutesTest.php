@@ -415,7 +415,8 @@ final class PaymentRoutesTest extends TestCase
     public function testPayRejectsUnimplementedProviderBeforeClaim(): void
     {
         [$session, $booking] = $this->fixture();
-        $this->config['payment']['enabled_providers'] = ['fake', 'vnpay', 'payos', 'momo'];
+        // `vnpay` không được bật ở ca này; `payos`/`momo` được bật nhưng chưa có adapter.
+        $this->config['payment']['enabled_providers'] = ['fake', 'payos', 'momo'];
         $before = $this->databaseState();
         foreach (['vnpay', 'payos', 'momo', ['fake']] as $provider) {
             $body = $this->json($this->dispatch($this->post(['booking_code' => $booking['code'], 'provider' => $provider], $session, 'unimplemented-key')), 422);

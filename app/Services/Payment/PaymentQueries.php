@@ -93,19 +93,22 @@ final class PaymentQueries
     /**
      * @param array{publicCode:string,bookingId:int,provider:string,merchantAccountCode:string,
      *              protocolVersion:string,merchantRef:string,amountVnd:int,requestId:string,
-     *              encryptionKeyId:string,now:string} $row
+     *              encryptionKeyId:string,now:string,providerCreatedAt?:string,
+     *              providerCreatedAtRaw?:string,gatewayExpiresAt?:string} $row
      */
     public function insertCreating(array $row): int
     {
         $this->connection->insert(
             "INSERT INTO payment_transactions (public_code, booking_id, provider, merchant_account_code,
                     protocol_version, merchant_ref, amount_vnd, currency, status, request_id,
-                    encryption_key_id, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, 'VND', 'creating', ?, ?, ?, ?)",
+                    encryption_key_id, provider_created_at, provider_created_at_raw, gateway_expires_at,
+                    created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, 'VND', 'creating', ?, ?, ?, ?, ?, ?, ?)",
             [
                 $row['publicCode'], $row['bookingId'], $row['provider'], $row['merchantAccountCode'],
                 $row['protocolVersion'], $row['merchantRef'], $row['amountVnd'], $row['requestId'],
-                $row['encryptionKeyId'], $row['now'], $row['now'],
+                $row['encryptionKeyId'], $row['providerCreatedAt'] ?? null, $row['providerCreatedAtRaw'] ?? null,
+                $row['gatewayExpiresAt'] ?? null, $row['now'], $row['now'],
             ]
         );
 
