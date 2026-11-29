@@ -14,8 +14,9 @@ use DateTimeZone;
  * VNPay QueryDR 2.1.0: dựng request, kiểm và phân loại response. Thuần: không HTTP, không đọc đồng hồ.
  * Tài liệu: https://sandbox.vnpayment.vn/apis/docs/truy-van-hoan-tien/querydr&refund.html
  *
- * shortcut: HMAC-SHA512, field vắng ký như chuỗi rỗng và `vnp_Amount` × 100 suy từ tài liệu, chưa đối chiếu
- * được với sandbox (29/11/2026 trả 99 cho mọi request); xác minh bằng một response thật trước khi tin.
+ * shortcut: HMAC-SHA512, field vắng ký như chuỗi rỗng, `vnp_Amount` × 100 và nghĩa của `02` suy từ tài liệu,
+ * chưa đối chiếu được với sandbox (29/11/2026 trả 99 cho mọi request). Vì vậy lệch tiền chỉ là nghi ngờ và `02`
+ * chỉ đóng lượt sau khi link hết hạn; xem lại khi có một response thật.
  */
 final class VnpayQueryDr
 {
@@ -68,7 +69,7 @@ final class VnpayQueryDr
      *
      * @param array<array-key,mixed> $response
      */
-    public function interpret(array $response, PaymentQuery $query): QueryResult
+    public function interpret(array $response, PaymentQuery $query, DateTimeImmutable $now): QueryResult
     {
         $code = $response['vnp_ResponseCode'] ?? null;
         if (!is_string($code) || preg_match('/\A[0-9]{2}\z/D', $code) !== 1) {
@@ -121,9 +122,28 @@ final class VnpayQueryDr
             default => 'suspect',
         };
 
+        // Lệch số phải thu: giữ cho người đối soát, không ghi thu, không hủy đơn hay yêu cầu hoàn.
+        if ($outcome === 'captured' && $amount !== $query->amountVnd) {
+            $outcome = 'suspect';
+        }
+        // Link còn trả được thì `02` chưa phải kết luận cuối: đóng lượt sớm sẽ cho khách trả thêm lần nữa.
+        if ($outcome === 'failed' && !$this->linkExpired($query->gatewayExpiresAt, $now)) {
+            $outcome = 'pending';
+        }
+
         return $outcome === 'captured'
             ? new QueryResult($outcome, $amount, $evidence, $transaction, VnpayGateway::paidAtUtc($fields['vnp_PayDate']))
             : new QueryResult($outcome, null, $evidence, $transaction, null, $amount);
+    }
+
+    /** Không đọc được hạn thì coi như còn hạn. */
+    private function linkExpired(?string $expiresAtUtc, DateTimeImmutable $now): bool
+    {
+        $expires = preg_match('/\A\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{6}\z/D', (string) $expiresAtUtc) === 1
+            ? DateTimeImmutable::createFromFormat('!Y-m-d H:i:s.u', (string) $expiresAtUtc, new DateTimeZone('UTC'))
+            : false;
+
+        return $expires !== false && $expires < $now;
     }
 
     /**

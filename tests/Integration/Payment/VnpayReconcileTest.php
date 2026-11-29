@@ -489,6 +489,42 @@ final class VnpayReconcileTest extends TestCase
         $this->assertSame('confirmed', $this->bookingByCode($fx['bookingCode'])['status']);
     }
 
+    public function testRealAdapterCaptureInWrongUnitHoldsWithoutRefund(): void
+    {
+        $fx = $this->attempt();
+
+        $run = $this->runWith($this->signedRegistry($fx, ['vnp_Amount' => '75000']));
+
+        $this->assertSame([1, 0], [$run['resolved'], $run['failed']]);
+        $row = $this->row($fx['id']);
+        $this->assertSame(
+            ['pending', null, 'manual_review'],
+            [$row['status'], $row['captured_amount_vnd'], $row['reconciliation_state']]
+        );
+        $this->assertSame([['amount_mismatch', 'amount_mismatch_without_capture']], $this->reviews($fx['id']));
+        $this->assertSame(0, $this->countWhere('refunds', 'transaction_id', $fx['id']));
+        $this->assertSame('pending_payment', $this->bookingByCode($fx['bookingCode'])['status']);
+    }
+
+    public function testRealAdapterFailureClosesOnlyAfterPaymentLinkExpired(): void
+    {
+        $fx = $this->attempt();
+        $registry = $this->signedRegistry($fx, ['vnp_TransactionStatus' => '02', 'vnp_TransactionNo' => '0']);
+
+        $this->runWith($registry);
+
+        $row = $this->row($fx['id']);
+        $this->assertSame(['pending', 'pending'], [$row['status'], $row['reconciliation_state']]);
+        $this->assertPayBlocked($fx);
+
+        $this->pdo->prepare('UPDATE payment_transactions SET gateway_expires_at = DATE_SUB(UTC_TIMESTAMP(6), INTERVAL 1 SECOND),
+            next_reconcile_at = NULL WHERE id = ?')->execute([$fx['id']]);
+        $this->runWith($registry);
+
+        $row = $this->row($fx['id']);
+        $this->assertSame(['failed', 'settled'], [$row['status'], $row['reconciliation_state']]);
+    }
+
     public function testRealAdapterApiErrorChangesNothingButSchedule(): void
     {
         $fx = $this->attempt();
@@ -512,6 +548,24 @@ final class VnpayReconcileTest extends TestCase
         $this->assertSame(['pending', 'pending', null], [$row['status'], $row['reconciliation_state'], $row['reconcile_locked_by']]);
         $this->assertSame(300, $this->secondsBetween($row['last_queried_at'], $row['next_reconcile_at']));
         $this->assertSame(0, $this->countWhere('payment_notifications', 'transaction_id', $fx['id']));
+    }
+
+    /** Response `00` ký đúng cho lượt `$fx`; mặc định là đã thu đúng 75.000. @param array<string,string> $override */
+    private function signedRegistry(array $fx, array $override): PaymentGatewayRegistry
+    {
+        $fields = $override + [
+            'vnp_Amount' => '7500000', 'vnp_TransactionNo' => '14900010', 'vnp_TransactionStatus' => '00',
+        ];
+        $body = [
+            'vnp_ResponseId' => 'r2', 'vnp_Command' => 'querydr', 'vnp_ResponseCode' => '00', 'vnp_Message' => 'OK',
+            'vnp_TmnCode' => 'TESTTMN1', 'vnp_TxnRef' => (string) $this->row($fx['id'])['merchant_ref'],
+            'vnp_Amount' => $fields['vnp_Amount'], 'vnp_BankCode' => 'NCB', 'vnp_PayDate' => '20261129193210',
+            'vnp_TransactionNo' => $fields['vnp_TransactionNo'], 'vnp_TransactionType' => '01',
+            'vnp_TransactionStatus' => $fields['vnp_TransactionStatus'], 'vnp_OrderInfo' => 'x',
+        ];
+        $body['vnp_SecureHash'] = hash_hmac('sha512', implode('|', $body) . '||', 'reconcile-secret');
+
+        return $this->httpRegistry(static fn (HttpRequest $request, Factory $http) => $http->response($body));
     }
 
     /** Adapter VNPay thật, HTTP giả: request nào không khai báo trước là lỗi, không bao giờ ra mạng. */

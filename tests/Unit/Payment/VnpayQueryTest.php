@@ -6,6 +6,7 @@ namespace App\Tests\Unit\Payment;
 
 use App\Contracts\Payment\PaymentQuery;
 use App\Contracts\Payment\QueryFailed;
+use App\Contracts\Payment\QueryResult;
 use App\Services\Payment\VnpayGateway;
 use App\Services\Payment\VnpayQueryDr;
 use DateTimeImmutable;
@@ -58,7 +59,7 @@ final class VnpayQueryTest extends TestCase
     #[DataProvider('goldenResponses')]
     public function testGoldenResponses(array $body, array $expected): void
     {
-        $result = $this->queryDr()->interpret($body, $this->query());
+        $result = $this->interpret($body, $this->query());
 
         $this->assertSame($expected, [
             $result->status, $result->capturedAmountVnd, $result->observedAmountVnd,
@@ -82,7 +83,7 @@ final class VnpayQueryTest extends TestCase
     {
         $response = $this->signed(['vnp_TransactionType' => $type, 'vnp_TransactionStatus' => $status]);
 
-        $this->assertSame($expected, $this->queryDr()->interpret($response, $this->query())->status);
+        $this->assertSame($expected, $this->interpret($response, $this->query())->status);
     }
 
     public static function classification(): array
@@ -102,9 +103,55 @@ final class VnpayQueryTest extends TestCase
         ];
     }
 
+    /** `02` chỉ là kết luận cuối khi link thanh toán không còn trả được. */
+    #[DataProvider('linkExpiries')]
+    public function testFailureClosesAttemptOnlyAfterPaymentLinkExpired(?string $expiresAt, string $expected): void
+    {
+        $response = $this->signed(['vnp_TransactionStatus' => '02', 'vnp_TransactionNo' => '0']);
+
+        $result = $this->interpret($response, $this->query(expiresAt: $expiresAt));
+
+        $this->assertSame([$expected, 75000], [$result->status, $result->observedAmountVnd]);
+    }
+
+    public static function linkExpiries(): array
+    {
+        // Giờ hỏi của vector: 12:35:00.500000.
+        return [
+            'đã hết hạn' => ['2026-11-29 12:35:00.499999', 'failed'],
+            'đúng thời điểm hết hạn' => ['2026-11-29 12:35:00.500000', 'pending'],
+            'còn hạn' => ['2026-11-29 12:40:00.000000', 'pending'],
+            'không có hạn' => [null, 'pending'],
+            'hạn sai dạng' => ['mai', 'pending'],
+        ];
+    }
+
+    /** Đơn vị `vnp_Amount` chưa đối chiếu được: lệch tiền thì chờ người, không ghi thu và không hoàn. */
+    #[DataProvider('unexpectedAmounts')]
+    public function testCaptureWithUnexpectedAmountIsOnlySuspect(?int $expected, string $reported, int $observed): void
+    {
+        $response = $this->signed(['vnp_Amount' => $reported]);
+
+        $result = $this->interpret($response, $this->query(amountVnd: $expected));
+
+        $this->assertSame(
+            ['suspect', null, $observed, '00'],
+            [$result->status, $result->capturedAmountVnd, $result->observedAmountVnd, $result->rawSafe['vnp_TransactionStatus']]
+        );
+    }
+
+    public static function unexpectedAmounts(): array
+    {
+        return [
+            'trả về VND không nhân 100' => [75000, '75000', 750],
+            'thu nhiều hơn' => [75000, '7600000', 76000],
+            'không biết số phải thu' => [null, '7500000', 75000],
+        ];
+    }
+
     public function testZeroTransactionNoBecomesNull(): void
     {
-        $result = $this->queryDr()->interpret($this->signed(['vnp_TransactionNo' => '0']), $this->query());
+        $result = $this->interpret($this->signed(['vnp_TransactionNo' => '0']), $this->query());
 
         $this->assertSame(['captured', null], [$result->status, $result->gatewayTransactionId]);
     }
@@ -115,7 +162,7 @@ final class VnpayQueryTest extends TestCase
         $response['vnp_SecureHash'] = strtoupper($response['vnp_SecureHash']);
         $response['vnp_Amount'] = (int) $response['vnp_Amount'];
 
-        $this->assertSame(75000, $this->queryDr()->interpret($response, $this->query())->capturedAmountVnd);
+        $this->assertSame(75000, $this->interpret($response, $this->query())->capturedAmountVnd);
     }
 
     #[DataProvider('untrustedResponses')]
@@ -123,7 +170,7 @@ final class VnpayQueryTest extends TestCase
     {
         $response = $resign ? $this->signed($override) : $override + $this->signed();
 
-        $this->assertFailsWith($reason, fn () => $this->queryDr()->interpret($response, $this->query()));
+        $this->assertFailsWith($reason, fn () => $this->interpret($response, $this->query()));
     }
 
     public static function untrustedResponses(): array
@@ -151,7 +198,7 @@ final class VnpayQueryTest extends TestCase
     #[DataProvider('unsignedApiCodes')]
     public function testNotFoundAndDuplicateNeedNoSignature(string $code, string $expected): void
     {
-        $result = $this->queryDr()->interpret(['vnp_ResponseCode' => $code, 'vnp_Message' => 'x'], $this->query());
+        $result = $this->interpret(['vnp_ResponseCode' => $code, 'vnp_Message' => 'x'], $this->query());
 
         $this->assertSame([$expected, null, null], [$result->status, $result->capturedAmountVnd, $result->observedAmountVnd]);
     }
@@ -164,7 +211,7 @@ final class VnpayQueryTest extends TestCase
     #[DataProvider('apiErrors')]
     public function testApiErrorsThrow(array $response, string $reason): void
     {
-        $this->assertFailsWith($reason, fn () => $this->queryDr()->interpret($response, $this->query()));
+        $this->assertFailsWith($reason, fn () => $this->interpret($response, $this->query()));
     }
 
     public static function apiErrors(): array
@@ -273,6 +320,11 @@ final class VnpayQueryTest extends TestCase
         return ['vnp_SecureHash' => hash_hmac('sha512', $data, self::vectors()['secret'])] + $fields;
     }
 
+    private function interpret(array $response, PaymentQuery $query): QueryResult
+    {
+        return $this->queryDr()->interpret($response, $query, $this->at(self::vectors()['request']['nowUtc']));
+    }
+
     private function queryDr(): VnpayQueryDr
     {
         return new VnpayQueryDr(self::vectors()['tmn_code'], self::vectors()['secret']);
@@ -291,9 +343,15 @@ final class VnpayQueryTest extends TestCase
         );
     }
 
-    private function query(?string $raw = '20261129193000'): PaymentQuery
-    {
-        return new PaymentQuery(self::vectors()['ref'], 'vnpay', self::vectors()['tmn_code'], null, null, '2.1.0', null, $raw);
+    private function query(
+        ?string $raw = '20261129193000',
+        ?string $expiresAt = '2026-11-29 12:30:00.000000',
+        ?int $amountVnd = 75000
+    ): PaymentQuery {
+        return new PaymentQuery(
+            self::vectors()['ref'], 'vnpay', self::vectors()['tmn_code'], null, null, '2.1.0', null, $raw,
+            $expiresAt, $amountVnd
+        );
     }
 
     private function at(string $utc): DateTimeImmutable

@@ -247,7 +247,7 @@ final class VnpayGateway implements PaymentGateway, RecordsCreateMetadata, Paces
             throw new QueryFailed('format');
         }
 
-        return $queryDr->interpret($decoded, $query);
+        return $queryDr->interpret($decoded, $query, ($this->clock)());
     }
 
     public function acknowledge(NotificationOutcome $outcome): GatewayAckResponse
