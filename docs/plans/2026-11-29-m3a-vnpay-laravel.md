@@ -2,7 +2,7 @@
 
 > **For agentic workers:** Claude Code là writer duy nhất, làm trong một phiên (native, không sub-agent). Codex CLI review chỉ đọc theo commit; task thanh toán phải `APPROVED` mới đi tiếp. TDD theo skill `tdd`. Bước dùng checkbox.
 >
-> **Trạng thái:** r1 29/11/2026 — **chờ người dùng duyệt** (bảng quyết định + bảng quyền). Chưa tạo nhánh, chưa sửa code. Thay cho nháp untracked `2026-11-23-m3a-vnpay-create-ipn-return.md` (viết trước Laravel; không sửa, không xóa).
+> **Trạng thái:** 29/11/2026 — người dùng duyệt P1–P6, đã thực thi xong trên `feature/m3a-vnpay` (mục "Kết quả thực thi" ở cuối). Smoke sandbox bỏ qua theo người dùng: **chưa RUN sandbox**. Chưa merge, chưa push. Thay cho nháp untracked `2026-11-23-m3a-vnpay-create-ipn-return.md` (viết trước Laravel; không sửa, không xóa).
 
 **Goal:** Bật provider `vnpay` (sandbox, API 2.1.0) cạnh `fake`: `POST /api/bookings/pay` trả URL `vpcpay.html` đã ký; `GET /api/payments/vnpay/ipn` xác minh chữ ký rồi đi qua `PaymentService::applyVerified`; `/payments/return` chỉ đọc DB.
 
@@ -71,8 +71,8 @@ QueryDR, reconcile thật và nghiệm thu "chặn IPN" thuộc M3b.
 
 ### Task 0: Nhánh và precheck
 
-- [ ] Tạo `feature/m3a-vnpay` từ `main`; commit plan này.
-- [ ] Stack verify `cbcancelapiverify20261030a`: nếu đã dừng thì `start` (profile `mail`), kiểm `@@server_uuid` khớp HANDOFF, ghi số dòng các bảng.
+- [x] Tạo `feature/m3a-vnpay` từ `main`; commit plan này.
+- [x] Stack verify `cbcancelapiverify20261030a`: nếu đã dừng thì `start` (profile `mail`), kiểm `@@server_uuid` khớp HANDOFF, ghi số dòng các bảng.
 
 Lệnh test dùng cho mọi task (`<uuid>` lấy ở HANDOFF):
 `docker compose -f compose.verify.yaml -p cbcancelapiverify20261030a exec -T -e CINEMA_VERIFY_SERVER_UUID=<uuid> app vendor/bin/phpunit <path>`
@@ -92,9 +92,9 @@ Lệnh test dùng cho mọi task (`<uuid>` lấy ở HANDOFF):
 
 **Verify:** mọi giá trị `vnp_*` phải là string; `vnp_TmnCode` khớp; `vnp_Amount` `^[1-9][0-9]{2,11}$` và chia hết 100; `vnp_TxnRef` `^[A-Za-z0-9]{1,64}$`; `vnp_ResponseCode`, `vnp_TransactionStatus` `^[0-9]{2}$`; `vnp_TransactionNo` `^[0-9]{1,15}$` (`0` ⇒ `null`); `vnp_PayDate` GMT+7 ⇒ UTC, sai/thiếu ⇒ `null`. Sai bất kỳ ⇒ `InvalidSignature`. `eventKey = hash('sha256', "vnpay|ref|no|rc|ts|amount", true)`.
 
-- [ ] Fixture: ≥ 2 vector PAY và ≥ 3 vector IPN (thành công; hủy `24` + `TransactionNo=0`; `07`), secret test cố định, giá trị có khoảng trắng, `&`, `=`, `+`, `:`, `/`; chữ ký tính bằng `printf '%s' "<canonical>" | openssl dgst -sha512 -hmac "<secret>"`; ghi lệnh và URL tài liệu trong fixture.
-- [ ] Viết test: `testCanonicalAndSignatureMatchGoldenVectors`, `testPayUrlFieldsAmountTimesHundredAndGmt7`, `testRejectsTamperedOrMalformedNotification` (data provider cho từng luật), `testAcceptsUppercaseHex`, `testClassifiesCapturedSuspectFailed`, `testZeroTransactionNoBecomesNull`, `testRawSafeAllowlist`, `testClientIpFallback`, `testAcknowledgeCodes`, `testQueryThrows`. Chạy `tests/Unit/Payment` ⇒ đỏ.
-- [ ] Viết code ⇒ xanh. Commit `feat(payment): add VNPay adapter and golden vectors`. Review Codex `APPROVED`.
+- [x] Fixture: ≥ 2 vector PAY và ≥ 3 vector IPN (thành công; hủy `24` + `TransactionNo=0`; `07`), secret test cố định, giá trị có khoảng trắng, `&`, `=`, `+`, `:`, `/`; chữ ký tính bằng `printf '%s' "<canonical>" | openssl dgst -sha512 -hmac "<secret>"`; ghi lệnh và URL tài liệu trong fixture.
+- [x] Viết test: `testCanonicalAndSignatureMatchGoldenVectors`, `testPayUrlFieldsAmountTimesHundredAndGmt7`, `testRejectsTamperedOrMalformedNotification` (data provider cho từng luật), `testAcceptsUppercaseHex`, `testClassifiesCapturedSuspectFailed`, `testZeroTransactionNoBecomesNull`, `testRawSafeAllowlist`, `testClientIpFallback`, `testAcknowledgeCodes`, `testQueryThrows`. Chạy `tests/Unit/Payment` ⇒ đỏ.
+- [x] Viết code ⇒ xanh. Commit `feat(payment): add VNPay adapter and golden vectors`. Review Codex `APPROVED`.
 
 ### Task 2: Registry, config, tạo attempt
 
@@ -106,9 +106,9 @@ Lệnh test dùng cho mọi task (`<uuid>` lấy ở HANDOFF):
 - `startAttempt(..., ?IdempotencyClaim $claim = null, ?string $clientIp = null)`; `createAttempt` trả thêm `now`, `expiresAt`.
 - `insertCreating()` nhận thêm ba khóa tùy chọn `providerCreatedAt`, `providerCreatedAtRaw`, `gatewayExpiresAt`.
 
-- [ ] Test đỏ: registry (thiếu từng cấu hình, production, chưa bật ⇒ `UnsupportedProvider`); `testStartAttemptStoresMetadataAtInsert`, `testStoredUrlIsSignedSandboxUrl` (giải mã ciphertext = URL trả về, `vnp_Amount`, `ExpireDate` = hạn đơn GMT+7), `testMetadataPresentWhenCreateThrows`, `testReplayReturnsSameUrl`; fake vẫn để ba cột NULL.
-- [ ] Sửa các ca cũ coi `vnpay` là "chưa có adapter" (cấp cấu hình test hoặc dùng `payos`/`momo`), không giảm assertion.
-- [ ] Code ⇒ xanh: `tests/Unit/Payment`, `tests/Integration/Payment`, `CheckoutPageTest`. Commit `feat(payment): enable VNPay attempts`. Review `APPROVED`.
+- [x] Test đỏ: registry (thiếu từng cấu hình, production, chưa bật ⇒ `UnsupportedProvider`); `testStartAttemptStoresMetadataAtInsert`, `testStoredUrlIsSignedSandboxUrl` (giải mã ciphertext = URL trả về, `vnp_Amount`, `ExpireDate` = hạn đơn GMT+7), `testMetadataPresentWhenCreateThrows`, `testReplayReturnsSameUrl`; fake vẫn để ba cột NULL.
+- [x] Sửa các ca cũ coi `vnpay` là "chưa có adapter" (cấp cấu hình test hoặc dùng `payos`/`momo`), không giảm assertion.
+- [x] Code ⇒ xanh: `tests/Unit/Payment`, `tests/Integration/Payment`, `CheckoutPageTest`. Commit `feat(payment): enable VNPay attempts`. Review `APPROVED`.
 
 ### Task 3: IPN và return
 
@@ -121,25 +121,25 @@ Lệnh test dùng cho mọi task (`<uuid>` lấy ở HANDOFF):
 - `returned()`: thêm `Referrer-Policy: no-referrer`; không đọc `vnp_*`.
 - **Thêm từ review T1 (finding chặn lượt 3):** capture có `gateway_transaction_id` đã thuộc attempt khác (UQ `uq_payment_transactions_provider_gateway_tx`) không được rollback cả audit: bắt riêng lỗi 1062 của khóa này ở bước ghi capture, tạo review `unknown_outcome` (notes `gateway_transaction_reused`) + `manual_review`, đánh dấu notification, không ghi capture lần hai, không đổi đơn/ghế ⇒ `00`. Test hai attempt cùng `TransactionNo`.
 
-- [ ] Test đỏ (HTTP thật + DB verify): success ⇒ `00`, confirmed, vé, 1 job mail; gọi lại ⇒ `02`, không thêm; chữ ký sai ⇒ `97`, không ghi bảng nào; ref lạ và ref của attempt `fake` ⇒ `01`; lệch tiền ⇒ `04` rồi `02`; hủy hai lượt `TransactionNo=0` ⇒ `00` và thử lại được; thành công sau thất bại / sau hạn ⇒ `00` + review; suspect ⇒ `00` + review, pay tiếp trả `attempt_in_progress`; suspect rồi success ⇒ confirmed; attempt `creating` ⇒ confirm; lỗi DB giả lập ⇒ `99`, không đổi trạng thái; tắt vnpay ⇒ 404 JSON; HEAD/POST ⇒ như path không nhận method; GET/HEAD không tạo phiên (method khác đi qua fallback nhóm `web` theo hợp đồng có sẵn); return `provider=vnpay` kèm `vnp_*` giả ⇒ 200, không ghi DB. Log leak: sentinel `vnp_SecureHash` và secret không có trong access/app log (IPN và return).
-- [ ] Code ⇒ xanh: `tests/Integration/Payment`, `tests/Feature/{Payment,Http}`, `LogLeakTest`. Commit `feat(payment): handle VNPay IPN and return`. Review `APPROVED`.
+- [x] Test đỏ (HTTP thật + DB verify): success ⇒ `00`, confirmed, vé, 1 job mail; gọi lại ⇒ `02`, không thêm; chữ ký sai ⇒ `97`, không ghi bảng nào; ref lạ và ref của attempt `fake` ⇒ `01`; lệch tiền ⇒ `04` rồi `02`; hủy hai lượt `TransactionNo=0` ⇒ `00` và thử lại được; thành công sau thất bại / sau hạn ⇒ `00` + review; suspect ⇒ `00` + review, pay tiếp trả `attempt_in_progress`; suspect rồi success ⇒ confirmed; attempt `creating` ⇒ confirm; lỗi DB giả lập ⇒ `99`, không đổi trạng thái; tắt vnpay ⇒ 404 JSON; HEAD/POST ⇒ như path không nhận method; GET/HEAD không tạo phiên (method khác đi qua fallback nhóm `web` theo hợp đồng có sẵn); return `provider=vnpay` kèm `vnp_*` giả ⇒ 200, không ghi DB. Log leak: sentinel `vnp_SecureHash` và secret không có trong access/app log (IPN và return).
+- [x] Code ⇒ xanh: `tests/Integration/Payment`, `tests/Feature/{Payment,Http}`, `LogLeakTest`. Commit `feat(payment): handle VNPay IPN and return`. Review `APPROVED`.
 
 ### Task 4: Checkout, env, tài liệu vận hành
 
 **Files:** Modify `public/assets/js/checkout.js`, `tests/JavaScript/CheckoutPageTest.mjs`, `.env.example`, `compose.yaml`, `README.md`.
 
-- [ ] jsdom đỏ: URL đúng prefix ⇒ chuyển tới đó; host giả (`sandbox.vnpayment.vn.evil.test`), `http:`, path khác, `//evil`, ký tự điều khiển, URL tuyệt đối khi chọn fake ⇒ về trang return.
-- [ ] Sửa JS ⇒ xanh toàn bộ jsdom.
-- [ ] `compose.yaml`: `app` và `scheduler` nhận `CINEMA_PAYMENT_PROVIDERS` (`${CINEMA_PAYMENT_PROVIDERS-fake}`), hai biến VNPay, `CINEMA_APP_URL`; kiểm `docker compose config --quiet`. Không `up`.
-- [ ] README: bật vnpay, đăng ký IPN URL, tunnel. Ghi rõ: **mở tunnel thì phải tắt `fake`** (secret fake mặc định nằm trong repo) và đóng tunnel sau smoke, vì tunnel đưa cả app dev ra Internet.
-- [ ] Commit `feat(payment): redirect to VNPay from checkout`. Review `APPROVED`.
+- [x] jsdom đỏ: URL đúng prefix ⇒ chuyển tới đó; host giả (`sandbox.vnpayment.vn.evil.test`), `http:`, path khác, `//evil`, ký tự điều khiển, URL tuyệt đối khi chọn fake ⇒ về trang return.
+- [x] Sửa JS ⇒ xanh toàn bộ jsdom.
+- [x] `compose.yaml`: `app` và `scheduler` nhận `CINEMA_PAYMENT_PROVIDERS` (không ghi giá trị trong compose: chỉ truyền khi có đặt), hai biến VNPay, `CINEMA_APP_URL`; kiểm `docker compose config --quiet`. Không `up`.
+- [x] README: bật vnpay, đăng ký IPN URL, tunnel. Ghi rõ: **mở tunnel thì phải tắt `fake`** (secret fake mặc định nằm trong repo) và đóng tunnel sau smoke, vì tunnel đưa cả app dev ra Internet.
+- [x] Commit `feat(payment): redirect to VNPay from checkout`. Review `APPROVED`.
 
 ### Task 5: Review nhánh, test cuối phase, smoke, docs
 
-- [ ] Review Codex toàn nhánh `5aa0cc1..HEAD`; sửa finding bằng commit riêng tới khi `APPROVED`.
-- [ ] Full suite một lần trên code cuối (chạy nền): unit, feature, integration, jsdom; so số ca với P11 (380 / 998 / 1516 / 9); số dòng bảng DB test khớp T0. Destructive không chạy (không đổi migration/seed), ghi rõ.
+- [x] Review Codex toàn nhánh `5aa0cc1..HEAD`; sửa finding bằng commit riêng tới khi `APPROVED`.
+- [x] Full suite một lần trên code cuối (chạy nền): unit, feature, integration, jsdom; so số ca với P11 (380 / 998 / 1516 / 9); số dòng bảng DB test khớp T0. Destructive không chạy (không đổi migration/seed), ghi rõ.
 - [ ] G4 sandbox (chỉ khi được duyệt và có credential, theo bảng "Credential và tunnel"): người dùng tự sửa `.env`, tự chạy tunnel, tự nhập thẻ test; ghi kết quả thật, kể cả hai điểm chưa xác minh. Không làm được ⇒ ghi "chưa RUN sandbox".
-- [ ] `graphify update .`; mục "Kết quả thực thi" trong plan; `TASKS.md` 9.5, `HANDOFF.md`, `docs/architecture.md` (vị trí adapter, route IPN). Commit docs.
+- [x] `graphify update .`; mục "Kết quả thực thi" trong plan; `TASKS.md` 9.5, `HANDOFF.md`, `docs/architecture.md` (vị trí adapter, route IPN). Commit docs.
 
 ## Quyền xin duyệt (một lần, trong phiên này)
 
@@ -159,3 +159,52 @@ Lệnh test dùng cho mọi task (`<uuid>` lấy ở HANDOFF):
 - Không có credential ⇒ quy tắc ký chỉ được chứng minh khớp tài liệu, chưa khớp VNPay thật.
 - Cho tới M3b không có QueryDR: IPN không tới ⇒ đơn hết hạn dù khách đã trả; sau 24 giờ attempt vào `manual_review`. Vì vậy `vnpay` mặc định tắt.
 - Tắt `vnpay` khi còn attempt vnpay chờ đối soát làm hỏng cả lượt reconcile (hành vi có sẵn của registry); xử lý ở M3b.
+
+## Kết quả thực thi (29/11/2026)
+
+Nhánh `feature/m3a-vnpay` từ `main` = `5aa0cc1`, code đến `ed481e6`; 34 file code, test và tài liệu (kể cả plan), +2741 / −56.
+
+| Task | Commit | Codex (chỉ đọc) |
+|---|---|---|
+| T0 plan | `cb8646c` | — |
+| T1 adapter, golden vectors | `4cbc7c2`, `42feac6`, `366ae02`, `f9f7bb9` | `APPROVED` lượt 4 |
+| T2 registry, tạo attempt | `d4f3134`, `5c5cbb1`, `bcb082f` | `APPROVED` lượt 3 |
+| T3 IPN, return | `e9f3e0a`, `364be9b`, `b263f03` | `APPROVED` lượt 3 |
+| T4 checkout, env, README | `2481988` | `APPROVED` lượt 1 |
+| T5 toàn nhánh | `3a1a4ad`, `3dbb7da`, `0d312f9`, `ed481e6` | `APPROVED` lượt 3 |
+
+### Test cuối phase (một lần, trên `ed481e6`, stack verify `cbcancelapiverify20261030a`)
+
+| Nhóm | Kết quả (ca / assertion) | Mốc P11 |
+|---|---|---|
+| unit | OK, 488 / 1116 | 380 / 835 |
+| feature | OK, 1000 / 15093 | 998 / 15086 |
+| integration | OK, 1553 / 32687 | 1516 / 31906 |
+| jsdom | 9/9 file đạt (CheckoutPageTest 132/132) | 9/9 |
+
+Số dòng các bảng DB test sau khi chạy khớp T0. Destructive không chạy (nhánh không đổi migration, seed). `docker compose config --quiet` (dev, verify) exit 0. `graphify update .` đã chạy. Chưa `up` lại stack nào, chưa smoke dev trên nhánh này.
+
+**Chưa RUN sandbox** (người dùng quyết bỏ qua lần này): không có giao dịch, return hay IPN thật; chữ ký mới khớp tài liệu và `openssl`, chưa khớp VNPay.
+
+### Lệch so với plan
+
+- Ký: chỉ loại đúng `vnp_SecureHash` (không loại `vnp_SecureHashType`).
+- Giá trị tùy chọn không lưu được (ngoài mẫu ASCII; `PayDate` sai hoặc năm UTC < 1000) bị bỏ khỏi `rawSafe` hoặc thành `null`.
+- Gốc `ReturnUrl` kiểm chặt hơn D9 (IPv6, IPv4, nhãn DNS, cổng); không trả URL khi đã quá `gateway_expires_at`.
+- Test registry cũ dùng `vnpay` làm "cổng chưa có adapter" đổi sang `payos`.
+- D3 sửa theo người dùng: chỉ `TransactionStatus=02` (mã phản hồi khác `00`, `07`) là thất bại.
+- T3 đụng thêm file ngoài danh sách: `BookingQueries` (đóng lượt vẫn giữ `manual_review`), `PaymentQueries`, `PaymentRecordQueries`, middleware `HideGatewayReturnQuery`, `bootstrap/app.php`, `GatewayReturnQueryTest`.
+- Thành công sau thất bại trên đơn còn hạn thì confirm (quy tắc M2c); review chỉ có khi đơn đã đóng hoặc đã confirmed.
+- Đơn còn review `unknown_outcome` hoặc `amount_mismatch` mở: không mở lượt mới (`attempt_in_progress`), không trả URL cũ.
+- Kết quả không thu mà lệch số tiền: không đổi trạng thái, review `amount_mismatch`, trả `04`; gửi lại cùng payload nhận `02` (đúng D4).
+- LogLeak ca return VNPay kỳ vọng 404 (Apache verify không bật `vnpay`).
+- Compose để `CINEMA_PAYMENT_PROVIDERS` không giá trị thay cho `${CINEMA_PAYMENT_PROVIDERS-fake}`.
+
+### Giới hạn và follow-up
+
+- **M3b:** QueryDR; settle ngay khi confirm (lượt đã confirmed còn làm một lần reconcile exit 1); xử lý cổng đã tắt mà còn attempt chờ trước khi claim; đóng review thì phải mở chặn lượt mới.
+- Capture `00`/`00` với `TransactionNo=0` lưu mã giao dịch `NULL`.
+- **M7:** review trùng chỉ giữ ghi chú đầu; hiển thị cả hai lý do, giữ chặn khi đang điều tra.
+- Replay sau `transaction_not_found`: hành vi có sẵn, chưa đổi.
+- Sai method trên path IPN đi qua fallback nhóm `web` như mọi path (hợp đồng P11).
+- **Kiểm khi có sandbox:** VNPay có nối đúng `vnp_*` vào `ReturnUrl` đã có query không; `TransactionNo` khi khách hủy; khi hủy có gửi `TransactionStatus=02` không (nếu không, đơn vào `manual_review` và khách không thử lại được).

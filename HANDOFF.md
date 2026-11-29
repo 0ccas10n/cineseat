@@ -34,6 +34,14 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 
 ## Công việc hiện tại (snapshot)
 
+**29/11/2026 — M3a (9.5 VNPay create + IPN + return) XONG ✅ trên `feature/m3a-vnpay` (từ `main` = `5aa0cc1`, code đến `ed481e6` + docs). CHƯA merge `main`, chưa push, chưa RUN sandbox.**
+- Thêm `VnpayGateway`, route `GET /api/payments/vnpay/ipn`, middleware `HideGatewayReturnQuery`, chuyển hướng sang VNPay từ checkout. `vnpay` mặc định tắt; bật theo README mục "Thanh toán VNPay sandbox" (mở tunnel thì phải tắt `fake`). Không migration, không dependency mới.
+- Codex `APPROVED` T1–T4 và toàn nhánh. Full suite trên `ed481e6`: unit 488/1116, feature 1000/15093, integration 1553/32687, jsdom 9/9; DB test khớp T0; destructive không chạy (không đổi migration/seed). Lệch, giới hạn, follow-up M3b/M7, ba điểm phải kiểm khi có sandbox: mục "Kết quả thực thi" của plan `docs/plans/2026-11-29-m3a-vnpay-laravel.md`.
+- **Dev chạy trực tiếp working tree** nên đang thấy code nhánh này; chưa smoke dev. `compose.yaml` đổi nhưng container chưa tạo lại (`start`/`restart` giữ cấu hình cũ).
+- **Sau khi khởi động lại máy:** mở Docker Desktop; `app`, `db`, `scheduler`, `worker` của dev tự chạy; mail dev: `docker compose --profile dev start`; verify: `docker compose -f compose.verify.yaml -p cbcancelapiverify20261030a --profile mail start` (UUID DB `ac980b57-d44b-11f1-bed6-eea7761b6d84`). Không `up`, không `down -v`. Không còn tiến trình test chạy nền.
+- **Cần người dùng quyết:** merge vào `main`; push (repo chưa cấu hình remote); smoke sandbox.
+- **Tiếp:** M3b (9.6 QueryDR + reconcile + smoke sandbox), mở phiên mới, quyền xin lại.
+
 **29/11/2026 — P11 (14.11 Gỡ code cũ) XONG ✅ trên `feature/laravel-p11-remove-legacy` (từ `main` = `d4e105e`, code đến `f1a3122` + docs), đã fast-forward vào `main` theo yêu cầu người dùng ngày 29/11, chưa push.**
 - Đã xóa `app/Core`, `app/Legacy`, `app/Views`, `app/Controllers`, `app/Middleware`, `LegacyBridge`, `routes/{legacy,bridge}.php`, `bin/`. URL không khớp do `UnmatchedController` + `AllowedMethods` trả lời; guard vùng quản trị ở `AreaAccess`; `/health` trên Laravel.
 - Codex `APPROVED` T5, T6, T8, toàn nhánh (tại `9259492`). unit 380/835, feature 998/15086, integration 1516/31906, destructive 17/1538, jsdom 9/9, smoke dev đạt. Ánh xạ test bị bỏ (có phần giảm phủ ở test seed), lệch, giới hạn: mục "Kết quả thực thi" của plan `docs/plans/2026-11-28-laravel-p11-remove-legacy.md`.
