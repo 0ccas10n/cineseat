@@ -324,6 +324,17 @@ final class ManualReconciliationTest extends TestCase
         $this->assertSame('settled', $this->row($fx['id'])['reconciliation_state']);
     }
 
+    public function testClosingUncapturedReviewReleasesLegacyDeferredAttempt(): void
+    {
+        $fx = $this->suspect();
+        $this->defer($fx['id']);
+
+        $this->resolveAs($fx['review'], 'confirmed_not_captured');
+        $this->reconcile();
+
+        $this->assertSame('settled', $this->row($fx['id'])['reconciliation_state']);
+    }
+
     public function testNewEvidenceReopensManuallyResolvedReview(): void
     {
         $fx = $this->suspect();

@@ -88,6 +88,8 @@ final class PaymentReviewResolver
                     && $payments->markFailedByNotification($attemptId, $now) !== 1) {
                     throw PaymentException::of(PaymentException::INCONSISTENT_STATE, 'Không đóng được attempt.');
                 }
+                // Người đã kết luận: thông báo `deferred_review` cũ không được kéo lượt về hàng chờ người.
+                $records->closeDeferredNotifications($attemptId, ApplyOutcome::IGNORED, $now);
                 if ($payments->setReconciliation($attemptId, 'settled', null, $now) !== 1) {
                     throw PaymentException::of(PaymentException::INCONSISTENT_STATE, 'Không chốt được đối soát.');
                 }
