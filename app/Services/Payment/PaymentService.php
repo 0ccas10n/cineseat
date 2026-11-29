@@ -580,15 +580,16 @@ final class PaymentService
         // Kết quả không thu tiền mà sai số tiền thì không dùng để đổi trạng thái. Query thất bại không mang số tiền.
         if ($notification->outcome !== VerifiedNotification::CAPTURED && $notification->amountVnd > 0
             && $notification->amountVnd !== (int) $attempt['amount_vnd']) {
-            // Lượt đã thu mà lại báo không thu là tín hiệu mâu thuẫn (D11): không mở lại review tiền, có thể
-            // đã hoàn đủ và đóng.
             return $this->holdForReview(
                 $notificationId,
                 $booking,
                 $attemptId,
-                $attempt['status'] === 'succeeded' ? ApplyOutcome::UNKNOWN_OUTCOME : ApplyOutcome::AMOUNT_MISMATCH,
+                ApplyOutcome::AMOUNT_MISMATCH,
                 'amount_mismatch_without_capture',
-                $now
+                $now,
+                // Lượt đã thu mà lại báo không thu là tín hiệu mâu thuẫn (D11): không mở lại review tiền, có
+                // thể đã hoàn đủ và đóng. Phản hồi cho cổng vẫn là lệch tiền.
+                $attempt['status'] === 'succeeded' ? ApplyOutcome::UNKNOWN_OUTCOME : null
             );
         }
         // Cổng báo có thể đã trừ tiền: giữ đơn, ghế và attempt (còn mở thì vẫn chặn lượt mới), chờ người đối soát.
@@ -697,9 +698,10 @@ final class PaymentService
         int $attemptId,
         string $reason,
         string $notes,
-        string $now
+        string $now,
+        ?string $reviewReason = null
     ): ApplyOutcome {
-        $reviewId = $this->recordReview($attemptId, $reason, $now, $notes);
+        $reviewId = $this->recordReview($attemptId, $reviewReason ?? $reason, $now, $notes);
         $this->sendToManualReview($attemptId, $now);
         $this->records->markNotificationProcessed($notificationId, $reason, $now);
 

@@ -8,6 +8,7 @@ use App\Contracts\Payment\VerifiedNotification;
 use App\Services\Audit\AuditActor;
 use App\Services\BookingService;
 use App\Services\Crypto\TokenVault;
+use App\Services\Payment\ApplyOutcome;
 use App\Services\Payment\PaymentGatewayRegistry;
 use App\Services\Payment\PaymentService;
 use App\Tests\Integration\Booking\BookingFixtureTrait;
@@ -87,10 +88,11 @@ trait RefundFixtureTrait
             ->cancelPending($fx['customer']['userId'], $fx['customer']['sessionId'], $fx['bookingCode']);
     }
 
-    private function notify(array $fx, string $key, int $amount, string $outcome): void
+    private function notify(array $fx, string $key, int $amount, string $outcome): ApplyOutcome
     {
         $notification = new VerifiedNotification($fx['ref'], null, $amount, $outcome, hash('sha256', $fx['ref'] . $key, true), null, []);
-        $this->paymentService()->applyVerified('fake', $notification, $key, 'ipn');
+
+        return $this->paymentService()->applyVerified('fake', $notification, $key, 'ipn');
     }
 
     private function pay(array $fx): array

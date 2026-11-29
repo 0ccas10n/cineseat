@@ -100,7 +100,7 @@ final class RefundLedgerTest extends TestCase
         $this->assertStringNotContainsString('0123456789', json_encode($rows, JSON_THROW_ON_ERROR));
     }
 
-    public function testActorWithoutUserRejected(): void
+    public function testOnlyStaffActorAccepted(): void
     {
         $fx = $this->lateCapture();
         $system = new AuditActor('system', null, null, null);
@@ -108,6 +108,7 @@ final class RefundLedgerTest extends TestCase
             fn () => $this->ledger()->approve($fx['refund'], 1, $system),
             fn () => $this->ledger()->cancel($fx['refund'], 1, 'x', $system),
             fn () => $this->ledger()->recordExternal($fx['id'], 1, 'EXT-S', 'x', $this->past(), $system),
+            fn () => $this->ledger()->approve($fx['refund'], 1, new AuditActor('user', $this->actor->userId, null, null)),
         ] as $work) {
             $this->assertRefused('invalid_input', $work);
         }
@@ -135,7 +136,10 @@ final class RefundLedgerTest extends TestCase
         $this->processing($fx['refund']);
         $this->settle($fx['refund'], 'succeeded', 'R-LATE', 'ticket', $this->past());
 
-        $this->notify($fx, 'failed-after-refund', 76000, VerifiedNotification::FAILED);
+        $outcome = $this->notify($fx, 'failed-after-refund', 76000, VerifiedNotification::FAILED);
+
+        // Phản hồi cho cổng vẫn là lệch tiền (M3a D4); chỉ loại review đổi.
+        $this->assertSame('amount_mismatch', $outcome->outcome);
 
         $reviews = $this->all('SELECT reason, status FROM payment_reviews WHERE transaction_id = ? ORDER BY id', $fx['id']);
         $this->assertSame(
