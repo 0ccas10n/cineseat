@@ -11,17 +11,20 @@ use App\Contracts\Payment\NotificationOutcome;
 use App\Contracts\Payment\PacesQueries;
 use App\Contracts\Payment\PaymentQuery;
 use App\Contracts\Payment\PaymentRequest;
+use App\Contracts\Payment\QueryFailed;
 use App\Contracts\Payment\QueryResult;
 use App\Contracts\Payment\RecordsCreateMetadata;
 use App\Contracts\Payment\VerifiedNotification;
 use App\Contracts\PaymentGateway;
+use Closure;
 use DateTimeImmutable;
 use DateTimeZone;
+use Illuminate\Http\Client\Factory;
 use InvalidArgumentException;
-use RuntimeException;
+use Throwable;
 
 /**
- * VNPay PAY 2.1.0, chỉ sandbox (Q2). Thuần: không DB, không HTTP, không đọc đồng hồ.
+ * VNPay PAY 2.1.0, chỉ sandbox (Q2). Không DB; chỉ `query()` gọi HTTP và đọc đồng hồ.
  * Tài liệu: https://sandbox.vnpayment.vn/apis/docs/thanh-toan-pay/pay.html
  */
 final class VnpayGateway implements PaymentGateway, RecordsCreateMetadata, PacesQueries
@@ -55,11 +58,20 @@ final class VnpayGateway implements PaymentGateway, RecordsCreateMetadata, Paces
         'vnp_TransactionNo' => '/\A[0-9]{1,15}\z/D',
     ];
 
+    private readonly Factory $http;
+    /** @var Closure(): DateTimeImmutable */
+    private readonly Closure $clock;
+
+    /** @param ?Closure(): DateTimeImmutable $clock giờ hiện tại cho `vnp_CreateDate` của query */
     public function __construct(
         private readonly string $tmnCode,
         private readonly string $hashSecret,
-        private readonly string $returnBaseUrl
+        private readonly string $returnBaseUrl,
+        ?Factory $http = null,
+        ?Closure $clock = null
     ) {
+        $this->http = $http ?? new Factory();
+        $this->clock = $clock ?? static fn (): DateTimeImmutable => new DateTimeImmutable('now', new DateTimeZone('UTC'));
     }
 
     public function provider(): string
@@ -206,15 +218,36 @@ final class VnpayGateway implements PaymentGateway, RecordsCreateMetadata, Paces
             intdiv($scaled, 100),
             $this->classify($responseCode, $status),
             hash('sha256', "vnpay|{$ref}|{$number}|{$responseCode}|{$status}|{$query['vnp_Amount']}", true),
-            $this->paidAtUtc($query['vnp_PayDate'] ?? ''),
+            self::paidAtUtc($query['vnp_PayDate'] ?? ''),
             $safe
         );
     }
 
+    /**
+     * QueryDR. Tổng thời gian dưới 5 giây mà reconciler cho phép; không retry vì hỏi lại trong 5 phút bị coi
+     * là request trùng. Sandbox chặn request không có `User-Agent`.
+     */
     public function query(PaymentQuery $query): QueryResult
     {
-        // Reconciler bắt lỗi này và hoãn attempt; QueryDR làm ở M3b.
-        throw new RuntimeException('QueryDR VNPay chưa được hỗ trợ.');
+        $queryDr = new VnpayQueryDr($this->tmnCode, $this->hashSecret);
+        $body = $queryDr->request($query, bin2hex(random_bytes(16)), ($this->clock)());
+        try {
+            $response = $this->http->timeout(4)->connectTimeout(2)->withoutRedirecting()
+                ->withUserAgent('cinema-booking')->acceptJson()->asJson()
+                ->post(VnpayQueryDr::API_URL, $body);
+        } catch (Throwable) {
+            // Không nối exception gốc: message của HTTP client có thể mang URL và nội dung request.
+            throw new QueryFailed('transport');
+        }
+        if ($response->status() !== 200) {
+            throw new QueryFailed('http_' . $response->status());
+        }
+        $decoded = json_decode($response->body(), true, 8);
+        if (!is_array($decoded)) {
+            throw new QueryFailed('format');
+        }
+
+        return $queryDr->interpret($decoded, $query);
     }
 
     public function acknowledge(NotificationOutcome $outcome): GatewayAckResponse
@@ -277,7 +310,7 @@ final class VnpayGateway implements PaymentGateway, RecordsCreateMetadata, Paces
     }
 
     /** `vnp_PayDate` tùy chọn: sai định dạng thì bỏ qua, không từ chối giao dịch đã ký đúng. */
-    private function paidAtUtc(string $value): ?string
+    public static function paidAtUtc(string $value): ?string
     {
         // Kiểm dạng trước: byte NUL làm `createFromFormat` ném.
         $parsed = preg_match('/\A[0-9]{14}\z/D', $value) === 1

@@ -1,0 +1,160 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services\Payment;
+
+use App\Contracts\Payment\PaymentQuery;
+use App\Contracts\Payment\QueryFailed;
+use App\Contracts\Payment\QueryResult;
+use DateTimeImmutable;
+use DateTimeZone;
+
+/**
+ * VNPay QueryDR 2.1.0: dựng request, kiểm và phân loại response. Thuần: không HTTP, không đọc đồng hồ.
+ * Tài liệu: https://sandbox.vnpayment.vn/apis/docs/truy-van-hoan-tien/querydr&refund.html
+ *
+ * shortcut: HMAC-SHA512, field vắng ký như chuỗi rỗng và `vnp_Amount` × 100 suy từ tài liệu, chưa đối chiếu
+ * được với sandbox (29/11/2026 trả 99 cho mọi request); xác minh bằng một response thật trước khi tin.
+ */
+final class VnpayQueryDr
+{
+    public const API_URL = 'https://sandbox.vnpayment.vn/merchant_webapi/api/transaction';
+
+    private const REQUEST_SIGNED = [
+        'vnp_RequestId', 'vnp_Version', 'vnp_Command', 'vnp_TmnCode', 'vnp_TxnRef', 'vnp_TransactionDate',
+        'vnp_CreateDate', 'vnp_IpAddr', 'vnp_OrderInfo',
+    ];
+
+    private const RESPONSE_SIGNED = [
+        'vnp_ResponseId', 'vnp_Command', 'vnp_ResponseCode', 'vnp_Message', 'vnp_TmnCode', 'vnp_TxnRef', 'vnp_Amount',
+        'vnp_BankCode', 'vnp_PayDate', 'vnp_TransactionNo', 'vnp_TransactionType', 'vnp_TransactionStatus',
+        'vnp_OrderInfo', 'vnp_PromotionCode', 'vnp_PromotionAmount',
+    ];
+
+    public function __construct(private readonly string $tmnCode, private readonly string $hashSecret)
+    {
+    }
+
+    /** @return array<string,string> body JSON, thứ tự field như bảng tài liệu */
+    public function request(PaymentQuery $query, string $requestId, DateTimeImmutable $now): array
+    {
+        // `vnp_CreateDate` đã gửi lúc tạo giao dịch; không có thì không hỏi được.
+        $createdAt = (string) $query->providerCreatedAtRaw;
+        if (preg_match('/\A[0-9]{14}\z/D', $createdAt) !== 1) {
+            throw new QueryFailed('metadata');
+        }
+        $body = [
+            'vnp_RequestId' => $requestId,
+            'vnp_Version' => '2.1.0',
+            'vnp_Command' => 'querydr',
+            'vnp_TmnCode' => $this->tmnCode,
+            'vnp_TxnRef' => $query->merchantRef,
+            'vnp_OrderInfo' => 'Truy van giao dich ' . $query->merchantRef,
+            'vnp_TransactionDate' => $createdAt,
+            'vnp_CreateDate' => $now->setTimezone(new DateTimeZone('+07:00'))->format('YmdHis'),
+            // IP máy chủ gọi; ứng dụng chạy sau NAT nên không có địa chỉ công khai ổn định.
+            'vnp_IpAddr' => '127.0.0.1',
+        ];
+        $body['vnp_SecureHash'] = $this->sign(self::REQUEST_SIGNED, $body);
+
+        return $body;
+    }
+
+    /**
+     * `vnp_ResponseCode` là kết quả gọi API, không phải kết quả thanh toán. Chỉ response `00` đúng chữ ký,
+     * đúng merchant và đúng giao dịch mới mang được bằng chứng tiền; `91`, `94` không đổi được tiền nên không
+     * đòi chữ ký.
+     *
+     * @param array<array-key,mixed> $response
+     */
+    public function interpret(array $response, PaymentQuery $query): QueryResult
+    {
+        $code = $response['vnp_ResponseCode'] ?? null;
+        if (!is_string($code) || preg_match('/\A[0-9]{2}\z/D', $code) !== 1) {
+            throw new QueryFailed('format');
+        }
+        if ($code === '91') {
+            return new QueryResult('not_found', null, []);
+        }
+        if ($code === '94') {
+            return new QueryResult('unknown', null, []);
+        }
+        if ($code !== '00') {
+            throw new QueryFailed('api_' . $code);
+        }
+        $fields = $this->strings($response);
+        $signature = $response['vnp_SecureHash'] ?? null;
+        // Kiểm chữ ký TRƯỚC khi diễn giải field nào khác.
+        if (!is_string($signature) || !hash_equals($this->sign(self::RESPONSE_SIGNED, $fields), strtolower($signature))) {
+            throw new QueryFailed('signature');
+        }
+        if ($fields['vnp_TmnCode'] !== $this->tmnCode || $fields['vnp_TxnRef'] !== $query->merchantRef) {
+            throw new QueryFailed('mismatch');
+        }
+        if (preg_match('/\A[1-9][0-9]{2,11}\z/D', $fields['vnp_Amount']) !== 1 || (int) $fields['vnp_Amount'] % 100 !== 0) {
+            throw new QueryFailed('amount');
+        }
+        $type = $fields['vnp_TransactionType'];
+        $status = $fields['vnp_TransactionStatus'];
+        $number = $fields['vnp_TransactionNo'];
+        if (preg_match('/\A[0-9]{2}\z/D', $type) !== 1 || preg_match('/\A[0-9]{2}\z/D', $status) !== 1
+            || preg_match('/\A[0-9]{0,15}\z/D', $number) !== 1) {
+            throw new QueryFailed('format');
+        }
+
+        $amount = intdiv((int) $fields['vnp_Amount'], 100);
+        $transaction = ltrim($number, '0') === '' ? null : $number;
+        $evidence = [
+            'vnp_ResponseCode' => $code,
+            'vnp_TransactionStatus' => $status,
+            'vnp_TransactionType' => $type,
+            'vnp_TransactionNo' => $number,
+        ];
+        // Khác luật IPN (D2): response query không có mã phản hồi thanh toán, `01` là đang chờ. Giao dịch hoàn
+        // tiền hay mã lạ thì chờ người đối soát.
+        $outcome = $type !== '01' ? 'suspect' : match ($status) {
+            '00' => 'captured',
+            '01' => 'pending',
+            '02' => 'failed',
+            default => 'suspect',
+        };
+
+        return $outcome === 'captured'
+            ? new QueryResult($outcome, $amount, $evidence, $transaction, VnpayGateway::paidAtUtc($fields['vnp_PayDate']))
+            : new QueryResult($outcome, null, $evidence, $transaction, null, $amount);
+    }
+
+    /**
+     * Mọi field được ký dưới dạng chuỗi, field vắng hoặc `null` là chuỗi rỗng.
+     *
+     * @param array<array-key,mixed> $response
+     * @return array<string,string>
+     */
+    private function strings(array $response): array
+    {
+        $fields = [];
+        foreach (self::RESPONSE_SIGNED as $name) {
+            $value = $response[$name] ?? '';
+            if (!is_string($value) && !is_int($value)) {
+                throw new QueryFailed('format');
+            }
+            $fields[$name] = (string) $value;
+        }
+
+        return $fields;
+    }
+
+    /**
+     * @param list<string> $order
+     * @param array<string,string> $fields
+     */
+    private function sign(array $order, array $fields): string
+    {
+        return hash_hmac(
+            'sha512',
+            implode('|', array_map(static fn (string $name): string => $fields[$name], $order)),
+            $this->hashSecret
+        );
+    }
+}

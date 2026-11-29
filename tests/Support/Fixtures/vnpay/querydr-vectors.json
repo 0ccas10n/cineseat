@@ -1,0 +1,97 @@
+{
+    "document": "https://sandbox.vnpayment.vn/apis/docs/truy-van-hoan-tien/querydr&refund.html (đọc 29/11/2026)",
+    "note": "Chuỗi nối `|` viết tay theo tài liệu; chữ ký tính bằng openssl. CHƯA xác minh trên sandbox: ngày 29/11 QueryDR sandbox trả 99 cho mọi request. HMAC-SHA512 và 'field vắng ký như chuỗi rỗng' là suy luận.",
+    "command": "printf '%s' \"<canonical>\" | openssl dgst -sha512 -hmac \"<secret>\"",
+    "secret": "querydr-test-secret",
+    "tmn_code": "TESTTMN1",
+    "ref": "ref0000000000000000000001",
+    "request": {
+        "requestId": "0123456789abcdef0123456789abcdef",
+        "providerCreatedAtRaw": "20261129193000",
+        "nowUtc": "2026-11-29 12:35:00.500000",
+        "canonical": "0123456789abcdef0123456789abcdef|2.1.0|querydr|TESTTMN1|ref0000000000000000000001|20261129193000|20261129193500|127.0.0.1|Truy van giao dich ref0000000000000000000001",
+        "signature": "95c99e92f6d64354c4769fe8a5b2c2222e1676a142a18bd13ef5617cbc4cea93ad7cddbeb9c64828e450c15d3e1b1c4fc3c9dca8a06d04c8ae0da7030d388a08"
+    },
+    "responses": [
+        {
+            "name": "da thu, khong co khuyen mai",
+            "body": {
+                "vnp_ResponseId": "resp001",
+                "vnp_Command": "querydr",
+                "vnp_ResponseCode": "00",
+                "vnp_Message": "QueryDR Success",
+                "vnp_TmnCode": "TESTTMN1",
+                "vnp_TxnRef": "ref0000000000000000000001",
+                "vnp_Amount": "7500000",
+                "vnp_BankCode": "NCB",
+                "vnp_PayDate": "20261129193210",
+                "vnp_TransactionNo": "14900001",
+                "vnp_TransactionType": "01",
+                "vnp_TransactionStatus": "00",
+                "vnp_OrderInfo": "Thanh toan don ref0000000000000000000001",
+                "vnp_SecureHash": "fd07ebe5f5fabdf2aec38ddb6d39389688ed9d5b99da5055322cbe048e60e39b1ae2848f8c36e8cf826057a7bff6de166da260b1af74c08f8ed46bbaeff72821"
+            },
+            "expected": ["captured", 75000, null, "14900001", "2026-11-29 12:32:10.000000"]
+        },
+        {
+            "name": "that bai",
+            "body": {
+                "vnp_ResponseId": "resp002",
+                "vnp_Command": "querydr",
+                "vnp_ResponseCode": "00",
+                "vnp_Message": "QueryDR Success",
+                "vnp_TmnCode": "TESTTMN1",
+                "vnp_TxnRef": "ref0000000000000000000001",
+                "vnp_Amount": "7500000",
+                "vnp_BankCode": "NCB",
+                "vnp_TransactionNo": "0",
+                "vnp_TransactionType": "01",
+                "vnp_TransactionStatus": "02",
+                "vnp_OrderInfo": "Thanh toan don ref0000000000000000000001",
+                "vnp_SecureHash": "71578772479cf477ff09fdfbbcd6a05dbec6cb4c5dccfc9370a816f3a6fec108c42c1134206e1f4747538701b9201c0b0360a0140f1c933e08632480585ee091"
+            },
+            "expected": ["failed", null, 75000, null, null]
+        },
+        {
+            "name": "dang cho",
+            "body": {
+                "vnp_ResponseId": "resp003",
+                "vnp_Command": "querydr",
+                "vnp_ResponseCode": "00",
+                "vnp_Message": "QueryDR Success",
+                "vnp_TmnCode": "TESTTMN1",
+                "vnp_TxnRef": "ref0000000000000000000001",
+                "vnp_Amount": "7500000",
+                "vnp_BankCode": "NCB",
+                "vnp_TransactionNo": "0",
+                "vnp_TransactionType": "01",
+                "vnp_TransactionStatus": "01",
+                "vnp_OrderInfo": "Thanh toan don ref0000000000000000000001",
+                "vnp_SecureHash": "bef352fa6f339b4b5f1fb9e9474e089952025bd6635633f471a2192922489bcda47a65a2048a69d29bca4077d539ad5916a46c7d8622abc0e35ca74a4261a7d6"
+            },
+            "expected": ["pending", null, 75000, null, null]
+        },
+        {
+            "name": "da thu, co khuyen mai",
+            "body": {
+                "vnp_ResponseId": "resp004",
+                "vnp_Command": "querydr",
+                "vnp_ResponseCode": "00",
+                "vnp_Message": "QueryDR Success",
+                "vnp_TmnCode": "TESTTMN1",
+                "vnp_TxnRef": "ref0000000000000000000001",
+                "vnp_Amount": "7500000",
+                "vnp_BankCode": "NCB",
+                "vnp_PayDate": "20261129193210",
+                "vnp_TransactionNo": "14900002",
+                "vnp_TransactionType": "01",
+                "vnp_TransactionStatus": "00",
+                "vnp_OrderInfo": "Thanh toan don ref0000000000000000000001",
+                "vnp_PromotionCode": "PROMO1",
+                "vnp_PromotionAmount": "100000",
+                "vnp_SecureHash": "4a0196f89a922db9c087410f624fe66ed27742087a70347f33ca923dc14630834b49447b9e318b55246f0da0d93919c48c3e63f83f16d32d908220fa6b0f0522"
+            },
+            "expected": ["captured", 75000, null, "14900002", "2026-11-29 12:32:10.000000"]
+        }
+    ]
+}

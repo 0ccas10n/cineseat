@@ -169,6 +169,8 @@ Script tạm ngoài repo, chạy trong container `app` dev, gọi QueryDR sandbo
 
 **Suy luận:** lỗi xảy ra sau bước kiểm đủ tham số và trước bước kiểm chữ ký, nên không phụ thuộc chữ ký hay giao dịch; nhiều khả năng do phía sandbox (sự cố hoặc tài khoản chưa dùng được QueryDR). **Chưa xác minh được** điểm nào trong danh sách "tài liệu không nói": thuật toán, field vắng, đơn vị `vnp_Amount`, `91/94`, `TransactionStatus` đang chờ/hủy. Điểm duy nhất mới: adapter bắt buộc gửi `User-Agent`.
 
+**Đo lại 17:34 ngày 29/11 (sau T5, trước T2):** vẫn `99 Unexpected error` cho giao dịch A, B và mã lạ; một lần kết nối quá hạn 5 s, hỏi lại ngay thì ra `99`. T2 viết theo tài liệu, **chưa xác minh trên sandbox** (người dùng đã chọn hướng này).
+
 ## Lệch so với plan
 
 - Sau T1 (QueryDR sandbox lỗi) người dùng duyệt đổi thứ tự: T3 → T4 → T5 → đo lại → T2 → T6. Phần `QueryResult` (`suspect`, `observedAmountVnd`) cùng `QueryResultTest` chuyển từ T2 sang T3.
@@ -181,6 +183,7 @@ Script tạm ngoài repo, chạy trong container `app` dev, gọi QueryDR sandbo
 - Giữ nguyên (review T4 lượt 2): lượt VNPay kẹt `creating` do tiến trình chết vẫn được hỏi sau 60 giây. Khách chưa bao giờ nhận URL của lượt đó nên hỏi sớm không bỏ lỡ khoản thu nào.
 - Theo review T5: lệnh đóng review từ chối khi lượt còn lease (`REVIEW_BUSY`, thay cho ý "fence query" của Task 5); review đã đóng mà có bằng chứng mới cùng lý do thì mở lại, ghi audit `payment_review.reopened`.
 - Giữ nguyên (review T5): chặn lượt mới vẫn chỉ theo hai lý do `unknown_outcome`/`amount_mismatch` như M3a; D8 đổi tập **trạng thái**. `late_capture` và `duplicate_capture` luôn đi cùng đơn đã đóng hoặc đã xác nhận.
+- T2: `VnpayGateway::paidAtUtc()` thành public static để `VnpayQueryDr` dùng chung. `vnp_Amount` response được hiểu là × 100 như tài liệu; nếu sai, kết quả "đã thu" sẽ bị ghi lệch tiền (đơn hủy, yêu cầu hoàn), nên phải đối chiếu một response thật trước khi dựa vào QueryDR.
 
 ## Giới hạn đã biết
 

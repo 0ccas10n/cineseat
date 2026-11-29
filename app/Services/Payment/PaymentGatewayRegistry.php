@@ -6,6 +6,7 @@ namespace App\Services\Payment;
 
 use App\Contracts\Payment\UnsupportedProvider;
 use App\Contracts\PaymentGateway;
+use Illuminate\Http\Client\Factory;
 use RuntimeException;
 
 /**
@@ -35,7 +36,8 @@ final class PaymentGatewayRegistry
         private readonly string $appEnv,
         private readonly array $fakeConfig,
         private readonly array $testOverrides = [],
-        private readonly array $vnpayConfig = []
+        private readonly array $vnpayConfig = [],
+        private readonly ?Factory $http = null
     ) {
         $providers = array_values(array_unique(array_filter(
             array_map('trim', $enabledProviders),
@@ -69,14 +71,19 @@ final class PaymentGatewayRegistry
      * @param array{enabled_providers?:list<string>,fake?:array<string,string>,vnpay?:array<string,string>} $paymentConfig
      * @param array<string,PaymentGateway> $testOverrides
      */
-    public static function fromConfig(array $paymentConfig, string $appEnv, array $testOverrides = []): self
-    {
+    public static function fromConfig(
+        array $paymentConfig,
+        string $appEnv,
+        array $testOverrides = [],
+        ?Factory $http = null
+    ): self {
         return new self(
             $paymentConfig['enabled_providers'] ?? [],
             $appEnv,
             $paymentConfig['fake'] ?? [],
             $testOverrides,
-            $paymentConfig['vnpay'] ?? []
+            $paymentConfig['vnpay'] ?? [],
+            $http
         );
     }
 
@@ -177,7 +184,8 @@ final class PaymentGatewayRegistry
             'vnpay' => new VnpayGateway(
                 (string) $this->vnpayConfig['tmn_code'],
                 (string) $this->vnpayConfig['hash_secret'],
-                (string) $this->vnpayConfig['return_base_url']
+                (string) $this->vnpayConfig['return_base_url'],
+                $this->http
             ),
             default => throw UnsupportedProvider::of($provider),
         };

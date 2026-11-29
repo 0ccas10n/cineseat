@@ -6,7 +6,6 @@ namespace App\Tests\Unit\Payment;
 
 use App\Contracts\Payment\InvalidSignature;
 use App\Contracts\Payment\NotificationOutcome;
-use App\Contracts\Payment\PaymentQuery;
 use App\Contracts\Payment\PaymentRequest;
 use App\Contracts\Payment\RecordsCreateMetadata;
 use App\Contracts\Payment\VerifiedNotification;
@@ -16,7 +15,6 @@ use App\Services\Payment\VnpayGateway;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
-use RuntimeException;
 
 /**
  * Adapter VNPay 2.1.0 (M3a): thuần, không DB/HTTP. Chữ ký đối chiếu golden vector tính bằng openssl;
@@ -351,12 +349,6 @@ final class VnpayGatewayTest extends TestCase
     public function testPacesQueriesSlowly(): void
     {
         $this->assertSame([180, 300], [$this->gateway()->firstQueryDelaySeconds(), $this->gateway()->requeryDelaySeconds()]);
-    }
-
-    public function testQueryThrows(): void
-    {
-        $this->expectException(RuntimeException::class);
-        $this->gateway()->query(new PaymentQuery('ref001', 'vnpay', 'TESTTMN1', null));
     }
 
     private function gateway(string $returnBaseUrl = 'http://localhost:8080'): VnpayGateway
