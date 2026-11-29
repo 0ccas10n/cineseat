@@ -9,8 +9,6 @@ use App\Services\Audit\AuditActor;
 use App\Services\Audit\AuditLogger;
 use App\Services\BookingQueries;
 use App\Services\SeatAllocationQueries;
-use DateTimeImmutable;
-use DateTimeZone;
 use Illuminate\Database\Connection;
 use LogicException;
 use PDO;
@@ -412,33 +410,14 @@ final class RefundLedger
         );
     }
 
-    /** Chuỗi một dòng, không ký tự điều khiển, đã cắt khoảng trắng hai đầu. */
     private function text(?string $value, int $max, string $reason): string
     {
-        $value = trim((string) $value);
-        if (preg_match('/\A[^\p{C}]{1,' . $max . '}\z/Du', $value) !== 1) {
-            throw RefundException::of($reason);
-        }
-
-        return $value;
+        return OperatorInput::text($value, $max) ?? throw RefundException::of($reason);
     }
 
-    /** Chuẩn hóa về dạng DATETIME(6) để so được với giá trị đọc lại. */
     private function timestamp(?string $value): string
     {
-        $value = (string) $value;
-        // Chặn dạng trước khi parse: byte NUL làm `createFromFormat` ném `ValueError`.
-        if (preg_match('/\A\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(\.\d{1,6})?\z/D', $value) !== 1) {
-            throw RefundException::of(RefundException::EVIDENCE_REQUIRED);
-        }
-        $format = str_contains($value, '.') ? '!Y-m-d H:i:s.u' : '!Y-m-d H:i:s';
-        $parsed = DateTimeImmutable::createFromFormat($format, $value, new DateTimeZone('UTC'));
-        $errors = DateTimeImmutable::getLastErrors();
-        if ($parsed === false || ($errors !== false && ($errors['warning_count'] > 0 || $errors['error_count'] > 0))) {
-            throw RefundException::of(RefundException::EVIDENCE_REQUIRED);
-        }
-
-        return $parsed->format('Y-m-d H:i:s.u');
+        return OperatorInput::utc($value) ?? throw RefundException::of(RefundException::EVIDENCE_REQUIRED);
     }
 
     private function assertPast(string $timestamp, string $now): void

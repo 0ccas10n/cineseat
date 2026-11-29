@@ -143,7 +143,7 @@ final class PaymentService
         if ($attempt['status'] === 'pending' && $attempt['booking_status'] === 'pending_payment' && !$attempt['unresolved_review']
             && $attempt['booking_expires_at'] > $attempt['server_now'] && $attempt['sales_close_at'] > $attempt['server_now']
             && ($attempt['gateway_expires_at'] === null || $attempt['gateway_expires_at'] > $attempt['server_now'])
-            && $attempt['payment_url_ciphertext'] !== null && $this->servedByCurrentGateway($attempt)) {
+            && $attempt['payment_url_ciphertext'] !== null && $this->registry->serves($attempt)) {
             $url = $this->tokenVault->decrypt($attempt['payment_url_ciphertext'], $attempt['encryption_key_id']);
         }
         return [
@@ -335,21 +335,6 @@ final class PaymentService
 
             return $outcome;
         });
-    }
-
-    /**
-     * Cổng đang bật đúng kênh và phiên bản đã tạo lượt. Khác đi thì lượt không được đối soát (đối soát bỏ qua),
-     * nên không đưa khách sang link của nó.
-     *
-     * @param array<string,mixed> $attempt
-     */
-    private function servedByCurrentGateway(array $attempt): bool
-    {
-        return in_array([
-            'provider' => $attempt['provider'],
-            'merchantAccountCode' => $attempt['merchant_account_code'],
-            'protocolVersion' => $attempt['protocol_version'],
-        ], $this->registry->queryTargets(), true);
     }
 
     /** @param array<string,mixed> $attempt */

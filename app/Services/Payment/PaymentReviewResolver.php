@@ -28,9 +28,13 @@ final class PaymentReviewResolver
     {
     }
 
-    /** @param string $reference bằng chứng đối chiếu bên cổng, ghi vào review và audit */
-    public function resolveNotCaptured(int $reviewId, string $reference): string
+    /**
+     * @param string          $reference bằng chứng đối chiếu bên cổng, ghi vào review và audit
+     * @param AuditActor|null $actor     null là lệnh CLI (`system`)
+     */
+    public function resolveNotCaptured(int $reviewId, string $reference, ?AuditActor $actor = null): string
     {
+        $actor ??= new AuditActor('system', null, null, null);
         if (OwnedTransaction::callerHasTransaction($this->connection)) {
             throw PaymentException::of(PaymentException::CALLER_TRANSACTION, 'Resolver phải sở hữu transaction.');
         }
@@ -67,7 +71,7 @@ final class PaymentReviewResolver
             if ($attempt['reconcile_locked_until'] !== null && (string) $attempt['reconcile_locked_until'] > $now) {
                 throw PaymentException::of(PaymentException::REVIEW_BUSY, 'Lượt đang được hỏi cổng, chạy lại sau một phút.');
             }
-            if ($records->resolveReview($reviewId, self::RESOLUTION, $reference, $now) !== 1) {
+            if ($records->resolveReview($reviewId, self::RESOLUTION, $reference, $now, $actor->userId) !== 1) {
                 throw PaymentException::of(PaymentException::INCONSISTENT_STATE, 'Không đóng được review.');
             }
             $attemptId = (int) $attempt['id'];
@@ -82,7 +86,7 @@ final class PaymentReviewResolver
             }
             (new AuditLogger(self::AUDIT_FIELDS))->record(
                 $pdo,
-                new AuditActor('system', null, null, null),
+                $actor,
                 'payment_review.resolved',
                 'payment_review',
                 $reviewId,
