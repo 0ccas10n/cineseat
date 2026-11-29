@@ -6,6 +6,7 @@ namespace App\Tests\Integration\Payment;
 
 use App\Contracts\Payment\CreateResult;
 use App\Contracts\Payment\PacesQueries;
+use App\Contracts\Payment\PaymentRequest;
 use App\Contracts\Payment\QueryFailed;
 use App\Contracts\Payment\QueryResult;
 use App\Contracts\Payment\VerifiedNotification;
@@ -437,9 +438,10 @@ final class VnpayReconcileTest extends TestCase
 
     public function testFirstScheduleLeavesClaimedAttemptAlone(): void
     {
-        $registry = $this->registry(new QueryResult('pending', null, []), null, function (): void {
-            $this->pdo->exec('UPDATE payment_transactions SET reconcile_locked_by = \'worker\',
-                reconcile_locked_until = DATE_ADD(UTC_TIMESTAMP(6), INTERVAL 60 SECOND)');
+        $registry = $this->registry(new QueryResult('pending', null, []), null, function (PaymentRequest $request): void {
+            $this->pdo->prepare('UPDATE payment_transactions SET reconcile_locked_by = \'worker\',
+                reconcile_locked_until = DATE_ADD(UTC_TIMESTAMP(6), INTERVAL 60 SECOND) WHERE merchant_ref = ?')
+                ->execute([$request->merchantRef]);
         });
 
         $fx = $this->created('vnpay', $registry);
@@ -484,9 +486,9 @@ final class VnpayReconcileTest extends TestCase
             $gateway->method('provider')->willReturn('vnpay');
             $gateway->method('merchantAccountCode')->willReturn('TESTTMN1');
             $gateway->method('protocolVersion')->willReturn('2.1.0');
-            $gateway->method('createPayment')->willReturnCallback(static function () use ($duringCreate): CreateResult {
+            $gateway->method('createPayment')->willReturnCallback(static function (PaymentRequest $request) use ($duringCreate): CreateResult {
                 if ($duringCreate !== null) {
-                    $duringCreate();
+                    $duringCreate($request);
                 }
 
                 return new CreateResult('https://example.test/pay', null, [], CreateResult::ACCEPTED);
