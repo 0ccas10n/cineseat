@@ -199,6 +199,9 @@ final class RefundLedgerTest extends TestCase
             ['R-1', 'ticket', null],
             ['R-1', 'ticket', gmdate('Y-m-d H:i:s', time() + 3600)],
             ['R-1', 'ticket', '2026-13-40 00:00:00'],
+            // Byte NUL làm PHP ném ValueError nếu tới được hàm parse.
+            ['R-1', 'ticket', "2026-11-29 10:00:00\0"],
+            ['R-1', 'ticket', '2026-11-29T10:00:00Z'],
             [str_repeat('a', 65), 'ticket', $this->past()],
             ['R-1', "a\nb", $this->past()],
         ] as [$ref, $evidence, $at]) {
