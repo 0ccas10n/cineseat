@@ -86,7 +86,9 @@ final class PaymentController
                 }
             }
 
-            return $this->payResponse(201, $code, $payments->startAttempt($code, $provider, $userId, $sessionId, $claim));
+            return $this->payResponse(201, $code, $payments->startAttempt(
+                $code, $provider, $userId, $sessionId, $claim, $request->ip()
+            ));
         } catch (UnexpectedValueException) {
             return $this->error(401, 'no_session');
         } catch (StaleIdempotencyLease) {

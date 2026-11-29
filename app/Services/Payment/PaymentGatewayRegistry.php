@@ -14,7 +14,8 @@ use RuntimeException;
  * Production guard lớp 1 (Q7): production liệt kê `fake` ⇒ constructor ném ngay (boot
  * fail-closed, không lọc âm thầm); ngoài danh sách đã bật ⇒ `UnsupportedProvider`. Lớp 3
  * (allowlist trong `PaymentService::startAttempt`) chặn độc lập, không dựa vào lớp này.
- * VNPay/MoMo chưa có adapter (M3/M4) nên luôn `UnsupportedProvider` kể cả khi đã bật.
+ * `vnpay` chỉ sandbox: bật ở production hoặc thiếu cấu hình cũng ném ngay. Cổng chưa có adapter
+ * (payOS, MoMo) luôn `UnsupportedProvider` kể cả khi đã bật.
  */
 final class PaymentGatewayRegistry
 {
@@ -27,12 +28,14 @@ final class PaymentGatewayRegistry
      * @param array<string,PaymentGateway> $testOverrides chỉ dùng trong test — thay adapter thật
      *        của một provider đã bật bằng test double (ví dụ kiểm gateway chạy ngoài transaction,
      *        giả lập outcome unknown/exception). Không bỏ qua guard `isEnabled`.
+     * @param array{tmn_code?:string,hash_secret?:string,return_base_url?:string} $vnpayConfig
      */
     public function __construct(
         array $enabledProviders,
         private readonly string $appEnv,
         private readonly array $fakeConfig,
-        private readonly array $testOverrides = []
+        private readonly array $testOverrides = [],
+        private readonly array $vnpayConfig = []
     ) {
         $providers = array_values(array_unique(array_filter(
             array_map('trim', $enabledProviders),
@@ -44,16 +47,38 @@ final class PaymentGatewayRegistry
         if (in_array('fake', $providers, true) && (string) ($fakeConfig['secret'] ?? '') === '') {
             throw new RuntimeException('Provider fake được bật nhưng thiếu payment.fake.secret.');
         }
+        if (in_array('vnpay', $providers, true)) {
+            if ($appEnv === 'production') {
+                throw new RuntimeException('Provider vnpay chỉ chạy sandbox, không được bật ở production.');
+            }
+            // Gốc return URL tối đa 170 ký tự để `vnp_ReturnUrl` không vượt 255; thông báo không chứa giá trị.
+            if (
+                preg_match('/\A[A-Za-z0-9]{8}\z/D', (string) ($vnpayConfig['tmn_code'] ?? '')) !== 1
+                || (string) ($vnpayConfig['hash_secret'] ?? '') === ''
+                || strlen((string) ($vnpayConfig['return_base_url'] ?? '')) > 170
+                || preg_match('~\Ahttps?://[^\s?#]+\z~D', (string) ($vnpayConfig['return_base_url'] ?? '')) !== 1
+            ) {
+                throw new RuntimeException(
+                    'Provider vnpay được bật nhưng payment.vnpay (tmn_code, hash_secret, return_base_url) không hợp lệ.'
+                );
+            }
+        }
         $this->enabledProviders = $providers;
     }
 
     /**
-     * @param array{enabled_providers?:list<string>,fake?:array<string,string>} $paymentConfig
+     * @param array{enabled_providers?:list<string>,fake?:array<string,string>,vnpay?:array<string,string>} $paymentConfig
      * @param array<string,PaymentGateway> $testOverrides
      */
     public static function fromConfig(array $paymentConfig, string $appEnv, array $testOverrides = []): self
     {
-        return new self($paymentConfig['enabled_providers'] ?? [], $appEnv, $paymentConfig['fake'] ?? [], $testOverrides);
+        return new self(
+            $paymentConfig['enabled_providers'] ?? [],
+            $appEnv,
+            $paymentConfig['fake'] ?? [],
+            $testOverrides,
+            $paymentConfig['vnpay'] ?? []
+        );
     }
 
     /** @return list<string> */
@@ -65,9 +90,16 @@ final class PaymentGatewayRegistry
     /** Danh sách cổng đã triển khai dùng cho giao diện thanh toán. */
     public function availableProviders(): array
     {
-        return $this->isEnabled('fake')
-            ? [['code' => 'fake', 'label' => 'Thanh toán giả lập (dev/test)']]
-            : [];
+        $providers = [];
+        if ($this->isEnabled('fake')) {
+            $providers[] = ['code' => 'fake', 'label' => 'Thanh toán giả lập (dev/test)'];
+        }
+        if ($this->isEnabled('vnpay')) {
+            // Trình duyệt chỉ chuyển tới URL bắt đầu bằng đúng tiền tố này.
+            $providers[] = ['code' => 'vnpay', 'label' => 'VNPay (sandbox)', 'redirect_prefix' => VnpayGateway::PAY_URL];
+        }
+
+        return $providers;
     }
 
     /** Ký payload từ cấu hình tin cậy sau khi đã kiểm quyền đọc attempt. */
@@ -98,6 +130,11 @@ final class PaymentGatewayRegistry
                 (string) $this->fakeConfig['secret'],
                 (string) ($this->fakeConfig['merchant_account_code'] ?? 'FAKE'),
                 (string) ($this->fakeConfig['protocol_version'] ?? 'fake-v1')
+            ),
+            'vnpay' => new VnpayGateway(
+                (string) $this->vnpayConfig['tmn_code'],
+                (string) $this->vnpayConfig['hash_secret'],
+                (string) $this->vnpayConfig['return_base_url']
             ),
             default => throw UnsupportedProvider::of($provider),
         };

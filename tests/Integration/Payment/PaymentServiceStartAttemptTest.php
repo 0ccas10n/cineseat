@@ -322,7 +322,7 @@ final class PaymentServiceStartAttemptTest extends TestCase
     public function testStartAttemptRejectsFakeProviderInProduction(): void
     {
         $bookingCode = $this->pendingBooking();
-        $registry = PaymentGatewayRegistry::fromConfig(['enabled_providers' => ['momo', 'vnpay']], 'production');
+        $registry = PaymentGatewayRegistry::fromConfig(['enabled_providers' => ['momo', 'payos']], 'production');
         $service = new PaymentService(LaravelConnection::on($this->pdo), $registry, $this->tokenVault);
 
         $before = $this->countAttemptsForBooking($bookingCode);
