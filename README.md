@@ -181,15 +181,19 @@ docker compose exec app php artisan queue:retry all
 Mặc định chỉ bật cổng giả lập `fake`. VNPay chỉ chạy sandbox, không dùng được ở production.
 
 1. Trong `.env`, đặt `CINEMA_VNPAY_TMN_CODE`, `CINEMA_VNPAY_HASH_SECRET` (VNPay cấp khi đăng ký sandbox) và
-   `CINEMA_PAYMENT_PROVIDERS=fake,vnpay`. `CINEMA_APP_URL` là địa chỉ khách dùng để mở ứng dụng (VNPay đưa khách về
-   đó; để trống là `http://localhost:8080`).
-2. Tạo lại hai service để nhận biến mới (không đụng database):
+   `CINEMA_PAYMENT_PROVIDERS`: `fake,vnpay` nếu **không** mở tunnel, chỉ `vnpay` nếu sẽ mở tunnel (xem cảnh báo
+   dưới). `CINEMA_APP_URL` là địa chỉ khách dùng để mở ứng dụng (VNPay đưa khách về đó; để trống là
+   `http://localhost:8080`).
+2. Tạo lại hai service để nhận biến mới (không đụng database). Sửa `.env` thôi chưa đổi gì trong container đang
+   chạy, nên bước này phải xong **trước khi** mở tunnel:
 
    ```powershell
    docker compose --profile dev up -d --no-deps app scheduler
    ```
 
-Cấu hình sai hoặc thiếu làm cả ứng dụng trả 503.
+Thiếu hoặc sai định dạng mã merchant (8 ký tự chữ và số), secret rỗng, `CINEMA_APP_URL` không hợp lệ, hoặc bật ở
+production thì cả ứng dụng trả 503. Secret sai nhưng có giá trị **không** bị phát hiện lúc khởi động: VNPay sẽ báo sai
+chữ ký khi khách sang cổng.
 
 Kết quả thanh toán chỉ được ghi qua IPN `GET /api/payments/vnpay/ipn`. VNPay gọi từ Internet và đòi HTTPS, nên máy dev
 cần tunnel HTTPS trỏ tới `127.0.0.1:8080`, rồi đăng ký `https://<tên-miền-tunnel>/api/payments/vnpay/ipn` với VNPay

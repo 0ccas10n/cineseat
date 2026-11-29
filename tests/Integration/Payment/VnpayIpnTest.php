@@ -495,7 +495,7 @@ final class VnpayIpnTest extends TestCase
         [$session, $booking, $row] = $this->attempt();
         $signed = $this->signed($row);
 
-        foreach (['/payments/return', '/payments/return/'] as $path) {
+        foreach (['/payments/return', '/payments/return/', '/payments/return%2F', '/payments/ret%75rn'] as $path) {
             $this->dispatch(Request::forTest(
                 'GET',
                 $path,

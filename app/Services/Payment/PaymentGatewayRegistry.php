@@ -87,10 +87,14 @@ final class PaymentGatewayRegistry
         if (strlen($url) > 170 || preg_match($pattern, $url, $match, PREG_UNMATCHED_AS_NULL) !== 1) {
             return false;
         }
-        $validHost = $match['host'] === null
-            ? filter_var($match['ipv6'], FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) !== false
+        $host = $match['host'];
+        $validHost = match (true) {
+            $host === null => filter_var($match['ipv6'], FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) !== false,
+            // Toàn số và chấm thì phải là IPv4 đúng, không được lọt qua luật tên miền.
+            preg_match('/\A[0-9.]+\z/D', $host) === 1 => filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) !== false,
             // Kiểm từng nhãn DNS (không rỗng, không bắt đầu/kết thúc bằng `-`, tối đa 63 ký tự).
-            : filter_var($match['host'], FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME) !== false;
+            default => filter_var($host, FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME) !== false,
+        };
         $port = $match['port'];
 
         return $validHost && ($port === null || ((int) $port >= 1 && (int) $port <= 65535));
