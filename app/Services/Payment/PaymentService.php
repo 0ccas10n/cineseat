@@ -416,7 +416,9 @@ final class PaymentService
                 'provider' => $attempt['provider'], 'eventKey' => $key, 'merchantRef' => $attempt['merchant_ref'],
                 'transactionId' => $id, 'source' => 'query',
                 'observedAmountVnd' => $query->capturedAmountVnd ?? $query->observedAmountVnd,
-                'signatureValid' => true, 'payloadHash' => hash('sha256', json_encode($safe, JSON_THROW_ON_ERROR), true),
+                // `not_found`, `unknown` không đổi được tiền nên adapter không đòi chữ ký cho chúng.
+                'signatureValid' => !in_array($query->status, ['not_found', 'unknown'], true),
+                'payloadHash' => hash('sha256', json_encode($safe, JSON_THROW_ON_ERROR), true),
                 'safePayload' => json_encode($safe, JSON_THROW_ON_ERROR), 'now' => $now,
             ]);
             if ($decisive) {

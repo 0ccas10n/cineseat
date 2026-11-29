@@ -108,6 +108,10 @@ final class VnpayReconcileTest extends TestCase
         $row = $this->row($fx['id']);
         $this->assertSame(['pending', 'pending'], [$row['status'], $row['reconciliation_state']]);
         $this->assertSame(0, $this->countWhere('payment_reviews', 'transaction_id', $fx['id']));
+        // `not_found` và `unknown` tới từ response không đòi chữ ký: audit không được ghi là đã xác thực.
+        $this->assertSame($status === 'pending' ? 1 : 0, (int) $this->pdo->query(
+            'SELECT signature_valid FROM payment_notifications WHERE transaction_id = ' . $fx['id']
+        )->fetchColumn());
         $this->assertPayBlocked($fx);
     }
 
