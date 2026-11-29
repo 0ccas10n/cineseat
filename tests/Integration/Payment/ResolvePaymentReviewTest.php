@@ -167,16 +167,56 @@ final class ResolvePaymentReviewTest extends TestCase
         $this->assertSame(['expired', 'settled', null], [$row['status'], $row['reconciliation_state'], $row['next_reconcile_at']]);
     }
 
-    public function testResolveFencesInFlightQuery(): void
+    /** Query đang chạy có thể mang về bằng chứng đã thu: đóng review lúc này sẽ vứt bằng chứng đó. */
+    public function testRefusesWhileQueryInFlight(): void
     {
         $fx = $this->suspect();
         $this->pdo->prepare("UPDATE payment_transactions SET reconciliation_state = 'pending', reconcile_locked_by = 'worker',
             reconcile_locked_until = DATE_ADD(UTC_TIMESTAMP(6), INTERVAL 60 SECOND) WHERE id = ?")->execute([$fx['id']]);
+        $before = $this->row($fx['id']);
 
-        $this->resolve($fx['review']);
+        $this->assertRefused($fx['review'], PaymentException::REVIEW_BUSY);
+        $this->assertSame($before, $this->row($fx['id']));
 
+        $this->pdo->prepare('UPDATE payment_transactions SET reconcile_locked_until = UTC_TIMESTAMP(6) WHERE id = ?')
+            ->execute([$fx['id']]);
+        $this->assertSame('resolved', $this->resolve($fx['review']));
         $row = $this->row($fx['id']);
         $this->assertSame(['settled', null, null], [$row['reconciliation_state'], $row['reconcile_locked_by'], $row['reconcile_locked_until']]);
+    }
+
+    /** Cổng báo nghi ngờ lần nữa sau khi đã đóng: bằng chứng mới phải chặn lại, không gắn lặng vào dòng đã đóng. */
+    public function testNewEvidenceReopensResolvedReview(): void
+    {
+        $fx = $this->suspect();
+        $this->resolve($fx['review']);
+
+        $this->notify($fx, 'suspect-again', 75000, VerifiedNotification::SUSPECT);
+
+        $review = $this->one('SELECT * FROM payment_reviews WHERE id = ?', $fx['review']);
+        $this->assertSame(
+            ['open', null, null, null],
+            [$review['status'], $review['resolution_code'], $review['action_reference'], $review['resolved_at']]
+        );
+        $this->assertSame('manual_review', $this->row($fx['id'])['reconciliation_state']);
+        $this->assertPayBlocked($fx);
+        $audit = $this->one(
+            "SELECT * FROM audit_logs WHERE action = 'payment_review.reopened' AND entity_id = ?",
+            $fx['review']
+        );
+        $this->assertStringContainsString(self::REFERENCE, (string) $audit['before_safe']);
+        $this->assertSame('resolved', $this->resolve($fx['review']));
+    }
+
+    public function testRepeatedEvidenceDoesNotReopen(): void
+    {
+        $fx = $this->suspect();
+        $this->resolve($fx['review']);
+
+        $this->notify($fx, 'suspect', 75000, VerifiedNotification::SUSPECT);
+
+        $this->assertSame('resolved', $this->one('SELECT status FROM payment_reviews WHERE id = ?', $fx['review'])['status']);
+        $this->assertSame('pending', $this->pay($fx)['status']);
     }
 
     public function testCommandExitCodes(): void

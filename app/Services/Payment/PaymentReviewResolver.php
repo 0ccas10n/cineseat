@@ -14,10 +14,13 @@ use Throwable;
 
 /**
  * Đóng review với MỘT kết luận: người vận hành xác nhận cổng không thu tiền (M3b D9). Review có tiền thật
- * thuộc luồng hoàn tiền (M7b). Đơn hàng không đổi; đơn còn hạn thì khách mở được lượt mới.
+ * thuộc luồng hoàn tiền (M7b). Đơn hàng không đổi; đơn còn hạn thì khách mở được lượt mới. Bằng chứng mới
+ * của cổng về sau sẽ mở lại review.
  */
 final class PaymentReviewResolver
 {
+    public const AUDIT_FIELDS = ['payment_review' => ['status', 'resolution_code', 'action_reference']];
+
     private const REASONS = [ApplyOutcome::UNKNOWN_OUTCOME, ApplyOutcome::AMOUNT_MISMATCH];
     private const RESOLUTION = 'confirmed_not_captured';
 
@@ -61,6 +64,9 @@ final class PaymentReviewResolver
                 || $attempt['status'] === 'succeeded' || $attempt['captured_amount_vnd'] !== null) {
                 throw PaymentException::of(PaymentException::REVIEW_NOT_RESOLVABLE, 'Review không đóng được bằng lệnh này.');
             }
+            if ($attempt['reconcile_locked_until'] !== null && (string) $attempt['reconcile_locked_until'] > $now) {
+                throw PaymentException::of(PaymentException::REVIEW_BUSY, 'Lượt đang được hỏi cổng, chạy lại sau một phút.');
+            }
             if ($records->resolveReview($reviewId, self::RESOLUTION, $reference, $now) !== 1) {
                 throw PaymentException::of(PaymentException::INCONSISTENT_STATE, 'Không đóng được review.');
             }
@@ -70,12 +76,11 @@ final class PaymentReviewResolver
                     && $payments->markFailedByNotification($attemptId, $now) !== 1) {
                     throw PaymentException::of(PaymentException::INCONSISTENT_STATE, 'Không đóng được attempt.');
                 }
-                // Xóa luôn lease: kết quả của query đang chạy bị bỏ qua.
                 if ($payments->setReconciliation($attemptId, 'settled', null, $now) !== 1) {
                     throw PaymentException::of(PaymentException::INCONSISTENT_STATE, 'Không chốt được đối soát.');
                 }
             }
-            (new AuditLogger(['payment_review' => ['status', 'resolution_code', 'action_reference']]))->record(
+            (new AuditLogger(self::AUDIT_FIELDS))->record(
                 $pdo,
                 new AuditActor('system', null, null, null),
                 'payment_review.resolved',

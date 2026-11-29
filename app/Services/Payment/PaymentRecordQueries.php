@@ -107,7 +107,7 @@ final class PaymentRecordQueries
     public function lockReview(int $attemptId, string $reason): ?array
     {
         return self::row($this->connection->table('payment_reviews')
-            ->select(['id', 'transaction_id', 'reason'])
+            ->select(['id', 'transaction_id', 'reason', 'status', 'resolution_code', 'action_reference'])
             ->where('transaction_id', $attemptId)
             ->where('reason', $reason)
             ->lockForUpdate()
@@ -150,6 +150,16 @@ final class PaymentRecordQueries
     public function lockReviewById(int $reviewId): ?array
     {
         return self::row($this->reviewById($reviewId)->lockForUpdate()->first());
+    }
+
+    /** Lịch sử lần đóng nằm ở audit; dòng review quay về `open` như chưa đóng. */
+    public function reopenReview(int $reviewId, string $now): int
+    {
+        return $this->connection->affectingStatement(
+            "UPDATE payment_reviews SET status = 'open', resolution_code = NULL, action_reference = NULL,
+             resolved_by = NULL, resolved_at = NULL, updated_at = ? WHERE id = ? AND status = 'resolved'",
+            [$now, $reviewId]
+        );
     }
 
     public function resolveReview(int $reviewId, string $resolutionCode, string $reference, string $now): int
