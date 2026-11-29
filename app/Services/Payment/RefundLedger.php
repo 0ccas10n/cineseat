@@ -25,7 +25,7 @@ use Throwable;
  * Hạn mức: tổng `approved`, `processing`, `unknown`, `succeeded` của một khoản thu không vượt số đã thu;
  * `requested` chưa giữ chỗ. Khoản thu đã phát vé không hoàn qua sổ này.
  *
- * Mỗi hàm nhận `AuditActor` có user (cột người duyệt, người làm). Từ chối bằng `RefundException`.
+ * Mỗi hàm chỉ nhận `AuditActor` loại `staff` (cột người duyệt, người làm). Từ chối bằng `RefundException`.
  *
  * Tiền chuyển khác số của yêu cầu thì không ghi `succeeded`: ghi `failed`, nhập khoản đã chuyển bằng
  * `recordExternal()`, rồi yêu cầu phần còn lại.
@@ -263,7 +263,7 @@ final class RefundLedger
      */
     private function withCapture(int $transactionId, AuditActor $actor, callable $work): mixed
     {
-        if ($actor->userId === null) {
+        if ($actor->kind !== 'staff') {
             throw RefundException::of(RefundException::INVALID_INPUT);
         }
         if (OwnedTransaction::callerHasTransaction($this->connection)) {
