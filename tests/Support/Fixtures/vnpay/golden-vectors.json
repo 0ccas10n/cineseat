@@ -1,0 +1,91 @@
+{
+    "document": "https://sandbox.vnpayment.vn/apis/docs/thanh-toan-pay/pay.html (đọc 29/11/2026)",
+    "note": "Chuỗi canonical viết tay theo tài liệu; chữ ký tính bằng openssl, không bằng code PHP. Secret chỉ dùng cho test.",
+    "command": "printf '%s' \"<canonical>\" | openssl dgst -sha512 -hmac \"<secret>\"",
+    "secret": "TESTSECRET0123456789TESTSECRET01",
+    "tmn_code": "TESTTMN1",
+    "pay": [
+        {
+            "name": "return url co query",
+            "input": {
+                "merchantRef": "ref001",
+                "amountVnd": 150000,
+                "bookingCode": "0123456789abcdef0123456789abcdef0123456789abcdef",
+                "createdAtUtc": "2026-11-29 12:30:00.987654",
+                "expiresAtUtc": "2026-11-29 12:40:00.123456",
+                "clientIp": "203.0.113.7",
+                "returnBaseUrl": "http://localhost:8080"
+            },
+            "canonical": "vnp_Amount=15000000&vnp_Command=pay&vnp_CreateDate=20261129193000&vnp_CurrCode=VND&vnp_ExpireDate=20261129194000&vnp_IpAddr=203.0.113.7&vnp_Locale=vn&vnp_OrderInfo=Thanh+toan+don+ref001&vnp_OrderType=other&vnp_ReturnUrl=http%3A%2F%2Flocalhost%3A8080%2Fpayments%2Freturn%3Fprovider%3Dvnpay%26code%3D0123456789abcdef0123456789abcdef0123456789abcdef&vnp_TmnCode=TESTTMN1&vnp_TxnRef=ref001&vnp_Version=2.1.0",
+            "signature": "86409e97a4137ef38237512626a4abaaa3950d5177998faa73ab6f7f3abd4c0197d7f94d23966ad1b6fd635e6ecc57e9f003e29b874aee973113942b79c87909"
+        },
+        {
+            "name": "qua nam moi va ipv6",
+            "input": {
+                "merchantRef": "fedcba9876543210fedcba9876543210fedcba9876543210",
+                "amountVnd": 75000,
+                "bookingCode": "0123456789abcdef0123456789abcdef0123456789abcdef",
+                "createdAtUtc": "2026-12-31 23:59:59.000000",
+                "expiresAtUtc": "2027-01-01 00:09:59.000000",
+                "clientIp": "2001:db8::1",
+                "returnBaseUrl": "https://demo.example.test/app/"
+            },
+            "canonical": "vnp_Amount=7500000&vnp_Command=pay&vnp_CreateDate=20270101065959&vnp_CurrCode=VND&vnp_ExpireDate=20270101070959&vnp_IpAddr=2001%3Adb8%3A%3A1&vnp_Locale=vn&vnp_OrderInfo=Thanh+toan+don+fedcba9876543210fedcba9876543210fedcba9876543210&vnp_OrderType=other&vnp_ReturnUrl=https%3A%2F%2Fdemo.example.test%2Fapp%2Fpayments%2Freturn%3Fprovider%3Dvnpay%26code%3D0123456789abcdef0123456789abcdef0123456789abcdef&vnp_TmnCode=TESTTMN1&vnp_TxnRef=fedcba9876543210fedcba9876543210fedcba9876543210&vnp_Version=2.1.0",
+            "signature": "1c3a26acea7d09bb47cbace587ca484542d5d6955b7acdce99cecd4014d4d05bb7a513421c469a8a3e37aeb1246eacf88861d3c81eb663b74e6b3ee3b7e97a35"
+        }
+    ],
+    "notification": [
+        {
+            "name": "thanh cong, ky tu dac biet",
+            "query": {
+                "vnp_Amount": "15000000",
+                "vnp_BankCode": "NCB",
+                "vnp_BankTranNo": "VNP14226112",
+                "vnp_CardType": "ATM",
+                "vnp_OrderInfo": "A&B=C+D: /x ?",
+                "vnp_PayDate": "20261129193210",
+                "vnp_ResponseCode": "00",
+                "vnp_TmnCode": "TESTTMN1",
+                "vnp_TransactionNo": "14226112",
+                "vnp_TransactionStatus": "00",
+                "vnp_TxnRef": "ref001"
+            },
+            "canonical": "vnp_Amount=15000000&vnp_BankCode=NCB&vnp_BankTranNo=VNP14226112&vnp_CardType=ATM&vnp_OrderInfo=A%26B%3DC%2BD%3A+%2Fx+%3F&vnp_PayDate=20261129193210&vnp_ResponseCode=00&vnp_TmnCode=TESTTMN1&vnp_TransactionNo=14226112&vnp_TransactionStatus=00&vnp_TxnRef=ref001",
+            "signature": "ada682a570e7665d1bb5b42b7d1dcc5fe24e9df458ecdb1f6d559cc80562aae40711a2013cedb2048692b3e3d8bba17711397747402feb21bdacb223f0b0cc66"
+        },
+        {
+            "name": "khach huy",
+            "query": {
+                "vnp_Amount": "15000000",
+                "vnp_BankCode": "VNPAY",
+                "vnp_CardType": "QRCODE",
+                "vnp_OrderInfo": "Thanh toan don ref001",
+                "vnp_PayDate": "20261129193300",
+                "vnp_ResponseCode": "24",
+                "vnp_TmnCode": "TESTTMN1",
+                "vnp_TransactionNo": "0",
+                "vnp_TransactionStatus": "02",
+                "vnp_TxnRef": "ref001"
+            },
+            "canonical": "vnp_Amount=15000000&vnp_BankCode=VNPAY&vnp_CardType=QRCODE&vnp_OrderInfo=Thanh+toan+don+ref001&vnp_PayDate=20261129193300&vnp_ResponseCode=24&vnp_TmnCode=TESTTMN1&vnp_TransactionNo=0&vnp_TransactionStatus=02&vnp_TxnRef=ref001",
+            "signature": "a43c49553235bc1af609a17de7e56f0e8b382c7838ce82dec23f24e1051273281c4b661e29aabab2d24df28a74fd526db5de3dc7e2f5cf2e046cb79f5d463891"
+        },
+        {
+            "name": "tru tien nghi ngo",
+            "query": {
+                "vnp_Amount": "15000000",
+                "vnp_BankCode": "NCB",
+                "vnp_CardType": "ATM",
+                "vnp_OrderInfo": "Thanh toan don ref001",
+                "vnp_PayDate": "20261129193400",
+                "vnp_ResponseCode": "07",
+                "vnp_TmnCode": "TESTTMN1",
+                "vnp_TransactionNo": "14226113",
+                "vnp_TransactionStatus": "07",
+                "vnp_TxnRef": "ref001"
+            },
+            "canonical": "vnp_Amount=15000000&vnp_BankCode=NCB&vnp_CardType=ATM&vnp_OrderInfo=Thanh+toan+don+ref001&vnp_PayDate=20261129193400&vnp_ResponseCode=07&vnp_TmnCode=TESTTMN1&vnp_TransactionNo=14226113&vnp_TransactionStatus=07&vnp_TxnRef=ref001",
+            "signature": "ce77d4a54822d754d6ef0813e9d4d36bf000e1c08dd2523e183cf89d41304ae1c6e190fac08b3d657f4164d70afe1c43d83a597ae94760c37d12c9744f16f91d"
+        }
+    ]
+}

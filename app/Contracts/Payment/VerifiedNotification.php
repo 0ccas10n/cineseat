@@ -12,6 +12,8 @@ final readonly class VerifiedNotification
 {
     public const CAPTURED = 'captured';
     public const FAILED = 'failed';
+    /** Provider báo có thể đã trừ tiền nhưng chưa chắc thành công: chỉ ghi review, không đổi đơn. */
+    public const SUSPECT = 'suspect';
 
     /** @param array<string,mixed> $rawSafe */
     public function __construct(

@@ -1,0 +1,258 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services\Payment;
+
+use App\Contracts\Payment\CreateResult;
+use App\Contracts\Payment\GatewayAckResponse;
+use App\Contracts\Payment\InvalidSignature;
+use App\Contracts\Payment\NotificationOutcome;
+use App\Contracts\Payment\PaymentQuery;
+use App\Contracts\Payment\PaymentRequest;
+use App\Contracts\Payment\QueryResult;
+use App\Contracts\Payment\RecordsCreateMetadata;
+use App\Contracts\Payment\VerifiedNotification;
+use App\Contracts\PaymentGateway;
+use DateTimeImmutable;
+use DateTimeZone;
+use InvalidArgumentException;
+use RuntimeException;
+
+/**
+ * VNPay PAY 2.1.0, chỉ sandbox (Q2). Thuần: không DB, không HTTP, không đọc đồng hồ.
+ * Tài liệu: https://sandbox.vnpayment.vn/apis/docs/thanh-toan-pay/pay.html
+ */
+final class VnpayGateway implements PaymentGateway, RecordsCreateMetadata
+{
+    public const PAY_URL = 'https://sandbox.vnpayment.vn/paymentv2/vpcpay.html';
+
+    private const VERSION = '2.1.0';
+    private const GMT7 = '+07:00';
+    private const DB_TIME = 'Y-m-d H:i:s.u';
+
+    /** `vnp_Amount` (VND × 100) tối đa 12 chữ số. */
+    private const MAX_AMOUNT_VND = 9_999_999_999;
+
+    /** Field được lưu vào `safe_payload`: không chữ ký, không mã giao dịch ngân hàng. */
+    private const SAFE_FIELDS = [
+        'vnp_TxnRef', 'vnp_Amount', 'vnp_ResponseCode', 'vnp_TransactionStatus',
+        'vnp_TransactionNo', 'vnp_BankCode', 'vnp_CardType', 'vnp_PayDate',
+    ];
+
+    private const REQUIRED_PATTERNS = [
+        'vnp_TxnRef' => '/\A[A-Za-z0-9]{1,64}\z/D',
+        'vnp_Amount' => '/\A[1-9][0-9]{2,11}\z/D',
+        'vnp_ResponseCode' => '/\A[0-9]{2}\z/D',
+        'vnp_TransactionStatus' => '/\A[0-9]{2}\z/D',
+        'vnp_TransactionNo' => '/\A[0-9]{1,15}\z/D',
+    ];
+
+    public function __construct(
+        private readonly string $tmnCode,
+        private readonly string $hashSecret,
+        private readonly string $returnBaseUrl
+    ) {
+    }
+
+    public function provider(): string
+    {
+        return 'vnpay';
+    }
+
+    public function merchantAccountCode(): string
+    {
+        return $this->tmnCode;
+    }
+
+    public function protocolVersion(): string
+    {
+        return self::VERSION;
+    }
+
+    public function createMetadata(string $createdAtUtc, string $expiresAtUtc): array
+    {
+        return [
+            'providerCreatedAt' => $createdAtUtc,
+            'providerCreatedAtRaw' => $this->gmt7($createdAtUtc),
+            // `vnp_ExpireDate` chỉ tới giây.
+            'gatewayExpiresAt' => $this->utc($expiresAtUtc)->format('Y-m-d H:i:s') . '.000000',
+        ];
+    }
+
+    public function createPayment(PaymentRequest $request): CreateResult
+    {
+        if (
+            $request->bookingCode === null || $request->createdAtUtc === null || $request->expiresAtUtc === null
+            || $request->merchantRef === '' || $request->amountVnd < 1 || $request->amountVnd > self::MAX_AMOUNT_VND
+        ) {
+            throw new InvalidArgumentException('Thiếu hoặc sai dữ liệu tạo giao dịch VNPay.');
+        }
+        $returnUrl = rtrim($this->returnBaseUrl, '/') . '/payments/return?provider=vnpay&code='
+            . rawurlencode($request->bookingCode);
+        if (strlen($returnUrl) > 255) {
+            throw new InvalidArgumentException('vnp_ReturnUrl vượt 255 ký tự.');
+        }
+        $ip = (string) $request->clientIp;
+        if (filter_var($ip, FILTER_VALIDATE_IP) === false || strlen($ip) < 7 || strlen($ip) > 45) {
+            $ip = '127.0.0.1';
+        }
+        $fields = [
+            'vnp_Version' => self::VERSION,
+            'vnp_Command' => 'pay',
+            'vnp_TmnCode' => $this->tmnCode,
+            'vnp_Amount' => (string) ($request->amountVnd * 100),
+            'vnp_CreateDate' => $this->gmt7($request->createdAtUtc),
+            'vnp_ExpireDate' => $this->gmt7($request->expiresAtUtc),
+            'vnp_CurrCode' => 'VND',
+            'vnp_IpAddr' => $ip,
+            'vnp_Locale' => 'vn',
+            // Tài liệu đòi tiếng Việt không dấu, không ký tự đặc biệt: bỏ qua `description`.
+            'vnp_OrderInfo' => 'Thanh toan don ' . $request->merchantRef,
+            'vnp_OrderType' => 'other',
+            'vnp_ReturnUrl' => $returnUrl,
+            'vnp_TxnRef' => $request->merchantRef,
+        ];
+        $query = self::canonical($fields);
+
+        return new CreateResult(
+            self::PAY_URL . '?' . $query . '&vnp_SecureHash=' . $this->sign($query),
+            null,
+            array_intersect_key($fields, array_flip(['vnp_TxnRef', 'vnp_Amount', 'vnp_CreateDate', 'vnp_ExpireDate'])),
+            CreateResult::ACCEPTED
+        );
+    }
+
+    /**
+     * Chuỗi được ký: field `vnp_*` (trừ chữ ký) sắp theo tên, `urlencode` từng cặp, nối `&`.
+     * @param array<array-key,mixed> $fields giá trị `vnp_*` phải là string
+     */
+    public static function canonical(array $fields): string
+    {
+        unset($fields['vnp_SecureHash'], $fields['vnp_SecureHashType']);
+        ksort($fields, SORT_STRING);
+        $pairs = [];
+        foreach ($fields as $key => $value) {
+            if (str_starts_with((string) $key, 'vnp_')) {
+                $pairs[] = urlencode((string) $key) . '=' . urlencode($value);
+            }
+        }
+
+        return implode('&', $pairs);
+    }
+
+    public function verifyNotification(array $query, array $body, string $rawBody): VerifiedNotification
+    {
+        foreach ($query as $key => $value) {
+            if (str_starts_with((string) $key, 'vnp_') && !is_string($value)) {
+                throw new InvalidSignature('Thông báo VNPay có field không phải chuỗi.');
+            }
+        }
+        $signature = $query['vnp_SecureHash'] ?? null;
+        // Kiểm chữ ký TRƯỚC khi diễn giải bất kỳ field nào.
+        if (!is_string($signature) || !hash_equals($this->sign(self::canonical($query)), strtolower($signature))) {
+            throw new InvalidSignature('Chữ ký VNPay không khớp.');
+        }
+        if (($query['vnp_TmnCode'] ?? null) !== $this->tmnCode) {
+            throw new InvalidSignature('Thông báo VNPay sai mã merchant.');
+        }
+        foreach (self::REQUIRED_PATTERNS as $field => $pattern) {
+            if (preg_match($pattern, $query[$field] ?? '') !== 1) {
+                throw new InvalidSignature('Thông báo VNPay thiếu hoặc sai field ' . $field . '.');
+            }
+        }
+        $scaled = (int) $query['vnp_Amount'];
+        if ($scaled % 100 !== 0) {
+            throw new InvalidSignature('vnp_Amount không chia hết cho 100.');
+        }
+        $ref = $query['vnp_TxnRef'];
+        $number = $query['vnp_TransactionNo'];
+        $responseCode = $query['vnp_ResponseCode'];
+        $status = $query['vnp_TransactionStatus'];
+
+        return new VerifiedNotification(
+            $ref,
+            // Giao dịch không phát sinh (khách hủy) mang số 0: không lưu để khỏi đụng UQ giữa các attempt.
+            ltrim($number, '0') === '' ? null : $number,
+            intdiv($scaled, 100),
+            $this->classify($responseCode, $status),
+            hash('sha256', "vnpay|{$ref}|{$number}|{$responseCode}|{$status}|{$query['vnp_Amount']}", true),
+            $this->paidAtUtc($query['vnp_PayDate'] ?? ''),
+            array_intersect_key($query, array_flip(self::SAFE_FIELDS))
+        );
+    }
+
+    public function query(PaymentQuery $query): QueryResult
+    {
+        // Reconciler bắt lỗi này và hoãn attempt; QueryDR làm ở M3b.
+        throw new RuntimeException('QueryDR VNPay chưa được hỗ trợ.');
+    }
+
+    public function acknowledge(NotificationOutcome $outcome): GatewayAckResponse
+    {
+        [$code, $message] = $outcome->accepted
+            ? match ($outcome->reason) {
+                ApplyOutcome::REPLAYED => ['02', 'Order already confirmed'],
+                ApplyOutcome::AMOUNT_MISMATCH => ['04', 'Invalid amount'],
+                default => ['00', 'Confirm Success'],
+            }
+            : match ($outcome->reason) {
+                'invalid' => ['97', 'Invalid signature'],
+                'not_found' => ['01', 'Order not found'],
+                default => ['99', 'Unknown error'],
+            };
+
+        return new GatewayAckResponse(
+            200,
+            json_encode(['RspCode' => $code, 'Message' => $message], JSON_THROW_ON_ERROR),
+            ['Content-Type' => 'application/json']
+        );
+    }
+
+    /**
+     * Thành công khi CẢ hai mã là `00` (mẫu PHP của VNPay dùng "hoặc"). `07`, trạng thái đảo/nghi gian lận
+     * hoặc hai mã mâu thuẫn có thể đã trừ tiền ⇒ nghi ngờ, không coi là thất bại.
+     */
+    private function classify(string $responseCode, string $status): string
+    {
+        if ($responseCode === '00' && $status === '00') {
+            return VerifiedNotification::CAPTURED;
+        }
+        if ($responseCode === '07' || in_array($status, ['04', '07'], true) || $responseCode === '00' || $status === '00') {
+            return VerifiedNotification::SUSPECT;
+        }
+
+        return VerifiedNotification::FAILED;
+    }
+
+    private function sign(string $data): string
+    {
+        return hash_hmac('sha512', $data, $this->hashSecret);
+    }
+
+    private function utc(string $value): DateTimeImmutable
+    {
+        $parsed = DateTimeImmutable::createFromFormat('!' . self::DB_TIME, $value, new DateTimeZone('UTC'));
+        if ($parsed === false) {
+            throw new InvalidArgumentException('Giờ UTC không đúng định dạng.');
+        }
+
+        return $parsed;
+    }
+
+    private function gmt7(string $utc): string
+    {
+        return $this->utc($utc)->setTimezone(new DateTimeZone(self::GMT7))->format('YmdHis');
+    }
+
+    /** `vnp_PayDate` tùy chọn: sai định dạng thì bỏ qua, không từ chối giao dịch đã ký đúng. */
+    private function paidAtUtc(string $value): ?string
+    {
+        $parsed = DateTimeImmutable::createFromFormat('!YmdHis', $value, new DateTimeZone(self::GMT7));
+        if ($parsed === false || $parsed->format('YmdHis') !== $value) {
+            return null;
+        }
+
+        return $parsed->setTimezone(new DateTimeZone('UTC'))->format(self::DB_TIME);
+    }
+}
