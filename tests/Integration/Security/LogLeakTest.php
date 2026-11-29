@@ -78,6 +78,7 @@ final class LogLeakTest extends TestCase
             // Apache của stack verify không bật vnpay nên cả hai trả 404; điều kiểm ở đây là query không được log.
             'VNPay IPN' => ['GET', '/api/payments/vnpay/ipn', 404],
             'VNPay return' => ['GET', '/payments/return', 404],
+            'payOS webhook' => ['POST', '/api/payments/payos/webhook', 404],
         ];
     }
 

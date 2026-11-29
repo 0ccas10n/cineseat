@@ -547,6 +547,11 @@ final class PaymentService
     ): ApplyOutcome {
         $attemptId = (int) $attempt['id'];
         $attemptOpen = in_array($attempt['status'], ['creating', 'pending', 'unknown'], true);
+        // "Chưa thanh toán" không phải bằng chứng gì, kể cả về số tiền.
+        if ($notification->outcome === VerifiedNotification::IGNORED) {
+            $this->records->markNotificationProcessed($notificationId, ApplyOutcome::IGNORED, $now);
+            return new ApplyOutcome(ApplyOutcome::IGNORED, (string) $booking['public_code'], $attemptId);
+        }
         // Kết quả không thu tiền mà sai số tiền thì không dùng để đổi trạng thái. Query thất bại không mang số tiền.
         if ($notification->outcome !== VerifiedNotification::CAPTURED && $notification->amountVnd > 0
             && $notification->amountVnd !== (int) $attempt['amount_vnd']) {

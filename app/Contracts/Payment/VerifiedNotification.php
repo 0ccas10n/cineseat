@@ -14,6 +14,8 @@ final readonly class VerifiedNotification
     public const FAILED = 'failed';
     /** Provider báo có thể đã trừ tiền nhưng chưa chắc thành công: chỉ ghi review, không đổi đơn. */
     public const SUSPECT = 'suspect';
+    /** Provider báo chưa thanh toán: chỉ lưu thông báo, không đổi đơn, lượt hay lịch đối soát. */
+    public const IGNORED = 'ignored';
 
     /** @param array<string,mixed> $rawSafe */
     public function __construct(

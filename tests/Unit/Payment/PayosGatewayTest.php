@@ -7,6 +7,7 @@ namespace App\Tests\Unit\Payment;
 use App\Contracts\Payment\CreateResult;
 use App\Contracts\Payment\GeneratesMerchantRef;
 use App\Contracts\Payment\InvalidSignature;
+use App\Contracts\Payment\NotificationOutcome;
 use App\Contracts\Payment\PaymentRequest;
 use App\Contracts\Payment\RecordsCreateMetadata;
 use App\Contracts\PaymentGateway;
@@ -276,6 +277,170 @@ final class PayosGatewayTest extends TestCase
             $seen[$ref] = true;
         }
         $this->assertCount(200, $seen);
+    }
+
+    public function testWebhookReadsDocumentedSample(): void
+    {
+        $vector = self::vectors()['documented'];
+        $gateway = new PayosGateway('c', 'a', $vector['key'], 'http://localhost:8080', 10000);
+
+        $verified = $gateway->verifyNotification(
+            [],
+            ['code' => '00', 'success' => true, 'data' => $vector['data'], 'signature' => $vector['signature']],
+            ''
+        );
+
+        $this->assertSame(
+            ['123', 'TF230204212323', 3000, 'captured', '2023-02-04 11:25:00.000000'],
+            [
+                $verified->merchantRef, $verified->gatewayTransactionId, $verified->amountVnd, $verified->outcome,
+                $verified->providerPaidAt,
+            ]
+        );
+        $this->assertSame(hash('sha256', 'payos|123|TF230204212323|3000|00', true), $verified->eventKey);
+    }
+
+    public function testWebhookVerifiesSignedDataOnly(): void
+    {
+        $body = $this->webhookBody();
+        // `code`, `success` ngoài cùng không được ký nên không được quyết định gì.
+        $tampered = ['code' => '99', 'desc' => 'x', 'success' => false] + $body;
+
+        $this->assertEquals(
+            $this->gateway()->verifyNotification([], $body, ''),
+            $this->gateway()->verifyNotification([], $tampered, '')
+        );
+    }
+
+    /** @return array<string,array{0:array<string,mixed>}> */
+    public static function untrustedWebhookData(): array
+    {
+        return [
+            'dấu bằng' => [['description' => 'a=b']],
+            'mảng' => [['items' => []]],
+            'bool' => [['flag' => true]],
+            'orderCode chuỗi' => [['orderCode' => '5']],
+            'orderCode 0' => [['orderCode' => 0]],
+            'orderCode vượt trần' => [['orderCode' => 9007199254740992]],
+            'tiền 0' => [['amount' => 0]],
+            'tiền chuỗi' => [['amount' => '2000']],
+            'thiếu code' => [['code' => null]],
+            'currency số' => [['currency' => 704]],
+        ];
+    }
+
+    /** @param array<string,mixed> $override dữ liệu ký ĐÚNG nhưng sai kiểu */
+    #[DataProvider('untrustedWebhookData')]
+    public function testRejectsSignedButMalformedData(array $override): void
+    {
+        $this->expectException(InvalidSignature::class);
+        $this->gateway()->verifyNotification([], $this->webhookBody($override), '');
+    }
+
+    public function testRejectsBadOrMissingSignature(): void
+    {
+        $good = $this->webhookBody();
+        $cases = [
+            ['signature' => str_repeat('0', 64)] + $good,
+            ['signature' => null] + $good,
+            ['data' => ['amount' => 1] + $good['data']] + $good,
+            ['data' => null] + $good,
+            [],
+        ];
+        foreach ($cases as $body) {
+            try {
+                $this->gateway()->verifyNotification([], $body, '');
+                $this->fail('Webhook không tin được phải bị từ chối.');
+            } catch (InvalidSignature) {
+                $this->addToAssertionCount(1);
+            }
+        }
+    }
+
+    /** @return array<string,array{0:array<string,mixed>}> */
+    public static function unpaidWebhookData(): array
+    {
+        return ['mã khác 00' => [['code' => '01']], 'tiền tệ khác' => [['currency' => 'USD']]];
+    }
+
+    /** @param array<string,mixed> $override */
+    #[DataProvider('unpaidWebhookData')]
+    public function testNonSuccessDataIsIgnored(array $override): void
+    {
+        $this->assertSame('ignored', $this->gateway()->verifyNotification([], $this->webhookBody($override), '')->outcome);
+    }
+
+    public function testUnstorableReferenceAndTimeBecomeNull(): void
+    {
+        foreach ([['', 'x'], [str_repeat('r', 65), '2026-02-30 10:00:00'], ['có dấu', '']] as [$reference, $time]) {
+            $verified = $this->gateway()->verifyNotification(
+                [],
+                $this->webhookBody(['reference' => $reference, 'transactionDateTime' => $time]),
+                ''
+            );
+            $this->assertSame([null, null], [$verified->gatewayTransactionId, $verified->providerPaidAt]);
+        }
+    }
+
+    public function testSafePayloadHasNoPayerFields(): void
+    {
+        $verified = $this->gateway()->verifyNotification([], $this->webhookBody(), '');
+
+        $this->assertSame(
+            ['orderCode', 'amount', 'code', 'currency', 'reference', 'paymentLinkId', 'transactionDateTime'],
+            array_keys($verified->rawSafe)
+        );
+    }
+
+    /** @return array<string,array{0:bool,1:string,2:int,3:bool}> */
+    public static function acknowledgements(): array
+    {
+        return [
+            'đã xử lý' => [true, 'confirmed', 200, true],
+            'trùng' => [true, 'replayed', 200, true],
+            'không có lượt' => [false, 'not_found', 200, true],
+            'chữ ký sai' => [false, 'invalid', 400, false],
+            'lỗi hệ thống' => [false, 'error', 500, false],
+        ];
+    }
+
+    #[DataProvider('acknowledgements')]
+    public function testAcknowledge(bool $accepted, string $reason, int $status, bool $success): void
+    {
+        $ack = $this->gateway()->acknowledge(new NotificationOutcome($accepted, $reason));
+
+        $this->assertSame(
+            [$status, json_encode(['success' => $success]), ['Content-Type' => 'application/json']],
+            [$ack->statusCode, $ack->body, $ack->headers]
+        );
+    }
+
+    /**
+     * @param array<string,mixed> $override
+     * @return array<string,mixed>
+     */
+    private function webhookBody(array $override = []): array
+    {
+        $data = $override + [
+            'orderCode' => self::ORDER_CODE, 'amount' => 2000, 'description' => 'VE4571309',
+            'accountNumber' => '0000', 'reference' => 'FT1', 'transactionDateTime' => '2026-11-29 21:05:06',
+            'currency' => 'VND', 'paymentLinkId' => 'abc123', 'code' => '00', 'desc' => 'success',
+            'counterAccountName' => 'NGUOI CHUYEN', 'counterAccountNumber' => '9704',
+        ];
+        $pairs = $data;
+        ksort($pairs);
+        $canonical = implode('&', array_map(
+            static fn ($key, $value): string => $key . '=' . (is_array($value) ? json_encode($value) : (
+                is_bool($value) ? ($value ? 'true' : 'false') : $value
+            )),
+            array_keys($pairs),
+            $pairs
+        ));
+
+        return [
+            'code' => '00', 'desc' => 'success', 'success' => true, 'data' => $data,
+            'signature' => hash_hmac('sha256', $canonical, self::vectors()['createRequest']['key']),
+        ];
     }
 
     private function gateway(?Factory $http = null): PayosGateway

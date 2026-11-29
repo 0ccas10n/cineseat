@@ -15,7 +15,7 @@ final class AllowedMethodsTest extends TestCase
 
     public function test_allowed_methods_match_registered_routes(): void
     {
-        config(['cinema.app.app_env' => 'test', 'cinema.app.payment.enabled_providers' => ['fake', 'vnpay']]);
+        config(['cinema.app.app_env' => 'test', 'cinema.app.payment.enabled_providers' => ['fake', 'vnpay', 'payos']]);
 
         $registered = [];
         foreach (Route::getRoutes() as $route) {
@@ -49,6 +49,15 @@ final class AllowedMethodsTest extends TestCase
             config(['cinema.app.app_env' => $env, 'cinema.app.payment.enabled_providers' => $on]);
 
             $this->assertSame($listed ? ['GET'] : [], AllowedMethods::for('/api/payments/vnpay/ipn'), "$env " . implode(',', $on));
+        }
+    }
+
+    public function test_payos_webhook_path_needs_enabled_non_production(): void
+    {
+        foreach ([['test', ['payos'], true], ['test', ['fake'], false], ['production', ['payos'], false]] as [$env, $on, $listed]) {
+            config(['cinema.app.app_env' => $env, 'cinema.app.payment.enabled_providers' => $on]);
+
+            $this->assertSame($listed ? ['POST'] : [], AllowedMethods::for('/api/payments/payos/webhook'), "$env " . implode(',', $on));
         }
     }
 
