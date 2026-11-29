@@ -18,6 +18,7 @@ use App\Services\BookingService;
 use App\Services\Crypto\TokenVault;
 use App\Services\Payment\PaymentException;
 use App\Services\Payment\PaymentGatewayRegistry;
+use App\Services\Payment\PaymentQueries;
 use App\Services\Payment\PaymentService;
 use App\Services\Payment\VnpayGateway;
 use App\Tests\Integration\Booking\BookingFixtureTrait;
@@ -576,6 +577,86 @@ final class VnpayIpnTest extends TestCase
                 $this->assertStringNotContainsString($private, $stored, $path);
             }
         }
+    }
+
+    public function testIpnConfirmSettlesImmediately(): void
+    {
+        [, , $row] = $this->attempt();
+
+        $this->assertAck($this->dispatch($this->ipn($this->signed($row))), '00');
+
+        $this->assertReconciliation((int) $row['id'], 'succeeded', 'settled');
+        // Trước M3b lượt này còn `pending` và làm lệnh đối soát hỏi lại cổng.
+        $this->assertNotContains((int) $row['id'], $this->dueIds());
+    }
+
+    #[DataProvider('failedAttemptStates')]
+    public function testIpnFailureSettlesImmediately(bool $closeFirst, string $status): void
+    {
+        [$session, $booking, $row] = $this->attempt();
+        if ($closeFirst) {
+            (new BookingService(LaravelConnection::on($this->pdo)))->cancelPending(null, $session['id'], $booking['code']);
+        }
+
+        $this->assertAck($this->dispatch($this->ipn($this->signed($row, [
+            'vnp_ResponseCode' => '24', 'vnp_TransactionStatus' => '02', 'vnp_TransactionNo' => '0',
+        ]))), '00');
+
+        $this->assertReconciliation((int) $row['id'], $status, 'settled');
+        $this->assertNotContains((int) $row['id'], $this->dueIds());
+    }
+
+    public static function failedAttemptStates(): array
+    {
+        return ['lượt đang mở' => [false, 'failed'], 'lượt đã đóng cùng đơn' => [true, 'expired']];
+    }
+
+    public function testIpnLateCaptureGoesToManualReview(): void
+    {
+        [$session, $booking, $row] = $this->attempt();
+        (new BookingService(LaravelConnection::on($this->pdo)))->cancelPending(null, $session['id'], $booking['code']);
+
+        $this->assertAck($this->dispatch($this->ipn($this->signed($row))), '00');
+
+        $this->assertReconciliation((int) $row['id'], 'succeeded', 'manual_review');
+    }
+
+    public function testSuspectThenSuccessStaysManualReview(): void
+    {
+        [, $booking, $row] = $this->attempt();
+        $this->assertAck($this->dispatch($this->ipn($this->signed($row, ['vnp_ResponseCode' => '07']))), '00');
+
+        $this->assertAck($this->dispatch($this->ipn($this->signed($row))), '00');
+
+        $this->assertSame('confirmed', $this->bookingByCode($booking['code'])['status']);
+        $this->assertReconciliation((int) $row['id'], 'succeeded', 'manual_review');
+    }
+
+    public function testSuccessWithZeroTransactionNoConfirms(): void
+    {
+        [, $booking, $row] = $this->attempt();
+
+        $this->assertAck($this->dispatch($this->ipn($this->signed($row, ['vnp_TransactionNo' => '0']))), '00');
+
+        $this->assertSame('confirmed', $this->bookingByCode($booking['code'])['status']);
+        $this->assertNull($this->attemptById((int) $row['id'])['gateway_transaction_id']);
+    }
+
+    private function assertReconciliation(int $attemptId, string $status, string $state): void
+    {
+        $attempt = $this->attemptById($attemptId);
+        $this->assertSame(
+            [$status, $state, null, null],
+            [$attempt['status'], $attempt['reconciliation_state'], $attempt['next_reconcile_at'], $attempt['reconcile_locked_by']]
+        );
+    }
+
+    /** @return list<int> */
+    private function dueIds(): array
+    {
+        $connection = LaravelConnection::on($this->pdo);
+
+        return (new PaymentQueries($connection))->dueReconcileIds('2100-01-01 00:00:00.000000', 20, 60);
     }
 
     /** @return array{0:array<string,mixed>,1:array<string,mixed>,2:array<string,mixed>} phiên, đơn, attempt vnpay */

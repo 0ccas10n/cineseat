@@ -366,7 +366,10 @@ final class PaymentReconcilerTest extends TestCase
         $registry = $this->registry();
         (new PaymentService($this->database, $registry, $this->vault))->applyVerified('fake',
             new VerifiedNotification($fx['merchant_ref'], null, 75000,'captured', random_bytes(32), null, []),'','ipn');
-        $this->reconciler(static fn (): QueryResult => new QueryResult('failed', null, []))->run();
+        // IPN đã `settled` lượt này; mở lại để còn kiểm đường query trên lượt đã thu (dòng cũ trước M3b).
+        $this->pdo->prepare("UPDATE payment_transactions SET reconciliation_state='pending' WHERE id=?")->execute([$fx['id']]);
+        $run = $this->reconciler(static fn (): QueryResult => new QueryResult('failed', null, []))->run();
+        $this->assertSame(1, $run['queried']);
         $row = $this->row($fx['id']);
         $this->assertSame('succeeded', $row['status']);
         $this->assertSame(75000, $row['captured_amount_vnd']);

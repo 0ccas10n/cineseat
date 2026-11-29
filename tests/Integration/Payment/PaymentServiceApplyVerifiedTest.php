@@ -662,7 +662,11 @@ final class PaymentServiceApplyVerifiedTest extends TestCase
         $this->assertSame('unknown_outcome', $outcome->outcome);
         $this->assertNotNull($outcome->reviewId);
         $this->assertNull($outcome->refundId);
-        $this->assertSame($attempt, $this->paymentByCode($fx['paymentCode']));
+        // Tiền đã ghi không đổi; review mới đưa lượt đã `settled` sang chờ người đối soát (M3b).
+        $after = $this->paymentByCode($fx['paymentCode']);
+        $this->assertSame(['settled', 'manual_review'], [$attempt['reconciliation_state'], $after['reconciliation_state']]);
+        $moved = array_flip(['reconciliation_state', 'version', 'updated_at']);
+        $this->assertSame(array_diff_key($attempt, $moved), array_diff_key($after, $moved));
         $this->assertSame($booking, $this->bookingByCode($fx['bookingCode']));
         $statement = $this->pdo->prepare('SELECT COUNT(*) FROM refunds WHERE transaction_id = ?');
         $statement->execute([$attempt['id']]);
