@@ -201,6 +201,8 @@ final class VnpayQueryTest extends TestCase
         $result = $this->interpret(['vnp_ResponseCode' => $code, 'vnp_Message' => 'x'], $this->query());
 
         $this->assertSame([$expected, null, null], [$result->status, $result->capturedAmountVnd, $result->observedAmountVnd]);
+        // Mã API vẫn được giữ làm bằng chứng đối soát (D11).
+        $this->assertSame(['vnp_ResponseCode' => $code], $result->rawSafe);
     }
 
     public static function unsignedApiCodes(): array
