@@ -32,6 +32,23 @@ final class PayosGateway implements PaymentGateway, RecordsCreateMetadata, Gener
     public const API_URL = 'https://api-merchant.payos.vn';
     public const CHECKOUT_PREFIX = 'https://pay.payos.vn/web/';
 
+    /**
+     * Field của webhook được lưu vào `safe_payload`: không tên, số tài khoản người chuyển hay nội dung chuyển khoản.
+     * Giá trị không đúng mẫu bị bỏ.
+     */
+    private const SAFE_FIELDS = [
+        'orderCode' => '/\A[0-9]{1,16}\z/D',
+        'amount' => '/\A[0-9]{1,16}\z/D',
+        'code' => '/\A[A-Za-z0-9]{1,10}\z/D',
+        'currency' => '/\A[A-Z]{3}\z/D',
+        'reference' => self::REFERENCE_PATTERN,
+        'paymentLinkId' => '/\A[A-Za-z0-9-]{1,64}\z/D',
+        'transactionDateTime' => '/\A[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}\z/D',
+    ];
+
+    /** Mã giao dịch ngân hàng: 1–64 ký tự ASCII in được, không khoảng trắng. */
+    private const REFERENCE_PATTERN = '/\A[\x21-\x7e]{1,64}\z/D';
+
     private const MIN_ORDER_CODE = 1_000_000_000_000;
     /** payOS từ chối `orderCode` lớn hơn số nguyên an toàn của JavaScript. */
     private const MAX_ORDER_CODE = 9_007_199_254_740_991;
@@ -154,9 +171,52 @@ final class PayosGateway implements PaymentGateway, RecordsCreateMetadata, Gener
         return new CreateResult($url, null, ['payos_code' => $code, 'orderCode' => $orderCode], CreateResult::ACCEPTED);
     }
 
+    /**
+     * Webhook: chữ ký chỉ phủ `data`, nên `code`, `success` ngoài cùng không được dùng. `data.code=00` bằng VND là
+     * đã thu; mã khác là chưa thanh toán, không đổi gì.
+     */
     public function verifyNotification(array $query, array $body, string $rawBody): VerifiedNotification
     {
-        throw new InvalidSignature('Webhook payOS chưa được hỗ trợ.');
+        $data = $body['data'] ?? null;
+        if (!is_array($data) || !$this->isSigned($data, $body['signature'] ?? null)) {
+            throw new InvalidSignature('Chữ ký webhook payOS không khớp.');
+        }
+        foreach ($data as $value) {
+            // `data` của webhook phẳng; như SDK chính thức, chuỗi chứa `=` bị từ chối.
+            if ($value !== null && !is_int($value) && (!is_string($value) || str_contains($value, '='))) {
+                throw new InvalidSignature('Webhook payOS có giá trị không hợp lệ.');
+            }
+        }
+        $orderCode = $data['orderCode'] ?? null;
+        $amount = $data['amount'] ?? null;
+        $code = $data['code'] ?? null;
+        $currency = $data['currency'] ?? null;
+        if (
+            !is_int($orderCode) || $orderCode < 1 || $orderCode > self::MAX_ORDER_CODE
+            || !is_int($amount) || $amount < 1 || $amount > self::MAX_ORDER_CODE
+            || !is_string($code) || !is_string($currency)
+        ) {
+            throw new InvalidSignature('Webhook payOS thiếu hoặc sai field.');
+        }
+        $reference = $data['reference'] ?? null;
+        $reference = is_string($reference) && preg_match(self::REFERENCE_PATTERN, $reference) === 1 ? $reference : null;
+        $safe = [];
+        foreach (self::SAFE_FIELDS as $field => $pattern) {
+            $value = $data[$field] ?? null;
+            if ((is_string($value) || is_int($value)) && preg_match($pattern, (string) $value) === 1) {
+                $safe[$field] = $value;
+            }
+        }
+
+        return new VerifiedNotification(
+            (string) $orderCode,
+            $reference,
+            $amount,
+            $code === '00' && $currency === 'VND' ? VerifiedNotification::CAPTURED : VerifiedNotification::IGNORED,
+            hash('sha256', 'payos|' . $orderCode . '|' . ($data['reference'] ?? '') . '|' . $amount . '|' . $code, true),
+            self::paidAtUtc($safe['transactionDateTime'] ?? ''),
+            $safe
+        );
     }
 
     public function query(PaymentQuery $query): QueryResult
@@ -164,13 +224,32 @@ final class PayosGateway implements PaymentGateway, RecordsCreateMetadata, Gener
         throw new QueryFailed('unsupported');
     }
 
+    /**
+     * payOS coi 2XX là đã nhận. Không tìm thấy lượt cũng phải 2XX: đăng ký URL webhook gửi dữ liệu mẫu với mã đơn
+     * không có thật.
+     */
     public function acknowledge(NotificationOutcome $outcome): GatewayAckResponse
     {
+        $success = $outcome->accepted || $outcome->reason === 'not_found';
+
         return new GatewayAckResponse(
-            500,
-            json_encode(['success' => false], JSON_THROW_ON_ERROR),
+            $success ? 200 : ($outcome->reason === 'invalid' ? 400 : 500),
+            json_encode(['success' => $success], JSON_THROW_ON_ERROR),
             ['Content-Type' => 'application/json']
         );
+    }
+
+    /** Giờ giao dịch của payOS là giờ Việt Nam; sai định dạng thì bỏ qua, không từ chối giao dịch đã ký đúng. */
+    private static function paidAtUtc(string $value): ?string
+    {
+        $parsed = $value === ''
+            ? false
+            : DateTimeImmutable::createFromFormat('!Y-m-d H:i:s', $value, new DateTimeZone('+07:00'));
+        if ($parsed === false || $parsed->format('Y-m-d H:i:s') !== $value || (int) $parsed->format('Y') < 1001) {
+            return null;
+        }
+
+        return $parsed->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s.u');
     }
 
     /** @param array<array-key,mixed> $data */

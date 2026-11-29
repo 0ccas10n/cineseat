@@ -5,6 +5,7 @@
 declare(strict_types=1);
 
 use App\Http\Controllers\Payment\FakePaymentController;
+use App\Http\Controllers\Payment\PayosWebhookController;
 use App\Http\Controllers\Payment\VnpayIpnController;
 use App\Http\Middleware\ExactPath;
 use App\Http\Middleware\RequireFakeGateway;
@@ -16,3 +17,6 @@ Route::post('/api/payments/fake/ipn', [FakePaymentController::class, 'ipn'])
 
 // VNPay gọi IPN bằng GET; controller tự trả 404 khi cổng tắt.
 Route::get('/api/payments/vnpay/ipn', VnpayIpnController::class)->middleware(ExactPath::class);
+
+// Webhook payOS (POST JSON đã ký); controller tự trả 404 khi cổng tắt.
+Route::post('/api/payments/payos/webhook', PayosWebhookController::class)->middleware(ExactPath::class);
