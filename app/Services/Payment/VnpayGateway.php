@@ -230,7 +230,9 @@ final class VnpayGateway implements PaymentGateway, RecordsCreateMetadata, Paces
     public function query(PaymentQuery $query): QueryResult
     {
         $queryDr = new VnpayQueryDr($this->tmnCode, $this->hashSecret);
-        $body = $queryDr->request($query, bin2hex(random_bytes(16)), ($this->clock)());
+        // Câu trả lời mô tả lúc cổng được hỏi: hạn của link xét theo giờ gửi, không theo giờ nhận.
+        $askedAt = ($this->clock)();
+        $body = $queryDr->request($query, bin2hex(random_bytes(16)), $askedAt);
         try {
             $response = $this->http->timeout(4)->connectTimeout(2)->withoutRedirecting()
                 ->withUserAgent('cinema-booking')->acceptJson()->asJson()
@@ -247,7 +249,7 @@ final class VnpayGateway implements PaymentGateway, RecordsCreateMetadata, Paces
             throw new QueryFailed('format');
         }
 
-        return $queryDr->interpret($decoded, $query, ($this->clock)());
+        return $queryDr->interpret($decoded, $query, $askedAt);
     }
 
     public function acknowledge(NotificationOutcome $outcome): GatewayAckResponse

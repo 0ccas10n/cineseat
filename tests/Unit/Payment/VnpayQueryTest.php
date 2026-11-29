@@ -280,6 +280,27 @@ final class VnpayQueryTest extends TestCase
         ];
     }
 
+    /** Câu trả lời mô tả lúc cổng được hỏi: hạn xét theo giờ gửi, không theo giờ nhận. */
+    public function testLinkExpiryIsJudgedAtTheTimeTheQueryWasSent(): void
+    {
+        $times = [$this->at('2026-11-29 12:39:59.000000'), $this->at('2026-11-29 12:40:03.000000')];
+        $http = new Factory();
+        $http->preventStrayRequests();
+        $response = $this->signed(['vnp_TransactionStatus' => '02', 'vnp_TransactionNo' => '0']);
+        $http->fake(static fn () => $http->response($response));
+        $gateway = new VnpayGateway(
+            self::vectors()['tmn_code'],
+            self::vectors()['secret'],
+            'http://localhost:8080',
+            $http,
+            static function () use (&$times): DateTimeImmutable {
+                return count($times) > 1 ? array_shift($times) : $times[0];
+            }
+        );
+
+        $this->assertSame('pending', $gateway->query($this->query(expiresAt: '2026-11-29 12:40:00.000000'))->status);
+    }
+
     public function testTransportErrorCarriesNoRequestData(): void
     {
         $http = new Factory();

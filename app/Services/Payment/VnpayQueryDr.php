@@ -68,8 +68,9 @@ final class VnpayQueryDr
      * đòi chữ ký.
      *
      * @param array<array-key,mixed> $response
+     * @param DateTimeImmutable $askedAt lúc gửi query
      */
-    public function interpret(array $response, PaymentQuery $query, DateTimeImmutable $now): QueryResult
+    public function interpret(array $response, PaymentQuery $query, DateTimeImmutable $askedAt): QueryResult
     {
         $code = $response['vnp_ResponseCode'] ?? null;
         if (!is_string($code) || preg_match('/\A[0-9]{2}\z/D', $code) !== 1) {
@@ -127,7 +128,7 @@ final class VnpayQueryDr
             $outcome = 'suspect';
         }
         // Link còn trả được thì `02` chưa phải kết luận cuối: đóng lượt sớm sẽ cho khách trả thêm lần nữa.
-        if ($outcome === 'failed' && !$this->linkExpired($query->gatewayExpiresAt, $now)) {
+        if ($outcome === 'failed' && !$this->linkExpired($query->gatewayExpiresAt, $askedAt)) {
             $outcome = 'pending';
         }
 
