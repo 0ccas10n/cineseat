@@ -149,6 +149,17 @@ final class VnpayQueryTest extends TestCase
         ];
     }
 
+    public function testResponseWithoutCommandFieldIsAccepted(): void
+    {
+        $fields = self::vectors()['responses'][0]['body'];
+        unset($fields['vnp_Command'], $fields['vnp_SecureHash']);
+        $data = 'resp001||00|QueryDR Success|TESTTMN1|' . self::vectors()['ref']
+            . '|7500000|NCB|20261129193210|14900001|01|00|Thanh toan don ' . self::vectors()['ref'] . '||';
+        $response = $fields + ['vnp_SecureHash' => hash_hmac('sha512', $data, self::vectors()['secret'])];
+
+        $this->assertSame('captured', $this->interpret($response, $this->query())->status);
+    }
+
     public function testZeroTransactionNoBecomesNull(): void
     {
         $result = $this->interpret($this->signed(['vnp_TransactionNo' => '0']), $this->query());
@@ -190,6 +201,9 @@ final class VnpayQueryTest extends TestCase
             'mã giao dịch lạ' => [['vnp_TransactionNo' => 'abc'], true, 'format'],
             'thiếu mã giao dịch' => [['vnp_TransactionNo' => ''], true, 'format'],
             'lệnh khác' => [['vnp_Command' => 'refund'], true, 'mismatch'],
+            // Chỉ được bỏ hẳn field; có mặt thì phải đúng.
+            'lệnh rỗng' => [['vnp_Command' => ''], true, 'mismatch'],
+            'lệnh null' => [['vnp_Command' => null], true, 'mismatch'],
             // Dấu nối trong giá trị làm ranh giới field của chuỗi ký không còn chắc chắn.
             'dấu nối trong giá trị' => [['vnp_OrderInfo' => 'a|b'], true, 'format'],
         ];

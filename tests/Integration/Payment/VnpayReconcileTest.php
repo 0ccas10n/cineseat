@@ -376,6 +376,45 @@ final class VnpayReconcileTest extends TestCase
         $this->assertSame('confirmed', $this->bookingByCode($fx['bookingCode'])['status']);
     }
 
+    /** Có review nhưng lần hỏi bù chưa ngã ngũ (kể cả `94` trong cửa sổ 5 phút) thì còn phải hỏi tiếp. */
+    #[DataProvider('undecidedStatuses')]
+    public function testUndecidedRequeryKeepsAskingWhileReviewIsOpen(string $status): void
+    {
+        $fx = $this->attempt();
+        $ref = (string) $this->row($fx['id'])['merchant_ref'];
+        $this->reconcile(new QueryResult('captured', 75000, []), function () use ($ref): void {
+            $ipn = new VerifiedNotification($ref, null, 75000, VerifiedNotification::SUSPECT, random_bytes(32), null, []);
+            (new PaymentService($this->database, $this->registry(), $this->vault))->applyVerified('vnpay', $ipn, '', 'ipn');
+            throw new QueryFailed('slow');
+        });
+        $this->makeDue($fx['id']);
+
+        $this->reconcile(new QueryResult($status, null, []));
+
+        $row = $this->row($fx['id']);
+        $this->assertSame('pending', $row['reconciliation_state']);
+        $this->assertSame(300, $this->secondsBetween($row['last_queried_at'], $row['next_reconcile_at']));
+        $this->assertPayBlocked($fx);
+
+        $this->makeDue($fx['id']);
+        $this->reconcile(new QueryResult('captured', 75000, [], '14900015'));
+
+        $this->assertSame(['succeeded', 'manual_review'], [$this->row($fx['id'])['status'], $this->row($fx['id'])['reconciliation_state']]);
+    }
+
+    public function testUndecidedRequeryStopsAtHorizon(): void
+    {
+        $fx = $this->attempt();
+        $this->pdo->prepare("INSERT INTO payment_reviews (transaction_id, reason, status, notes, created_at, updated_at)
+            VALUES (?, 'unknown_outcome', 'open', 'provider_suspect', UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))")->execute([$fx['id']]);
+        $this->pdo->prepare('UPDATE payment_transactions SET created_at = DATE_SUB(UTC_TIMESTAMP(6), INTERVAL 25 HOUR)
+            WHERE id = ?')->execute([$fx['id']]);
+
+        $this->reconcile(new QueryResult('pending', null, []));
+
+        $this->assertSame('manual_review', $this->row($fx['id'])['reconciliation_state']);
+    }
+
     /** Lượt cũ vừa `failed` nhưng đang được hỏi: câu trả lời có thể là "đã thu", chưa được mở link thứ hai. */
     public function testNewAttemptBlockedWhileOldAttemptIsBeingQueried(): void
     {

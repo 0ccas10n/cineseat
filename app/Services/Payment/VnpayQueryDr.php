@@ -89,7 +89,8 @@ final class VnpayQueryDr
             throw new QueryFailed('signature');
         }
         if ($fields['vnp_TmnCode'] !== $this->tmnCode || $fields['vnp_TxnRef'] !== $query->merchantRef
-            || !in_array($fields['vnp_Command'], ['', 'querydr'], true)) {
+            // Tài liệu cho phép bỏ field này; đã có mặt thì phải đúng.
+            || (array_key_exists('vnp_Command', $response) && $response['vnp_Command'] !== 'querydr')) {
             throw new QueryFailed('mismatch');
         }
         if (preg_match('/\A[1-9][0-9]{2,11}\z/D', $fields['vnp_Amount']) !== 1 || (int) $fields['vnp_Amount'] % 100 !== 0) {

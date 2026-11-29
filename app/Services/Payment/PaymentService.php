@@ -475,8 +475,9 @@ final class PaymentService
         }
         $current = $this->payments->find($id);
         $unresolved = $this->records->hasUnresolvedReview($id);
-        // Query lỗi chưa mang về bằng chứng nào: review mở chưa đủ để thôi hỏi (mốc 24 giờ vẫn chốt).
-        $retry = $transportFailure && $unresolved && $current['reconciliation_state'] === 'pending';
+        // Query lỗi hay chưa ngã ngũ (đang chờ, không thấy, bị coi là trùng) chưa mang về kết luận nào: review mở
+        // chưa đủ để thôi hỏi (mốc 24 giờ vẫn chốt).
+        $retry = !$decisive && $unresolved && $current['reconciliation_state'] === 'pending';
         $state = match (true) {
             $retry => 'pending',
             $current['reconciliation_state'] === 'manual_review' || $unresolved => 'manual_review',
