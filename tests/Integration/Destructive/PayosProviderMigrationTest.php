@@ -16,16 +16,19 @@ final class PayosProviderMigrationTest extends TestCase
 {
     use DestructiveDatabaseTrait;
 
+    private const WITHOUT_PAYOS = ['momo', 'vnpay', 'fake'];
+    private const WITH_PAYOS = ['momo', 'vnpay', 'fake', 'payos'];
+
     public function test_down_removes_payos_and_up_restores_it(): void
     {
         $this->artisanOk('migrate');
-        $this->assertSame([true, true], $this->checksAllowPayos());
+        $this->assertProviders(self::WITH_PAYOS);
 
         $this->artisanOk('migrate:rollback', ['--step=1', '--force']);
-        $this->assertSame([false, false], $this->checksAllowPayos());
+        $this->assertProviders(self::WITHOUT_PAYOS);
 
         $this->artisanOk('migrate');
-        $this->assertSame([true, true], $this->checksAllowPayos());
+        $this->assertProviders(self::WITH_PAYOS);
     }
 
     /** @return iterable<string,array{string}> */
@@ -56,25 +59,28 @@ final class PayosProviderMigrationTest extends TestCase
 
         $this->assertNotSame(0, $run['exit'], $this->describe($run));
         $this->assertStringContainsString('provider=payos', $run['stdout'] . $run['stderr']);
-        $this->assertSame([true, true], $this->checksAllowPayos());
+        $this->assertProviders(self::WITH_PAYOS);
     }
 
-    /** @return array{bool,bool} CHECK của payment_transactions và refunds có nhận payos không */
-    private function checksAllowPayos(): array
+    /**
+     * Cả hai CHECK cho phép đúng tập provider này, không hơn không kém.
+     *
+     * @param list<string> $expected
+     */
+    private function assertProviders(array $expected): void
     {
         $statement = $this->pdo()->prepare(
             'SELECT CHECK_CLAUSE FROM information_schema.CHECK_CONSTRAINTS
              WHERE CONSTRAINT_SCHEMA = DATABASE() AND CONSTRAINT_NAME = ?'
         );
-        $result = [];
         foreach (['ck_payment_transactions_provider', 'ck_refunds_provider'] as $name) {
             $statement->execute([$name]);
             $clause = $statement->fetchColumn();
             $this->assertIsString($clause, "Thiếu CHECK {$name}.");
-            $result[] = str_contains($clause, 'payos');
+            // MySQL lưu CHECK_CLAUSE dạng `_utf8mb4\'momo\'` (có backslash trước nháy).
+            preg_match_all("/'([a-z]+)\\\\?'/", $clause, $matches);
+            $this->assertSame($expected, $matches[1], $name);
         }
-
-        return $result;
     }
 
     /** @param list<string> $arguments */

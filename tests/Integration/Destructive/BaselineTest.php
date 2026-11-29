@@ -49,6 +49,16 @@ final class BaselineTest extends TestCase
         $migrateAfterMark = $this->artisan('migrate');
         $this->assertSame(0, $migrateAfterMark['exit'], $this->describe($migrateAfterMark));
         $this->assertEqualsCanonicalizing([...$before, ...self::FRAMEWORK_TABLES], $this->tables());
+        // Thay đổi schema duy nhất của đường nâng cấp: hai CHECK provider nhận thêm payos.
+        foreach (['payment_transactions', 'refunds'] as $table) {
+            $legacySchema[$table] = str_replace(
+                "_utf8mb4'fake'))",
+                "_utf8mb4'fake',_utf8mb4'payos'))",
+                $legacySchema[$table],
+                $replaced
+            );
+            $this->assertSame(1, $replaced, "{$table}: fixture DB cũ phải còn CHECK ba provider");
+        }
         $this->assertSame($legacySchema, $this->legacySnapshot());
         $this->assertSentinelPresent();
         $this->assertExpectedMigrationHistory();
@@ -164,11 +174,17 @@ final class BaselineTest extends TestCase
         $this->assertSame(self::EXPECTED_MIGRATIONS, $rows);
     }
 
-    /** DB cũ chưa đánh dấu: nạp dump (giữ lịch sử 001–009 trong `schema_migrations`) rồi bỏ bảng framework. */
+    /**
+     * DB cũ chưa đánh dấu: nạp dump (giữ lịch sử 001–009 trong `schema_migrations`), gỡ migration sau baseline có
+     * đổi bảng cũ rồi bỏ bảng framework.
+     */
     private function migrateLegacy(): void
     {
         $run = $this->artisan('migrate');
         $this->assertSame(0, $run['exit'], $this->describe($run));
+        // Migration cuối là payos: gỡ để hai CHECK trở lại đúng như sau SQL 009.
+        $rollback = $this->artisan('migrate:rollback', ['--step=1', '--force']);
+        $this->assertSame(0, $rollback['exit'], $this->describe($rollback));
         foreach (self::FRAMEWORK_TABLES as $table) {
             $this->pdo()->exec("DROP TABLE `{$table}`");
         }
