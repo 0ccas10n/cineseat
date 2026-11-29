@@ -80,7 +80,7 @@ final class PayosProviderMigrationTest extends TestCase
             // So cả biểu thức (bắt được `NOT IN` hay giá trị lạ), chỉ bỏ phần MySQL thêm: `_utf8mb4\'momo\'`.
             $this->assertSame(
                 "(provider in ('" . implode("','", $expected) . "'))",
-                str_replace(['_utf8mb4', '\\', '`'], '', $clause),
+                str_replace(['_utf8mb4', '\\', '`provider`'], ['', '', 'provider'], $clause),
                 $name
             );
         }
