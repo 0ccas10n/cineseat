@@ -50,13 +50,16 @@ final class VnpayGatewayTest extends TestCase
                 $result->redirectUrl,
                 $vector['name']
             );
-            $this->assertStringNotContainsString($vector['signature'], json_encode($result->rawSafe));
+            $this->assertSame(
+                ['vnp_Amount' => (string) ($input['amountVnd'] * 100), 'vnp_TxnRef' => $input['merchantRef']],
+                $result->rawSafe
+            );
         }
         $this->assertCount(3, $vectors['notification']);
         foreach ($vectors['notification'] as $vector) {
             // Thứ tự field đảo ngược: adapter phải tự sắp xếp; field ngoài `vnp_*` không tham gia chữ ký.
             $query = array_reverse($vector['query'], true)
-                + ['utm_source' => 'x', 'vnp_SecureHashType' => 'HMACSHA512', 'vnp_SecureHash' => $vector['signature']];
+                + ['utm_source' => 'x', 'vnp_SecureHash' => $vector['signature']];
             $this->assertSame($vector['canonical'], VnpayGateway::canonical($query), $vector['name']);
             $this->assertSame('ref001', $this->gateway()->verifyNotification($query, [], '')->merchantRef, $vector['name']);
         }
@@ -82,6 +85,13 @@ final class VnpayGatewayTest extends TestCase
             'tiền bằng 0' => [['amountVnd' => 0]],
             'tiền quá 12 chữ số' => [['amountVnd' => 10000000000]],
             'return url quá 255' => [['returnBaseUrl' => 'https://example.test/' . str_repeat('a', 200)]],
+            'mã đơn rỗng' => [['bookingCode' => '']],
+            'ref rỗng' => [['merchantRef' => '']],
+            'ref có dấu câu' => [['merchantRef' => 'ref-001']],
+            'ref dài quá' => [['merchantRef' => str_repeat('a', 65)]],
+            'ngày không tồn tại' => [['createdAtUtc' => '2026-02-30 10:00:00.000000']],
+            'hạn không tồn tại' => [['expiresAtUtc' => '2026-11-29 25:00:00.000000']],
+            'giờ có byte NUL' => [['createdAtUtc' => "2026-11-29 12:30:00.000000\0"]],
         ];
     }
 
@@ -187,7 +197,7 @@ final class VnpayGatewayTest extends TestCase
 
     public function testMissingOrInvalidPayDateAndOptionalFields(): void
     {
-        foreach ([null, 'khong-phai-ngay', '20261399999999'] as $payDate) {
+        foreach ([null, 'khong-phai-ngay', '20261399999999', "2026112919321\0", "20261129193210\n"] as $payDate) {
             $query = $this->signed(['vnp_PayDate' => $payDate, 'vnp_BankCode' => null, 'vnp_CardType' => null]);
             $verified = $this->gateway()->verifyNotification($query, [], '');
             $this->assertNull($verified->providerPaidAt);
@@ -253,6 +263,29 @@ final class VnpayGatewayTest extends TestCase
         } catch (InvalidSignature) {
             $this->addToAssertionCount(1);
         }
+    }
+
+    public function testEveryOtherVnpFieldIsSigned(): void
+    {
+        foreach (['vnp_SecureHashType', 'vnp_SecureHashX'] as $field) {
+            $signedWithIt = $this->signed([$field => 'HMACSHA512']);
+            $this->assertSame('ref001', $this->gateway()->verifyNotification($signedWithIt, [], '')->merchantRef);
+            try {
+                $this->gateway()->verifyNotification($this->signed([]) + [$field => 'HMACSHA512'], [], '');
+                $this->fail($field . ' thêm sau khi ký phải bị từ chối');
+            } catch (InvalidSignature) {
+                $this->addToAssertionCount(1);
+            }
+        }
+    }
+
+    public function testSignatureIsCheckedBeforeAnyField(): void
+    {
+        $query = ['vnp_TmnCode' => 'OTHERTMN', 'vnp_Amount' => 'x', 'vnp_SecureHash' => str_repeat('0', 128)];
+
+        $this->expectException(InvalidSignature::class);
+        $this->expectExceptionMessage('Chữ ký VNPay không khớp.');
+        $this->gateway()->verifyNotification($query, [], '');
     }
 
     /** @return array<string,array{0:bool,1:string,2:string}> */
