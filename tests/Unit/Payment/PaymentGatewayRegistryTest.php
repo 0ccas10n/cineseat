@@ -70,6 +70,17 @@ final class PaymentGatewayRegistryTest extends TestCase
             'base không scheme' => [['return_base_url' => 'localhost:8080'] + self::VNPAY_CONFIG, 'test'],
             'base có query' => [['return_base_url' => 'http://localhost?a=1'] + self::VNPAY_CONFIG, 'test'],
             'base quá dài' => [['return_base_url' => 'https://a.test/' . str_repeat('a', 170)] + self::VNPAY_CONFIG, 'test'],
+            'base không host' => [['return_base_url' => 'http:///duong-dan'] + self::VNPAY_CONFIG, 'test'],
+            'base chỉ scheme' => [['return_base_url' => 'http:///'] + self::VNPAY_CONFIG, 'test'],
+            'base cổng chữ' => [['return_base_url' => 'http://localhost:bad'] + self::VNPAY_CONFIG, 'test'],
+            'base cổng 0' => [['return_base_url' => 'http://localhost:0'] + self::VNPAY_CONFIG, 'test'],
+            'base cổng quá lớn' => [['return_base_url' => 'http://localhost:65536'] + self::VNPAY_CONFIG, 'test'],
+            'base cổng rỗng' => [['return_base_url' => 'http://localhost:'] + self::VNPAY_CONFIG, 'test'],
+            'base có tài khoản' => [['return_base_url' => 'https://user:pass@a.test'] + self::VNPAY_CONFIG, 'test'],
+            'base có fragment' => [['return_base_url' => 'https://a.test/#x'] + self::VNPAY_CONFIG, 'test'],
+            'base có khoảng trắng' => [['return_base_url' => 'https://a test'] + self::VNPAY_CONFIG, 'test'],
+            'base scheme khác' => [['return_base_url' => 'ftp://a.test'] + self::VNPAY_CONFIG, 'test'],
+            'base xuống dòng' => [['return_base_url' => "https://a.test\n"] + self::VNPAY_CONFIG, 'test'],
             'production' => [self::VNPAY_CONFIG, 'production'],
         ];
     }
@@ -88,6 +99,17 @@ final class PaymentGatewayRegistryTest extends TestCase
         $this->assertNotNull($rejection, 'Cấu hình vnpay phải bị từ chối.');
         $this->assertStringContainsString('vnpay', $rejection->getMessage());
         $this->assertStringNotContainsString('unit-vnpay-secret', $rejection->getMessage());
+    }
+
+    public function testValidReturnBaseUrlsAreAccepted(): void
+    {
+        foreach ([
+            'http://localhost:8080', 'http://127.0.0.1', 'https://a-b.trycloudflare.com',
+            'https://demo.example.test:65535/app/', 'http://[::1]:8080',
+        ] as $base) {
+            $registry = new PaymentGatewayRegistry(['vnpay'], 'test', [], [], ['return_base_url' => $base] + self::VNPAY_CONFIG);
+            $this->assertTrue($registry->isEnabled('vnpay'), $base);
+        }
     }
 
     public function testVnpayConfigReadsEnvironment(): void

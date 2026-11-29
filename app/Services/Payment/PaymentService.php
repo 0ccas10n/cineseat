@@ -840,7 +840,11 @@ final class PaymentService
                 } else {
                     ['ciphertext' => $ciphertext, 'keyId' => $keyId] = $this->tokenVault->encrypt($result->redirectUrl);
                     $changed = $this->payments->markPending($attemptId, $ciphertext, $keyId, $result->gatewayTransactionId, $now);
-                    $redirectUrl = $result->redirectUrl;
+                    // Như nhánh replay: URL đã quá hạn gửi cho cổng thì không trả cho khách.
+                    if ($attempt['gateway_expires_at'] === null
+                        || $this->utc((string) $attempt['gateway_expires_at']) > $this->utc($now)) {
+                        $redirectUrl = $result->redirectUrl;
+                    }
                 }
                 if ($changed !== 1) {
                     throw PaymentException::of(PaymentException::INCONSISTENT_STATE, 'Không ghi được create result dưới khóa.');

@@ -55,8 +55,7 @@ final class PaymentGatewayRegistry
             if (
                 preg_match('/\A[A-Za-z0-9]{8}\z/D', (string) ($vnpayConfig['tmn_code'] ?? '')) !== 1
                 || (string) ($vnpayConfig['hash_secret'] ?? '') === ''
-                || strlen((string) ($vnpayConfig['return_base_url'] ?? '')) > 170
-                || preg_match('~\Ahttps?://[^\s?#]+\z~D', (string) ($vnpayConfig['return_base_url'] ?? '')) !== 1
+                || !self::isReturnBaseUrl((string) ($vnpayConfig['return_base_url'] ?? ''))
             ) {
                 throw new RuntimeException(
                     'Provider vnpay được bật nhưng payment.vnpay (tmn_code, hash_secret, return_base_url) không hợp lệ.'
@@ -79,6 +78,19 @@ final class PaymentGatewayRegistry
             $testOverrides,
             $paymentConfig['vnpay'] ?? []
         );
+    }
+
+    /** `http(s)://host[:port][/path]`: không tài khoản, query hay fragment; tối đa 170 byte. */
+    private static function isReturnBaseUrl(string $url): bool
+    {
+        $pattern = '~\Ahttps?://(?:\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?)'
+            . '(?::([0-9]{1,5}))?(?:/[^\s?#]*)?\z~D';
+        if (strlen($url) > 170 || preg_match($pattern, $url, $match) !== 1) {
+            return false;
+        }
+        $port = $match[1] ?? '';
+
+        return $port === '' || ((int) $port >= 1 && (int) $port <= 65535);
     }
 
     /** @return list<string> */

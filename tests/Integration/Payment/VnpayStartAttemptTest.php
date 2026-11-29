@@ -94,13 +94,14 @@ final class VnpayStartAttemptTest extends TestCase
     {
         $bookingCode = $this->pendingBooking();
         $seen = null;
-        $gateway = $this->throwingGateway(function () use (&$seen, $bookingCode): void {
+        $gateway = $this->gatewayDouble(function () use (&$seen, $bookingCode): void {
             $statement = $this->pdo->prepare(
                 'SELECT p.provider_created_at_raw FROM payment_transactions p
                  JOIN bookings b ON b.id = p.booking_id WHERE b.public_code = ?'
             );
             $statement->execute([$bookingCode]);
             $seen = $statement->fetchColumn();
+            throw new RuntimeException('create lỗi giả lập');
         });
 
         $view = $this->service(['vnpay' => $gateway])->startAttempt(
@@ -113,6 +114,25 @@ final class VnpayStartAttemptTest extends TestCase
         $this->assertMetadata($row, $this->bookingByCode($bookingCode));
         // Metadata đã có trong DB trước khi gọi cổng.
         $this->assertSame($row['provider_created_at_raw'], $seen);
+    }
+
+    public function testUrlIsNotReturnedOncePastGatewayExpiry(): void
+    {
+        $bookingCode = $this->pendingBooking();
+        // Hạn gửi cho cổng trôi qua trong lúc chờ cổng, còn hạn đơn và hạn bán vẫn còn.
+        $gateway = $this->gatewayDouble(function () use ($bookingCode): void {
+            $this->pdo->prepare(
+                'UPDATE payment_transactions p JOIN bookings b ON b.id = p.booking_id
+                 SET p.gateway_expires_at = UTC_TIMESTAMP(6) - INTERVAL 1 SECOND WHERE b.public_code = ?'
+            )->execute([$bookingCode]);
+        });
+
+        $view = $this->service(['vnpay' => $gateway])->startAttempt(
+            $bookingCode, 'vnpay', $this->customer['userId'], $this->customer['sessionId']
+        );
+
+        $this->assertSame('pending', $view['status']);
+        $this->assertNull($view['redirectUrl']);
     }
 
     public function testReplayReturnsSameUrl(): void
@@ -183,15 +203,15 @@ final class VnpayStartAttemptTest extends TestCase
         );
     }
 
-    /** Adapter thật cho metadata, nhưng `createPayment` ném. */
-    private function throwingGateway(\Closure $beforeThrow): PaymentGateway
+    /** Adapter thật, chạy `$beforeCreate` ngay trước `createPayment` (có thể ném). */
+    private function gatewayDouble(\Closure $beforeCreate): PaymentGateway
     {
         $inner = new VnpayGateway(
             self::VNPAY['tmn_code'], self::VNPAY['hash_secret'], self::VNPAY['return_base_url']
         );
 
-        return new class ($inner, $beforeThrow) implements PaymentGateway, RecordsCreateMetadata {
-            public function __construct(private readonly VnpayGateway $inner, private readonly \Closure $beforeThrow)
+        return new class ($inner, $beforeCreate) implements PaymentGateway, RecordsCreateMetadata {
+            public function __construct(private readonly VnpayGateway $inner, private readonly \Closure $beforeCreate)
             {
             }
 
@@ -217,8 +237,9 @@ final class VnpayStartAttemptTest extends TestCase
 
             public function createPayment(PaymentRequest $request): CreateResult
             {
-                ($this->beforeThrow)();
-                throw new RuntimeException('create lỗi giả lập');
+                ($this->beforeCreate)();
+
+                return $this->inner->createPayment($request);
             }
 
             public function verifyNotification(array $query, array $body, string $rawBody): VerifiedNotification
