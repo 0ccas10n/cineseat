@@ -192,6 +192,20 @@ final class PaymentGatewayRegistry
         return $targets;
     }
 
+    /**
+     * Cổng đang bật đúng kênh và phiên bản đã tạo lượt; khác đi thì đối soát bỏ qua lượt đó.
+     *
+     * @param array<string,mixed> $attempt hàng `payment_transactions`
+     */
+    public function serves(array $attempt): bool
+    {
+        return in_array([
+            'provider' => $attempt['provider'],
+            'merchantAccountCode' => $attempt['merchant_account_code'],
+            'protocolVersion' => $attempt['protocol_version'],
+        ], $this->queryTargets(), true);
+    }
+
     public function isEnabled(string $provider): bool
     {
         return in_array($provider, $this->enabledProviders, true);

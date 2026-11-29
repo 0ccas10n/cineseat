@@ -22,6 +22,10 @@ final class PaymentException extends RuntimeException
     public const OUTCOME_REQUIRES_REVIEW = 'OUTCOME_REQUIRES_REVIEW';
     public const CALLER_TRANSACTION = 'CALLER_TRANSACTION';
     public const REVIEW_NOT_FOUND = 'REVIEW_NOT_FOUND';
+    /** Đối soát tay: không có lượt đó, thao tác không hợp trạng thái, dữ liệu người vận hành nhập sai. */
+    public const ATTEMPT_NOT_FOUND = 'ATTEMPT_NOT_FOUND';
+    public const ACTION_NOT_ALLOWED = 'ACTION_NOT_ALLOWED';
+    public const INVALID_INPUT = 'INVALID_INPUT';
     /** Review đã đóng, thuộc loại có tiền, hoặc lượt đã ghi nhận thu tiền. */
     public const REVIEW_NOT_RESOLVABLE = 'REVIEW_NOT_RESOLVABLE';
     /** Lượt đang được hỏi cổng (lease còn hạn): chạy lại sau. */

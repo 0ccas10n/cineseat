@@ -140,6 +140,34 @@ final class PaymentRecordQueries
             ->exists();
     }
 
+    /** Mọi review của lượt, đã khóa. @return list<array<string,mixed>> */
+    public function lockReviews(int $attemptId): array
+    {
+        return array_values(array_map(static fn (object $row): array => (array) $row, $this->connection
+            ->table('payment_reviews')->select(['id', 'transaction_id', 'reason', 'status'])
+            ->where('transaction_id', $attemptId)->orderBy('id')->lockForUpdate()->get()->all()));
+    }
+
+    public function markInvestigating(int $reviewId, string $now): int
+    {
+        return $this->connection->table('payment_reviews')->where('id', $reviewId)->where('status', 'open')
+            ->update(['status' => 'investigating', 'updated_at' => $now]);
+    }
+
+    /** Mã tham chiếu bằng chứng của người vận hành trên review còn mở. */
+    public function annotateReview(int $reviewId, string $reference, string $now): void
+    {
+        $this->connection->table('payment_reviews')->where('id', $reviewId)
+            ->update(['action_reference' => $reference, 'updated_at' => $now]);
+    }
+
+    public function closeDeferredNotifications(int $attemptId, string $resultCode, string $now): void
+    {
+        $this->connection->table('payment_notifications')
+            ->where('transaction_id', $attemptId)->where('result_code', 'deferred_review')
+            ->update(['result_code' => $resultCode, 'processed_at' => $now, 'updated_at' => $now]);
+    }
+
     /** Đọc không khóa để biết lượt cần khóa trước. @return array<string,mixed>|null */
     public function findReview(int $reviewId): ?array
     {
@@ -172,15 +200,15 @@ final class PaymentRecordQueries
         );
     }
 
-    /** @param array{publicCode:string,transactionId:int,reviewId:int,amountVnd:int,refundRef:string,provider:string,merchantAccountCode:string,reason:string,now:string} $row */
+    /** @param array{publicCode:string,transactionId:int,reviewId:int,amountVnd:int,refundRef:string,provider:string,merchantAccountCode:string,reason:string,now:string,requestedBy?:int|null} $row */
     public function insertRefund(array $row): int
     {
         return $this->insert(
             "INSERT INTO refunds (public_code, transaction_id, review_id, amount_vnd, currency,
                 refund_ref, provider, merchant_account_code, reason, status, requested_by, created_at, updated_at)
-             VALUES (?, ?, ?, ?, 'VND', ?, ?, ?, ?, 'requested', NULL, ?, ?)",
+             VALUES (?, ?, ?, ?, 'VND', ?, ?, ?, ?, 'requested', ?, ?, ?)",
             [$row['publicCode'], $row['transactionId'], $row['reviewId'], $row['amountVnd'],
-                $row['refundRef'], $row['provider'], $row['merchantAccountCode'], $row['reason'], $row['now'], $row['now']]
+                $row['refundRef'], $row['provider'], $row['merchantAccountCode'], $row['reason'], $row['requestedBy'] ?? null, $row['now'], $row['now']]
         );
     }
 
