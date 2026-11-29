@@ -239,6 +239,33 @@ Người dùng duyệt ngày 29/11/2026 để phục vụ plan `docs/plans/2026-
 - **Lưu ý nội dung:** `frontend-design` liệt kê "nền gần đen + một màu nhấn đỏ son/xanh acid" là kiểu mặc định nên tránh khi brief không yêu cầu. D1 của plan UI (nền `#0f1115` + đỏ `#e50914`) rơi đúng vào đó, cần xem lại trước khi làm Task 1.
 - **Xác minh discovery:** ngay sau khi tạo bản trỏ (29/11/2026), danh sách skill khả dụng của chính phiên Claude Code đang chạy đã liệt kê `frontend-design` và `impeccable`. **Chưa xác minh:** Codex/Cursor/Antigravity; chưa gọi thử skill nào.
 
+### 3.8. `find-skills` — tìm skill mới có kiểm duyệt (30/11/2026)
+
+Người dùng duyệt ngày 30/11/2026, với điều kiện mọi skill tìm được phải qua kiểm duyệt trước khi cài. Bộ workspace thành **10 skill**.
+
+| Mục | Giá trị |
+|---|---|
+| Nguồn | https://github.com/vercel-labs/skills, thư mục `skills/find-skills/` |
+| Commit | `e7fd0e9e52f029fe87729d8185cb8caf7049f678` (2026-11-27) |
+| License | MIT, Copyright (c) 2026 Vercel, Inc.; `LICENSE` gốc ở `.agents/skills/_licenses/vercel-skills/` |
+| Đã chép | `SKILL.md` (1 file, 5 613 byte, chỉ là hướng dẫn, không có script) |
+| Byte-identity | Xuất bằng `git cat-file blob`, so `git hash-object --no-filters`: `SKILL.md` = `a41bdd074bb587afd861332cf2f473f3154de4d7`, `LICENSE` = `eabe3008f6c0275929faa8b07d406e82717648cc`, khớp upstream. Repo nguồn ở `research/vercel-skills/` (sparse, gitignore) |
+
+**Kết quả kiểm duyệt bản gốc:**
+
+- Step 6 "Offer to Install" bảo agent chạy `npx skills add <owner/repo@skill> -g -y`: cài toàn cục và bỏ qua xác nhận, không có bước đọc nội dung skill. **Không áp dụng trong dự án.**
+- Step 3 dùng `npx skills find`, tức tải và chạy gói npm `skills` mỗi lần.
+- Description gốc kích hoạt với mọi câu "how do I do X", quá rộng.
+
+**Chốt duyệt của dự án** (đặt ở bản trỏ `.claude/skills/find-skills/SKILL.md` và dòng bảng `AGENTS.md` mục 8; file gốc giữ nguyên):
+
+1. Chỉ tìm và đề xuất, chỉ khi người dùng hỏi rõ về skill. Ưu tiên đọc skills.sh/GitHub; `npx skills find` cần người dùng đồng ý trong lượt.
+2. Không chạy `npx skills add`/`update`/`init`.
+3. Kiểm duyệt: sparse clone vào `research/`, đọc toàn bộ file (nhất là `scripts/`, hook, lệnh tải từ mạng), báo nguồn/commit/license/rủi ro/mức trùng với skill sẵn có.
+4. Người dùng duyệt từng skill rồi mới chép thủ công byte-identical và cập nhật đủ tài liệu (như mục 3.7, 3.8).
+
+**Xác minh discovery:** chưa xác minh. Phiên Claude Code mới cần thấy `find-skills` trong danh sách skill; Codex đọc `.agents/skills/` trực tiếp nên không áp bản trỏ, chốt duyệt với Codex dựa vào dòng bảng `AGENTS.md` mục 8.
+
 ---
 
 ## 4. Cấu trúc file đã cài (13 file, tổng ~46.5 KB)
@@ -376,6 +403,7 @@ Việc **đọc file SKILL.md** chỉ chứng minh agent có thể làm theo tà
 
 ## 7. Lịch sử cập nhật
 
+- **30/11/2026:** người dùng duyệt thêm `find-skills` (vercel-labs/skills `e7fd0e9`, MIT) có chốt kiểm duyệt; thêm mục 3.8, bản trỏ `.claude/skills/find-skills/`, LICENSE ở `_licenses/vercel-skills/`, dòng bảng `AGENTS.md` mục 8 (thành 10 skill), mục mới trong `THIRD-PARTY-NOTICES.md`.
 - **29/11/2026:** người dùng duyệt thêm `frontend-design` (anthropics/skills `e4bb5d9`) và `impeccable` (pbakaus/impeccable `89dd7ea`, không gồm `scripts/`), Apache-2.0; thêm mục 3.7, bản trỏ `.claude/skills/`, dòng bảng ở `AGENTS.md` mục 8, mục mới trong `THIRD-PARTY-NOTICES.md`. Các mục 0, 1, 4, 5 (số skill, cây file) chưa viết lại theo số 9; mục 3.7 là nguồn đúng cho hai skill này.
 - **16/11/2026:** cài skill `graphify` ở mức user (không hook) theo yêu cầu người dùng; thêm mục 3.6, một đoạn ở mục 6.4 và dòng `graphify-out/` trong `.gitignore`. Không đổi bộ skill workspace. Cùng ngày: cài thêm cho Codex (`~/.codex/skills/graphify/`), mở rộng graph sang `tests`/`routes`/`config`/`public`, và theo yêu cầu người dùng thêm quy ước dùng graphify ở `AGENTS.md` mục 8.2.
 - **18/10/2026 (phiên 9):** cập nhật `docs/ai-tooling.md` (chỉ phần bảng "Skill KHÔNG cài" — thêm 1 dòng `affaan-m/ECC`), `HANDOFF.md` (ghi nhận phiên 9). **Phạm vi phiên 9: 1 dòng trong bảng mục 3.5, không động đến phần còn lại của file.**
