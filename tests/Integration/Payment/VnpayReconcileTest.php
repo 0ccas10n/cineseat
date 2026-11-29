@@ -285,6 +285,41 @@ final class VnpayReconcileTest extends TestCase
         ];
     }
 
+    /** Lượt đang chờ người đối soát không được hỏi lại: đóng đơn giữa query không được vứt câu trả lời. */
+    #[DataProvider('bookingClosures')]
+    public function testClosingReviewedAttemptDuringQueryStillRecordsCapture(string $closure): void
+    {
+        $fx = $this->attempt();
+        $ref = (string) $this->row($fx['id'])['merchant_ref'];
+
+        $run = $this->reconcile(new QueryResult('captured', 75000, [], '14900012'), function () use ($fx, $ref, $closure): void {
+            $ipn = new VerifiedNotification($ref, null, 75000, VerifiedNotification::SUSPECT, random_bytes(32), null, []);
+            (new PaymentService($this->database, $this->registry(), $this->vault))->applyVerified('vnpay', $ipn, '', 'ipn');
+            $bookings = new BookingService(LaravelConnection::on($this->pdo));
+            if ($closure === 'cancel') {
+                $bookings->cancelPending($fx['customer']['userId'], $fx['customer']['sessionId'], $fx['bookingCode']);
+            } else {
+                $this->pdo->prepare('UPDATE bookings SET expires_at = UTC_TIMESTAMP(6) WHERE id = ?')->execute([$fx['booking_id']]);
+                $bookings->expireDueBookings($fx['showtimeId']);
+            }
+        });
+
+        $this->assertSame([1, 0], [$run['resolved'], $run['failed']]);
+        $row = $this->row($fx['id']);
+        $this->assertSame(
+            ['succeeded', 75000, 'manual_review', null],
+            [$row['status'], (int) $row['captured_amount_vnd'], $row['reconciliation_state'], $row['reconcile_locked_by']]
+        );
+        $this->assertSame(['unknown_outcome', 'late_capture'], array_column($this->reviews($fx['id']), 0));
+        $this->assertSame(1, $this->countWhere('refunds', 'transaction_id', $fx['id']));
+        $this->assertSame(0, $this->countWhere('tickets', 'booking_id', $fx['booking_id']));
+    }
+
+    public static function bookingClosures(): array
+    {
+        return ['khách hủy' => ['cancel'], 'hết hạn' => ['expire']];
+    }
+
     /** Lượt cũ vừa `failed` nhưng đang được hỏi: câu trả lời có thể là "đã thu", chưa được mở link thứ hai. */
     public function testNewAttemptBlockedWhileOldAttemptIsBeingQueried(): void
     {
