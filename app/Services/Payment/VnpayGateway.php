@@ -34,10 +34,14 @@ final class VnpayGateway implements PaymentGateway, RecordsCreateMetadata
     /** `vnp_Amount` (VND × 100) tối đa 12 chữ số. */
     private const MAX_AMOUNT_VND = 9_999_999_999;
 
-    /** Field được lưu vào `safe_payload`: không chữ ký, không mã giao dịch ngân hàng. */
-    private const SAFE_FIELDS = [
-        'vnp_TxnRef', 'vnp_Amount', 'vnp_ResponseCode', 'vnp_TransactionStatus',
-        'vnp_TransactionNo', 'vnp_BankCode', 'vnp_CardType', 'vnp_PayDate',
+    /**
+     * Field tùy chọn được lưu vào `safe_payload` cùng các field bắt buộc: chỉ giữ giá trị đúng mẫu để byte lạ
+     * không làm hỏng JSON. Không chữ ký, không mã giao dịch ngân hàng.
+     */
+    private const OPTIONAL_SAFE_PATTERNS = [
+        'vnp_BankCode' => '/\A[A-Za-z0-9_]{1,20}\z/D',
+        'vnp_CardType' => '/\A[A-Za-z0-9_]{1,20}\z/D',
+        'vnp_PayDate' => '/\A[0-9]{14}\z/D',
     ];
 
     private const REF_PATTERN = '/\A[A-Za-z0-9]{1,64}\z/D';
@@ -173,6 +177,13 @@ final class VnpayGateway implements PaymentGateway, RecordsCreateMetadata
         $responseCode = $query['vnp_ResponseCode'];
         $status = $query['vnp_TransactionStatus'];
 
+        $safe = array_intersect_key($query, self::REQUIRED_PATTERNS);
+        foreach (self::OPTIONAL_SAFE_PATTERNS as $field => $pattern) {
+            if (preg_match($pattern, $query[$field] ?? '') === 1) {
+                $safe[$field] = $query[$field];
+            }
+        }
+
         return new VerifiedNotification(
             $ref,
             // Giao dịch không phát sinh (khách hủy) mang số 0: không lưu để khỏi đụng UQ giữa các attempt.
@@ -181,7 +192,7 @@ final class VnpayGateway implements PaymentGateway, RecordsCreateMetadata
             $this->classify($responseCode, $status),
             hash('sha256', "vnpay|{$ref}|{$number}|{$responseCode}|{$status}|{$query['vnp_Amount']}", true),
             $this->paidAtUtc($query['vnp_PayDate'] ?? ''),
-            array_intersect_key($query, array_flip(self::SAFE_FIELDS))
+            $safe
         );
     }
 
@@ -262,6 +273,9 @@ final class VnpayGateway implements PaymentGateway, RecordsCreateMetadata
             return null;
         }
 
-        return $parsed->setTimezone(new DateTimeZone('UTC'))->format(self::DB_TIME);
+        $utc = $parsed->setTimezone(new DateTimeZone('UTC'));
+
+        // `DATETIME` của MySQL bắt đầu từ năm 1000.
+        return (int) $utc->format('Y') < 1000 ? null : $utc->format(self::DB_TIME);
     }
 }
