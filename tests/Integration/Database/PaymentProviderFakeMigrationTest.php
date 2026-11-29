@@ -48,13 +48,24 @@ final class PaymentProviderFakeMigrationTest extends TestCase
         }
     }
 
-    public function testProviderChecksAllowFake(): void
+    /** Migration payOS (M4, Q17) nới hai CHECK thêm một giá trị; thứ tự giữ nguyên. */
+    public function testProviderChecksAllowFakeAndPayos(): void
     {
-        $this->assertSame(
-            ['momo', 'vnpay', 'fake'],
-            $this->providersInCheck('ck_payment_transactions_provider')
-        );
-        $this->assertSame(['momo', 'vnpay', 'fake'], $this->providersInCheck('ck_refunds_provider'));
+        $expected = ['momo', 'vnpay', 'fake', 'payos'];
+        $this->assertSame($expected, $this->providersInCheck('ck_payment_transactions_provider'));
+        $this->assertSame($expected, $this->providersInCheck('ck_refunds_provider'));
+    }
+
+    public function testPayosAcceptedForPaymentAndRefund(): void
+    {
+        $paymentId = $this->insertPayment($this->insertBooking(), 'payos', 'succeeded', 100000);
+        $this->insertRefund($paymentId, 'payos');
+
+        $count = (int) $this->pdo->query(
+            "SELECT COUNT(*) FROM refunds r JOIN payment_transactions p ON p.id = r.transaction_id
+             WHERE p.id = {$paymentId} AND p.provider = 'payos' AND r.provider = 'payos'"
+        )->fetchColumn();
+        $this->assertSame(1, $count);
     }
 
     public function testFakeProviderAcceptedForPaymentAndRefund(): void

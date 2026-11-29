@@ -19,6 +19,7 @@ final class BaselineTest extends TestCase
         ['migration' => '2026_11_24_000001_create_sessions_table', 'batch' => 2],
         ['migration' => '2026_11_24_000002_create_cache_table', 'batch' => 2],
         ['migration' => '2026_11_24_000003_create_jobs_table', 'batch' => 2],
+        ['migration' => '2026_11_29_000004_payment_provider_payos', 'batch' => 2],
     ];
 
     public function test_existing_db_marks_baseline_without_rerun(): void
