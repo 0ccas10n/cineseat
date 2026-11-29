@@ -198,7 +198,7 @@ Script tạm ngoài repo, chạy trong container `app` dev, gọi QueryDR sandbo
 - Một thông báo khác tới sau khi lease hết hạn và trước lần hỏi bù (khoảng 90 giây nếu scheduler chạy đúng nhịp và còn budget) chuyển lượt sang `manual_review` hoặc `settled`: ngừng hỏi, thiếu vé hoặc thiếu yêu cầu hoàn nếu IPN thành công không tới.
 - IPN báo thất bại mâu thuẫn với query "đã thu": khách mở được lượt mới trước lần hỏi bù. Yêu cầu hoàn cho khoản thu trùng chỉ có khi bằng chứng thu được ghi (lần hỏi bù ghi được, hoặc IPN thành công tới); không thì không có.
 
-**Theo D6, không phải lỗi mới:** IPN thất bại chắc chắn mở ngay lượt mới, kể cả khi nó tới giữa một query và query đó trả "đang chờ". Khác ca không có query ở chỗ lượt cũ còn được hỏi lại (`failed` + `pending`), nên khoản thu muộn còn cơ hội được ghi và hoàn. Điều kiện gây hại là VNPay thu tiền sau khi chính nó báo thất bại.
+**Theo D6, không phải lỗi mới:** IPN thất bại chắc chắn cho mở lượt mới: ngay khi không có query đang chạy, còn nếu nó tới giữa một query thì sau khi query trả "đang chờ" và nhả lease. Khác ca không có query ở chỗ lượt cũ còn được hỏi lại (`failed` + `pending`), nên khoản thu muộn còn cơ hội được ghi và hoàn. Điều kiện gây hại là VNPay thu tiền sau khi chính nó báo thất bại.
 
 - shortcut: lượt của cổng đang tắt nằm chờ vô hạn, chỉ thấy ở `skipped=N`; M7 thêm màn đối soát tay.
 - shortcut: đóng review chỉ có kết luận "không thu"; hoàn tiền và đóng review có tiền ở M7b.
