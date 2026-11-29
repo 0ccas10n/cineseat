@@ -34,6 +34,15 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 
 ## Công việc hiện tại (snapshot)
 
+**30/11/2026 — M4a–M4b (payOS, TASKS 9.10–9.11) XONG ✅ trên `feature/m4-payos` (từ `main` = `99bbb56`, mã đến `a399506` + docs). Chưa merge, chưa push (chờ người dùng duyệt).**
+- Mới: `PayosGateway`, `PayosSignature`, `PayosPaymentStatus`, contract `GeneratesMerchantRef`, `PayosWebhookController`, route `POST /api/payments/payos/webhook`, migration `2026_11_29_000004_payment_provider_payos`. Không dependency mới. `payos` mặc định tắt, trần 10.000đ mỗi lượt, không bật ở production; bật theo README mục "Thanh toán payOS VietQR".
+- **Đổi hành vi chung:** lượt cổng trả `rejected` được `settled` ngay; thông báo `ignored` (chưa thanh toán) không đổi gì; replay không trả link khi cổng tắt hoặc khác kênh; checkout cho chọn lại cổng sau lượt thất bại.
+- Codex `APPROVED` từng task và toàn nhánh. Test, smoke tiền thật (trả, hủy, webhook thật), lệch, giới hạn, dữ liệu đã xóa: mục "Kết quả thực thi" của plan `docs/plans/2026-11-29-m4ab-payos.md`.
+- **Dev:** đã chạy migration mới (sao lưu ở `Downloads/cinema_booking_backups/`), `payos` đã tắt, `app`/`scheduler` tạo lại; môi trường khác phải `migrate` trước khi bật `payos`.
+- **Stack:** verify `cbcancelapiverify20261030a` (đã migrate DB test) và dev đang chạy; disposable M4 đã gỡ. Sau khi tắt máy: `docker compose ... start`, không `up`, không `down -v`.
+- **Cần người dùng quyết:** merge `main`, push (repo chưa có remote). Nên xóa Webhook URL tạm trên my.payos.vn.
+- **Tiếp:** M7 (đối soát tay, hoàn tiền, admin), mở phiên mới, tách nhánh từ `main` sau khi merge; quyền xin lại. Plan giao diện của phiên khác vẫn chưa commit trong cùng thư mục.
+
 **29/11/2026 — Q20: hoãn MoMo (chỉ docs).** M4 còn M4a–M4b (payOS, TASKS 9.10–9.11); 9.7–9.8 ⛔. Nghiệm thu gồm VNPay sandbox + payOS.
 - **payOS:** người dùng đã tạo kênh thanh toán; ba khóa đã lộ trong ảnh gửi qua chat nên được khuyên **tạo lại** rồi tự ghi vào `.env` (chưa xác nhận đã làm). Không dùng khóa cũ.
 - **Plan giao diện** `docs/plans/2026-11-29-ui-refresh-web-admin.md` (phiên khác, chưa commit) dùng chung thư mục: chạy lần lượt với M4.

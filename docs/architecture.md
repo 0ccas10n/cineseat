@@ -109,7 +109,7 @@ flowchart TD
 
 Controller chỉ đọc request, xác thực/authorize, gọi service, trả HTML/JSON. Service sở hữu transaction và invariant. Repository chỉ truy xuất/khóa dữ liệu; không commit riêng. View không truy vấn DB hay tính tổng giá. Adapter không thay đổi trạng thái booking trực tiếp. Worker gọi lại cùng service, tránh một bộ nghiệp vụ riêng cho cron.
 
-Cấu trúc **dự kiến** của bản thiết kế đầu (trước khi chuyển Laravel); cấu trúc hiện hành ở `AGENTS.md` mục 2. Adapter thanh toán nằm ở `app/Services/Payment/` (`FakeGateway`, `VnpayGateway` cùng `VnpayQueryDr`), không ở `app/Infrastructure/Payments/`. Đối soát (M3b): `cinema:reconcile-payments` claim lượt đến hạn của cổng đang bật, hỏi cổng ngoài transaction rồi áp kết quả qua cùng pipeline với IPN. Lease chỉ được query đang giữ nó hoặc thời hạn 60 giây nhả; còn lease thì lượt ở `pending` đối soát và đơn chưa mở lượt mới. Review chưa `resolved` chặn thu tiếp; `cinema:resolve-payment-review` đóng review khi cổng không thu tiền. Chi tiết và giới hạn: `docs/plans/2026-11-29-m3b-vnpay-querydr-reconcile.md`.
+Cấu trúc **dự kiến** của bản thiết kế đầu (trước khi chuyển Laravel); cấu trúc hiện hành ở `AGENTS.md` mục 2. Adapter thanh toán nằm ở `app/Services/Payment/` (`FakeGateway`, `VnpayGateway` cùng `VnpayQueryDr`), không ở `app/Infrastructure/Payments/`. Đối soát (M3b): `cinema:reconcile-payments` claim lượt đến hạn của cổng đang bật, hỏi cổng ngoài transaction rồi áp kết quả qua cùng pipeline với IPN. Lease chỉ được query đang giữ nó hoặc thời hạn 60 giây nhả; còn lease thì lượt ở `pending` đối soát và đơn chưa mở lượt mới. Review chưa `resolved` chặn thu tiếp; `cinema:resolve-payment-review` đóng review khi cổng không thu tiền. Chi tiết và giới hạn: `docs/plans/2026-11-29-m3b-vnpay-querydr-reconcile.md`. payOS (M4): `PayosGateway` cùng `PayosSignature`, `PayosPaymentStatus`; `merchant_ref` là `orderCode` số do cổng sinh (`GeneratesMerchantRef`); webhook và tra cứu đi chung pipeline, mã giao dịch là `reference` của ngân hàng; không có sandbox nên có trần số tiền mỗi lượt. Chi tiết và giới hạn: `docs/plans/2026-11-29-m4ab-payos.md`.
 
 ~~~text
 main-project/
@@ -143,6 +143,7 @@ Luồng khách: phim → rạp/ngày/suất → chọn ghế → giữ ghế th�
 | POST /api/bookings/{code}/payments | Chủ đơn + CSRF | provider allowlist, idempotency key; server tự dựng return/IPN URL và IP tin cậy |
 | GET /api/bookings/{code}; /payment-status | Chủ đơn, token view hợp lệ hoặc staff có quyền | Mã đơn không đủ để truy cập; no-store; không side effect |
 | POST /api/payments/momo/ipn | Chữ ký provider, không dùng cookie/CSRF | Payload đúng schema, merchant/ref/amount, dedupe rồi commit |
+| POST /api/payments/payos/webhook | Chữ ký HMAC-SHA256 trên `data`, không dùng cookie/CSRF | Chữ ký trước khi đọc field; lượt theo `orderCode`; không tìm thấy vẫn trả 200; không lưu thông tin người chuyển |
 | GET /api/payments/vnpay/ipn | Chữ ký provider, không dùng cookie/CSRF | Canonical query đúng chuẩn, cùng PaymentService |
 | GET /payments/{provider}/return | Public nhưng response tối thiểu | Hiển thị/chuyển đến trang trạng thái; không tự xác nhận chỉ vì query success |
 | POST /api/admin/payment-reviews/{id}/refunds | Admin có permission + CSRF | Tạo yêu cầu hoàn tiền bù trừ; không chuyển tiền tự động |
