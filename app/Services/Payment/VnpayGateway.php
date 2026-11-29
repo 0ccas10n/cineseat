@@ -224,19 +224,18 @@ final class VnpayGateway implements PaymentGateway, RecordsCreateMetadata
     }
 
     /**
-     * Thành công khi CẢ hai mã là `00` (mẫu PHP của VNPay dùng "hoặc"). `07`, trạng thái đảo/nghi gian lận
-     * hoặc hai mã mâu thuẫn có thể đã trừ tiền ⇒ nghi ngờ, không coi là thất bại.
+     * Thành công khi CẢ hai mã là `00` (mẫu PHP của VNPay dùng "hoặc"). Chỉ `vnp_TransactionStatus=02` (giao dịch
+     * lỗi) với mã phản hồi khác `00`, `07` mới là thất bại chắc chắn. Mọi tổ hợp còn lại, kể cả `01` (chưa hoàn
+     * tất) và mã lạ, có thể đã hoặc sẽ trừ tiền ⇒ nghi ngờ, không cho thu lượt khác.
      */
     private function classify(string $responseCode, string $status): string
     {
         if ($responseCode === '00' && $status === '00') {
             return VerifiedNotification::CAPTURED;
         }
-        if ($responseCode === '07' || in_array($status, ['04', '07'], true) || $responseCode === '00' || $status === '00') {
-            return VerifiedNotification::SUSPECT;
-        }
-
-        return VerifiedNotification::FAILED;
+        return $status === '02' && !in_array($responseCode, ['00', '07'], true)
+            ? VerifiedNotification::FAILED
+            : VerifiedNotification::SUSPECT;
     }
 
     private function sign(string $data): string
