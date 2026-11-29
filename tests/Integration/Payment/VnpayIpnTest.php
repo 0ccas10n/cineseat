@@ -13,6 +13,7 @@ use App\Contracts\Payment\QueryResult;
 use App\Contracts\Payment\RecordsCreateMetadata;
 use App\Contracts\Payment\VerifiedNotification;
 use App\Contracts\PaymentGateway;
+use App\Http\Middleware\HideGatewayReturnQuery;
 use App\Services\BookingService;
 use App\Services\Crypto\TokenVault;
 use App\Services\Payment\PaymentException;
@@ -27,9 +28,11 @@ use App\Tests\Support\TestDatabase as Database;
 use App\Tests\Support\TestRequest as Request;
 use App\Tests\Support\TestResponse as Response;
 use Illuminate\Foundation\Application;
+use Illuminate\Http\Request as HttpRequest;
 use PDO;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\HttpFoundation\Response as HttpFoundationResponse;
 
 /**
  * IPN VNPay (M3a) qua route thật và DB verify: chữ ký ký lại trong test bằng secret test, ACK chỉ sau commit.
@@ -171,6 +174,66 @@ final class VnpayIpnTest extends TestCase
         $this->assertSame(0, $this->countRows('tickets'));
         $this->assertAck($this->dispatch($request), '02');
         $this->assertSame(1, $this->countRows('refunds'));
+    }
+
+    #[DataProvider('uncapturedResults')]
+    public function testUncapturedResultWithWrongAmountReturns04AndKeepsAttempt(string $responseCode, string $status): void
+    {
+        [$session, $booking, $row] = $this->attempt();
+        $request = $this->ipn($this->signed($row, [
+            'vnp_Amount' => (string) (((int) $row['amount_vnd'] + 1000) * 100),
+            'vnp_ResponseCode' => $responseCode,
+            'vnp_TransactionStatus' => $status,
+        ]));
+        $seats = $this->seatState($booking['code']);
+
+        $this->assertAck($this->dispatch($request), '04');
+
+        $attempt = $this->attemptById((int) $row['id']);
+        $this->assertSame(
+            ['pending', null, 'manual_review'],
+            [$attempt['status'], $attempt['captured_amount_vnd'], $attempt['reconciliation_state']]
+        );
+        $this->assertSame(
+            [['amount_mismatch', 'amount_mismatch_without_capture']],
+            $this->reviews((int) $row['id'])
+        );
+        $this->assertSame('pending_payment', $this->bookingByCode($booking['code'])['status']);
+        $this->assertSame($seats, $this->seatState($booking['code']));
+        $this->assertSame(0, $this->countRows('refunds'));
+        $this->assertNull($this->service()->replayAttempt(null, $session['id'], (int) $row['id'])['redirectUrl']);
+        $this->assertAck($this->dispatch($request), '02');
+    }
+
+    /** @return array<string,array{0:string,1:string}> */
+    public static function uncapturedResults(): array
+    {
+        return ['thất bại' => ['24', '02'], 'nghi ngờ' => ['07', '07']];
+    }
+
+    public function testWrongAmountOnClosedAttemptStillBlocksNewAttempt(): void
+    {
+        [$session, $booking, $row] = $this->attempt();
+        $cancel = ['vnp_ResponseCode' => '24', 'vnp_TransactionStatus' => '02', 'vnp_TransactionNo' => '0'];
+        $this->assertAck($this->dispatch($this->ipn($this->signed($row, $cancel))), '00');
+        $this->assertAck($this->dispatch($this->ipn($this->signed($row, [
+            'vnp_Amount' => '100', 'vnp_ResponseCode' => '07',
+        ]))), '04');
+
+        $this->expectException(PaymentException::class);
+        $this->service()->startAttempt($booking['code'], 'vnpay', null, $session['id']);
+    }
+
+    public function testReturnMiddlewareDropsGatewayParametersFromRequest(): void
+    {
+        $request = HttpRequest::create(
+            '/payments/return?provider=vnpay&code=abc&vnp_SecureHash=deadbeef&vnp_TxnRef=ref'
+        );
+
+        (new HideGatewayReturnQuery())->handle($request, static fn (): HttpFoundationResponse => new HttpFoundationResponse());
+
+        $this->assertSame(['provider' => 'vnpay', 'code' => 'abc'], $request->all());
+        $this->assertSame('http://localhost/payments/return?code=abc&provider=vnpay', $request->fullUrl());
     }
 
     public function testCancelledAttemptsWithZeroTransactionNoCanBeRetried(): void

@@ -50,7 +50,8 @@ final class PaymentQueries
             "SELECT p.*,b.user_id,b.session_id,b.status AS booking_status,b.expires_at AS booking_expires_at,
                     s.sales_close_at,UTC_TIMESTAMP(6) AS server_now,
                     EXISTS(SELECT 1 FROM payment_reviews r JOIN payment_transactions rp ON rp.id=r.transaction_id
-                           WHERE rp.booking_id=b.id AND r.status='open' AND r.reason='unknown_outcome') AS unknown_review
+                           WHERE rp.booking_id=b.id AND r.status='open'
+                           AND r.reason IN ('unknown_outcome','amount_mismatch')) AS unresolved_review
              FROM payment_transactions p JOIN bookings b ON b.id=p.booking_id
              JOIN showtimes s ON s.id=b.showtime_id WHERE p.id=? LIMIT 1",
             [$attemptId]

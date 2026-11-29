@@ -114,15 +114,17 @@ final class PaymentRecordQueries
     }
 
     /**
-     * Đơn còn khoản thu chưa xác định (review `unknown_outcome` mở trên bất kỳ attempt nào). Gọi trong transaction
+     * Đơn còn khoản thu chưa xác định (review `unknown_outcome` hoặc `amount_mismatch` mở trên bất kỳ attempt
+     * nào; lệch tiền có thu thì đơn đã đóng, nên review này chỉ còn trên đơn chờ khi kết quả không rõ). Gọi trong transaction
      * READ COMMITTED đã khóa suất → đơn: mọi đường ghi review đều cần hai khóa đó nên đọc thường là đủ, không
      * khóa thêm hàng review.
      */
-    public function hasOpenUnknownReview(int $bookingId): bool
+    public function hasUnresolvedCaptureReview(int $bookingId): bool
     {
         return $this->connection->selectOne(
             "SELECT r.id FROM payment_transactions p JOIN payment_reviews r ON r.transaction_id = p.id
-             WHERE p.booking_id = ? AND r.status = 'open' AND r.reason = 'unknown_outcome' LIMIT 1",
+             WHERE p.booking_id = ? AND r.status = 'open'
+               AND r.reason IN ('unknown_outcome', 'amount_mismatch') LIMIT 1",
             [$bookingId],
             false
         ) !== null;

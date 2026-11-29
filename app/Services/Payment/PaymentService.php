@@ -136,7 +136,7 @@ final class PaymentService
         }
         $url = null;
         // Còn khoản thu chưa xác định trên đơn thì không đưa khách sang cổng nữa.
-        if ($attempt['status'] === 'pending' && $attempt['booking_status'] === 'pending_payment' && !$attempt['unknown_review']
+        if ($attempt['status'] === 'pending' && $attempt['booking_status'] === 'pending_payment' && !$attempt['unresolved_review']
             && $attempt['booking_expires_at'] > $attempt['server_now'] && $attempt['sales_close_at'] > $attempt['server_now']
             && ($attempt['gateway_expires_at'] === null || $attempt['gateway_expires_at'] > $attempt['server_now'])
             && $attempt['payment_url_ciphertext'] !== null) {
@@ -429,9 +429,28 @@ final class PaymentService
     ): ApplyOutcome {
         $attemptId = (int) $attempt['id'];
         $attemptOpen = in_array($attempt['status'], ['creating', 'pending', 'unknown'], true);
+        // Kết quả không thu tiền mà sai số tiền thì không dùng để đổi trạng thái. Query thất bại không mang số tiền.
+        if ($notification->outcome !== VerifiedNotification::CAPTURED && $notification->amountVnd > 0
+            && $notification->amountVnd !== (int) $attempt['amount_vnd']) {
+            return $this->holdForReview(
+                $notificationId,
+                $booking,
+                $attemptId,
+                ApplyOutcome::AMOUNT_MISMATCH,
+                'amount_mismatch_without_capture',
+                $now
+            );
+        }
         // Cổng báo có thể đã trừ tiền: giữ đơn, ghế và attempt (còn mở thì vẫn chặn lượt mới), chờ người đối soát.
         if ($notification->outcome === VerifiedNotification::SUSPECT) {
-            return $this->holdForReview($notificationId, $booking, $attemptId, 'provider_suspect', $now);
+            return $this->holdForReview(
+                $notificationId,
+                $booking,
+                $attemptId,
+                ApplyOutcome::UNKNOWN_OUTCOME,
+                'provider_suspect',
+                $now
+            );
         }
         if ($notification->outcome === VerifiedNotification::FAILED && $attemptOpen) {
             if ($this->payments->markFailedByNotification($attemptId, $now) !== 1) {
@@ -472,7 +491,14 @@ final class PaymentService
                 throw $e;
             }
             // Lỗi trùng khóa chỉ hủy câu lệnh: vẫn commit audit, không ghi cùng một giao dịch cổng lần hai.
-            return $this->holdForReview($notificationId, $booking, $attemptId, 'gateway_transaction_reused', $now);
+            return $this->holdForReview(
+                $notificationId,
+                $booking,
+                $attemptId,
+                ApplyOutcome::UNKNOWN_OUTCOME,
+                'gateway_transaction_reused',
+                $now
+            );
         }
         if ($changed !== 1) {
             throw PaymentException::of(PaymentException::INCONSISTENT_STATE, 'Không ghi nhận được capture.');
@@ -519,16 +545,17 @@ final class PaymentService
         int $notificationId,
         array $booking,
         int $attemptId,
+        string $reason,
         string $notes,
         string $now
     ): ApplyOutcome {
-        $reviewId = $this->recordReview($attemptId, ApplyOutcome::UNKNOWN_OUTCOME, $now, $notes);
+        $reviewId = $this->recordReview($attemptId, $reason, $now, $notes);
         if ($this->payments->setReconciliation($attemptId, 'manual_review', null, $now) !== 1) {
             throw PaymentException::of(PaymentException::INCONSISTENT_STATE, 'Không chuyển được attempt sang đối soát tay.');
         }
-        $this->records->markNotificationProcessed($notificationId, ApplyOutcome::UNKNOWN_OUTCOME, $now);
+        $this->records->markNotificationProcessed($notificationId, $reason, $now);
 
-        return new ApplyOutcome(ApplyOutcome::UNKNOWN_OUTCOME, (string) $booking['public_code'], $attemptId, $reviewId);
+        return new ApplyOutcome($reason, (string) $booking['public_code'], $attemptId, $reviewId);
     }
 
     /** Đóng đơn và chỉ thả allocation còn thuộc đúng đơn dưới khóa showtime/booking. */
@@ -725,7 +752,7 @@ final class PaymentService
             }
 
             // Lượt đã đóng vẫn có thể đã trừ tiền: chờ đối soát xong mới được thu lượt khác.
-            if ($this->records->hasOpenUnknownReview($bookingId)) {
+            if ($this->records->hasUnresolvedCaptureReview($bookingId)) {
                 throw PaymentException::of(
                     PaymentException::ATTEMPT_IN_PROGRESS,
                     'Booking còn khoản thu chưa xác định, chờ đối soát.'
@@ -895,7 +922,7 @@ final class PaymentService
                     ['ciphertext' => $ciphertext, 'keyId' => $keyId] = $this->tokenVault->encrypt($result->redirectUrl);
                     $changed = $this->payments->markPending($attemptId, $ciphertext, $keyId, $result->gatewayTransactionId, $now);
                     // Như nhánh replay: URL quá hạn gửi cho cổng, hoặc đơn còn khoản thu chưa xác định, thì không trả.
-                    if (!$this->records->hasOpenUnknownReview($bookingId) && ($attempt['gateway_expires_at'] === null
+                    if (!$this->records->hasUnresolvedCaptureReview($bookingId) && ($attempt['gateway_expires_at'] === null
                         || $this->utc((string) $attempt['gateway_expires_at']) > $this->utc($now))) {
                         $redirectUrl = $result->redirectUrl;
                     }

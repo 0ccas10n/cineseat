@@ -206,7 +206,9 @@ Giới hạn hiện tại, chờ hỏi lại giao dịch (QueryDR):
 
 - IPN không tới thì đơn hết hạn dù khách đã trả; khoản đó phải đối chiếu tay trên trang quản trị của VNPay.
 - `cinema:reconcile-payments` báo lỗi ở lượt gặp lượt thanh toán VNPay chờ đối soát.
-- Chỉ tắt `vnpay` khi không còn lượt thanh toán VNPay chờ đối soát, nếu không cả lượt đối soát bị dừng.
+- Chỉ bỏ một cổng (`fake` hay `vnpay`) khỏi `CINEMA_PAYMENT_PROVIDERS` khi cổng đó không còn lượt chờ đối soát, nếu
+  không cả lượt đối soát bị dừng. Câu sau phải trả `0` cho cổng định bỏ:
+  `SELECT COUNT(*) FROM payment_transactions WHERE provider = '<cổng>' AND reconciliation_state = 'pending';`
 
 ## Lấy code mới
 
