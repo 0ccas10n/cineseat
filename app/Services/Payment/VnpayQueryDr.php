@@ -76,11 +76,8 @@ final class VnpayQueryDr
         if (!is_string($code) || preg_match('/\A[0-9]{2}\z/D', $code) !== 1) {
             throw new QueryFailed('format');
         }
-        if ($code === '91') {
-            return new QueryResult('not_found', null, []);
-        }
-        if ($code === '94') {
-            return new QueryResult('unknown', null, []);
+        if ($code === '91' || $code === '94') {
+            return new QueryResult($code === '91' ? 'not_found' : 'unknown', null, ['vnp_ResponseCode' => $code]);
         }
         if ($code !== '00') {
             throw new QueryFailed('api_' . $code);
