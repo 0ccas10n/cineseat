@@ -113,6 +113,20 @@ final class PaymentRecordQueries
             ->first());
     }
 
+    /**
+     * Đơn còn khoản thu chưa xác định (review `unknown_outcome` mở trên bất kỳ attempt nào). Locking read dưới
+     * khóa suất → đơn để thấy review vừa commit, không đọc snapshot cũ.
+     */
+    public function hasOpenUnknownReview(int $bookingId): bool
+    {
+        return $this->connection->selectOne(
+            "SELECT r.id FROM payment_transactions p JOIN payment_reviews r ON r.transaction_id = p.id
+             WHERE p.booking_id = ? AND r.status = 'open' AND r.reason = 'unknown_outcome' LIMIT 1 FOR SHARE",
+            [$bookingId],
+            false
+        ) !== null;
+    }
+
     public function hasOpenReview(int $attemptId): bool
     {
         return $this->connection->table('payment_reviews')

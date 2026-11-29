@@ -28,6 +28,7 @@ use App\Tests\Support\TestRequest as Request;
 use App\Tests\Support\TestResponse as Response;
 use Illuminate\Foundation\Application;
 use PDO;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -72,6 +73,22 @@ final class VnpayIpnTest extends TestCase
                 ->execute([$ref]);
         }
         $this->tearDownHoldFixture('VnpayIpnTest');
+    }
+
+    public function testIpnRouteOpensNoSession(): void
+    {
+        [, , $row] = $this->attempt();
+        $query = $this->signed($row);
+        $sessions = $this->countRows('sessions');
+
+        foreach (['GET', 'HEAD'] as $method) {
+            $this->config['payment']['enabled_providers'] = ['fake'];
+            $this->dispatch(Request::forTest($method, self::PATH, query: $query));
+        }
+        $this->config['payment']['enabled_providers'] = ['fake', 'vnpay'];
+        $this->assertAck($this->dispatch($this->ipn($query)), '00');
+
+        $this->assertSame($sessions, $this->countRows('sessions'));
     }
 
     public function testSuccessConfirmsIssuesTicketsAndQueuesOneMail(): void
@@ -234,6 +251,88 @@ final class VnpayIpnTest extends TestCase
         $this->assertStringContainsString('attempt_in_progress', $pay->getBody());
     }
 
+    #[DataProvider('suspectAndFailureOrders')]
+    public function testUnresolvedSuspicionBlocksNewAttemptInEitherOrder(bool $suspectFirst): void
+    {
+        [$session, $booking, $row] = $this->attempt();
+        $suspect = $this->ipn($this->signed($row, ['vnp_ResponseCode' => '07']));
+        $failed = $this->ipn($this->signed($row, [
+            'vnp_ResponseCode' => '24', 'vnp_TransactionStatus' => '02', 'vnp_TransactionNo' => '0',
+        ]));
+
+        foreach ($suspectFirst ? [$suspect, $failed] : [$failed, $suspect] as $request) {
+            $this->assertAck($this->dispatch($request), '00');
+        }
+
+        $this->assertSame('failed', $this->attemptById((int) $row['id'])['status']);
+        $this->assertSame([['unknown_outcome', 'provider_suspect']], $this->reviews((int) $row['id']));
+        foreach (['vnpay', 'fake'] as $provider) {
+            try {
+                $this->service()->startAttempt($booking['code'], $provider, null, $session['id']);
+                $this->fail('Đơn còn khoản thu chưa xác định không được mở lượt mới.');
+            } catch (PaymentException $e) {
+                $this->assertSame(PaymentException::ATTEMPT_IN_PROGRESS, $e->reason());
+            }
+        }
+        $this->assertSame(1, $this->countRows('payment_transactions'));
+    }
+
+    /** @return array<string,array{0:bool}> */
+    public static function suspectAndFailureOrders(): array
+    {
+        return ['nghi ngờ rồi thất bại' => [true], 'thất bại rồi nghi ngờ' => [false]];
+    }
+
+    public function testSuspicionWithholdsPaymentUrlOfAnyAttempt(): void
+    {
+        [$session, $booking, $first] = $this->attempt();
+        $this->assertAck($this->dispatch($this->ipn($this->signed($first, [
+            'vnp_ResponseCode' => '24', 'vnp_TransactionStatus' => '02', 'vnp_TransactionNo' => '0',
+        ]))), '00');
+        $second = $this->startRow($session, $booking);
+        $this->assertNotNull($this->service()->replayAttempt(null, $session['id'], (int) $second['id'])['redirectUrl']);
+
+        $this->assertAck($this->dispatch($this->ipn($this->signed($first, ['vnp_ResponseCode' => '07']))), '00');
+
+        $replayed = $this->service()->replayAttempt(null, $session['id'], (int) $second['id']);
+        $this->assertSame(['pending', null], [$replayed['status'], $replayed['redirectUrl']]);
+    }
+
+    public function testSuspicionDuringCreateWithholdsUrl(): void
+    {
+        [$session, $booking] = $this->fixture();
+        $gateway = $this->gatewayDouble(function (PaymentRequest $request): void {
+            $query = $this->signed(
+                ['merchant_ref' => $request->merchantRef, 'amount_vnd' => $request->amountVnd],
+                ['vnp_ResponseCode' => '07']
+            );
+            $adapter = $this->registry()->forProvider('vnpay');
+            $this->service()->applyVerified('vnpay', $adapter->verifyNotification($query, [], ''), '', 'ipn');
+        });
+
+        $view = $this->service(['vnpay' => $gateway])->startAttempt($booking['code'], 'vnpay', null, $session['id']);
+
+        $this->assertSame(['pending', null], [$view['status'], $view['redirectUrl']]);
+        $row = $this->pdo->query(
+            'SELECT reconciliation_state FROM payment_transactions ORDER BY id DESC LIMIT 1'
+        )->fetchColumn();
+        $this->assertSame('manual_review', $row);
+    }
+
+    public function testClosingQuarantinedAttemptKeepsManualReview(): void
+    {
+        [$session, $booking, $row] = $this->attempt();
+        $this->assertAck($this->dispatch($this->ipn($this->signed($row, ['vnp_ResponseCode' => '07']))), '00');
+
+        (new BookingService(LaravelConnection::on($this->pdo)))->cancelPending(null, $session['id'], $booking['code']);
+
+        $attempt = $this->attemptById((int) $row['id']);
+        $this->assertSame(
+            ['expired', 'manual_review', null],
+            [$attempt['status'], $attempt['reconciliation_state'], $attempt['next_reconcile_at']]
+        );
+    }
+
     public function testSuccessAfterSuspectStillConfirms(): void
     {
         [, $booking, $row] = $this->attempt();
@@ -301,6 +400,28 @@ final class VnpayIpnTest extends TestCase
         $this->assertAck($this->dispatch($request), '00');
     }
 
+    public function testFailureLogCarriesNoSignatureSecretOrReference(): void
+    {
+        [, , $row] = $this->attempt();
+        $query = $this->signed($row);
+        $fault = $this->faultConnection();
+        $fault->failExecute('/from `showtimes`.*for update/s', 2, 1205);
+        $log = (string) tempnam(sys_get_temp_dir(), 'vnpay-ipn-');
+        $previous = ini_set('error_log', $log);
+        try {
+            $this->assertAck($this->dispatch($this->ipn($query), $fault), '99');
+            $written = (string) file_get_contents($log);
+        } finally {
+            ini_set('error_log', (string) $previous);
+            unlink($log);
+        }
+
+        $this->assertStringContainsString('[payments] vnpay ipn failure', $written);
+        foreach ([$query['vnp_SecureHash'], self::SECRET, $row['merchant_ref'], 'vnp_'] as $private) {
+            $this->assertStringNotContainsString($private, $written);
+        }
+    }
+
     public function testLostCommitAcknowledgementReturns99ThenReplays02(): void
     {
         [, , $row] = $this->attempt();
@@ -341,9 +462,7 @@ final class VnpayIpnTest extends TestCase
         $this->assertSame(404, $slash->getStatus());
         $this->config['payment']['enabled_providers'] = ['fake'];
         foreach (['GET', 'HEAD', 'POST'] as $method) {
-            $response = $this->dispatch(Request::forTest($method, self::PATH, query: $query));
-            $this->assertSame(404, $response->getStatus(), $method);
-            $this->assertArrayNotHasKey('Set-Cookie', $response->getHeaders(), $method);
+            $this->assertSame(404, $this->dispatch(Request::forTest($method, self::PATH, query: $query))->getStatus(), $method);
         }
         $this->assertSame('{"ok":false,"error":"not_found"}', $this->dispatch($this->ipn($query))->getBody());
         $this->assertSame($before, $this->databaseState());
@@ -352,20 +471,22 @@ final class VnpayIpnTest extends TestCase
     public function testReturnPageIgnoresGatewayParametersAndWritesNothing(): void
     {
         [$session, $booking, $row] = $this->attempt();
-        $query = ['provider' => 'vnpay', 'code' => $booking['code']] + $this->signed($row);
+        $signed = $this->signed($row);
         $before = $this->databaseState();
 
-        $response = $this->dispatch(Request::forTest(
-            'GET',
-            '/payments/return',
-            query: $query,
-            cookies: ['cinema_session' => $session['secret']]
-        ));
+        foreach ([$signed, ['vnp_SecureHash' => str_repeat('0', 128)] + $signed] as $gatewayQuery) {
+            $response = $this->dispatch(Request::forTest(
+                'GET',
+                '/payments/return',
+                query: ['provider' => 'vnpay', 'code' => $booking['code']] + $gatewayQuery,
+                cookies: ['cinema_session' => $session['secret']]
+            ));
 
-        $this->assertSame(200, $response->getStatus(), $response->getBody());
-        $this->assertStringContainsString('data-booking-code="' . $booking['code'] . '"', $response->getBody());
-        $this->assertStringNotContainsString($query['vnp_SecureHash'], $response->getBody());
-        $this->assertSame('no-referrer', $response->getHeaders()['Referrer-Policy'] ?? null);
+            $this->assertSame(200, $response->getStatus(), $response->getBody());
+            $this->assertStringContainsString('data-booking-code="' . $booking['code'] . '"', $response->getBody());
+            $this->assertStringNotContainsString($gatewayQuery['vnp_SecureHash'], $response->getBody());
+            $this->assertSame('no-referrer', $response->getHeaders()['Referrer-Policy'] ?? null);
+        }
         $this->assertSame($before, $this->databaseState());
     }
 
