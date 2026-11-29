@@ -604,6 +604,47 @@ async function main() {
         check('payRedirectsOnlyToRelativeServerUrl ' + url, t.navigations, [expected || fallback]);
         t.window.close();
     }
+    // M3a: cổng ngoài chỉ được chuyển tới đúng tiền tố server khai báo cho cổng đó.
+    {
+        const prefix = 'https://sandbox.vnpayment.vn/paymentv2/vpcpay.html';
+        const gateways = [
+            {code: 'fake', label: 'Fake'},
+            {code: 'vnpay', label: 'VNPay (sandbox)', redirect_prefix: prefix}
+        ];
+        const signed = prefix + '?vnp_Amount=100&vnp_SecureHash=abc';
+        const cases = [
+            ['vnpay', signed, true],
+            ['vnpay', prefix, false],
+            ['vnpay', prefix + 'x?vnp_Amount=100', false],
+            ['vnpay', prefix + '/../evil?x=1', false],
+            ['vnpay', 'https://sandbox.vnpayment.vn.evil.test/paymentv2/vpcpay.html?x=1', false],
+            ['vnpay', 'https://sandbox.vnpayment.vn@evil.test/paymentv2/vpcpay.html?x=1', false],
+            ['vnpay', 'http://sandbox.vnpayment.vn/paymentv2/vpcpay.html?x=1', false],
+            ['vnpay', 'https://sandbox.vnpayment.vn/paymentv2/other.html?x=1', false],
+            ['vnpay', '//sandbox.vnpayment.vn/paymentv2/vpcpay.html?x=1', false],
+            ['vnpay', signed + '\n', false],
+            ['vnpay', signed + ' x', false],
+            ['vnpay', '/payments/fake/pay?code=x', false],
+            ['fake', signed, false]
+        ];
+        for (const [provider, url, allowed] of cases) {
+            const t = await bootPay({pay: () => ({status: 201, payload: {ok: true, payment: {status: 'pending', redirect_url: url}}})}, {providers: gateways});
+            t.doc.querySelector('[name="payment-provider"][value="' + provider + '"]').checked = true;
+            t.$('checkout-pay').click(); await t.settle();
+            const fallback = '/payments/return?provider=' + provider + '&code=' + BOOKING_CODE;
+            check('gatewayRedirectPrefix ' + provider + ' ' + JSON.stringify(url), t.navigations, [allowed ? url : fallback]);
+            t.window.close();
+        }
+        // Tiền tố không phải https hoặc rỗng không mở được gì.
+        for (const badPrefix of ['', 'http://sandbox.vnpayment.vn/pay', '/payments', 'javascript:alert(1)']) {
+            const url = badPrefix + '?x=1';
+            const t = await bootPay({pay: () => ({status: 201, payload: {ok: true, payment: {status: 'pending', redirect_url: url}}})},
+                {providers: [{code: 'vnpay', label: 'VNPay', redirect_prefix: badPrefix}]});
+            t.$('checkout-pay').click(); await t.settle();
+            check('invalidRedirectPrefix ' + JSON.stringify(badPrefix), t.navigations, ['/payments/return?provider=vnpay&code=' + BOOKING_CODE]);
+            t.window.close();
+        }
+    }
     {
         const t = await bootPay({
             holdCurrent: () => ({...holdCurrent(null, Date.now()), payload: {...holdCurrent(null, Date.now()).payload, csrf_header: 'X-Custom-Csrf'}}),

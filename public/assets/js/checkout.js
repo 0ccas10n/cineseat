@@ -113,6 +113,20 @@
         }
     }
 
+    /**
+     * Cổng ngoài (server khai báo `redirect_prefix`) chỉ được tới đúng URL https đó kèm query; cổng còn lại chỉ
+     * path cùng origin. Cả hai chặn protocol-relative, backslash, khoảng trắng và ký tự điều khiển.
+     */
+    function isAllowedRedirect(code, url) {
+        if (typeof url !== 'string' || /[\\\u0000-\u0020\u007f]/.test(url)) { return false; }
+        var configured = providers.filter(function (p) { return p.code === code; })[0];
+        if (configured && configured.redirect_prefix !== undefined) {
+            var prefix = configured.redirect_prefix;
+            return typeof prefix === 'string' && prefix.indexOf('https://') === 0 && url.indexOf(prefix + '?') === 0;
+        }
+        return /^\/(?!\/)/.test(url);
+    }
+
     function submitPayment() {
         updatePaymentControls();
         if (!payButton || payButton.hidden || payButton.disabled) { return; }
@@ -155,8 +169,7 @@
                     }
                     var url = payload.payment.redirect_url;
                     var target = '/payments/return?provider=' + encodeURIComponent(provider) + '&code=' + encodeURIComponent(booking.code);
-                    // Chỉ path cùng origin; chặn cả protocol-relative, backslash và ký tự điều khiển.
-                    if (payload.payment.status === 'pending' && typeof url === 'string' && /^\/(?!\/)/.test(url) && !/[\\\u0000-\u0020\u007f]/.test(url)) {
+                    if (payload.payment.status === 'pending' && isAllowedRedirect(provider, url)) {
                         target = url;
                     }
                     writeLocked = true;

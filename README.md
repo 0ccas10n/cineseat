@@ -176,6 +176,34 @@ docker compose exec app php artisan queue:failed
 docker compose exec app php artisan queue:retry all
 ```
 
+## Thanh toán VNPay sandbox (tùy chọn)
+
+Mặc định chỉ bật cổng giả lập `fake`. VNPay chỉ chạy sandbox, không dùng được ở production.
+
+1. Trong `.env`, đặt `CINEMA_VNPAY_TMN_CODE`, `CINEMA_VNPAY_HASH_SECRET` (VNPay cấp khi đăng ký sandbox) và
+   `CINEMA_PAYMENT_PROVIDERS=fake,vnpay`. `CINEMA_APP_URL` là địa chỉ khách dùng để mở ứng dụng (VNPay đưa khách về
+   đó; để trống là `http://localhost:8080`).
+2. Tạo lại hai service để nhận biến mới (không đụng database):
+
+   ```powershell
+   docker compose --profile dev up -d --no-deps app scheduler
+   ```
+
+Cấu hình sai hoặc thiếu làm cả ứng dụng trả 503.
+
+Kết quả thanh toán chỉ được ghi qua IPN `GET /api/payments/vnpay/ipn`. VNPay gọi từ Internet và đòi HTTPS, nên máy dev
+cần tunnel HTTPS trỏ tới `127.0.0.1:8080`, rồi đăng ký `https://<tên-miền-tunnel>/api/payments/vnpay/ipn` với VNPay
+(cấu hình phía merchant). Trang khách quay về chỉ đọc database.
+
+**Mở tunnel thì đặt `CINEMA_PAYMENT_PROVIDERS=vnpay` (tắt `fake`) và đóng tunnel ngay sau khi thử.** Secret mặc định
+của cổng giả lập nằm trong repo, còn tunnel đưa cả ứng dụng dev (kể cả trang lỗi chi tiết) ra Internet.
+
+Giới hạn hiện tại, chờ hỏi lại giao dịch (QueryDR):
+
+- IPN không tới thì đơn hết hạn dù khách đã trả; khoản đó phải đối chiếu tay trên trang quản trị của VNPay.
+- `cinema:reconcile-payments` báo lỗi ở lượt gặp lượt thanh toán VNPay chờ đối soát.
+- Chỉ tắt `vnpay` khi không còn lượt thanh toán VNPay chờ đối soát, nếu không cả lượt đối soát bị dừng.
+
 ## Lấy code mới
 
 ```powershell
@@ -287,7 +315,7 @@ trong `config/cinema/permissions.php`.
 - Web bind `127.0.0.1:8080`; MySQL không publish ra host.
 - Mật khẩu và khóa nằm trong `.env` (đã gitignore). Không commit `.env`.
 - `APP_ENV` của ứng dụng là `CINEMA_APP_ENV`. Production bắt buộc có `APP_KEY`, `CINEMA_APP_KEYS`, và không được bật
-  cổng thanh toán `fake`.
+  cổng thanh toán `fake` hay `vnpay` (`compose.yaml` là stack dev, mặc định bật `fake`).
 - Production bắt buộc HTTPS: kết thúc TLS ở reverse proxy hoặc trên Apache.
 - Không chạy `docker compose down -v`: lệnh này xóa volume dữ liệu.
 
