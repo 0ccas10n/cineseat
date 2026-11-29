@@ -1,0 +1,308 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Tests\Integration\Payment;
+
+use App\Tests\Support\LaravelConnection;
+use App\Services\Audit\AuditActor;
+use App\Services\Payment\RefundException;
+use App\Services\Payment\RefundLedger;
+use PHPUnit\Framework\TestCase;
+
+/**
+ * Sổ hoàn tiền bù trừ (M7 D3–D7, R02–R08) trên DB verify.
+ *
+ * @group integration
+ */
+final class RefundLedgerTest extends TestCase
+{
+    use RefundFixtureTrait;
+
+    protected function setUp(): void
+    {
+        $this->setUpRefundFixture();
+    }
+
+    protected function tearDown(): void
+    {
+        $this->tearDownRefundFixture('RefundLedgerTest');
+    }
+
+    public function testRequestUsesRemainingCapture(): void
+    {
+        $fx = $this->lateCapture();
+        $this->ledger()->cancel($fx['refund'], 1, 'sai yêu cầu', $this->actor);
+        $this->external($fx['id'], 25000, 'EXT-1');
+
+        $id = $this->ledger()->request($fx['id'], 'hoàn phần còn lại', $this->actor);
+
+        $row = $this->refund($id);
+        $this->assertSame(
+            [50000, 'requested', $this->actor->userId, $fx['review'], 'hoàn phần còn lại', 'manual'],
+            [(int) $row['amount_vnd'], $row['status'], (int) $row['requested_by'], (int) $row['review_id'], $row['reason'], $row['execution_mode']]
+        );
+        $this->assertSame(['refund.requested'], $this->auditActions('refund', $id));
+    }
+
+    public function testSecondOpenRequestRejected(): void
+    {
+        $fx = $this->lateCapture();
+
+        $this->assertRefused('active_refund_exists', fn () => $this->ledger()->request($fx['id'], 'lần hai', $this->actor));
+
+        $this->assertCount(1, $this->refundsOf($fx['id']));
+    }
+
+    public function testWinningPaymentRejectedOnRequestApproveExternal(): void
+    {
+        $fx = $this->confirmed();
+        $this->assertRefused('winning_payment', fn () => $this->ledger()->request($fx['id'], 'x', $this->actor));
+        $this->assertRefused('winning_payment', fn () => $this->external($fx['id'], 1000, 'EXT-W'));
+        $forced = $this->forceRequested($fx['id'], 75000);
+        $this->assertRefused('winning_payment', fn () => $this->ledger()->approve($forced, 1, $this->actor));
+        $this->assertSame('requested', $this->refund($forced)['status']);
+        $this->assertCount(1, $this->refundsOf($fx['id']));
+    }
+
+    public function testUncapturedAndUnknownTargetsRejected(): void
+    {
+        $fx = $this->attempt();
+        $this->assertRefused('not_captured', fn () => $this->ledger()->request($fx['id'], 'x', $this->actor));
+        $this->assertRefused('not_captured', fn () => $this->external($fx['id'], 1000, 'EXT-N'));
+        $this->assertRefused('not_found', fn () => $this->ledger()->request(999999999, 'x', $this->actor));
+        $this->assertRefused('not_found', fn () => $this->ledger()->approve(999999999, 1, $this->actor));
+    }
+
+    public function testApproveSetsApproverAndMarksReviewRefundRequired(): void
+    {
+        $fx = $this->lateCapture();
+
+        $this->ledger()->approve($fx['refund'], 1, $this->actor);
+
+        $row = $this->refund($fx['refund']);
+        $this->assertSame(['approved', $this->actor->userId, 2], [$row['status'], (int) $row['approved_by'], (int) $row['version']]);
+        $this->assertSame('refund_required', $this->review($fx['review'])['status']);
+        $this->assertSame(['refund.approved'], $this->auditActions('refund', $fx['refund']));
+    }
+
+    public function testApproveRejectsWhenReservedSumExceedsCapture(): void
+    {
+        $fx = $this->lateCapture();
+        $second = $this->forceRequested($fx['id'], 1);
+        $this->ledger()->approve($fx['refund'], 1, $this->actor);
+
+        $this->assertRefused('over_limit', fn () => $this->ledger()->approve($second, 1, $this->actor));
+
+        $this->assertSame('requested', $this->refund($second)['status']);
+    }
+
+    public function testUnknownKeepsReservation(): void
+    {
+        $fx = $this->lateCapture();
+        $this->processing($fx['refund']);
+        $this->settle($fx['refund'], 'unknown');
+
+        $this->assertSame('unknown', $this->refund($fx['refund'])['status']);
+        $this->assertRefused('active_refund_exists', fn () => $this->ledger()->request($fx['id'], 'gửi lại', $this->actor));
+        $this->assertRefused('over_limit', fn () => $this->external($fx['id'], 1, 'EXT-U'));
+        $this->assertSame('refund_required', $this->review($fx['review'])['status']);
+    }
+
+    public function testSucceededRequiresRefundIdEvidenceAndPastTime(): void
+    {
+        $fx = $this->lateCapture();
+        $this->ledger()->approve($fx['refund'], 1, $this->actor);
+        // Chưa đánh dấu đang xử lý thì không có kết quả để ghi.
+        $this->assertRefused('invalid_state', fn () => $this->settle($fx['refund'], 'succeeded', 'R-1', 'ticket 1', $this->past()));
+        $this->ledger()->markProcessing($fx['refund'], 2, $this->actor);
+
+        foreach ([
+            [null, 'ticket', $this->past()],
+            ['R-1', null, $this->past()],
+            ['R-1', 'ticket', null],
+            ['R-1', 'ticket', gmdate('Y-m-d H:i:s', time() + 3600)],
+            ['R-1', 'ticket', '2026-13-40 00:00:00'],
+            [str_repeat('a', 65), 'ticket', $this->past()],
+            ['R-1', "a\nb", $this->past()],
+        ] as [$ref, $evidence, $at]) {
+            $this->assertRefused('evidence_required', fn () => $this->settle($fx['refund'], 'succeeded', $ref, $evidence, $at));
+        }
+        $this->assertRefused('evidence_required', fn () => $this->settle($fx['refund'], 'failed'));
+        $this->assertRefused('invalid_input', fn () => $this->settle($fx['refund'], 'approved', 'R-1', 'ticket', $this->past()));
+
+        $this->assertSame('processing', $this->refund($fx['refund'])['status']);
+    }
+
+    public function testReplaySameResultIsNoopAndOtherRowSameIdConflicts(): void
+    {
+        $fx = $this->lateCapture();
+        $this->processing($fx['refund']);
+        $at = $this->past();
+        $this->settle($fx['refund'], 'succeeded', 'R-77', 'ticket 77', $at);
+        $before = $this->refund($fx['refund']);
+
+        $this->ledger()->recordResult($fx['refund'], 1, 'succeeded', 'R-77', 'ticket 77', $at, $this->actor);
+
+        $this->assertSame($before, $this->refund($fx['refund']));
+        $this->assertCount(3, $this->auditActions('refund', $fx['refund']));
+        $this->assertRefused('invalid_state', fn () => $this->settle($fx['refund'], 'succeeded', 'R-77', 'khác', $at));
+
+        $other = $this->lateCapture();
+        $this->processing($other['refund']);
+        $this->assertRefused('duplicate_refund_id', fn () => $this->settle($other['refund'], 'succeeded', 'R-77', 'ticket', $at));
+        $this->assertSame('processing', $this->refund($other['refund'])['status']);
+    }
+
+    public function testExternalReplayReturnsSameRowAndForeignIdConflicts(): void
+    {
+        $fx = $this->lateCapture();
+        $at = $this->past();
+        $first = $this->ledger()->recordExternal($fx['id'], 75000, 'EXT-9', 'sao kê 9', $at, $this->actor);
+
+        $this->assertSame($first, $this->ledger()->recordExternal($fx['id'], 75000, 'EXT-9', 'sao kê 9', $at, $this->actor));
+        $this->assertCount(2, $this->refundsOf($fx['id']));
+        $this->assertRefused('duplicate_refund_id', fn () => $this->ledger()->recordExternal($fx['id'], 1, 'EXT-9', 'sao kê 9', $at, $this->actor));
+
+        $other = $this->lateCapture();
+        $this->assertRefused('duplicate_refund_id', fn () => $this->external($other['id'], 75000, 'EXT-9'));
+    }
+
+    public function testFailedAllowsNewRequestWithNewRef(): void
+    {
+        $fx = $this->lateCapture();
+        $this->processing($fx['refund']);
+        $this->settle($fx['refund'], 'unknown');
+        $this->settle($fx['refund'], 'failed', null, 'ngân hàng từ chối');
+        $failed = $this->refund($fx['refund']);
+        $this->assertSame(['failed', null, 'ngân hàng từ chối'], [$failed['status'], $failed['provider_refund_id'], $failed['evidence_reference']]);
+
+        $next = $this->refund($this->ledger()->request($fx['id'], 'gửi lại', $this->actor));
+
+        $this->assertSame(75000, (int) $next['amount_vnd']);
+        $this->assertNotSame($failed['refund_ref'], $next['refund_ref']);
+        $this->assertNotSame('resolved', $this->review($fx['review'])['status']);
+    }
+
+    public function testFullRefundResolvesCaptureReviews(): void
+    {
+        $fx = $this->lateCapture();
+        $extra = $this->forceRequested($fx['id'], 75000);
+        $this->processing($fx['refund']);
+        $this->assertSame('manual_review', $this->row($fx['id'])['reconciliation_state']);
+
+        $this->settle($fx['refund'], 'succeeded', 'R-FULL', 'ticket full', $this->past());
+
+        $done = $this->refund($fx['refund']);
+        $this->assertSame(
+            ['succeeded', 'R-FULL', $this->actor->userId],
+            [$done['status'], $done['provider_refund_id'], (int) $done['executed_by']]
+        );
+        $this->assertNotNull($done['provider_refunded_at']);
+        $this->assertNotNull($done['confirmed_at']);
+        $review = $this->review($fx['review']);
+        $this->assertSame(
+            ['resolved', 'refunded', 'R-FULL', $this->actor->userId],
+            [$review['status'], $review['resolution_code'], $review['action_reference'], (int) $review['resolved_by']]
+        );
+        $this->assertSame('cancelled', $this->refund($extra)['status']);
+        $row = $this->row($fx['id']);
+        $this->assertSame(
+            ['succeeded', 75000, 'settled'],
+            [$row['status'], (int) $row['captured_amount_vnd'], $row['reconciliation_state']]
+        );
+        $this->assertSame('cancelled', $this->bookingByCode($fx['bookingCode'])['status']);
+        $this->assertSame(['payment_review.resolved'], $this->auditActions('payment_review', $fx['review']));
+        // Đã thành công thì không đổi được nữa.
+        $this->assertRefused('invalid_state', fn () => $this->ledger()->cancel($fx['refund'], (int) $done['version'], 'x', $this->actor));
+        $this->assertRefused('invalid_state', fn () => $this->settle($fx['refund'], 'failed', null, 'x'));
+    }
+
+    public function testPartialExternalThenRequestRemainder(): void
+    {
+        $fx = $this->lateCapture();
+        $external = $this->refund($this->external($fx['id'], 30000, 'EXT-P'));
+        $this->assertSame(
+            ['succeeded', 30000, $this->actor->userId, $this->actor->userId, $this->actor->userId],
+            [$external['status'], (int) $external['amount_vnd'], (int) $external['requested_by'],
+                (int) $external['approved_by'], (int) $external['executed_by']]
+        );
+        $this->assertNotSame('resolved', $this->review($fx['review'])['status']);
+        $this->assertRefused('over_limit', fn () => $this->external($fx['id'], 45001, 'EXT-Q'));
+        $this->assertRefused('over_limit', fn () => $this->ledger()->approve($fx['refund'], 1, $this->actor));
+        $this->ledger()->cancel($fx['refund'], 1, 'đã hoàn một phần bên ngoài', $this->actor);
+
+        $rest = $this->ledger()->request($fx['id'], 'phần còn lại', $this->actor);
+        $this->assertSame(45000, (int) $this->refund($rest)['amount_vnd']);
+        $this->processing($rest);
+        $this->settle($rest, 'succeeded', 'R-REST', 'ticket rest', $this->past());
+
+        $this->assertSame('resolved', $this->review($fx['review'])['status']);
+    }
+
+    public function testStaleVersionAndWrongStateRejected(): void
+    {
+        $fx = $this->lateCapture();
+        $this->assertRefused('stale_version', fn () => $this->ledger()->approve($fx['refund'], 2, $this->actor));
+        $this->assertRefused('invalid_state', fn () => $this->ledger()->markProcessing($fx['refund'], 1, $this->actor));
+        $this->ledger()->approve($fx['refund'], 1, $this->actor);
+        $this->assertRefused('invalid_state', fn () => $this->ledger()->approve($fx['refund'], 2, $this->actor));
+        $this->assertRefused('stale_version', fn () => $this->ledger()->cancel($fx['refund'], 1, 'x', $this->actor));
+        $this->assertRefused('invalid_input', fn () => $this->ledger()->cancel($fx['refund'], 2, '  ', $this->actor));
+        $this->assertSame('approved', $this->refund($fx['refund'])['status']);
+    }
+
+    public function testAuditFailureRollsBack(): void
+    {
+        $fx = $this->lateCapture();
+        // Actor không tồn tại: hủy không ghi cột user nào, chỉ audit vấp khóa ngoại.
+        $ghost = new AuditActor('staff', 999999999, null, null);
+        try {
+            $this->ledger()->cancel($fx['refund'], 1, 'x', $ghost);
+            $this->fail('Audit lỗi phải ném.');
+        } catch (\PDOException) {
+        }
+
+        $this->assertSame(['requested', 1], [$this->refund($fx['refund'])['status'], (int) $this->refund($fx['refund'])['version']]);
+        $this->assertFalse($this->pdo->inTransaction());
+    }
+
+    private function ledger(): RefundLedger
+    {
+        return new RefundLedger(LaravelConnection::on($this->pdo));
+    }
+
+    private function processing(int $refundId): void
+    {
+        $this->ledger()->approve($refundId, (int) $this->refund($refundId)['version'], $this->actor);
+        $this->ledger()->markProcessing($refundId, (int) $this->refund($refundId)['version'], $this->actor);
+    }
+
+    private function settle(int $refundId, string $outcome, ?string $ref = null, ?string $evidence = null, ?string $at = null): void
+    {
+        $this->ledger()->recordResult($refundId, (int) $this->refund($refundId)['version'], $outcome, $ref, $evidence, $at, $this->actor);
+    }
+
+    private function external(int $transactionId, int $amount, string $ref): int
+    {
+        return $this->ledger()->recordExternal($transactionId, $amount, $ref, 'sao kê ' . $ref, $this->past(), $this->actor);
+    }
+
+    private function past(): string
+    {
+        return gmdate('Y-m-d H:i:s', time() - 60);
+    }
+
+    private function assertRefused(string $reason, callable $work): void
+    {
+        try {
+            $work();
+        } catch (RefundException $e) {
+            $this->assertSame($reason, $e->reason());
+            $this->assertFalse($this->pdo->inTransaction());
+
+            return;
+        }
+        $this->fail('Phải bị từ chối: ' . $reason);
+    }
+}

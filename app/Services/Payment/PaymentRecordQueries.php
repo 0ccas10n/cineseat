@@ -162,12 +162,13 @@ final class PaymentRecordQueries
         );
     }
 
-    public function resolveReview(int $reviewId, string $resolutionCode, string $reference, string $now): int
+    /** `$resolvedBy` null khi hệ thống hoặc người vận hành chạy lệnh CLI đóng review. */
+    public function resolveReview(int $reviewId, string $resolutionCode, string $reference, string $now, ?int $resolvedBy = null): int
     {
         return $this->connection->affectingStatement(
             "UPDATE payment_reviews SET status = 'resolved', resolution_code = ?, action_reference = ?,
-             resolved_at = ?, updated_at = ? WHERE id = ? AND status <> 'resolved'",
-            [$resolutionCode, $reference, $now, $now, $reviewId]
+             resolved_by = ?, resolved_at = ?, updated_at = ? WHERE id = ? AND status <> 'resolved'",
+            [$resolutionCode, $reference, $resolvedBy, $now, $now, $reviewId]
         );
     }
 
