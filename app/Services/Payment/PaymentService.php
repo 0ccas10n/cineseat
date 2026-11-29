@@ -601,6 +601,20 @@ final class PaymentService
             && ($notification->gatewayTransactionId === null || $attempt['gateway_transaction_id'] === null
                 || $notification->gatewayTransactionId === $attempt['gateway_transaction_id'])
         ) {
+            // Chỉ lượt ghi tay: lượt cổng tự báo thu giữ nguyên luật replay cũ.
+            if ($notification->gatewayTransactionId !== null && $attempt['gateway_transaction_id'] === null
+                && $this->records->isRecordedByHand($attemptId)) {
+                try {
+                    $this->payments->adoptGatewayTransactionId($attemptId, $notification->gatewayTransactionId, $now);
+                } catch (PDOException $e) {
+                    if (!$this->isGatewayTransactionReuse($e)) {
+                        throw $e;
+                    }
+                    // Mã đã thuộc lượt khác: không phải cùng một khoản tiền.
+                    return $this->holdForReview($notificationId, $booking, $attemptId, ApplyOutcome::UNKNOWN_OUTCOME,
+                        'gateway_transaction_reuse', $now);
+                }
+            }
             $this->records->markNotificationProcessed($notificationId, 'replayed', $now);
             return new ApplyOutcome(ApplyOutcome::REPLAYED, (string) $booking['public_code'], $attemptId);
         }

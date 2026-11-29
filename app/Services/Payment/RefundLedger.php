@@ -227,10 +227,10 @@ final class RefundLedger
                 ['status' => $review['status']],
                 ['status' => 'resolved', 'resolution_code' => 'refunded', 'action_reference' => $reference]);
         }
-        // `manual_review` không có lease; lượt còn `pending` đối soát thì để đường query tự chốt. Lượt còn thông
-        // báo `deferred_review` cũ vẫn bị cách ly: đối soát sẽ kéo nó về lại nếu chốt ở đây.
-        if ($scope['attempt']['reconciliation_state'] === 'manual_review' && !$records->hasUnresolvedReview($transactionId)
-            && !$records->hasDeferredReview($transactionId)) {
+        // `manual_review` không có lease; lượt còn `pending` đối soát thì để đường query tự chốt. Tiền đã về khách
+        // nên thông báo `deferred_review` cũ cũng được kết luận, nếu không đối soát kéo lượt về hàng chờ người.
+        if ($scope['attempt']['reconciliation_state'] === 'manual_review' && !$records->hasUnresolvedReview($transactionId)) {
+            $records->closeDeferredNotifications($transactionId, ApplyOutcome::IGNORED, $scope['now']);
             (new PaymentQueries($this->connection))->setReconciliation($transactionId, 'settled', null, $scope['now']);
         }
     }
