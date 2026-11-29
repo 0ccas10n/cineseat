@@ -22,6 +22,10 @@ final class HideGatewayReturnQuery
         // Cắt `/` sau khi giải mã: `return%2F` cũng là biến thể của trang này.
         if (trim($request->decodedPath(), '/') === 'payments/return') {
             $kept = array_intersect_key($request->query->all(), self::KEPT);
+            // payOS nối `code` của riêng nó cạnh mã đơn ở `booking`.
+            if (($kept['provider'] ?? null) === 'payos' && isset($kept['booking'])) {
+                unset($kept['code']);
+            }
             // Cả query bag (trang lỗi debug hiển thị) lẫn chuỗi query (URL lưu vào phiên).
             $request->query->replace($kept);
             $request->server->set('QUERY_STRING', http_build_query($kept));
