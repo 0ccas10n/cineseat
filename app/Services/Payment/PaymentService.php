@@ -334,6 +334,27 @@ final class PaymentService
         });
     }
 
+    /** @param array<string,mixed> $attempt */
+    private function leaseLive(array $attempt, string $now): bool
+    {
+        return $attempt['reconcile_locked_until'] !== null
+            && $this->utc((string) $attempt['reconcile_locked_until']) > $this->utc($now);
+    }
+
+    /**
+     * Dừng hỏi cổng, chờ người đối soát. Đang có query thì không đụng: query đó (hoặc lượt sau, nếu nó không ghi
+     * được kết quả) thấy review còn mở và tự chuyển.
+     */
+    private function sendToManualReview(int $attemptId, string $now): void
+    {
+        if ($this->leaseLive($this->payments->find($attemptId), $now)) {
+            return;
+        }
+        if ($this->payments->setReconciliation($attemptId, 'manual_review', null, $now) !== 1) {
+            throw PaymentException::of(PaymentException::INCONSISTENT_STATE, 'Không chuyển được attempt sang đối soát tay.');
+        }
+    }
+
     /**
      * Thông báo đã chốt kết quả thì thôi hỏi cổng ngay trong cùng transaction: còn review chưa xong ⇒ chờ người đối
      * soát; đã thu hoặc thất bại chắc chắn ⇒ `settled`. Lượt đang được hỏi (lease còn hạn) thì để đường query
@@ -342,8 +363,7 @@ final class PaymentService
     private function settleAfterNotification(int $attemptId, string $observed, string $now): void
     {
         $current = $this->payments->find($attemptId);
-        if ($current['reconcile_locked_until'] !== null
-            && $this->utc((string) $current['reconcile_locked_until']) > $this->utc($now)) {
+        if ($this->leaseLive($current, $now)) {
             return;
         }
         if ($this->records->hasUnresolvedReview($attemptId)) {
@@ -455,8 +475,14 @@ final class PaymentService
         }
         $current = $this->payments->find($id);
         $unresolved = $this->records->hasUnresolvedReview($id);
-        $state = $current['reconciliation_state'] === 'manual_review' || $unresolved
-            ? 'manual_review' : ($current['status'] === 'succeeded' || $query->status === 'failed' ? 'settled' : 'pending');
+        // Query lỗi chưa mang về bằng chứng nào: review mở chưa đủ để thôi hỏi (mốc 24 giờ vẫn chốt).
+        $retry = $transportFailure && $unresolved && $current['reconciliation_state'] === 'pending';
+        $state = match (true) {
+            $retry => 'pending',
+            $current['reconciliation_state'] === 'manual_review' || $unresolved => 'manual_review',
+            $current['status'] === 'succeeded' || $query->status === 'failed' => 'settled',
+            default => 'pending',
+        };
         // Mốc 24 giờ chỉ chốt sau một lượt đã hỏi cổng: hết budget không được dừng đối soát một khoản có thể đã thu.
         if ($state === 'pending' && $queryAttempted
             && $this->utc((string) $current['created_at'])->modify('+24 hours') <= $this->utc($now)) {
@@ -640,9 +666,7 @@ final class PaymentService
         string $now
     ): ApplyOutcome {
         $reviewId = $this->recordReview($attemptId, $reason, $now, $notes);
-        if ($this->payments->holdForManualReview($attemptId, $now) !== 1) {
-            throw PaymentException::of(PaymentException::INCONSISTENT_STATE, 'Không chuyển được attempt sang đối soát tay.');
-        }
+        $this->sendToManualReview($attemptId, $now);
         $this->records->markNotificationProcessed($notificationId, $reason, $now);
 
         return new ApplyOutcome($reason, (string) $booking['public_code'], $attemptId, $reviewId);
@@ -743,9 +767,7 @@ final class PaymentService
         if ($seatIds === [] || $itemSeatIds !== $seatIds) {
             $this->closePendingBookingAndReleaseSeats($booking, 'cancelled', $now);
             $reviewId = $this->recordReview($attemptId, ApplyOutcome::UNKNOWN_OUTCOME, $now, 'allocation_integrity');
-            if ($this->payments->setReconciliation($attemptId, 'manual_review', null, $now) !== 1) {
-                throw PaymentException::of(PaymentException::INCONSISTENT_STATE, 'Không ghi được trạng thái đối soát integrity.');
-            }
+            $this->sendToManualReview($attemptId, $now);
             $this->records->markNotificationProcessed($notificationId, ApplyOutcome::UNKNOWN_OUTCOME, $now);
             return new ApplyOutcome(ApplyOutcome::UNKNOWN_OUTCOME, (string) $booking['public_code'], $attemptId, $reviewId);
         }
@@ -862,8 +884,7 @@ final class PaymentService
 
             // Lượt đã đóng nhưng đang được hỏi (lease còn hạn) có thể sắp báo đã thu: chưa mở link thứ hai.
             foreach ($this->payments->lockByBooking($bookingId) as $previous) {
-                if ($previous['reconcile_locked_until'] !== null
-                    && $this->utc((string) $previous['reconcile_locked_until']) > $this->utc($now)) {
+                if ($this->leaseLive($previous, $now)) {
                     throw PaymentException::of(
                         PaymentException::ATTEMPT_IN_PROGRESS,
                         'Booking có một lượt thanh toán đang được đối soát.'

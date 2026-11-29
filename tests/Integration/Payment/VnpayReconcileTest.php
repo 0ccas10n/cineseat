@@ -320,6 +320,62 @@ final class VnpayReconcileTest extends TestCase
         return ['khách hủy' => ['cancel'], 'hết hạn' => ['expire']];
     }
 
+    /** Thứ tự ngược: đơn đóng trước, thông báo tới sau, vẫn trong lúc query đang chạy. */
+    #[DataProvider('ipnsAfterClosure')]
+    public function testIpnAfterBookingClosedDuringQueryKeepsCapture(string $outcome): void
+    {
+        $fx = $this->attempt();
+        $ref = (string) $this->row($fx['id'])['merchant_ref'];
+
+        $run = $this->reconcile(new QueryResult('captured', 75000, [], '14900013'), function () use ($fx, $ref, $outcome): void {
+            (new BookingService(LaravelConnection::on($this->pdo)))
+                ->cancelPending($fx['customer']['userId'], $fx['customer']['sessionId'], $fx['bookingCode']);
+            $this->assertNotNull($this->row($fx['id'])['reconcile_locked_by'], 'Hủy đơn không được nhả lease đang hạn.');
+            $ipn = new VerifiedNotification($ref, null, 75000, $outcome, random_bytes(32), null, []);
+            (new PaymentService($this->database, $this->registry(), $this->vault))->applyVerified('vnpay', $ipn, '', 'ipn');
+        });
+
+        $this->assertSame([1, 0], [$run['resolved'], $run['failed']]);
+        $row = $this->row($fx['id']);
+        $this->assertSame(
+            ['succeeded', 75000, 'manual_review', null],
+            [$row['status'], (int) $row['captured_amount_vnd'], $row['reconciliation_state'], $row['reconcile_locked_by']]
+        );
+        $this->assertSame(1, $this->countWhere('refunds', 'transaction_id', $fx['id']));
+        $this->assertSame(0, $this->countWhere('tickets', 'booking_id', $fx['booking_id']));
+    }
+
+    public static function ipnsAfterClosure(): array
+    {
+        return ['nghi ngờ' => [VerifiedNotification::SUSPECT], 'thất bại' => [VerifiedNotification::FAILED]];
+    }
+
+    /** Câu trả lời không ghi được (lỗi, quá chậm, kẹt khóa) thì lượt phải còn được hỏi lại dù đã có review. */
+    public function testReviewedAttemptIsAskedAgainWhenQueryResultWasNotApplied(): void
+    {
+        $fx = $this->attempt();
+        $ref = (string) $this->row($fx['id'])['merchant_ref'];
+
+        $run = $this->reconcile(new QueryResult('captured', 75000, []), function () use ($ref): void {
+            $ipn = new VerifiedNotification($ref, null, 75000, VerifiedNotification::SUSPECT, random_bytes(32), null, []);
+            (new PaymentService($this->database, $this->registry(), $this->vault))->applyVerified('vnpay', $ipn, '', 'ipn');
+            throw new QueryFailed('slow');
+        });
+
+        $this->assertSame(1, $run['failed']);
+        $row = $this->row($fx['id']);
+        $this->assertSame(['pending', 'pending', null], [$row['status'], $row['reconciliation_state'], $row['reconcile_locked_by']]);
+        $this->assertSame(300, $this->secondsBetween($row['last_queried_at'], $row['next_reconcile_at']));
+        $this->assertPayBlocked($fx);
+
+        $this->makeDue($fx['id']);
+        $this->reconcile(new QueryResult('captured', 75000, [], '14900014'));
+
+        $row = $this->row($fx['id']);
+        $this->assertSame(['succeeded', 'manual_review'], [$row['status'], $row['reconciliation_state']]);
+        $this->assertSame('confirmed', $this->bookingByCode($fx['bookingCode'])['status']);
+    }
+
     /** Lượt cũ vừa `failed` nhưng đang được hỏi: câu trả lời có thể là "đã thu", chưa được mở link thứ hai. */
     public function testNewAttemptBlockedWhileOldAttemptIsBeingQueried(): void
     {

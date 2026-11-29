@@ -315,16 +315,17 @@ final class BookingQueries
         }
 
         return $this->connection->affectingStatement(
-            // Attempt đang chờ người đối soát giữ nguyên trạng thái đó và không có lịch query. Nó không được hỏi
-            // lại, nên cũng giữ lease: query đang chạy vẫn phải ghi được kết quả. Attempt còn lại bị fence lease cũ.
+            // Attempt đang chờ người đối soát giữ nguyên trạng thái đó và không có lịch query. Lease còn hạn được
+            // giữ: chỉ query đang chạy hoặc hết hạn mới nhả nó, để câu trả lời "đã thu" không bị bỏ. Cột `_by` gán
+            // trước vì MySQL gán lần lượt và điều kiện của nó đọc `_until` cũ.
             "UPDATE payment_transactions SET status = 'expired', local_closed_at = COALESCE(local_closed_at, ?),
              next_reconcile_at = IF(reconciliation_state = 'manual_review', NULL, ?),
              reconciliation_state = IF(reconciliation_state = 'manual_review', 'manual_review', 'pending'),
-             reconcile_locked_until = IF(reconciliation_state = 'manual_review', reconcile_locked_until, NULL),
-             reconcile_locked_by = IF(reconciliation_state = 'manual_review', reconcile_locked_by, NULL),
+             reconcile_locked_by = IF(reconcile_locked_until > ?, reconcile_locked_by, NULL),
+             reconcile_locked_until = IF(reconcile_locked_until > ?, reconcile_locked_until, NULL),
              version = version + 1, updated_at = ? WHERE id IN ("
             . implode(', ', array_fill(0, count($ids), '?')) . ") AND status IN ('creating', 'pending', 'unknown')",
-            [$now, $now, $now, ...$ids]
+            [$now, $now, $now, $now, $now, ...$ids]
         );
     }
 

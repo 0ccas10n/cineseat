@@ -914,14 +914,12 @@ final class PaymentServiceApplyVerifiedTest extends TestCase
             ON i.showtime_id=s.showtime_id AND i.seat_id=s.seat_id WHERE i.booking_id=? ORDER BY i.seat_id');
         $seats->execute([$booking['id']]);
         $this->assertSame(['available'], $seats->fetchAll(PDO::FETCH_COLUMN));
+        // M3b: hủy đơn không nhả lease, nên câu trả lời đang bay được ghi ngay theo nhánh tiền tới muộn.
         $closed = $this->paymentByCode($fx['paymentCode']);
-        $this->assertNull($closed['captured_amount_vnd'], 'Cancel fence lease cũ; response cũ không được ghi tiền.');
-        $this->assertSame('pending', $closed['reconciliation_state']);
-        // Claim mới phục hồi cùng ref sau cancel; bằng chứng capture đi pipeline late bình thường.
-        $fresh = $job;
-        $fresh['action'] = 'reconcile_once';
-        $this->runJobRace($this->showtimeId, [['role' => 'fresh','job' => $fresh]]);
-        $this->assertSame(75000, $this->paymentByCode($fx['paymentCode'])['captured_amount_vnd']);
+        $this->assertSame(
+            [75000, 'manual_review', null],
+            [$closed['captured_amount_vnd'], $closed['reconciliation_state'], $closed['reconcile_locked_by']]
+        );
         $this->assertOneReviewAndRefund((int) $fx['attempt']['id']);
     }
 
