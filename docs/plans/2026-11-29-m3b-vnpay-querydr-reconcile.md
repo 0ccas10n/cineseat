@@ -152,6 +152,23 @@ Lệnh test: `docker compose -f compose.verify.yaml -p cbcancelapiverify20261030
 
 **Không gồm, hỏi riêng:** merge `main`, push, `down`/`down -v`, đọc/sửa `.env`, mở tunnel, cài dependency/skill, xóa file untracked.
 
+## Kết quả đo T1 (29/11/2026, 15:05–15:22)
+
+Script tạm ngoài repo, chạy trong container `app` dev, gọi QueryDR sandbox thật bằng mã có sẵn. Hai link thử 10.000 VND sinh bằng `VnpayGateway` (không tạo đơn, không bật `vnpay`, không ghi DB dev). `vnp_TransactionDate` = `20261129150601`.
+
+| Gửi | Kết quả thật |
+|---|---|
+| Không có `User-Agent` | HTTP 403 HTML (`openresty`). Có `User-Agent: cinema-booking` ⇒ HTTP 200 JSON |
+| Mã lạ; giao dịch chưa mở, đang ở trang thẻ, ở bước OTP, sau khi trang quay về | `{"vnp_ResponseCode":"99","vnp_Message":"Unexpected error"}`, không chữ ký, không field nào khác |
+| Chữ ký sai, bỏ hẳn `vnp_SecureHash`, `TmnCode` lạ | Vẫn `99 Unexpected error` (không phải `97`/`02`) |
+| Bỏ `vnp_Version` hoặc `vnp_OrderInfo` | `99 Parameter required` |
+| `vnp_Command` lạ hoặc body `{}` | `99 Command not support` |
+| Đổi `RequestId`, `OrderInfo`, `TxnRef`, `IpAddr`, `TransactionDate`, `Version` 2.0.0/2.0.1; thêm `TransactionNo`, `TransactionType`, `Amount`, `SecureHashType`; `Content-Type` khác; HTTP/1.1 và HTTP/2 | Vẫn `99 Unexpected error` |
+
+Đồng hồ máy khớp header `Date` của VNPay. Log dev có hai lượt quay về `/payments/return` (15:19:37 và 15:20:16, 404 vì `vnpay` tắt, query không ghi log).
+
+**Suy luận:** lỗi xảy ra sau bước kiểm đủ tham số và trước bước kiểm chữ ký, nên không phụ thuộc chữ ký hay giao dịch; nhiều khả năng do phía sandbox (sự cố hoặc tài khoản chưa dùng được QueryDR). **Chưa xác minh được** điểm nào trong danh sách "tài liệu không nói": thuật toán, field vắng, đơn vị `vnp_Amount`, `91/94`, `TransactionStatus` đang chờ/hủy. Điểm duy nhất mới: adapter bắt buộc gửi `User-Agent`.
+
 ## Giới hạn đã biết
 
 - shortcut: lượt của cổng đang tắt nằm chờ vô hạn, chỉ thấy ở `skipped=N`; M7 thêm màn đối soát tay.
