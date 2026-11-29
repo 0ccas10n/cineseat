@@ -26,7 +26,7 @@ final class ResolvePaymentReview extends Command
         {review : ID dòng payment_reviews}
         {--reference= : Mã hồ sơ đối soát cho thấy cổng không thu tiền, 1..128 ký tự, không chứa bí mật}';
 
-    protected $description = 'Đóng review thanh toán khi cổng xác nhận không thu tiền';
+    protected $description = 'Đóng review thanh toán khi cổng đã chốt lượt đó và không còn thu được tiền';
 
     public function handle(): int
     {
