@@ -306,7 +306,8 @@ final class VnpayReconcileTest extends TestCase
         $fx = $this->created('vnpay');
 
         $row = $this->row($fx['id']);
-        $this->assertSame(180, $this->secondsBetween($row['updated_at'], $row['next_reconcile_at']));
+        $this->assertSame(180, $this->secondsBetween($row['created_at'], $row['next_reconcile_at']));
+        $this->assertSame(substr((string) $row['created_at'], -6), substr((string) $row['next_reconcile_at'], -6));
         $this->assertSame(0, $this->reconcile(new QueryResult('captured', 75000, []))['claimed']);
     }
 
@@ -391,6 +392,62 @@ final class VnpayReconcileTest extends TestCase
         ];
     }
 
+    /** Cột dùng collation không phân biệt hoa thường: bộ lọc phải so đúng từng byte như PHP. */
+    #[DataProvider('nearMissMetadata')]
+    public function testMetadataDifferingOnlyByCaseOrSpaceIsSkipped(string $column, string $value): void
+    {
+        $fx = $this->attempt();
+        $this->pdo->prepare("UPDATE payment_transactions SET {$column} = ? WHERE id = ?")->execute([$value, $fx['id']]);
+        $before = $this->row($fx['id']);
+
+        $run = $this->reconcile(new QueryResult('captured', 75000, []));
+
+        $this->assertSame([0, 0, 1], [$run['claimed'], $run['failed'], $run['skipped']]);
+        $this->assertSame($before, $this->row($fx['id']));
+    }
+
+    public static function nearMissMetadata(): array
+    {
+        return [
+            'merchant khác hoa thường' => ['merchant_account_code', 'testtmn1'],
+            'merchant thừa dấu cách' => ['merchant_account_code', 'TESTTMN1 '],
+            'phiên bản thừa dấu cách' => ['protocol_version', '2.1.0 '],
+        ];
+    }
+
+    #[DataProvider('horizonByAsked')]
+    public function testHorizonAppliesOnlyAfterGatewayWasAsked(bool $asked, string $state): void
+    {
+        $fx = $this->attempt();
+        $owner = bin2hex(random_bytes(16));
+        $this->pdo->prepare('UPDATE payment_transactions SET created_at = DATE_SUB(UTC_TIMESTAMP(6), INTERVAL 25 HOUR),
+            reconcile_locked_by = ?, reconcile_locked_until = DATE_ADD(UTC_TIMESTAMP(6), INTERVAL 60 SECOND)
+            WHERE id = ?')->execute([$owner, $fx['id']]);
+        $registry = $this->registry(new QueryResult('pending', null, []));
+
+        (new PaymentService($this->database, $registry, $this->vault))->deferReconcile('vnpay', $fx['id'], $owner, $asked);
+
+        $this->assertSame($state, $this->row($fx['id'])['reconciliation_state']);
+    }
+
+    public static function horizonByAsked(): array
+    {
+        return ['hết budget, chưa hỏi' => [false, 'pending'], 'đã hỏi mà lỗi' => [true, 'manual_review']];
+    }
+
+    public function testFirstScheduleLeavesClaimedAttemptAlone(): void
+    {
+        $registry = $this->registry(new QueryResult('pending', null, []), null, function (): void {
+            $this->pdo->exec('UPDATE payment_transactions SET reconcile_locked_by = \'worker\',
+                reconcile_locked_until = DATE_ADD(UTC_TIMESTAMP(6), INTERVAL 60 SECOND)');
+        });
+
+        $fx = $this->created('vnpay', $registry);
+
+        $row = $this->row($fx['id']);
+        $this->assertSame(['pending', null, 'worker'], [$row['status'], $row['next_reconcile_at'], $row['reconcile_locked_by']]);
+    }
+
     /** Một lượt đối soát với cổng giả trả đúng `$result`. @return array<string,int> */
     private function reconcile(QueryResult $result, ?\Closure $duringQuery = null): array
     {
@@ -412,7 +469,11 @@ final class VnpayReconcileTest extends TestCase
     }
 
     /** Tạo lượt bằng adapter thật; query bị thay bằng cổng giả mang cùng mã merchant. */
-    private function registry(?QueryResult $result = null, ?\Closure $duringQuery = null): PaymentGatewayRegistry
+    private function registry(
+        ?QueryResult $result = null,
+        ?\Closure $duringQuery = null,
+        ?\Closure $duringCreate = null
+    ): PaymentGatewayRegistry
     {
         $overrides = [];
         if ($result !== null) {
@@ -423,7 +484,13 @@ final class VnpayReconcileTest extends TestCase
             $gateway->method('provider')->willReturn('vnpay');
             $gateway->method('merchantAccountCode')->willReturn('TESTTMN1');
             $gateway->method('protocolVersion')->willReturn('2.1.0');
-            $gateway->method('createPayment')->willReturn(new CreateResult('https://example.test/pay', null, [], CreateResult::ACCEPTED));
+            $gateway->method('createPayment')->willReturnCallback(static function () use ($duringCreate): CreateResult {
+                if ($duringCreate !== null) {
+                    $duringCreate();
+                }
+
+                return new CreateResult('https://example.test/pay', null, [], CreateResult::ACCEPTED);
+            });
             $gateway->method('query')->willReturnCallback(static function () use ($result, $duringQuery): QueryResult {
                 if ($duringQuery !== null) {
                     $duringQuery();
@@ -455,14 +522,14 @@ final class VnpayReconcileTest extends TestCase
     }
 
     /** @return array<string,mixed> attempt vừa tạo qua service, lịch hỏi để nguyên */
-    private function created(string $provider): array
+    private function created(string $provider, ?PaymentGatewayRegistry $registry = null): array
     {
         $fixture = $this->makeFixture();
         $customer = $this->makeCustomer();
         $hold = $this->holdFor($customer['sessionId'], $fixture['showtimeId'], [$fixture['seats'][0]]);
         $booking = (new BookingService(LaravelConnection::on($this->pdo)))->createFromHold($customer['sessionId'], $customer['userId'], $hold);
         $fx = ['bookingCode' => $booking['code'], 'showtimeId' => $fixture['showtimeId'], 'customer' => $customer];
-        $view = $this->pay($fx, $provider);
+        $view = $this->pay($fx, $provider, $registry);
         $statement = $this->pdo->prepare('SELECT * FROM payment_transactions WHERE public_code = ?');
         $statement->execute([$view['paymentCode']]);
         $row = $statement->fetch();
@@ -470,9 +537,9 @@ final class VnpayReconcileTest extends TestCase
         return ['id' => (int) $row['id'], 'booking_id' => (int) $row['booking_id']] + $fx;
     }
 
-    private function pay(array $fx, string $provider = 'vnpay'): array
+    private function pay(array $fx, string $provider = 'vnpay', ?PaymentGatewayRegistry $registry = null): array
     {
-        $registry = $provider === 'fake' ? $this->fakeOnly() : $this->registry();
+        $registry ??= $provider === 'fake' ? $this->fakeOnly() : $this->registry();
 
         return (new PaymentService($this->database, $registry, $this->vault))
             ->startAttempt($fx['bookingCode'], $provider, $fx['customer']['userId'], $fx['customer']['sessionId']);

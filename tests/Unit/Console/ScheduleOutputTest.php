@@ -44,7 +44,8 @@ final class ScheduleOutputTest extends TestCase
     {
         $line = '[reconcile-payments] query_failed provider=vnpay attempt=12 reason=api_99';
         $output = $line . "\n" . $line . " secret=p10SECRET\n" . 'p10SECRET ' . $line . "\n"
-            . "[reconcile-payments] query_failed provider=vnpay attempt=12 reason=Duplicate entry\n";
+            . "[reconcile-payments] query_failed provider=vnpay attempt=12 reason=Duplicate entry\n"
+            . '[reconcile-payments] query_failed provider=vnpay attempt=12 reason=' . str_repeat('a', 41) . "\n";
 
         $this->assertSame($line . "\n", ScheduleOutput::counters($output));
     }

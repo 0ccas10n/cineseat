@@ -176,6 +176,8 @@ Script tạm ngoài repo, chạy trong container `app` dev, gọi QueryDR sandbo
 - `safe_payload` của query: `PaymentService` lọc theo allowlist bốn mã VNPay, giá trị chỉ chữ số.
 - Ngoại lệ D6 (theo review T3): thông báo tới khi lượt còn lease hạn thì không đóng phần đối soát, để query đang chạy tự chốt. Sau IPN thất bại như vậy, query chưa ngã ngũ hoặc lỗi sẽ hẹn lại và tới mốc 24 giờ có thể vào `manual_review`.
 - T4 thêm ngoài danh sách: contract `QueryFailed` (mã lý do an toàn; T2 ném) và `ScheduleOutput` cho dòng `query_failed` khớp mẫu chặt ra log container (nếu không, dòng lý do của D3 bị bộ lọc nuốt); vì vậy T4 hơn 10 file. `SchedulerOverlapTest` đổi chuỗi bộ đếm.
+- Theo review T4: bộ lọc cổng so nhị phân; mốc 24 giờ chỉ áp sau lượt đã hỏi cổng (sửa hành vi M2d); lịch đầu tính từ `created_at` và không đè lượt đã có lịch, đã hỏi hay đang claim.
+- Giữ nguyên: lượt có audit `deferred_review` (dữ liệu cũ) vẫn bị quarantine dù cổng tắt. Đó là chốt an toàn không gọi cổng, không phải truy vấn đến hạn của D7.
 
 ## Giới hạn đã biết
 
