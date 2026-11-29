@@ -34,12 +34,15 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 
 ## Công việc hiện tại (snapshot)
 
-**29/11/2026 — M3a (9.5 VNPay create + IPN + return) XONG ✅ trên `feature/m3a-vnpay` (từ `main` = `5aa0cc1`, code đến `ed481e6` + docs), đã fast-forward vào `main` theo yêu cầu người dùng ngày 29/11, chưa push, chưa RUN sandbox.**
+**29/11/2026 — M3a (9.5 VNPay create + IPN + return) XONG ✅ trên `feature/m3a-vnpay` (từ `main` = `5aa0cc1`, code đến `ed481e6` + docs), đã fast-forward vào `main` theo yêu cầu người dùng ngày 29/11, chưa push.**
+- **Smoke sandbox 29/11 đạt** (hủy và trả tiền, chữ ký thật khớp, đơn confirmed + vé + email); IPN gửi tay, **IPN thật chưa RUN**. Dữ liệu smoke đã xóa, `vnpay` đã tắt. Chi tiết và danh sách đã xóa: plan, mục "Smoke sandbox".
+- **Image `app` dev đã build lại** (bản cũ 21/10 ghi nguyên query vào log). Khi `docker/` đổi phải `docker compose --profile dev build app` rồi `up -d --no-deps app scheduler`; `worker` còn chạy image cũ. README chưa ghi (follow-up).
+- **Follow-up UI:** checkout chỉ phục hồi đơn chờ trong đúng tab đã đặt; sau khi hủy ở cổng, khách mở tab mới không quay lại đơn được.
 - Thêm `VnpayGateway`, route `GET /api/payments/vnpay/ipn`, middleware `HideGatewayReturnQuery`, chuyển hướng sang VNPay từ checkout. `vnpay` mặc định tắt; bật theo README mục "Thanh toán VNPay sandbox" (mở tunnel thì phải tắt `fake`). Không migration, không dependency mới.
-- Codex `APPROVED` T1–T4 và toàn nhánh. Full suite trên `ed481e6`: unit 488/1116, feature 1000/15093, integration 1553/32687, jsdom 9/9; DB test khớp T0; destructive không chạy (không đổi migration/seed). Lệch, giới hạn, follow-up M3b/M7, ba điểm phải kiểm khi có sandbox: mục "Kết quả thực thi" của plan `docs/plans/2026-11-29-m3a-vnpay-laravel.md`.
-- **Dev chạy trực tiếp working tree** nên đang thấy code nhánh này; chưa smoke dev. `compose.yaml` đổi nhưng container chưa tạo lại (`start`/`restart` giữ cấu hình cũ).
+- Codex `APPROVED` T1–T4 và toàn nhánh. Full suite trên `ed481e6`: unit 488/1116, feature 1000/15093, integration 1553/32687, jsdom 9/9; DB test khớp T0; destructive không chạy (không đổi migration/seed). Lệch, giới hạn, follow-up M3b/M7: mục "Kết quả thực thi" của plan `docs/plans/2026-11-29-m3a-vnpay-laravel.md`.
+- **Dev chạy trực tiếp working tree**; `app` và `scheduler` đã tạo lại theo `compose.yaml` mới.
 - **Sau khi khởi động lại máy:** mở Docker Desktop; `app`, `db`, `scheduler`, `worker` của dev tự chạy; mail dev: `docker compose --profile dev start`; verify: `docker compose -f compose.verify.yaml -p cbcancelapiverify20261030a --profile mail start` (UUID DB `ac980b57-d44b-11f1-bed6-eea7761b6d84`). Không `up`, không `down -v`. Không còn tiến trình test chạy nền.
-- **Cần người dùng quyết:** push (repo chưa cấu hình remote); smoke sandbox.
+- **Cần người dùng quyết:** push (repo chưa cấu hình remote); thử IPN thật qua tunnel.
 - **Tiếp:** M3b (9.6 QueryDR + reconcile + smoke sandbox), mở phiên mới, tách nhánh từ `main`, quyền xin lại.
 
 **29/11/2026 — P11 (14.11 Gỡ code cũ) XONG ✅ trên `feature/laravel-p11-remove-legacy` (từ `main` = `d4e105e`, code đến `f1a3122` + docs), đã fast-forward vào `main` theo yêu cầu người dùng ngày 29/11, chưa push.**

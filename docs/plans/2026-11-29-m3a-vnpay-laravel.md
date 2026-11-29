@@ -2,7 +2,7 @@
 
 > **For agentic workers:** Claude Code là writer duy nhất, làm trong một phiên (native, không sub-agent). Codex CLI review chỉ đọc theo commit; task thanh toán phải `APPROVED` mới đi tiếp. TDD theo skill `tdd`. Bước dùng checkbox.
 >
-> **Trạng thái:** 29/11/2026 — người dùng duyệt P1–P6, đã thực thi xong trên `feature/m3a-vnpay` (mục "Kết quả thực thi" ở cuối). Smoke sandbox bỏ qua theo người dùng: **chưa RUN sandbox**. Sau đó đã fast-forward vào `main` theo yêu cầu người dùng ngày 29/11, chưa push. Thay cho nháp untracked `2026-11-23-m3a-vnpay-create-ipn-return.md` (viết trước Laravel; không sửa, không xóa).
+> **Trạng thái:** 29/11/2026 — người dùng duyệt P1–P6, đã thực thi xong trên `feature/m3a-vnpay` (mục "Kết quả thực thi" ở cuối). Smoke sandbox bỏ qua theo người dùng: lúc đó bỏ qua smoke sandbox. Sau đó đã fast-forward vào `main` theo yêu cầu người dùng ngày 29/11, chưa push; người dùng mở lại smoke cùng ngày và đạt (IPN thật chưa RUN). Thay cho nháp untracked `2026-11-23-m3a-vnpay-create-ipn-return.md` (viết trước Laravel; không sửa, không xóa).
 
 **Goal:** Bật provider `vnpay` (sandbox, API 2.1.0) cạnh `fake`: `POST /api/bookings/pay` trả URL `vpcpay.html` đã ký; `GET /api/payments/vnpay/ipn` xác minh chữ ký rồi đi qua `PaymentService::applyVerified`; `/payments/return` chỉ đọc DB.
 
@@ -184,7 +184,27 @@ Nhánh `feature/m3a-vnpay` từ `main` = `5aa0cc1`, code đến `ed481e6`; 34 fi
 
 Số dòng các bảng DB test sau khi chạy khớp T0. Destructive không chạy (nhánh không đổi migration, seed). `docker compose config --quiet` (dev, verify) exit 0. `graphify update .` đã chạy. Chưa `up` lại stack nào, chưa smoke dev trên nhánh này.
 
-**Chưa RUN sandbox** (người dùng quyết bỏ qua lần này): không có giao dịch, return hay IPN thật; chữ ký mới khớp tài liệu và `openssl`, chưa khớp VNPay.
+Lúc chạy test cuối phase chưa có giao dịch sandbox nào; smoke sandbox làm sau, ghi ở mục dưới.
+
+### Smoke sandbox (29/11, sau khi merge; dev, không tunnel)
+
+Bật bằng biến shell `CINEMA_PAYMENT_PROVIDERS=fake,vnpay` lúc `up -d --no-deps app scheduler` (không sửa `.env`; mã sandbox đã có sẵn trong đó). Suất thử tạo bằng `ShowtimeCreator` + `ShowtimePublisher`. Người dùng thao tác trên VNPay; IPN do Claude gửi vào `localhost` bằng đúng các tham số `vnp_*` của địa chỉ quay về.
+
+| Kiểm | Kết quả thật |
+|---|---|
+| Chữ ký chiều đi | VNPay sandbox nhận, hiện trang chọn phương thức |
+| `ReturnUrl` đã có query | VNPay nối `vnp_*` đúng bằng `&` |
+| Khách hủy | `ResponseCode=24`, `TransactionStatus=02`, `TransactionNo=0`; IPN `00` rồi `02`; lượt `failed`, đơn vẫn `pending_payment`, không có review |
+| Trả tiền (thẻ test NCB) | `00`/`00`, có thêm `vnp_BankTranNo`; chữ ký khớp; IPN `00` rồi `02`; đơn `confirmed`, thu 75.000, lưu mã giao dịch, `PayDate` đổi đúng GMT+7 sang UTC, 1 vé, email tới Mailpit |
+| Đối soát | Lệnh `cinema:reconcile-payments` exit 1 khi gặp lượt VNPay chờ (D7); cả lượt `failed` và `succeeded` còn `pending` |
+
+**Chưa RUN:** IPN thật do VNPay gọi (không có tunnel); thử lại bằng VNPay trên **cùng** đơn sau khi hủy (smoke dùng đơn mới, đường này mới có test tự động bảo chứng).
+
+Đã xóa dữ liệu smoke (được duyệt): đơn 19–20, mục đơn 28–29, vé 19, token 7, lượt thanh toán 17–18, notification 29 và 31, hold 28–29, khóa idempotency 42–43, `user_sessions` 53, suất 13 và 80 ghế, 4 khóa cache giới hạn hold, các phiên do `curl` kiểm tra tạo, 1 thư Mailpit. Số dòng các bảng nghiệp vụ khớp mốc trước smoke; `cache`, `cache_locks`, `sessions` lệch do khóa hết hạn và phiên khách. Sau đó build lại image `app` và tạo lại `app`, `scheduler`: `vnpay` tắt.
+
+**Phát hiện khi smoke:**
+- Image `app` dev build 21/10, cũ hơn cấu hình log F1c (06/11) nên access log dev ghi nguyên query (chữ ký, token). Có từ trước M3a; đã hết sau khi build lại (kiểm bằng sentinel: không còn query trong log). README chưa nhắc build lại image khi `docker/` đổi.
+- Checkout chỉ phục hồi đơn đang chờ trong đúng tab đã đặt (`sessionStorage`) và `/checkout` bắt buộc `showtime_id`; trang trạng thái lúc đang chờ không có liên kết thử lại. Khách mở tab mới thì không quay lại được đơn. Follow-up UI.
 
 ### Lệch so với plan
 
@@ -207,4 +227,4 @@ Số dòng các bảng DB test sau khi chạy khớp T0. Destructive không ch�
 - **M7:** review trùng chỉ giữ ghi chú đầu; hiển thị cả hai lý do, giữ chặn khi đang điều tra.
 - Replay sau `transaction_not_found`: hành vi có sẵn, chưa đổi.
 - Sai method trên path IPN đi qua fallback nhóm `web` như mọi path (hợp đồng P11).
-- **Kiểm khi có sandbox:** VNPay có nối đúng `vnp_*` vào `ReturnUrl` đã có query không; `TransactionNo` khi khách hủy; khi hủy có gửi `TransactionStatus=02` không (nếu không, đơn vào `manual_review` và khách không thử lại được).
+- Ba điểm cần sandbox (nối `ReturnUrl`, `TransactionNo` và `TransactionStatus` khi hủy) đã xác nhận ở mục smoke.
