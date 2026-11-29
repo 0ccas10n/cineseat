@@ -135,7 +135,8 @@ final class PaymentService
             throw $this->notFound();
         }
         $url = null;
-        if ($attempt['status'] === 'pending' && $attempt['booking_status'] === 'pending_payment'
+        // Còn khoản thu chưa xác định trên đơn thì không đưa khách sang cổng nữa.
+        if ($attempt['status'] === 'pending' && $attempt['booking_status'] === 'pending_payment' && !$attempt['unknown_review']
             && $attempt['booking_expires_at'] > $attempt['server_now'] && $attempt['sales_close_at'] > $attempt['server_now']
             && ($attempt['gateway_expires_at'] === null || $attempt['gateway_expires_at'] > $attempt['server_now'])
             && $attempt['payment_url_ciphertext'] !== null) {
@@ -723,6 +724,14 @@ final class PaymentService
                 );
             }
 
+            // Lượt đã đóng vẫn có thể đã trừ tiền: chờ đối soát xong mới được thu lượt khác.
+            if ($this->records->hasOpenUnknownReview($bookingId)) {
+                throw PaymentException::of(
+                    PaymentException::ATTEMPT_IN_PROGRESS,
+                    'Booking còn khoản thu chưa xác định, chờ đối soát.'
+                );
+            }
+
             $this->writesAttempted = true;
             $merchantRef = bin2hex(random_bytes(24));
             $gatewayConfig = $this->registry->forProvider($provider);
@@ -885,9 +894,9 @@ final class PaymentService
                 } else {
                     ['ciphertext' => $ciphertext, 'keyId' => $keyId] = $this->tokenVault->encrypt($result->redirectUrl);
                     $changed = $this->payments->markPending($attemptId, $ciphertext, $keyId, $result->gatewayTransactionId, $now);
-                    // Như nhánh replay: URL đã quá hạn gửi cho cổng thì không trả cho khách.
-                    if ($attempt['gateway_expires_at'] === null
-                        || $this->utc((string) $attempt['gateway_expires_at']) > $this->utc($now)) {
+                    // Như nhánh replay: URL quá hạn gửi cho cổng, hoặc đơn còn khoản thu chưa xác định, thì không trả.
+                    if (!$this->records->hasOpenUnknownReview($bookingId) && ($attempt['gateway_expires_at'] === null
+                        || $this->utc((string) $attempt['gateway_expires_at']) > $this->utc($now))) {
                         $redirectUrl = $result->redirectUrl;
                     }
                 }
