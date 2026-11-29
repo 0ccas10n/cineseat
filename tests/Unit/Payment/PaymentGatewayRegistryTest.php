@@ -69,6 +69,20 @@ final class PaymentGatewayRegistryTest extends TestCase
         );
     }
 
+    public function testPayosListedWithRedirectPrefixAndCap(): void
+    {
+        $registry = PaymentGatewayRegistry::fromConfig(
+            ['enabled_providers' => ['payos'], 'payos' => ['max_amount_vnd' => '1500000'] + self::PAYOS_CONFIG],
+            'development'
+        );
+
+        $this->assertSame([[
+            'code' => 'payos',
+            'label' => 'payOS VietQR (tiền thật, tối đa 1.500.000đ)',
+            'redirect_prefix' => 'https://pay.payos.vn/web/',
+        ]], $registry->availableProviders());
+    }
+
     /** @return array<string,array{0:array<string,string>,1:string}> */
     public static function rejectedPayosConfigs(): array
     {

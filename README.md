@@ -241,6 +241,39 @@ Khi thư mục `docker/` đổi, build lại image rồi tạo lại service:
 docker compose --profile dev build app
 ```
 
+## Thanh toán payOS VietQR (tùy chọn, TIỀN THẬT)
+
+payOS **không có sandbox**: mọi giao dịch là chuyển khoản thật vào tài khoản đã liên kết với kênh thanh toán. Chỉ dùng
+để demo với số tiền nhỏ vào tài khoản của chính bạn; **tắt khi demo công khai hoặc cho người ngoài dùng**. Không bật được ở
+production.
+
+1. Trên my.payos.vn tạo kênh thanh toán, rồi tự ghi vào `.env`: `CINEMA_PAYOS_CLIENT_ID`, `CINEMA_PAYOS_API_KEY`,
+   `CINEMA_PAYOS_CHECKSUM_KEY`. Không commit, không gửi qua chat; khóa lộ thì tạo lại.
+2. `CINEMA_PAYOS_MAX_AMOUNT_VND` là trần mỗi lượt (mặc định 10000). Đơn lớn hơn trần bị từ chối, không gọi payOS; muốn
+   thử thì tạo suất giá nhỏ.
+3. Chạy migration (database đang có dữ liệu thì sao lưu trước), thêm `payos` vào `CINEMA_PAYMENT_PROVIDERS`, rồi tạo
+   lại hai service và khởi động lại `worker`:
+
+   ```powershell
+   docker compose exec app php artisan migrate
+   ```
+
+   ```powershell
+   docker compose --profile dev up -d --no-deps app scheduler
+   ```
+
+Xác nhận thanh toán đến theo hai đường:
+
+- **Đối soát:** `scheduler` hỏi payOS sau 30 giây, rồi mỗi 30 giây. Đường này chạy được trên máy dev không có tunnel.
+  Link bị hủy hoặc hết hạn mà chưa thu tiền thì lượt đóng ngay, khách trả lại được nếu đơn còn hạn.
+- **Webhook:** mở tunnel HTTPS trỏ tới `127.0.0.1:8080`, đăng ký `https://<tên-miền-tunnel>/api/payments/payos/webhook`
+  trên my.payos.vn (payOS gửi thử một dữ liệu mẫu, phải trả 200). Mở tunnel thì **tắt `fake`** và đóng tunnel ngay sau
+  khi thử, như phần VNPay.
+
+Giới hạn: không có webhook thì khoản tiền tới sau khi lượt đã đóng không được ghi nhận (đối chiếu trên my.payos.vn);
+đơn bị hủy không hủy link trên payOS (link tự hết hạn theo đơn); khách chuyển lệch số tiền thì đơn bị hủy và tạo yêu cầu
+hoàn; **hoàn tiền làm thủ công**.
+
 ## Lấy code mới
 
 ```powershell
