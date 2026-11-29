@@ -148,7 +148,10 @@ final class PaymentController
                 return $this->error(404, 'booking_not_found');
             }
             [$userId, $sessionId] = $this->owner();
-            $code = $request->query->all()['code'] ?? null;
+            $query = $request->query->all();
+            // payOS nối `code=00` vào URL quay về nên mã đơn của nó nằm ở `booking`; `code` là đường dự phòng của
+            // checkout.js.
+            $code = ($provider === 'payos' ? ($query['booking'] ?? null) : null) ?? $query['code'] ?? null;
             if (!is_string($code)) {
                 return $this->error(422, 'invalid_request');
             }

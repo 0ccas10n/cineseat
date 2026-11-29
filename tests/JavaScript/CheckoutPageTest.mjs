@@ -645,6 +645,33 @@ async function main() {
             t.window.close();
         }
     }
+    // M4: link payOS không có query; tiền tố kết thúc bằng `/` chỉ nhận đúng một đoạn chữ-số phía sau.
+    {
+        const prefix = 'https://pay.payos.vn/web/';
+        const gateways = [{code: 'payos', label: 'payOS', redirect_prefix: prefix}];
+        const cases = [
+            [prefix + 'feb1ca4d8dbf48c9a9cd77d2549f7043', true],
+            [prefix, false],
+            [prefix + 'abc/..', false],
+            [prefix + '../evil', false],
+            [prefix + 'abc?next=https://evil.test', false],
+            [prefix + 'abc#x', false],
+            [prefix + 'abc%2f', false],
+            [prefix + 'abc\n', false],
+            ['https://pay.payos.vn.evil.test/web/abc', false],
+            ['https://pay.payos.vn@evil.test/web/abc', false],
+            ['http://pay.payos.vn/web/abc', false],
+            ['https://pay.payos.vn/other/abc', false],
+            ['/payments/fake/pay?code=x', false]
+        ];
+        for (const [url, allowed] of cases) {
+            const t = await bootPay({pay: () => ({status: 201, payload: {ok: true, payment: {status: 'pending', redirect_url: url}}})}, {providers: gateways});
+            t.doc.querySelector('[name="payment-provider"][value="payos"]').checked = true;
+            t.$('checkout-pay').click(); await t.settle();
+            check('payosRedirect ' + JSON.stringify(url), t.navigations, [allowed ? url : '/payments/return?provider=payos&code=' + BOOKING_CODE]);
+            t.window.close();
+        }
+    }
     {
         const t = await bootPay({
             holdCurrent: () => ({...holdCurrent(null, Date.now()), payload: {...holdCurrent(null, Date.now()).payload, csrf_header: 'X-Custom-Csrf'}}),

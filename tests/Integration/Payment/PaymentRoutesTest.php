@@ -254,6 +254,37 @@ final class PaymentRoutesTest extends TestCase
         $this->assertSame(404, $this->dispatch($this->get('/payments/return', ['provider' => 'vnpay', 'code' => $booking['code']], $session))->getStatus());
     }
 
+    public function testReturnPageReadsBookingForPayos(): void
+    {
+        [$session, $booking] = $this->fixture();
+        $this->config['payment']['enabled_providers'] = ['fake', 'payos'];
+        $this->config['payment']['payos'] = [
+            'client_id' => 'routes-client', 'api_key' => 'routes-api-key', 'checksum_key' => 'routes-checksum',
+            'return_base_url' => 'http://localhost:8080', 'max_amount_vnd' => '10000',
+        ];
+        $before = $this->databaseState();
+
+        // payOS tự nối `code=00` và các tham số của nó vào URL quay về.
+        $response = $this->dispatch($this->get('/payments/return', [
+            'provider' => 'payos', 'booking' => $booking['code'], 'code' => '00', 'id' => 'abc123',
+            'cancel' => 'true', 'status' => 'CANCELLED', 'orderCode' => '1',
+        ], $session));
+
+        $this->assertSame(200, $response->getStatus(), $response->getBody());
+        $this->assertStringContainsString('data-booking-code="' . $booking['code'] . '"', $response->getBody());
+        $this->assertStringContainsString('data-provider="payos"', $response->getBody());
+        // Đường dự phòng của checkout.js dùng `code` như các cổng khác.
+        $fallback = $this->dispatch($this->get('/payments/return', ['provider' => 'payos', 'code' => $booking['code']], $session));
+        $this->assertSame(200, $fallback->getStatus(), $fallback->getBody());
+        // Cổng khác không đọc `booking`: thiếu `code` ra trang 404 chung của trang này.
+        $this->assertSame(404, $this->dispatch($this->get(
+            '/payments/return',
+            ['provider' => 'fake', 'booking' => $booking['code']],
+            $session
+        ))->getStatus());
+        $this->assertSame($before, $this->databaseState());
+    }
+
     public function testReturnAndFakePageAreReadOnly(): void
     {
         [$session, $booking] = $this->fixture();
@@ -839,6 +870,9 @@ final class PaymentRoutesTest extends TestCase
             'CINEMA_PAYMENT_FAKE_SECRET' => (string) ($this->config['payment']['fake']['secret'] ?? ''),
             'CINEMA_VNPAY_TMN_CODE' => 'TESTTMN1',
             'CINEMA_VNPAY_HASH_SECRET' => 'http-vnpay-secret',
+            'CINEMA_PAYOS_CLIENT_ID' => (string) ($this->config['payment']['payos']['client_id'] ?? ''),
+            'CINEMA_PAYOS_API_KEY' => (string) ($this->config['payment']['payos']['api_key'] ?? ''),
+            'CINEMA_PAYOS_CHECKSUM_KEY' => (string) ($this->config['payment']['payos']['checksum_key'] ?? ''),
         ];
     }
 

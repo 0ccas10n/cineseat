@@ -10,12 +10,12 @@ use Symfony\Component\HttpFoundation\Response;
 
 /**
  * `StartSession` lưu URL đầy đủ của trang GET vào phiên. URL cổng thanh toán đưa khách về mang chữ ký và mã giao
- * dịch, nên query của trang này chỉ giữ hai tham số trang đọc. Nằm trong nhóm `web` để áp cả cho biến thể
+ * dịch, nên query của trang này chỉ giữ các tham số trang đọc. Nằm trong nhóm `web` để áp cả cho biến thể
  * path (`/` cuối, mã hóa) bị `ExactPath` từ chối.
  */
 final class HideGatewayReturnQuery
 {
-    private const KEPT = ['provider' => true, 'code' => true];
+    private const KEPT = ['provider' => true, 'code' => true, 'booking' => true];
 
     public function handle(Request $request, Closure $next): Response
     {

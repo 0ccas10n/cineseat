@@ -147,6 +147,14 @@ final class PaymentGatewayRegistry
             // Trình duyệt chỉ chuyển tới URL bắt đầu bằng đúng tiền tố này.
             $providers[] = ['code' => 'vnpay', 'label' => 'VNPay (sandbox)', 'redirect_prefix' => VnpayGateway::PAY_URL];
         }
+        if ($this->isEnabled('payos')) {
+            $cap = number_format((int) $this->payosConfig['max_amount_vnd'], 0, ',', '.');
+            $providers[] = [
+                'code' => 'payos',
+                'label' => "payOS VietQR (tiền thật, tối đa {$cap}đ)",
+                'redirect_prefix' => PayosGateway::CHECKOUT_PREFIX,
+            ];
+        }
 
         return $providers;
     }

@@ -114,15 +114,20 @@
     }
 
     /**
-     * Cổng ngoài (server khai báo `redirect_prefix`) chỉ được tới đúng URL https đó kèm query; cổng còn lại chỉ
-     * path cùng origin. Cả hai chặn protocol-relative, backslash, khoảng trắng và ký tự điều khiển.
+     * Cổng ngoài (server khai báo `redirect_prefix`) chỉ được tới đúng URL https đó: tiền tố kết thúc bằng `/` nhận
+     * thêm đúng một đoạn chữ-số, tiền tố khác nhận thêm query. Cổng còn lại chỉ path cùng origin. Cả hai chặn
+     * protocol-relative, backslash, khoảng trắng và ký tự điều khiển.
      */
     function isAllowedRedirect(code, url) {
         if (typeof url !== 'string' || /[\\\u0000-\u0020\u007f]/.test(url)) { return false; }
         var configured = providers.filter(function (p) { return p.code === code; })[0];
         if (configured && configured.redirect_prefix !== undefined) {
             var prefix = configured.redirect_prefix;
-            return typeof prefix === 'string' && prefix.indexOf('https://') === 0 && url.indexOf(prefix + '?') === 0;
+            if (typeof prefix !== 'string' || prefix.indexOf('https://') !== 0) { return false; }
+            if (prefix.charAt(prefix.length - 1) === '/') {
+                return url.indexOf(prefix) === 0 && /^[A-Za-z0-9]+$/.test(url.slice(prefix.length));
+            }
+            return url.indexOf(prefix + '?') === 0;
         }
         return /^\/(?!\/)/.test(url);
     }
