@@ -2,7 +2,7 @@
 
 > **For agentic workers:** Claude Code là writer duy nhất, làm trong một phiên (native, không sub-agent ghi code). Codex CLI review chỉ đọc theo commit, tắt fast; task thanh toán phải `APPROVED` mới đi tiếp. TDD theo skill `tdd`. Bước dùng checkbox.
 >
-> **Trạng thái:** 29/11/2026 — thực thi xong trên `feature/m3b-vnpay-querydr`, mã đến `14c49e4`, **chưa merge, chưa push**. QueryDR **chưa đạt trên sandbox** (xem "Kết quả thực thi").
+> **Trạng thái:** 29/11/2026 — thực thi xong trên `feature/m3b-vnpay-querydr`, mã đến `14c49e4`, đã fast-forward vào `main` theo yêu cầu người dùng ngày 29/11, chưa push. QueryDR **chưa đạt trên sandbox** (xem "Kết quả thực thi").
 
 **Goal:** `cinema:reconcile-payments` hỏi VNPay bằng QueryDR để chốt lượt thanh toán không nhận được IPN; lượt đã có kết quả thì thôi đối soát; cổng tắt không làm dừng cả lượt; có đường đóng review để khách trả lại được.
 
