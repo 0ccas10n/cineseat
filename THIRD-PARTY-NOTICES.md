@@ -65,6 +65,13 @@ SOFTWARE.
 - **Bản quyền:** Copyright 2025 Paul Bakaus (theo `LICENSE` gốc).
 - **Giấy phép:** Apache License 2.0; `LICENSE` và `NOTICE.md` gốc lưu nguyên văn tại `.agents/skills/_licenses/impeccable/`. Theo `NOTICE.md`, `reference/ios.md` và `reference/android.md` được chắt lọc từ https://github.com/ehmo/platform-design-skills (MIT, tác giả ehmo).
 
+## vercel-labs/skills — skill `find-skills`
+
+- **Nội dung sao chép:** `skills/find-skills/SKILL.md` (1 file, không sửa), tại `.agents/skills/find-skills/`.
+- **Nguồn:** https://github.com/vercel-labs/skills, commit `e7fd0e9e52f029fe87729d8185cb8caf7049f678` (2026-11-27).
+- **Bản quyền:** Copyright (c) 2026 Vercel, Inc.
+- **Giấy phép:** MIT; `LICENSE` gốc lưu nguyên văn tại `.agents/skills/_licenses/vercel-skills/LICENSE`.
+
 ## Composer dependencies (runtime)
 
 Composer cài các thư viện dưới đây vào `vendor/`. Workspace không phân phối mã nguồn của các thư viện này. Bảng lấy từ `composer.lock` (76 gói runtime, không gồm gói dev); mỗi gói kèm file giấy phép trong thư mục của nó. Gói ghi "hoặc" cho chọn một trong các giấy phép.
@@ -167,6 +174,8 @@ Composer cài các thư viện dưới đây vào `vendor/`. Workspace không ph
 ---
 
 ## Lịch sử cập nhật
+
+- **30/11/2026:** thêm `vercel-labs/skills` (skill `find-skills`), MIT.
 
 - **29/11/2026:** thêm `anthropics/skills` (`frontend-design`) và `pbakaus/impeccable` (skill `impeccable`), Apache-2.0.
 
