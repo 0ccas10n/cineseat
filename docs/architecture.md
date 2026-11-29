@@ -109,7 +109,7 @@ flowchart TD
 
 Controller chỉ đọc request, xác thực/authorize, gọi service, trả HTML/JSON. Service sở hữu transaction và invariant. Repository chỉ truy xuất/khóa dữ liệu; không commit riêng. View không truy vấn DB hay tính tổng giá. Adapter không thay đổi trạng thái booking trực tiếp. Worker gọi lại cùng service, tránh một bộ nghiệp vụ riêng cho cron.
 
-Cấu trúc **dự kiến** của bản thiết kế đầu (trước khi chuyển Laravel); cấu trúc hiện hành ở `AGENTS.md` mục 2. Adapter thanh toán nằm ở `app/Services/Payment/` (`FakeGateway`, `VnpayGateway`), không ở `app/Infrastructure/Payments/`:
+Cấu trúc **dự kiến** của bản thiết kế đầu (trước khi chuyển Laravel); cấu trúc hiện hành ở `AGENTS.md` mục 2. Adapter thanh toán nằm ở `app/Services/Payment/` (`FakeGateway`, `VnpayGateway` cùng `VnpayQueryDr`), không ở `app/Infrastructure/Payments/`. Đối soát (M3b): `cinema:reconcile-payments` claim lượt đến hạn của cổng đang bật, hỏi cổng ngoài transaction rồi áp kết quả qua cùng pipeline với IPN. Lease chỉ được query đang giữ nó hoặc thời hạn 60 giây nhả; còn lease thì lượt ở `pending` đối soát và đơn chưa mở lượt mới. Review chưa `resolved` chặn thu tiếp; `cinema:resolve-payment-review` đóng review khi cổng không thu tiền. Chi tiết và giới hạn: `docs/plans/2026-11-29-m3b-vnpay-querydr-reconcile.md`.
 
 ~~~text
 main-project/

@@ -34,6 +34,17 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 
 ## Công việc hiện tại (snapshot)
 
+**29/11/2026 — M3b (9.6 VNPay QueryDR + đối soát) CODE XONG, nghiệm thu sandbox CHƯA ĐẠT 🟡 trên `feature/m3b-vnpay-querydr` (từ `main` = `53e50f8`, mã đến `14c49e4` + docs), chưa merge, chưa push.**
+- **QueryDR sandbox trả `99 Unexpected error` cho mọi request** (kể cả sai chữ ký), nên định dạng response mới theo tài liệu. Đã siết: lệch tiền chỉ là nghi ngờ; `02` chỉ đóng lượt sau khi link hết hạn. Gọi không có `User-Agent` bị 403.
+- Mới: `VnpayQueryDr`, contract `PacesQueries`, `QueryFailed`, lệnh `cinema:resolve-payment-review`; đối soát bỏ qua cổng tắt (`skipped`), VNPay hỏi sau 180 s rồi mỗi 300 s; lượt có kết quả `settled` ngay; review chưa `resolved` chặn thu tiếp. Không migration, không dependency mới.
+- **Quy tắc lease (đổi hành vi M2d, người dùng duyệt):** chỉ query giữ lease hoặc thời hạn nhả; còn lease thì không chuyển lượt khỏi `pending` và đơn chưa mở lượt mới.
+- **Hai giới hạn người dùng đã chấp nhận** và mọi lệch, số test, smoke, dữ liệu đã xóa: plan `docs/plans/2026-11-29-m3b-vnpay-querydr-reconcile.md` ("Giới hạn đã biết", "Kết quả thực thi").
+- **Baseline (mã `14c49e4`, chạy trên `99e0e9b`):** unit 555/1208, feature 1000/15093, integration 1624/33797, jsdom 9/9; số dòng DB test khớp trước phase; destructive không chạy.
+- **Thư mục dùng chung:** trong lúc làm M3b một phiên khác sửa `AGENTS.md`, `THIRD-PARTY-NOTICES.md`, `docs/ai-tooling.md` và thêm skill `frontend-design`, `impeccable` (chưa commit). M3b không commit các file đó; commit ở phiên kia sẽ vào nhánh đang đứng.
+- **Stack:** verify `cbcancelapiverify20261030a` và dev đang chạy; dev `vnpay` tắt, `app`, `scheduler` đã tạo lại; `worker` chưa khởi động lại sau khi đổi code. Sau khi tắt máy: `docker compose ... start`, không `up`, không `down -v`.
+- **Cần người dùng quyết:** merge vào `main` (và có đánh 9.6 xong khi sandbox chưa đạt không); push (repo chưa có remote); hỏi VNPay về `querydr`; thử IPN thật qua tunnel.
+- **Tiếp:** M4 (payOS trước hoặc MoMo, tùy tài khoản), mở phiên mới, tách nhánh từ `main`, quyền xin lại.
+
 **29/11/2026 — M3a (9.5 VNPay create + IPN + return) XONG ✅ trên `feature/m3a-vnpay` (từ `main` = `5aa0cc1`, code đến `ed481e6` + docs), đã fast-forward vào `main` theo yêu cầu người dùng ngày 29/11, chưa push.**
 - **Smoke sandbox 29/11 đạt** (hủy và trả tiền, chữ ký thật khớp, đơn confirmed + vé + email); IPN gửi tay, **IPN thật chưa RUN**. Dữ liệu smoke đã xóa, `vnpay` đã tắt. Chi tiết và danh sách đã xóa: plan, mục "Smoke sandbox".
 - **Image `app` dev đã build lại** (bản cũ 21/10 ghi nguyên query vào log). Khi `docker/` đổi phải `docker compose --profile dev build app` rồi `up -d --no-deps app scheduler`; `worker` còn chạy image cũ. README chưa ghi (follow-up).

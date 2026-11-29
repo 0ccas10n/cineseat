@@ -202,13 +202,44 @@ cần tunnel HTTPS trỏ tới `127.0.0.1:8080`, rồi đăng ký `https://<tên
 **Mở tunnel thì đặt `CINEMA_PAYMENT_PROVIDERS=vnpay` (tắt `fake`) và đóng tunnel ngay sau khi thử.** Secret mặc định
 của cổng giả lập nằm trong repo, còn tunnel đưa cả ứng dụng dev (kể cả trang lỗi chi tiết) ra Internet.
 
-Giới hạn hiện tại, chờ hỏi lại giao dịch (QueryDR):
+### Đối soát khi mất IPN (QueryDR)
 
-- IPN không tới thì đơn hết hạn dù khách đã trả; khoản đó phải đối chiếu tay trên trang quản trị của VNPay.
-- `cinema:reconcile-payments` báo lỗi ở lượt gặp lượt thanh toán VNPay chờ đối soát.
-- Chỉ bỏ một cổng (`fake` hay `vnpay`) khỏi `CINEMA_PAYMENT_PROVIDERS` khi cổng đó không còn lượt chờ đối soát, nếu
-  không cả lượt đối soát bị dừng. Câu sau phải trả `0` cho cổng định bỏ:
-  `SELECT COUNT(*) FROM payment_transactions WHERE provider = '<cổng>' AND reconciliation_state = 'pending';`
+`scheduler` chạy `cinema:reconcile-payments` mỗi 30 giây. Lượt VNPay được hỏi lần đầu sau 180 giây, sau đó cách 300
+giây (VNPay coi hỏi lại trong 5 phút là request trùng); đơn bị hủy hoặc hết hạn thì hỏi ngay. Lượt đã có kết quả
+qua IPN không bị hỏi nữa; quá 24 giờ chưa ngã ngũ thì chuyển sang đối soát tay.
+
+**Chưa xác minh được với sandbox:** ngày 29/11/2026 API `querydr` trả `99 Unexpected error` cho mọi request, nên
+thuật toán ký response, đơn vị `vnp_Amount` và nghĩa của `vnp_TransactionStatus` mới theo tài liệu. Vì vậy:
+
+- query báo đã thu mà số tiền khác số phải thu thì chỉ chờ người đối soát, không hủy đơn, không tạo yêu cầu hoàn;
+- mã `02` chỉ đóng lượt sau khi link thanh toán hết hạn;
+- IPN không tới và query lỗi thì đơn hết hạn dù khách đã trả; đối chiếu tay trên trang quản trị của VNPay.
+
+Mỗi lần query hỏng, log của `scheduler` có một dòng
+`[reconcile-payments] query_failed provider=vnpay attempt=<id> reason=<mã>` (`api_99`, `http_403`, `transport`,
+`signature`…) và dòng bộ đếm có `failed` khác 0.
+
+Bỏ một cổng khỏi `CINEMA_PAYMENT_PROVIDERS` khi còn lượt chờ thì các lượt đó nằm chờ tới khi bật lại, dòng bộ đếm
+hiện `skipped=<số lượt>`; cổng khác vẫn được đối soát.
+
+### Đóng review khi cổng không thu tiền
+
+Lượt bị nghi ngờ hoặc lệch tiền tạo một dòng `payment_reviews` và chặn khách mở lượt mới cho tới khi review
+`resolved`. Sau khi đã đối chiếu trên trang quản trị của VNPay rằng lượt đó **đã chốt và không thu tiền**:
+
+```powershell
+docker compose exec app php artisan cinema:resolve-payment-review 12 --reference="VNPay portal 29/11, ho so 123"
+```
+
+`--reference` chỉ ghi mã hồ sơ đối soát (được lưu vào review và audit), không dán bí mật hay dữ liệu khách. Lệnh từ
+chối review đã đóng, review thuộc khoản đã thu (xử lý bằng luồng hoàn tiền, chưa có giao diện) và lượt đang được hỏi
+cổng (chạy lại sau một phút). Cổng báo tin mới về lượt đó thì review tự mở lại.
+
+Khi thư mục `docker/` đổi, build lại image rồi tạo lại service:
+
+```powershell
+docker compose --profile dev build app
+```
 
 ## Lấy code mới
 
