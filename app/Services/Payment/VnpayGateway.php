@@ -8,6 +8,7 @@ use App\Contracts\Payment\CreateResult;
 use App\Contracts\Payment\GatewayAckResponse;
 use App\Contracts\Payment\InvalidSignature;
 use App\Contracts\Payment\NotificationOutcome;
+use App\Contracts\Payment\PacesQueries;
 use App\Contracts\Payment\PaymentQuery;
 use App\Contracts\Payment\PaymentRequest;
 use App\Contracts\Payment\QueryResult;
@@ -23,7 +24,7 @@ use RuntimeException;
  * VNPay PAY 2.1.0, chỉ sandbox (Q2). Thuần: không DB, không HTTP, không đọc đồng hồ.
  * Tài liệu: https://sandbox.vnpayment.vn/apis/docs/thanh-toan-pay/pay.html
  */
-final class VnpayGateway implements PaymentGateway, RecordsCreateMetadata
+final class VnpayGateway implements PaymentGateway, RecordsCreateMetadata, PacesQueries
 {
     public const PAY_URL = 'https://sandbox.vnpayment.vn/paymentv2/vpcpay.html';
 
@@ -74,6 +75,20 @@ final class VnpayGateway implements PaymentGateway, RecordsCreateMetadata
     public function protocolVersion(): string
     {
         return self::VERSION;
+    }
+
+    /**
+     * VNPay coi hỏi lại trong 5 phút là request trùng (mã 94). 180 giây rồi mỗi 300 giây để còn hai lần hỏi
+     * trong cửa sổ thanh toán 600 giây.
+     */
+    public function firstQueryDelaySeconds(): int
+    {
+        return 180;
+    }
+
+    public function requeryDelaySeconds(): int
+    {
+        return 300;
     }
 
     public function createMetadata(string $createdAtUtc, string $expiresAtUtc): array

@@ -110,7 +110,7 @@ final class SchedulerOverlapTest extends TestCase
             $this->assertSame([self::HOLDS, '137'], [$failure[1], $failure[2]], $output);
         }
         $this->assertStringContainsString("expired_bookings=0 showtimes=0\n", $run['stdout']);
-        $this->assertStringContainsString("claimed=0 queried=0 resolved=0 deferred=0 failed=0\n", $run['stdout']);
+        $this->assertStringContainsString("claimed=0 queried=0 resolved=0 deferred=0 failed=0 skipped=0\n", $run['stdout']);
         $this->assertStringNotContainsString('expired_holds=', $run['stdout']);
         $this->assertSame([], $this->processesRunning(self::HOLDS), 'Process của job quá hạn phải biến mất.');
         $this->assertSame('active', $this->holdByCode($code)['status']);

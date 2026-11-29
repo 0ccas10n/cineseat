@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Payment;
 
 use App\Contracts\Payment\PaymentQuery;
+use App\Contracts\Payment\QueryFailed;
 use App\Database\OwnedTransaction;
 use App\Database\TransactionCleanupFailed;
 use App\Services\BookingQueries;
@@ -31,7 +32,7 @@ final class PaymentReconciler
     ) {
     }
 
-    /** @return array{claimed:int,queried:int,resolved:int,deferred:int,failed:int} */
+    /** @return array{claimed:int,queried:int,resolved:int,deferred:int,failed:int,skipped:int} */
     public function run(int $limit = 20, int $budgetSeconds = 20): array
     {
         if ($limit < 1 || $limit > 20 || $budgetSeconds < 1 || $budgetSeconds > 20) {
@@ -41,7 +42,7 @@ final class PaymentReconciler
         if (OwnedTransaction::callerHasTransaction($this->connection)) {
             throw PaymentException::of(PaymentException::CALLER_TRANSACTION, 'Reconcile phải sở hữu transaction.');
         }
-        $run = ['claimed' => 0, 'queried' => 0, 'resolved' => 0, 'deferred' => 0, 'failed' => 0];
+        $run = ['claimed' => 0, 'queried' => 0, 'resolved' => 0, 'deferred' => 0, 'failed' => 0, 'skipped' => 0];
         $model = new PaymentQueries($this->connection);
         $records = new PaymentRecordQueries($this->connection);
         foreach (OwnedTransaction::read(fn (): array => $records->deferredAttemptIds($limit)) as $id) {
@@ -56,8 +57,14 @@ final class PaymentReconciler
         if ($remaining === 0 || hrtime(true) + self::CLAIM_RESERVE_NS > $deadline) {
             return $run;
         }
-        $due = OwnedTransaction::read(function () use ($model, $remaining): array {
-            return $model->dueReconcileIds((new SeatAllocationQueries($this->connection))->dbNow(), $remaining, 60);
+        $targets = $this->registry->queryTargets();
+        [$due, $run['skipped']] = OwnedTransaction::read(function () use ($model, $remaining, $targets): array {
+            $now = (new SeatAllocationQueries($this->connection))->dbNow();
+
+            return [
+                $model->dueReconcileIds($now, $remaining, 60, $targets),
+                $model->countSkippedDue($now, 60, $targets),
+            ];
         });
         foreach ($due as $id) {
             if (hrtime(true) + 5_000_000_000 + self::APPLY_RESERVE_NS > $deadline) {
@@ -98,10 +105,17 @@ final class PaymentReconciler
                 // shortcut: adapter chịu timeout I/O tối đa 5s; adapter thật M3/M4 phải đặt HTTP timeout trước khi bật scheduler.
                 $result = $gateway->query($query);
                 if (hrtime(true) - $started > 5_000_000_000) {
-                    throw new \RuntimeException('Query vượt budget adapter.');
+                    throw new QueryFailed('slow');
                 }
-            } catch (Throwable) {
+            } catch (Throwable $e) {
                 $run['failed']++;
+                // Chỉ mã lý do: message của lỗi lạ có thể chứa dữ liệu của cổng.
+                error_log(sprintf(
+                    '[reconcile-payments] query_failed provider=%s attempt=%d reason=%s',
+                    $attempt['provider'],
+                    $id,
+                    $e instanceof QueryFailed ? $e->reason : 'unexpected'
+                ));
                 $this->applyBeforeDeadline(fn () => $this->payments->deferReconcile((string) $attempt['provider'], $id, $owner), $deadline);
                 continue;
             }

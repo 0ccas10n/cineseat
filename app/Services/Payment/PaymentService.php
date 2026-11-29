@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Payment;
 
 use App\Contracts\Payment\CreateResult;
+use App\Contracts\Payment\PacesQueries;
 use App\Contracts\Payment\QueryResult;
 use App\Contracts\Payment\PaymentRequest;
 use App\Contracts\Payment\RecordsCreateMetadata;
@@ -457,7 +458,9 @@ final class PaymentService
         }
         // U1 có thể đã kết thúc lease trong cùng transaction sau khi kiểm owner ở trên.
         if ($current['reconcile_locked_by'] === $owner) {
-            $next = $state === 'pending' ? $this->utc($now)->modify('+30 seconds')->format('Y-m-d H:i:s.u') : null;
+            // Chưa kịp hỏi (hết budget) thì thử lại sớm, kể cả với cổng hỏi thưa.
+            $delay = $queryAttempted ? $this->requeryDelaySeconds((string) $attempt['provider']) : 30;
+            $next = $state === 'pending' ? $this->utc($now)->modify('+' . $delay . ' seconds')->format('Y-m-d H:i:s.u') : null;
             if ($this->payments->finishReconcile($id, $owner, $state, $next, $now) !== 1) {
                 throw PaymentException::of(PaymentException::INCONSISTENT_STATE, 'Không kết thúc được lease query.');
             }
@@ -465,6 +468,24 @@ final class PaymentService
             throw PaymentException::of(PaymentException::INCONSISTENT_STATE, 'Lease query thay đổi trong pipeline.');
         }
         return $outcome;
+    }
+
+    private function requeryDelaySeconds(string $provider): int
+    {
+        $gateway = $this->registry->forProvider($provider);
+
+        return $gateway instanceof PacesQueries ? $gateway->requeryDelaySeconds() : 30;
+    }
+
+    /** Cổng hỏi thưa: lần đầu chờ khách kịp trả, thay vì tốn một lượt hỏi ngay sau khi tạo. */
+    private function scheduleFirstQuery(int $attemptId, string $provider, string $now): void
+    {
+        $gateway = $this->registry->forProvider($provider);
+        if (!$gateway instanceof PacesQueries) {
+            return;
+        }
+        $next = $this->utc($now)->modify('+' . $gateway->firstQueryDelaySeconds() . ' seconds')->format('Y-m-d H:i:s.u');
+        $this->payments->scheduleFirstQuery($attemptId, $next, $now);
     }
 
     /**
@@ -994,6 +1015,7 @@ final class PaymentService
                 if ($changed !== 1) {
                     throw PaymentException::of(PaymentException::INCONSISTENT_STATE, 'Không ghi được create result dưới khóa.');
                 }
+                $this->scheduleFirstQuery($attemptId, (string) $attempt['provider'], $now);
                 $attempt = $this->payments->find($attemptId);
             }
 

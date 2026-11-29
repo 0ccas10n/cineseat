@@ -347,6 +347,12 @@ final class VnpayGatewayTest extends TestCase
         $this->assertNotSame('', $body['Message']);
     }
 
+    /** D5: VNPay chặn hỏi lại cùng giao dịch trong 5 phút (bảng mã lỗi, mã 94). */
+    public function testPacesQueriesSlowly(): void
+    {
+        $this->assertSame([180, 300], [$this->gateway()->firstQueryDelaySeconds(), $this->gateway()->requeryDelaySeconds()]);
+    }
+
     public function testQueryThrows(): void
     {
         $this->expectException(RuntimeException::class);

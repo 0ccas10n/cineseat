@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Tests\Integration\Payment;
 
 use App\Contracts\Payment\CreateResult;
+use App\Contracts\Payment\PacesQueries;
+use App\Contracts\Payment\QueryFailed;
 use App\Contracts\Payment\QueryResult;
 use App\Contracts\Payment\VerifiedNotification;
 use App\Contracts\PaymentGateway;
@@ -242,12 +244,171 @@ final class VnpayReconcileTest extends TestCase
         $this->assertSame('manual_review', $this->row($fx['id'])['reconciliation_state']);
     }
 
+    public function testInconclusiveQueryAfterFailedIpnRequeries(): void
+    {
+        $fx = $this->attempt();
+        $ref = (string) $this->row($fx['id'])['merchant_ref'];
+
+        $this->reconcile(new QueryResult('pending', null, []), function () use ($ref): void {
+            $ipn = new VerifiedNotification($ref, null, 75000, VerifiedNotification::FAILED, random_bytes(32), null, []);
+            (new PaymentService($this->database, $this->registry(), $this->vault))->applyVerified('vnpay', $ipn, '', 'ipn');
+        });
+
+        $row = $this->row($fx['id']);
+        $this->assertSame(['failed', 'pending', null], [$row['status'], $row['reconciliation_state'], $row['reconcile_locked_by']]);
+        $this->assertNotNull($row['next_reconcile_at']);
+        $this->makeDue($fx['id']);
+        $this->reconcile(new QueryResult('failed', null, []));
+        $this->assertSame('settled', $this->row($fx['id'])['reconciliation_state']);
+    }
+
+    public function testDisabledGatewayIsSkippedWithoutClaimAndOthersRun(): void
+    {
+        $vnpay = $this->attempt();
+        $fake = $this->attempt('fake');
+        $before = $this->row($vnpay['id']);
+
+        $run = $this->runWith($this->fakeOnly());
+
+        $this->assertSame([1, 1, 0, 1], [$run['claimed'], $run['queried'], $run['failed'], $run['skipped']]);
+        $this->assertSame($before, $this->row($vnpay['id']));
+        $this->assertNotNull($this->row($fake['id'])['last_queried_at']);
+    }
+
+    public function testMismatchedMerchantIsSkipped(): void
+    {
+        $fx = $this->attempt();
+        $this->pdo->prepare("UPDATE payment_transactions SET merchant_account_code = 'OTHERTMN' WHERE id = ?")->execute([$fx['id']]);
+        $before = $this->row($fx['id']);
+
+        $run = $this->reconcile(new QueryResult('captured', 75000, []));
+
+        $this->assertSame([0, 0, 1], [$run['claimed'], $run['failed'], $run['skipped']]);
+        $this->assertSame($before, $this->row($fx['id']));
+    }
+
+    public function testNoEnabledGatewayRunsCleanly(): void
+    {
+        $fx = $this->attempt();
+        $before = $this->row($fx['id']);
+
+        $run = $this->runWith(PaymentGatewayRegistry::fromConfig(['enabled_providers' => []], 'test'));
+
+        $this->assertSame(
+            ['claimed' => 0, 'queried' => 0, 'resolved' => 0, 'deferred' => 0, 'failed' => 0, 'skipped' => 1],
+            $run
+        );
+        $this->assertSame($before, $this->row($fx['id']));
+    }
+
+    public function testVnpayFirstQueryWaits180Seconds(): void
+    {
+        $fx = $this->created('vnpay');
+
+        $row = $this->row($fx['id']);
+        $this->assertSame(180, $this->secondsBetween($row['updated_at'], $row['next_reconcile_at']));
+        $this->assertSame(0, $this->reconcile(new QueryResult('captured', 75000, []))['claimed']);
+    }
+
+    public function testFakeAttemptKeepsImmediateSchedule(): void
+    {
+        $fx = $this->created('fake');
+
+        $this->assertNull($this->row($fx['id'])['next_reconcile_at']);
+    }
+
+    public function testVnpayRequeryWaits300Seconds(): void
+    {
+        $fx = $this->attempt();
+
+        $this->reconcile(new QueryResult('pending', null, []));
+
+        $row = $this->row($fx['id']);
+        $this->assertSame(300, $this->secondsBetween($row['last_queried_at'], $row['next_reconcile_at']));
+    }
+
+    #[DataProvider('queryAttemptedFlags')]
+    public function testDeferralDelayDependsOnWhetherGatewayWasAsked(bool $asked, int $seconds): void
+    {
+        $fx = $this->attempt();
+        $owner = bin2hex(random_bytes(16));
+        $this->pdo->prepare('UPDATE payment_transactions SET reconcile_locked_by = ?,
+            reconcile_locked_until = DATE_ADD(UTC_TIMESTAMP(6), INTERVAL 60 SECOND) WHERE id = ?')->execute([$owner, $fx['id']]);
+        $registry = $this->registry(new QueryResult('pending', null, []));
+
+        (new PaymentService($this->database, $registry, $this->vault))->deferReconcile('vnpay', $fx['id'], $owner, $asked);
+
+        $row = $this->row($fx['id']);
+        $this->assertSame($seconds, $this->secondsBetween($row['updated_at'], $row['next_reconcile_at']));
+    }
+
+    public static function queryAttemptedFlags(): array
+    {
+        // Hết budget trước khi hỏi thì thử lại sớm; hỏi hỏng thì tôn trọng nhịp của cổng.
+        return ['chưa hỏi cổng' => [false, 30], 'hỏi bị lỗi' => [true, 300]];
+    }
+
+    public function testExpiryStillQueriesImmediately(): void
+    {
+        $fx = $this->created('vnpay');
+        $this->pdo->prepare('UPDATE bookings SET expires_at = UTC_TIMESTAMP(6) WHERE id = ?')->execute([$fx['booking_id']]);
+        (new BookingService(LaravelConnection::on($this->pdo)))->expireDueBookings($fx['showtimeId']);
+
+        $this->assertSame(1, $this->reconcile(new QueryResult('not_found', null, []))['claimed']);
+    }
+
+    #[DataProvider('queryFailures')]
+    public function testQueryFailureLogsReasonOnly(\Throwable $failure, string $reason): void
+    {
+        $fx = $this->attempt();
+        $log = (string) tempnam(sys_get_temp_dir(), 'reconcile-');
+        $previous = ini_set('error_log', $log);
+        try {
+            $run = $this->reconcile(new QueryResult('pending', null, []), static function () use ($failure): void {
+                throw $failure;
+            });
+            $written = (string) file_get_contents($log);
+        } finally {
+            ini_set('error_log', (string) $previous);
+            unlink($log);
+        }
+
+        $this->assertSame(1, $run['failed']);
+        $this->assertStringContainsString(
+            '[reconcile-payments] query_failed provider=vnpay attempt=' . $fx['id'] . ' reason=' . $reason,
+            $written
+        );
+        foreach (['secret-xyz', (string) $this->row($fx['id'])['merchant_ref']] as $private) {
+            $this->assertStringNotContainsString($private, $written);
+        }
+    }
+
+    public static function queryFailures(): array
+    {
+        return [
+            'lỗi cổng đã phân loại' => [new QueryFailed('api_99'), 'api_99'],
+            'lỗi lạ' => [new \RuntimeException('secret-xyz'), 'unexpected'],
+        ];
+    }
+
     /** Một lượt đối soát với cổng giả trả đúng `$result`. @return array<string,int> */
     private function reconcile(QueryResult $result, ?\Closure $duringQuery = null): array
     {
-        $registry = $this->registry($result, $duringQuery);
+        return $this->runWith($this->registry($result, $duringQuery));
+    }
 
+    /** @return array<string,int> */
+    private function runWith(PaymentGatewayRegistry $registry): array
+    {
         return (new PaymentReconciler($this->database, $registry, new PaymentService($this->database, $registry, $this->vault)))->run();
+    }
+
+    private function fakeOnly(): PaymentGatewayRegistry
+    {
+        return PaymentGatewayRegistry::fromConfig(
+            ['enabled_providers' => ['fake'], 'fake' => ['secret' => 'reconcile-fake-secret']],
+            'test'
+        );
     }
 
     /** Tạo lượt bằng adapter thật; query bị thay bằng cổng giả mang cùng mã merchant. */
@@ -255,7 +416,10 @@ final class VnpayReconcileTest extends TestCase
     {
         $overrides = [];
         if ($result !== null) {
-            $gateway = $this->createStub(PaymentGateway::class);
+            // Nhịp hỏi lấy đúng số của adapter thật (ghim ở `VnpayGatewayTest`).
+            $gateway = $this->createStubForIntersectionOfInterfaces([PaymentGateway::class, PacesQueries::class]);
+            $gateway->method('firstQueryDelaySeconds')->willReturn(180);
+            $gateway->method('requeryDelaySeconds')->willReturn(300);
             $gateway->method('provider')->willReturn('vnpay');
             $gateway->method('merchantAccountCode')->willReturn('TESTTMN1');
             $gateway->method('protocolVersion')->willReturn('2.1.0');
@@ -277,26 +441,48 @@ final class VnpayReconcileTest extends TestCase
     }
 
     /** @return array<string,mixed> attempt `pending` đã đến hạn đối soát */
-    private function attempt(): array
+    private function attempt(string $provider = 'vnpay'): array
+    {
+        $fx = $this->created($provider);
+        $this->makeDue($fx['id']);
+
+        return $fx;
+    }
+
+    private function makeDue(int $id): void
+    {
+        $this->pdo->prepare('UPDATE payment_transactions SET next_reconcile_at = NULL WHERE id = ?')->execute([$id]);
+    }
+
+    /** @return array<string,mixed> attempt vừa tạo qua service, lịch hỏi để nguyên */
+    private function created(string $provider): array
     {
         $fixture = $this->makeFixture();
         $customer = $this->makeCustomer();
         $hold = $this->holdFor($customer['sessionId'], $fixture['showtimeId'], [$fixture['seats'][0]]);
         $booking = (new BookingService(LaravelConnection::on($this->pdo)))->createFromHold($customer['sessionId'], $customer['userId'], $hold);
         $fx = ['bookingCode' => $booking['code'], 'showtimeId' => $fixture['showtimeId'], 'customer' => $customer];
-        $view = $this->pay($fx);
+        $view = $this->pay($fx, $provider);
         $statement = $this->pdo->prepare('SELECT * FROM payment_transactions WHERE public_code = ?');
         $statement->execute([$view['paymentCode']]);
         $row = $statement->fetch();
-        $this->pdo->prepare('UPDATE payment_transactions SET next_reconcile_at = NULL WHERE id = ?')->execute([$row['id']]);
 
         return ['id' => (int) $row['id'], 'booking_id' => (int) $row['booking_id']] + $fx;
     }
 
-    private function pay(array $fx): array
+    private function pay(array $fx, string $provider = 'vnpay'): array
     {
-        return (new PaymentService($this->database, $this->registry(), $this->vault))
-            ->startAttempt($fx['bookingCode'], 'vnpay', $fx['customer']['userId'], $fx['customer']['sessionId']);
+        $registry = $provider === 'fake' ? $this->fakeOnly() : $this->registry();
+
+        return (new PaymentService($this->database, $registry, $this->vault))
+            ->startAttempt($fx['bookingCode'], $provider, $fx['customer']['userId'], $fx['customer']['sessionId']);
+    }
+
+    private function secondsBetween(string $from, string $to): int
+    {
+        $utc = new \DateTimeZone('UTC');
+
+        return (new \DateTimeImmutable($to, $utc))->getTimestamp() - (new \DateTimeImmutable($from, $utc))->getTimestamp();
     }
 
     private function assertPayBlocked(array $fx): void

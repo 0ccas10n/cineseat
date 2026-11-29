@@ -95,7 +95,7 @@ final class SchedulerCliTest extends TestCase
         $run = $this->runTick();
 
         $this->assertAllJobsSucceeded($run);
-        $this->assertStringContainsString('claimed=1 queried=1 resolved=0 deferred=1 failed=0', $run['stdout']);
+        $this->assertStringContainsString('claimed=1 queried=1 resolved=0 deferred=1 failed=0 skipped=0', $run['stdout']);
         $statement = $this->pdo->prepare('SELECT status,last_queried_at,next_reconcile_at,reconcile_locked_by FROM payment_transactions WHERE public_code=?');
         $statement->execute([$payment['paymentCode']]);
         $row = $statement->fetch();
