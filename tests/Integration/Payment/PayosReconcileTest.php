@@ -136,6 +136,34 @@ final class PayosReconcileTest extends TestCase
         $this->assertSame('pending', $this->pay($fx, 'fake')['status']);
     }
 
+    /**
+     * Khách hủy link A, mở link B, rồi tiền vẫn tới A khi đơn còn hạn: đơn xác nhận bằng A (luật pipeline sẵn có),
+     * B bị đóng nhưng vẫn được hỏi, nên khoản trả vào B là thu trùng và có yêu cầu hoàn.
+     */
+    public function testMoneyOnCancelledLinkConfirmsAndSecondPaymentIsRefunded(): void
+    {
+        $first = $this->attempt();
+        $this->reconcile($first, 'CANCELLED', 0);
+        $view = $this->pay($first, 'payos');
+        $statement = $this->pdo->prepare('SELECT * FROM payment_transactions WHERE public_code = ?');
+        $statement->execute([$view['paymentCode']]);
+        $row = $statement->fetch();
+        $second = ['id' => (int) $row['id'], 'ref' => (string) $row['merchant_ref']] + $first;
+
+        $this->webhook($first);
+
+        $this->assertSame('confirmed', $this->bookingByCode($first['bookingCode'])['status']);
+        $closed = $this->row($second['id']);
+        $this->assertSame(['expired', 'pending'], [$closed['status'], $closed['reconciliation_state']]);
+
+        $this->reconcile($second, 'PAID', $second['amount']);
+
+        $this->assertSame('succeeded', $this->row($second['id'])['status']);
+        $this->assertSame(1, $this->countWhere('refunds', 'transaction_id', $second['id']));
+        $this->assertSame(0, $this->countWhere('refunds', 'transaction_id', $first['id']));
+        $this->assertSame(1, $this->countWhere('tickets', 'booking_id', $first['booking_id']));
+    }
+
     public function testCannotSwitchProviderWhileUnknown(): void
     {
         $fx = $this->attempt(503);
