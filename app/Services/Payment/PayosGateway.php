@@ -9,6 +9,7 @@ use App\Contracts\Payment\GatewayAckResponse;
 use App\Contracts\Payment\GeneratesMerchantRef;
 use App\Contracts\Payment\InvalidSignature;
 use App\Contracts\Payment\NotificationOutcome;
+use App\Contracts\Payment\PacesQueries;
 use App\Contracts\Payment\PaymentQuery;
 use App\Contracts\Payment\PaymentRequest;
 use App\Contracts\Payment\QueryFailed;
@@ -27,7 +28,7 @@ use Throwable;
  * payOS (VietQR). Không có sandbox: mọi lời gọi là production và tiền thật, nên có trần số tiền mỗi lượt. Không DB.
  * Tài liệu: https://payos.vn/docs/api/
  */
-final class PayosGateway implements PaymentGateway, RecordsCreateMetadata, GeneratesMerchantRef
+final class PayosGateway implements PaymentGateway, RecordsCreateMetadata, GeneratesMerchantRef, PacesQueries
 {
     public const API_URL = 'https://api-merchant.payos.vn';
     public const CHECKOUT_PREFIX = 'https://pay.payos.vn/web/';
@@ -47,7 +48,7 @@ final class PayosGateway implements PaymentGateway, RecordsCreateMetadata, Gener
     ];
 
     /** Mã giao dịch ngân hàng: 1–64 ký tự ASCII in được, không khoảng trắng. */
-    private const REFERENCE_PATTERN = '/\A[\x21-\x7e]{1,64}\z/D';
+    public const REFERENCE_PATTERN = '/\A[\x21-\x7e]{1,64}\z/D';
 
     private const MIN_ORDER_CODE = 1_000_000_000_000;
     /** payOS từ chối `orderCode` lớn hơn số nguyên an toàn của JavaScript. */
@@ -85,6 +86,20 @@ final class PayosGateway implements PaymentGateway, RecordsCreateMetadata, Gener
     public function newMerchantRef(): string
     {
         return (string) random_int(self::MIN_ORDER_CODE, self::MAX_ORDER_CODE);
+    }
+
+    /**
+     * Không có tunnel thì tra cứu là đường xác nhận duy nhất, nên hỏi dày. payOS không công bố hạn mức; header đo
+     * được là 5 request mỗi cửa sổ ngắn, đối soát hỏi tối đa vài lượt mỗi lần chạy.
+     */
+    public function firstQueryDelaySeconds(): int
+    {
+        return 30;
+    }
+
+    public function requeryDelaySeconds(): int
+    {
+        return 30;
     }
 
     public function createMetadata(string $createdAtUtc, string $expiresAtUtc): array
@@ -219,9 +234,31 @@ final class PayosGateway implements PaymentGateway, RecordsCreateMetadata, Gener
         );
     }
 
+    /** Tổng thời gian dưới 5 giây mà reconciler cho phép; không retry, lượt sau hỏi lại. */
     public function query(PaymentQuery $query): QueryResult
     {
-        throw new QueryFailed('unsupported');
+        // Ref đi vào path của URL.
+        if (preg_match('/\A[1-9][0-9]{0,15}\z/D', $query->merchantRef) !== 1) {
+            throw new QueryFailed('format');
+        }
+        try {
+            $response = $this->http->timeout(4)->connectTimeout(2)->withoutRedirecting()
+                ->withUserAgent('cinema-booking')->acceptJson()
+                ->withHeaders(['x-client-id' => $this->clientId, 'x-api-key' => $this->apiKey])
+                ->get(self::API_URL . '/v2/payment-requests/' . $query->merchantRef);
+        } catch (Throwable) {
+            // Không nối exception gốc: message của HTTP client có thể mang header của request.
+            throw new QueryFailed('transport');
+        }
+        if ($response->status() !== 200) {
+            throw new QueryFailed('http_' . $response->status());
+        }
+        $decoded = json_decode($response->body(), true, 8);
+        if (!is_array($decoded)) {
+            throw new QueryFailed('format');
+        }
+
+        return PayosPaymentStatus::interpret($decoded, $query, $this->checksumKey);
     }
 
     /**

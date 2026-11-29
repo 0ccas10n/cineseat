@@ -530,11 +530,19 @@ final class PaymentService
      */
     private function queryEvidence(array $rawSafe): array
     {
-        $allowed = ['vnp_ResponseCode', 'vnp_TransactionStatus', 'vnp_TransactionType', 'vnp_TransactionNo'];
+        $allowed = [
+            'vnp_ResponseCode' => '/\A[0-9]{1,15}\z/D',
+            'vnp_TransactionStatus' => '/\A[0-9]{1,15}\z/D',
+            'vnp_TransactionType' => '/\A[0-9]{1,15}\z/D',
+            'vnp_TransactionNo' => '/\A[0-9]{1,15}\z/D',
+            'payos_code' => '/\A[0-9]{1,4}\z/D',
+            'payos_status' => '/\A[A-Z_]{1,20}\z/D',
+        ];
 
         return array_filter(
-            array_intersect_key($rawSafe, array_flip($allowed)),
-            static fn (mixed $value): bool => is_string($value) && preg_match('/\A[0-9]{1,15}\z/D', $value) === 1
+            array_intersect_key($rawSafe, $allowed),
+            static fn (mixed $value, string $key): bool => is_string($value) && preg_match($allowed[$key], $value) === 1,
+            ARRAY_FILTER_USE_BOTH
         );
     }
 
