@@ -189,7 +189,7 @@ Nguồn: `storage/logs/codex-p11-invariants.md` (gitignore; `service_tier` defau
 
 ## Kết quả thực thi (29/11/2026)
 
-Nhánh `feature/laravel-p11-remove-legacy` từ `main` = `d4e105e`. Code sản phẩm và test đến `f1a3122`; các commit sau chỉ là tài liệu. Chưa merge `main`, chưa push.
+Nhánh `feature/laravel-p11-remove-legacy` từ `main` = `d4e105e`. Code sản phẩm và test đến `f1a3122`; các commit sau chỉ là tài liệu. Nhánh đã fast-forward vào `main` theo yêu cầu người dùng ngày 29/11, chưa push.
 
 ### Commit
 

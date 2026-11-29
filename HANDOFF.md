@@ -34,14 +34,14 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 
 ## Công việc hiện tại (snapshot)
 
-**29/11/2026 — P11 (14.11 Gỡ code cũ) XONG ✅ trên `feature/laravel-p11-remove-legacy` (từ `main` = `d4e105e`, code đến `f1a3122` + docs). Chưa merge `main`, chưa push.**
+**29/11/2026 — P11 (14.11 Gỡ code cũ) XONG ✅ trên `feature/laravel-p11-remove-legacy` (từ `main` = `d4e105e`, code đến `f1a3122` + docs), đã fast-forward vào `main` theo yêu cầu người dùng ngày 29/11, chưa push.**
 - Đã xóa `app/Core`, `app/Legacy`, `app/Views`, `app/Controllers`, `app/Middleware`, `LegacyBridge`, `routes/{legacy,bridge}.php`, `bin/`. URL không khớp do `UnmatchedController` + `AllowedMethods` trả lời; guard vùng quản trị ở `AreaAccess`; `/health` trên Laravel.
 - Codex `APPROVED` T5, T6, T8, toàn nhánh (tại `9259492`). unit 380/835, feature 998/15086, integration 1516/31906, destructive 17/1538, jsdom 9/9, smoke dev đạt. Ánh xạ test bị bỏ (có phần giảm phủ ở test seed), lệch, giới hạn: mục "Kết quả thực thi" của plan `docs/plans/2026-11-28-laravel-p11-remove-legacy.md`.
 - **Dữ liệu smoke dev đã xóa** (số dòng và khóa chính khớp trước smoke): user 19–21 (7 `user_roles`, `user_sessions` 49–52), phim 9, phòng 7 (ghế 115–120), suất 12 (6 `showtime_seats`), hold 27, đơn 18 (`booking_items` 26–27, `booking_concessions` 4, vé 17–18, token 6), `payment_transactions` 16, `payment_notifications` 27–28, `idempotency_keys` 41, `audit_logs` 4, 25 `sessions`, 30 key `cache`, thư Mailpit. Suất thử id 5 còn nguyên.
 - **Vận hành:** lấy code mới phải `composer dump-autoload`, `route:clear` nếu đã cache, khởi động lại `worker` và `scheduler`. Dev đã dump-autoload và restart `worker`.
 - **Stack:** verify `cbcancelapiverify20261030a` và dev đang chạy; disposable P11 đã gỡ. Sau khi tắt máy: `docker compose ... start`, không `up`, không `down -v`.
-- **Cần người dùng quyết:** merge `main` và push (repo chưa cấu hình remote); sửa `AGENTS.md` mục 3 (còn PHP 8.2+, `app/Controllers`); comment cũ trong `compose.verify.yaml`, `scripts/verify_guard_db.sql`, Dockerfile; `.agents/skills/run-tests/SKILL.md` còn tả bước migrate cũ.
-- **Tiếp:** sau khi merge, mở lại M3 (TASKS 9.5) ở phiên mới, quyền xin lại.
+- **Cần người dùng quyết:** push (repo chưa cấu hình remote nên P8–P11 mới chỉ ở máy này); sửa `AGENTS.md` mục 3 (còn PHP 8.2+, `app/Controllers`); comment cũ trong `compose.verify.yaml`, `scripts/verify_guard_db.sql`, Dockerfile; `.agents/skills/run-tests/SKILL.md` còn tả bước migrate cũ.
+- **Tiếp:** M3 (TASKS 9.5) mở phiên mới, tách nhánh từ `main`, quyền xin lại.
 
 **28/11/2026 — P10 (14.10 Scheduler và command) XONG ✅ trên `feature/laravel-p10-scheduler` (từ `main` = `ce7b6da`, code đến `a5da5e4` + docs), đã fast-forward vào `main` theo yêu cầu người dùng ngày 28/11, chưa push.**
 - Ba job là `cinema:{expire-holds,expire-bookings,reconcile-payments}`, đăng ký ở `routes/console.php`; service `scheduler` chạy `schedule:work`, mỗi job `timeout -s KILL 60`, mutex 2 phút, healthcheck theo file heartbeat (≤ 150 s). Mới: `app/Console/{ScheduleOutput,ScheduleSettings}.php`. Xóa 4 script `bin/`, `PdoConnection`, `SchedulerLoopTest`. `compose.yaml`: `APP_CONFIG_CACHE` riêng cho `app`, `scheduler`, `worker`; `scheduler` thêm `APP_KEY`.
