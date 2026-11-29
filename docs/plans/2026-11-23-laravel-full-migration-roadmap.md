@@ -207,4 +207,4 @@ Mỗi batch làm theo cùng một mẫu:
 - [x] Codex review toàn nhánh (read-only); xử lý finding qua skill `receiving-code-review`.
 - [x] Cập nhật `THIRD-PARTY-NOTICES.md` (Laravel MIT + dependency mới), README (setup bằng `artisan`), `AGENTS.md` mục 2 (cây thư mục Laravel), `HANDOFF.md`, `TASKS.md`. Mở lại M3.
 
-**P11 xong 29/11/2026** trên nhánh `feature/laravel-p11-remove-legacy` (code đến `f1a3122` + docs), chưa merge `main`, chưa push. M3 trở đi hết đóng băng. Kết quả và giới hạn: mục "Kết quả thực thi" của plan `docs/plans/2026-11-28-laravel-p11-remove-legacy.md`.
+**P11 xong 29/11/2026** trên nhánh `feature/laravel-p11-remove-legacy` (code đến `f1a3122` + docs), đã fast-forward vào `main` theo yêu cầu người dùng ngày 29/11, chưa push. M3 trở đi hết đóng băng. Kết quả và giới hạn: mục "Kết quả thực thi" của plan `docs/plans/2026-11-28-laravel-p11-remove-legacy.md`.
