@@ -40,8 +40,10 @@ final class VnpayGateway implements PaymentGateway, RecordsCreateMetadata
         'vnp_TransactionNo', 'vnp_BankCode', 'vnp_CardType', 'vnp_PayDate',
     ];
 
+    private const REF_PATTERN = '/\A[A-Za-z0-9]{1,64}\z/D';
+
     private const REQUIRED_PATTERNS = [
-        'vnp_TxnRef' => '/\A[A-Za-z0-9]{1,64}\z/D',
+        'vnp_TxnRef' => self::REF_PATTERN,
         'vnp_Amount' => '/\A[1-9][0-9]{2,11}\z/D',
         'vnp_ResponseCode' => '/\A[0-9]{2}\z/D',
         'vnp_TransactionStatus' => '/\A[0-9]{2}\z/D',
@@ -83,8 +85,9 @@ final class VnpayGateway implements PaymentGateway, RecordsCreateMetadata
     public function createPayment(PaymentRequest $request): CreateResult
     {
         if (
-            $request->bookingCode === null || $request->createdAtUtc === null || $request->expiresAtUtc === null
-            || $request->merchantRef === '' || $request->amountVnd < 1 || $request->amountVnd > self::MAX_AMOUNT_VND
+            ($request->bookingCode ?? '') === '' || $request->createdAtUtc === null || $request->expiresAtUtc === null
+            || preg_match(self::REF_PATTERN, $request->merchantRef) !== 1
+            || $request->amountVnd < 1 || $request->amountVnd > self::MAX_AMOUNT_VND
         ) {
             throw new InvalidArgumentException('Thiếu hoặc sai dữ liệu tạo giao dịch VNPay.');
         }
@@ -118,18 +121,18 @@ final class VnpayGateway implements PaymentGateway, RecordsCreateMetadata
         return new CreateResult(
             self::PAY_URL . '?' . $query . '&vnp_SecureHash=' . $this->sign($query),
             null,
-            array_intersect_key($fields, array_flip(['vnp_TxnRef', 'vnp_Amount', 'vnp_CreateDate', 'vnp_ExpireDate'])),
+            array_intersect_key($fields, array_flip(['vnp_TxnRef', 'vnp_Amount'])),
             CreateResult::ACCEPTED
         );
     }
 
     /**
-     * Chuỗi được ký: field `vnp_*` (trừ chữ ký) sắp theo tên, `urlencode` từng cặp, nối `&`.
+     * Chuỗi được ký: mọi field `vnp_*` trừ đúng `vnp_SecureHash`, sắp theo tên, `urlencode` từng cặp, nối `&`.
      * @param array<array-key,mixed> $fields giá trị `vnp_*` phải là string
      */
     public static function canonical(array $fields): string
     {
-        unset($fields['vnp_SecureHash'], $fields['vnp_SecureHashType']);
+        unset($fields['vnp_SecureHash']);
         ksort($fields, SORT_STRING);
         $pairs = [];
         foreach ($fields as $key => $value) {
@@ -232,8 +235,11 @@ final class VnpayGateway implements PaymentGateway, RecordsCreateMetadata
 
     private function utc(string $value): DateTimeImmutable
     {
-        $parsed = DateTimeImmutable::createFromFormat('!' . self::DB_TIME, $value, new DateTimeZone('UTC'));
-        if ($parsed === false) {
+        // Kiểm dạng trước: byte NUL làm `createFromFormat` ném; so lại chuỗi để loại ngày PHP tự chuẩn hóa.
+        $parsed = preg_match('/\A\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{6}\z/D', $value) === 1
+            ? DateTimeImmutable::createFromFormat('!' . self::DB_TIME, $value, new DateTimeZone('UTC'))
+            : false;
+        if ($parsed === false || $parsed->format(self::DB_TIME) !== $value) {
             throw new InvalidArgumentException('Giờ UTC không đúng định dạng.');
         }
 
@@ -248,7 +254,10 @@ final class VnpayGateway implements PaymentGateway, RecordsCreateMetadata
     /** `vnp_PayDate` tùy chọn: sai định dạng thì bỏ qua, không từ chối giao dịch đã ký đúng. */
     private function paidAtUtc(string $value): ?string
     {
-        $parsed = DateTimeImmutable::createFromFormat('!YmdHis', $value, new DateTimeZone(self::GMT7));
+        // Kiểm dạng trước: byte NUL làm `createFromFormat` ném.
+        $parsed = preg_match('/\A[0-9]{14}\z/D', $value) === 1
+            ? DateTimeImmutable::createFromFormat('!YmdHis', $value, new DateTimeZone(self::GMT7))
+            : false;
         if ($parsed === false || $parsed->format('YmdHis') !== $value) {
             return null;
         }
