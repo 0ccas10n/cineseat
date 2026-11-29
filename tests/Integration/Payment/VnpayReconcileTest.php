@@ -21,6 +21,8 @@ use App\Services\Payment\PaymentService;
 use App\Services\Payment\VnpayGateway;
 use App\Tests\Integration\Booking\BookingFixtureTrait;
 use App\Tests\Support\LaravelConnection;
+use Illuminate\Http\Client\Factory;
+use Illuminate\Http\Client\Request as HttpRequest;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -32,6 +34,11 @@ use PHPUnit\Framework\TestCase;
 final class VnpayReconcileTest extends TestCase
 {
     use BookingFixtureTrait;
+
+    private const CONFIG = [
+        'enabled_providers' => ['vnpay'],
+        'vnpay' => ['tmn_code' => 'TESTTMN1', 'hash_secret' => 'reconcile-secret', 'return_base_url' => 'http://localhost:8080'],
+    ];
 
     private UtcMySqlConnection $database;
     private TokenVault $vault;
@@ -450,6 +457,69 @@ final class VnpayReconcileTest extends TestCase
         $this->assertSame(['pending', null, 'worker'], [$row['status'], $row['next_reconcile_at'], $row['reconcile_locked_by']]);
     }
 
+    public function testRealAdapterConfirmsFromSignedResponse(): void
+    {
+        $fx = $this->attempt();
+        $ref = (string) $this->row($fx['id'])['merchant_ref'];
+        $body = [
+            'vnp_ResponseId' => 'r1', 'vnp_Command' => 'querydr', 'vnp_ResponseCode' => '00', 'vnp_Message' => 'OK',
+            'vnp_TmnCode' => 'TESTTMN1', 'vnp_TxnRef' => $ref, 'vnp_Amount' => '7500000', 'vnp_BankCode' => 'NCB',
+            'vnp_PayDate' => '20261129193210', 'vnp_TransactionNo' => '14900009', 'vnp_TransactionType' => '01',
+            'vnp_TransactionStatus' => '00', 'vnp_OrderInfo' => 'x',
+        ];
+        $body['vnp_SecureHash'] = hash_hmac('sha512', implode('|', $body) . '||', 'reconcile-secret');
+        $sent = [];
+
+        $run = $this->runWith($this->httpRegistry(function (HttpRequest $request, Factory $http) use ($body, &$sent) {
+            $sent[] = $request->data();
+            // Gọi cổng ngoài transaction và sau khi đã claim.
+            $this->assertFalse($this->pdo->inTransaction());
+
+            return $http->response($body);
+        }));
+
+        $this->assertSame([1, 1, 0], [$run['queried'], $run['resolved'], $run['failed']]);
+        $stored = $this->row($fx['id']);
+        $this->assertSame([$ref, $stored['provider_created_at_raw']], [$sent[0]['vnp_TxnRef'], $sent[0]['vnp_TransactionDate']]);
+        $this->assertSame(['succeeded', '14900009', 'settled'], [$stored['status'], $stored['gateway_transaction_id'], $stored['reconciliation_state']]);
+        $this->assertSame('confirmed', $this->bookingByCode($fx['bookingCode'])['status']);
+    }
+
+    public function testRealAdapterApiErrorChangesNothingButSchedule(): void
+    {
+        $fx = $this->attempt();
+        $log = (string) tempnam(sys_get_temp_dir(), 'reconcile-');
+        $previous = ini_set('error_log', $log);
+        try {
+            $run = $this->runWith($this->httpRegistry(
+                static fn (HttpRequest $request, Factory $http) => $http->response(
+                    ['vnp_ResponseCode' => '99', 'vnp_Message' => 'Unexpected error']
+                )
+            ));
+            $written = (string) file_get_contents($log);
+        } finally {
+            ini_set('error_log', (string) $previous);
+            unlink($log);
+        }
+
+        $this->assertSame(1, $run['failed']);
+        $this->assertStringContainsString('attempt=' . $fx['id'] . ' reason=api_99', $written);
+        $row = $this->row($fx['id']);
+        $this->assertSame(['pending', 'pending', null], [$row['status'], $row['reconciliation_state'], $row['reconcile_locked_by']]);
+        $this->assertSame(300, $this->secondsBetween($row['last_queried_at'], $row['next_reconcile_at']));
+        $this->assertSame(0, $this->countWhere('payment_notifications', 'transaction_id', $fx['id']));
+    }
+
+    /** Adapter VNPay thật, HTTP giả: request nào không khai báo trước là lỗi, không bao giờ ra mạng. */
+    private function httpRegistry(\Closure $respond): PaymentGatewayRegistry
+    {
+        $http = new Factory();
+        $http->preventStrayRequests();
+        $http->fake(static fn (HttpRequest $request) => $respond($request, $http));
+
+        return PaymentGatewayRegistry::fromConfig(self::CONFIG, 'test', [], $http);
+    }
+
     /** Một lượt đối soát với cổng giả trả đúng `$result`. @return array<string,int> */
     private function reconcile(QueryResult $result, ?\Closure $duringQuery = null): array
     {
@@ -503,10 +573,7 @@ final class VnpayReconcileTest extends TestCase
             $overrides['vnpay'] = $gateway;
         }
 
-        return PaymentGatewayRegistry::fromConfig([
-            'enabled_providers' => ['vnpay'],
-            'vnpay' => ['tmn_code' => 'TESTTMN1', 'hash_secret' => 'reconcile-secret', 'return_base_url' => 'http://localhost:8080'],
-        ], 'test', $overrides);
+        return PaymentGatewayRegistry::fromConfig(self::CONFIG, 'test', $overrides);
     }
 
     /** @return array<string,mixed> attempt `pending` đã đến hạn đối soát */

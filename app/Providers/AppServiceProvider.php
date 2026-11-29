@@ -19,6 +19,7 @@ use Illuminate\Database\Connection;
 use Illuminate\Database\Console\DumpCommand;
 use Illuminate\Database\Console\Migrations\MigrateCommand;
 use Illuminate\Database\Events\SchemaDumped;
+use Illuminate\Http\Client\Factory as HttpFactory;
 use Illuminate\Queue\Events\Looping;
 use Illuminate\Queue\Events\WorkerStarting;
 use Illuminate\Queue\QueueManager;
@@ -40,9 +41,11 @@ class AppServiceProvider extends ServiceProvider
         );
 
         // Test thanh toán thay registry (cổng giả) bằng instance trong container.
-        $this->app->bind(PaymentGatewayRegistry::class, static fn () => PaymentGatewayRegistry::fromConfig(
+        $this->app->bind(PaymentGatewayRegistry::class, static fn ($app) => PaymentGatewayRegistry::fromConfig(
             (array) config('cinema.app.payment'),
-            (string) config('cinema.app.app_env', 'development')
+            (string) config('cinema.app.app_env', 'development'),
+            [],
+            $app->make(HttpFactory::class)
         ));
 
         // Đọc khóa lúc dựng, để cấu hình sai chỉ làm hỏng chỗ thật sự cần giải mã.
