@@ -427,6 +427,10 @@ final class RefundLedger
     private function timestamp(?string $value): string
     {
         $value = (string) $value;
+        // Chặn dạng trước khi parse: byte NUL làm `createFromFormat` ném `ValueError`.
+        if (preg_match('/\A\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(\.\d{1,6})?\z/D', $value) !== 1) {
+            throw RefundException::of(RefundException::EVIDENCE_REQUIRED);
+        }
         $format = str_contains($value, '.') ? '!Y-m-d H:i:s.u' : '!Y-m-d H:i:s';
         $parsed = DateTimeImmutable::createFromFormat($format, $value, new DateTimeZone('UTC'));
         $errors = DateTimeImmutable::getLastErrors();
