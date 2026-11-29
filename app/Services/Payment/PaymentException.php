@@ -24,6 +24,8 @@ final class PaymentException extends RuntimeException
     public const REVIEW_NOT_FOUND = 'REVIEW_NOT_FOUND';
     /** Review đã đóng, thuộc loại có tiền, hoặc lượt đã ghi nhận thu tiền. */
     public const REVIEW_NOT_RESOLVABLE = 'REVIEW_NOT_RESOLVABLE';
+    /** Lượt đang được hỏi cổng (lease còn hạn): chạy lại sau. */
+    public const REVIEW_BUSY = 'REVIEW_BUSY';
     public const COMMIT_OUTCOME_UNKNOWN = 'COMMIT_OUTCOME_UNKNOWN';
     public const TRANSACTION_CLOSE_FAILED = 'TRANSACTION_CLOSE_FAILED';
     public const ROLLBACK_FAILED = 'ROLLBACK_FAILED';

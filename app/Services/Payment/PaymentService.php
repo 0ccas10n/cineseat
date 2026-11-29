@@ -15,6 +15,8 @@ use App\Contracts\PaymentGateway;
 use App\Database\OwnedTransaction;
 use App\Database\TransactionCleanupFailed;
 use App\Services\BookingAccessPolicy;
+use App\Services\Audit\AuditActor;
+use App\Services\Audit\AuditLogger;
 use App\Services\BookingQueries;
 use App\Services\Crypto\TokenVault;
 use App\Services\IdempotencyClaim;
@@ -690,8 +692,34 @@ final class PaymentService
             if ($existing === null) {
                 throw PaymentException::of(PaymentException::INCONSISTENT_STATE, 'Review trùng nhưng không đọc lại được.');
             }
+            if ($existing['status'] === 'resolved') {
+                $this->reopenReview($existing, $now);
+            }
             return (int) $existing['id'];
         }
+    }
+
+    /**
+     * Bằng chứng mới cho một review đã đóng: mở lại để nó chặn thu tiếp, không gắn lặng vào dòng đã đóng.
+     * Chạy trong transaction đang giữ khóa attempt.
+     *
+     * @param array<string,mixed> $review
+     */
+    private function reopenReview(array $review, string $now): void
+    {
+        $reviewId = (int) $review['id'];
+        if ($this->records->reopenReview($reviewId, $now) !== 1) {
+            throw PaymentException::of(PaymentException::INCONSISTENT_STATE, 'Không mở lại được review.');
+        }
+        (new AuditLogger(PaymentReviewResolver::AUDIT_FIELDS))->record(
+            $this->connection->getPdo(),
+            new AuditActor('system', null, null, null),
+            'payment_review.reopened',
+            'payment_review',
+            $reviewId,
+            array_intersect_key($review, array_flip(PaymentReviewResolver::AUDIT_FIELDS['payment_review'])),
+            ['status' => 'open']
+        );
     }
 
     /** @param array<string,mixed> $booking @param array<string,mixed> $attempt @param array<string,mixed> $showtime */

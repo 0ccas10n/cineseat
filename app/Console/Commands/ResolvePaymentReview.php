@@ -14,6 +14,9 @@ use Throwable;
 /**
  * Người vận hành đóng một review sau khi đã đối chiếu trên trang quản trị của cổng và thấy không thu tiền.
  * Exit: 0 đã đóng, 1 bị từ chối hoặc lỗi, 2 tham số sai. Không in lại nội dung `--reference`.
+ *
+ * `--reference` chỉ ghi mã hồ sơ đối soát (nó nằm trong lịch sử shell, review và audit): không dán bí mật hay
+ * dữ liệu khách. Chỉ chạy khi cổng đã chốt lượt cũ và lượt đó không còn thu được tiền.
  */
 final class ResolvePaymentReview extends Command
 {
@@ -21,7 +24,7 @@ final class ResolvePaymentReview extends Command
 
     protected $signature = 'cinema:resolve-payment-review
         {review : ID dòng payment_reviews}
-        {--reference= : Bằng chứng cổng không thu tiền, 1..128 ký tự}';
+        {--reference= : Mã hồ sơ đối soát cho thấy cổng không thu tiền, 1..128 ký tự, không chứa bí mật}';
 
     protected $description = 'Đóng review thanh toán khi cổng xác nhận không thu tiền';
 
