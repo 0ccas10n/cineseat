@@ -490,6 +490,31 @@ final class VnpayIpnTest extends TestCase
         $this->assertSame($before, $this->databaseState());
     }
 
+    public function testReturnUrlParametersAreNotStoredInSession(): void
+    {
+        [$session, $booking, $row] = $this->attempt();
+        $signed = $this->signed($row);
+
+        foreach (['/payments/return', '/payments/return/'] as $path) {
+            $this->dispatch(Request::forTest(
+                'GET',
+                $path,
+                query: ['provider' => 'vnpay', 'code' => $booking['code']] + $signed,
+                cookies: ['cinema_session' => $session['secret']]
+            ));
+            $stored = implode(' ', array_map(
+                static fn (string $payload): string => (string) base64_decode($payload),
+                $this->pdo->query('SELECT payload FROM sessions')->fetchAll(PDO::FETCH_COLUMN)
+            ));
+            // Đối chứng: phiên đã lưu URL trang, chỉ thiếu tham số của cổng.
+            $this->assertStringContainsString('payments', $stored, $path);
+            $this->assertStringContainsString($booking['code'], $stored, $path);
+            foreach ([$signed['vnp_SecureHash'], $row['merchant_ref'], 'vnp_'] as $private) {
+                $this->assertStringNotContainsString($private, $stored, $path);
+            }
+        }
+    }
+
     /** @return array{0:array<string,mixed>,1:array<string,mixed>,2:array<string,mixed>} phiên, đơn, attempt vnpay */
     private function attempt(): array
     {

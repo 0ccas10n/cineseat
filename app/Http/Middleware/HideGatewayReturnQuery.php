@@ -1,0 +1,31 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Http\Middleware;
+
+use Closure;
+use Illuminate\Http\Request;
+use Symfony\Component\HttpFoundation\Response;
+
+/**
+ * `StartSession` lưu URL đầy đủ của trang GET vào phiên. URL cổng thanh toán đưa khách về mang chữ ký và mã giao
+ * dịch, nên chuỗi query của trang này chỉ giữ hai tham số trang đọc. Nằm trong nhóm `web` để áp cả cho biến thể
+ * path (`/` cuối, mã hóa) bị `ExactPath` từ chối.
+ */
+final class HideGatewayReturnQuery
+{
+    private const KEPT = ['provider' => true, 'code' => true];
+
+    public function handle(Request $request, Closure $next): Response
+    {
+        if ($request->is('payments/return')) {
+            $request->server->set(
+                'QUERY_STRING',
+                http_build_query(array_intersect_key($request->query->all(), self::KEPT))
+            );
+        }
+
+        return $next($request);
+    }
+}
