@@ -110,6 +110,45 @@ final class PayosStartAttemptTest extends TestCase
         $this->assertSame('pending', $this->start($bookingCode, 'payos')['status']);
     }
 
+    public function testRejectedAfterExpiryClosedAttemptIsSettled(): void
+    {
+        $bookingCode = $this->pendingBooking();
+
+        // Job hết hạn đóng lượt trong lúc payOS chưa trả lời.
+        $view = $this->start($bookingCode, 'payos', ['code' => '231', 'desc' => 'trùng'], 200, function () use ($bookingCode): void {
+            $this->pdo->prepare(
+                "UPDATE payment_transactions p JOIN bookings b ON b.id = p.booking_id
+                 SET p.status = 'expired', p.local_closed_at = UTC_TIMESTAMP(6), p.next_reconcile_at = UTC_TIMESTAMP(6)
+                 WHERE b.public_code = ?"
+            )->execute([$bookingCode]);
+        });
+
+        $row = $this->paymentByCode($view['paymentCode']);
+        $this->assertSame(
+            ['expired', 'settled', null],
+            [$row['status'], $row['reconciliation_state'], $row['next_reconcile_at']]
+        );
+    }
+
+    public function testRejectedLeavesLiveQueryLeaseAlone(): void
+    {
+        $bookingCode = $this->pendingBooking();
+
+        $view = $this->start($bookingCode, 'payos', ['code' => '231', 'desc' => 'trùng'], 200, function () use ($bookingCode): void {
+            $this->pdo->prepare(
+                "UPDATE payment_transactions p JOIN bookings b ON b.id = p.booking_id
+                 SET p.reconcile_locked_by = 'worker', p.reconcile_locked_until = UTC_TIMESTAMP(6) + INTERVAL 60 SECOND
+                 WHERE b.public_code = ?"
+            )->execute([$bookingCode]);
+        });
+
+        $row = $this->paymentByCode($view['paymentCode']);
+        $this->assertSame(
+            ['failed', 'pending', 'worker'],
+            [$row['status'], $row['reconciliation_state'], $row['reconcile_locked_by']]
+        );
+    }
+
     public function testTransportFailureLeavesUnknownAttemptForReconcile(): void
     {
         $view = $this->start($this->pendingBooking(), 'payos', null, 503);
@@ -120,14 +159,23 @@ final class PayosStartAttemptTest extends TestCase
 
     /**
      * @param ?array<string,mixed> $reply response thay cho response tạo link hợp lệ
+     * @param ?\Closure $during chạy trong lúc "payOS" chưa trả lời
      * @return array{outcome:string, paymentCode:string, redirectUrl:?string, status:string}
      */
-    private function start(string $bookingCode, string $provider, ?array $reply = null, int $status = 200): array
-    {
+    private function start(
+        string $bookingCode,
+        string $provider,
+        ?array $reply = null,
+        int $status = 200,
+        ?\Closure $during = null
+    ): array {
         $http = new Factory();
         $http->preventStrayRequests();
-        $http->fake(function (Request $request) use ($http, $reply, $status) {
+        $http->fake(function (Request $request) use ($http, $reply, $status, $during) {
             $this->sent[] = $request->data();
+            if ($during !== null) {
+                $during();
+            }
 
             return $http->response($reply ?? $this->created($request->data()), $status);
         });
@@ -151,9 +199,9 @@ final class PayosStartAttemptTest extends TestCase
     {
         $data = [
             'amount' => $body['amount'], 'orderCode' => $body['orderCode'], 'status' => 'PENDING',
-            'checkoutUrl' => PayosGateway::CHECKOUT_PREFIX . 'abc123',
+            'checkoutUrl' => PayosGateway::CHECKOUT_PREFIX . 'abc123', 'expiredAt' => $body['expiredAt'],
         ];
-        $canonical = "amount={$data['amount']}&checkoutUrl={$data['checkoutUrl']}"
+        $canonical = "amount={$data['amount']}&checkoutUrl={$data['checkoutUrl']}&expiredAt={$data['expiredAt']}"
             . "&orderCode={$data['orderCode']}&status=PENDING";
 
         return ['code' => '00', 'data' => $data, 'signature' => hash_hmac('sha256', $canonical, self::CHECKSUM_KEY)];

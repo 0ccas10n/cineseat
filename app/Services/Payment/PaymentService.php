@@ -1082,15 +1082,11 @@ final class PaymentService
                 if ($changed !== 1) {
                     throw PaymentException::of(PaymentException::INCONSISTENT_STATE, 'Không ghi được create result dưới khóa.');
                 }
-                if ($result?->outcome === CreateResult::REJECTED) {
-                    // Cổng nói không tạo: không có gì để hỏi (và mã trùng có thể là link của đơn khác).
-                    if ($this->payments->setReconciliation($attemptId, 'settled', null, $now) !== 1) {
-                        throw PaymentException::of(PaymentException::INCONSISTENT_STATE, 'Không chốt được lượt bị từ chối.');
-                    }
-                } else {
-                    $this->scheduleFirstQuery($attemptId, (string) $attempt['provider'], $now);
-                }
+                $this->scheduleFirstQuery($attemptId, (string) $attempt['provider'], $now);
                 $attempt = $this->payments->find($attemptId);
+            }
+            if ($result?->outcome === CreateResult::REJECTED) {
+                $this->settleRejected($attemptId, $now);
             }
 
             return [
@@ -1100,6 +1096,23 @@ final class PaymentService
                 'status' => (string) $attempt['status'],
             ];
         });
+    }
+
+    /**
+     * Cổng nói không tạo giao dịch: không có gì để hỏi (và mã trùng có thể là giao dịch của đơn khác), kể cả khi
+     * job hết hạn đã đóng lượt trước. Không đụng lượt đang được hỏi, đã có tiền hoặc còn review.
+     */
+    private function settleRejected(int $attemptId, string $now): void
+    {
+        $current = $this->payments->find($attemptId);
+        if (!in_array($current['status'], ['failed', 'expired'], true) || $current['reconciliation_state'] !== 'pending'
+            || $this->leaseLive($current, $now) || $this->records->hasUnresolvedReview($attemptId)) {
+            return;
+        }
+        $this->writesAttempted = true;
+        if ($this->payments->setReconciliation($attemptId, 'settled', null, $now) !== 1) {
+            throw PaymentException::of(PaymentException::INCONSISTENT_STATE, 'Không chốt được lượt bị từ chối.');
+        }
     }
 
     private function notFound(): PaymentException

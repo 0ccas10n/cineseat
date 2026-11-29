@@ -73,8 +73,9 @@ final class PaymentGatewayRegistry
             }
             // Thông báo không chứa giá trị cấu hình.
             if (
-                (string) ($payosConfig['client_id'] ?? '') === '' || (string) ($payosConfig['api_key'] ?? '') === ''
-                || (string) ($payosConfig['checksum_key'] ?? '') === ''
+                trim((string) ($payosConfig['client_id'] ?? '')) === ''
+                || trim((string) ($payosConfig['api_key'] ?? '')) === ''
+                || trim((string) ($payosConfig['checksum_key'] ?? '')) === ''
                 || !self::isReturnBaseUrl((string) ($payosConfig['return_base_url'] ?? ''))
                 || preg_match('/\A[1-9][0-9]{0,11}\z/D', (string) ($payosConfig['max_amount_vnd'] ?? '')) !== 1
             ) {
