@@ -1,0 +1,235 @@
+# M7 — Đối soát tay, hoàn tiền bù trừ, vận hành admin (TASKS 5.1, 5.5, 12.1–12.5) Implementation Plan
+
+> **For agentic workers:** Claude Code là writer duy nhất, làm native, không sub-agent ghi code. Codex CLI review chỉ đọc theo commit, tắt fast; account một hết quota thì dùng account hai. Task ở phase A (tiền) phải `APPROVED` mới đi tiếp; phase B review cuối phase. TDD theo skill `tdd`. Bước dùng checkbox.
+>
+> **Trạng thái:** 30/11/2026 — người dùng duyệt D1–D17 và quyền P1–P8 ("Duyệt, làm ngay"). Phase A đang thực thi trên `feature/m7b-payments-refunds`.
+
+**Goal:** Admin đối soát tay được lượt thanh toán bị kẹt, đóng review có tiền bằng luồng hoàn tiền thủ công có duyệt và chứng từ, xem đơn và doanh thu, quản lý giá vé và bắp nước, xem audit và gửi lại mail lỗi.
+
+**Architecture:** Service sở hữu transaction (`RefundLedger`, `ManualReconciliation`) dùng lại khóa suất → đơn → attempt → review → refund và `AuditLogger`. Trang admin theo mẫu sẵn có: Blade chỉ dựng khung, `admin-*.js` đọc ghi JSON qua `AdminGate`, quyền khai trong `config/cinema/permissions.php`.
+
+**Tech Stack:** Laravel, MySQL 8.4, Blade, Bootstrap 5.3.3, JS thuần, PHPUnit trên stack verify, jsdom. Không migration, không dependency mới.
+
+**Spec:** `docs/requirements.md` Q3, Q13, Q19 (E7), Q20; `docs/database-design.md` mục "H. Hoàn tiền bù trừ"; `docs/integration-plan.md` R01–R08, A02, A05; roadmap `2026-11-04-full-project-completion-roadmap.md` mục M7; plan M3b ("Giới hạn đã biết") và M4 ("Follow-up", "Giới hạn dự kiến").
+
+## Hiện trạng (đọc 30/11/2026, `main` = `a60afd4`)
+
+- Review và `refunds.requested` đã được pipeline tạo (M2c). Chưa có đường nào chuyển trạng thái refund. Đóng review chỉ có CLI `cinema:resolve-payment-review` với kết luận "không thu tiền".
+- Lượt `manual_review` không còn lịch hỏi; lượt của cổng đang tắt chỉ thấy ở `skipped=N`.
+- `payment_notifications.source` bị CHECK chỉ nhận `ipn`, `query`. `payments.review`, `refunds.*`, `bookings.view`, `audit.view`, `outbox.resend` đã khai quyền, chưa route nào dùng.
+- Mail lỗi nằm ở `failed_jobs` (E7), không còn `outbox_messages` như roadmap M7d viết.
+
+## Quyết định cần duyệt
+
+| # | Vấn đề | Đề xuất | Thay thế |
+|---|---|---|---|
+| D1 | Chia phase và thứ tự | **Phase A = M7b** (nợ M3b/M4, đụng tiền), nhánh `feature/m7b-payments-refunds`. **Phase B = M7a + M7c + M7d**, nhánh `feature/m7-admin-ops`, tách từ `main` sau khi A vào. Mỗi phase một phiên, một full suite | Theo roadmap a → d, bốn phase: bốn lần full suite, nợ tiền để sau |
+| D2 | Đụng plan giao diện `2026-11-29-ui-refresh-web-admin.md` (đã duyệt, chưa chạy) | M7 trước. Trang mới dùng `layouts.main` và class Bootstrap thuần; ghi vào plan UI rằng Task 6–7 phải gồm các trang M7. Không chạy hai bên cùng lúc | UI trước: trang M7 làm một lần trên `layouts/admin`, nhưng việc bắt buộc phải chờ việc làm đẹp |
+| D3 | Hoàn khoản nào, bao nhiêu | Chỉ lượt đã thu tiền, **không** phải `bookings.confirmed_payment_id` (không hủy vé đã trả). Yêu cầu do admin tạo = toàn bộ phần chưa hoàn, server tính; không nhập số tiền, trừ khoản ngoài app (D6). Tối đa một yêu cầu đang mở cho mỗi lượt | Admin nhập số tiền (hoàn một phần): ngoài MVP theo `database-design.md` |
+| D4 | Ai duyệt | Một admin được tạo, duyệt và ghi kết quả; audit lưu người làm từng bước | Bắt người duyệt khác người tạo: demo cần hai tài khoản admin; yêu cầu do hệ thống tạo thì ai cũng duyệt được |
+| D5 | Máy trạng thái refund | `requested → approved → processing → succeeded \| unknown \| failed`; `unknown → succeeded \| failed`; `requested \| approved → cancelled`. `rejected` không dùng. Duyệt kiểm Σ(`approved`, `processing`, `unknown`, `succeeded`) + số mới ≤ tiền thu. `succeeded` cần mã giao dịch hoàn, chứng từ, giờ hoàn (không ở tương lai); `failed` cần chứng từ. `succeeded` bất biến. Mỗi lệnh gửi `version`, lệch ⇒ 409. Ghi lại đúng kết quả cũ cùng mã ⇒ 200 không đổi; mã trùng với dòng khác ⇒ 409 | Gộp duyệt và xử lý thành một bước: mất mốc "đã bắt đầu chuyển" khi crash (R03) |
+| D6 | Hoàn ngoài hệ thống (R08) | Nút "Ghi khoản đã hoàn ngoài": tạo thẳng dòng `succeeded` với số tiền ≤ phần chưa giữ chỗ, bắt buộc mã, chứng từ, giờ | Không làm: admin phải đi qua bốn bước cho tiền đã chuyển |
+| D7 | Đóng review | Review có tiền (`late_capture`, `duplicate_capture`, `amount_mismatch`) **tự** `resolved` mã `refunded` khi Σ `succeeded` = tiền thu; không đóng tay. Cùng lúc, dòng `requested` còn thừa của lượt đó chuyển `cancelled`; lượt hết review mở thì rời `manual_review` sang `settled` (cũng áp khi đóng tay). `open → investigating` bằng nút; duyệt refund đặt `refund_required`. Đóng tay chỉ cho: lượt chưa thu (`confirmed_not_captured`, như CLI); `unknown_outcome` trên lượt đã thu (`no_extra_funds` hoặc `extra_funds_returned_externally`). Chi tiết hiện mọi thông báo của lượt để thấy cả lý do đến sau | Cho đóng tay mọi review kèm ghi chú: đóng được khi tiền chưa trả khách |
+| D8 | Cổng có tiền mà hệ thống không biết (chuyển muộn không webhook, VNPay query lệch tiền) | "Ghi nhận khoản thu đã đối chiếu": **chỉ khi đơn không còn `pending_payment`**; ghi tiền thu và giờ trả, `gateway_transaction_id` để `NULL` (webhook thật cùng số tiền về sau thành replay), tạo review (`duplicate_capture` nếu đơn đã trả bằng lượt khác; không thì `late_capture` khi đúng số, `amount_mismatch` khi lệch) và `refunds.requested`; review chưa thu cũ đóng mã `capture_recorded`. **Không bao giờ** xác nhận đơn hay phát vé bằng nhập tay. Bằng chứng nằm ở review và audit, không thêm dòng thông báo (khỏi migration) | Cho xác nhận đơn bằng nhập tay: một người gõ số là ra vé. Không làm: review có tiền thật không đóng được |
+| D9 | Màn đối soát tay | Một danh sách "Cần xử lý" ba nhóm: review chưa `resolved`; lượt `manual_review`; lượt đến hạn nhưng cổng tắt hoặc khác kênh/phiên bản (`skipped`, tính theo cấu hình của container `app`). Thao tác: **Hỏi lại cổng** (lượt `manual_review` chưa thu, cổng đang phục vụ: đặt `pending`, hẹn ngay, scheduler hỏi; web không gọi cổng); **Kết luận không thu** cho lượt không có review mở (đơn đã đóng ⇒ lượt `failed`, `settled`). Lượt đang có lease ⇒ từ chối `busy` | Gọi cổng ngay trong request: thêm đường gọi ngoài thứ hai và thời gian chờ |
+| D10 | Hủy link payOS (sửa D14 của M4) | Trong đối soát: query trả "đang chờ" mà đơn không còn `pending_payment` ⇒ gọi `POST /v2/payment-requests/{orderCode}/cancel` ngoài transaction; lượt sau thấy `CANCELLED` rồi chốt. Lỗi ⇒ log, hỏi lại. Trễ tối đa một nhịp scheduler. Tiền tới trước khi hủy vẫn thành `late_capture`. Đo API trước (A6) | Gọi ngay trong request hủy đơn: chậm cho khách, không retry, bỏ sót đơn hết hạn. Không làm: giữ shortcut M4 |
+| D11 | Dữ liệu người vận hành nhập | Mã giao dịch hoàn 1–64, chứng từ 1–255, mã tham chiếu 1–128 ký tự in được; form ghi rõ không nhập số tài khoản, tên khách, mật khẩu; không in vào log | Tải file chứng từ: cần upload và lưu trữ |
+| D12 | Số liệu dashboard | Theo một rạp và một ngày theo giờ rạp. `gross` = mọi tiền thu có `captured_observed_at` trong ngày; `refunded` = refund `succeeded` có `provider_refunded_at` trong ngày; `net` = hiệu. `requested`, `approved` không trừ. Review mở, lượt cần xử lý, mail lỗi là số hiện tại toàn hệ thống. Cổng `fake` và sandbox vẫn tính | Loại cổng thử khỏi doanh thu: demo ra 0 |
+| D13 | Danh sách đơn | Lọc `status`, `showtime_id`, `q` khớp **chính xác** mã đơn hoặc email; 20 dòng/trang, mới nhất trước. Chi tiết không trả token, QR, URL thanh toán | Tìm gần đúng: cần index và EXPLAIN |
+| D14 | Giá vé | Chỉ liệt kê, tạo, ngừng. Từ chối rule đang bật cùng rạp, loại ghế, định dạng, priority mà khoảng hiệu lực, thứ và khung giờ đều giao nhau (bảo thủ), dưới khóa dòng rạp. Giá 1.000–10.000.000đ. Giờ nhập theo giờ rạp. Chỉ ảnh hưởng suất publish sau | Cho sửa rule: khó biết suất nào dùng giá nào |
+| D15 | Bắp nước | Liệt kê, tạo, sửa tên, giá (0–10.000.000đ), bật/tắt; SKU bất biến; sửa kèm `expected_updated_at`; không ảnh, không xóa | — |
+| D16 | Mail lỗi | Liệt kê `failed_jobs` (mã đơn, giờ, mã lý do; không payload). "Gửi lại" = `queue:retry` đúng job, dưới khóa dòng `failed_jobs`, giữ token cũ. Không gửi lại mail đã đi | Tạo mail mới từ đơn: phát token mới |
+| D17 | Không làm | API hoàn tiền tự động; hủy vé đã trả; vé `void`; mail báo hoàn tiền; audit cho thao tác catalog, giá, bắp nước (giữ F1b D5); nút gộp nhiều dòng; xuất file; index mới (dữ liệu đồ án nhỏ) | — |
+
+## Global Constraints
+
+- Mỗi task tối đa khoảng 10 file; commit rồi mới review. Chỉ stage từng path; không đụng file untracked legacy.
+- Trước khi tạo nhánh: kiểm không phiên nào khác đang ghi thư mục.
+- Thứ tự khóa: suất → đơn → attempt → review → refund. Không gọi cổng trong transaction. Quy tắc lease M3b không đổi.
+- Mọi thao tác ghi tiền, refund, review: một transaction, có `AuditLogger` với actor `staff`, lỗi audit ⇒ rollback.
+- Route mới: khai ở `routes/admin.php`, `AllowedMethods`, `config/cinema/permissions.php`; POST có CSRF qua `AdminGate`; API trả `{ok:false,error}` mã cố định, `no-store`.
+- Dữ liệu động trên trang: `textContent`; khóa nút khi đang gửi; kết quả có `aria-live`; không dựa vào `window.confirm` (browser pane tự đóng), dùng bước xác nhận trong trang.
+- Không log, in, commit secret, token, email khách, nội dung chứng từ. Không đọc `.env`.
+- Test không gọi cổng thật (`preventStrayRequests`). Test race chạy process thật, không `RefreshDatabase`.
+- Không sửa `database/`. Cần migration ⇒ dừng, hỏi. Đổi D1–D17 ⇒ dừng, hỏi; file ngoài danh sách hoặc test cũ đỏ ngoài dự kiến ⇒ ghi mục "Lệch".
+
+## Review Focus
+
+1. Hai admin duyệt cùng lúc hai yêu cầu trên một khoản thu, hoặc bấm đúp ⇒ tổng không vượt tiền thu, một lần chuyển (A1).
+2. Yêu cầu hoàn nhắm vào lượt đã phát vé ⇒ bị chặn ở mọi đường: tạo, duyệt, ghi ngoài (A1).
+3. Webhook thật tới sau khi đã ghi nhận thu bằng tay ⇒ replay, không thêm refund (A2).
+4. Chứng từ, ghi chú, tên khách chứa `<script>` ⇒ hiện nguyên chữ (A5, B1, B5).
+5. Khách đã trả đúng lúc hệ thống hủy link ⇒ tiền được ghi, có yêu cầu hoàn, đơn không sống lại (A6).
+
+## File chính
+
+| File | Trách nhiệm |
+|---|---|
+| `app/Services/Payment/{RefundLedger,RefundException,RefundQueries}.php` (mới) | Máy trạng thái refund, hạn mức, tự đóng review |
+| `app/Services/Payment/ManualReconciliation.php` (mới), `PaymentReviewResolver.php` | Hỏi lại, kết luận không thu, ghi nhận thu, đóng review |
+| `app/Services/Payment/PaymentAdminReadService.php` (mới) | Danh sách "Cần xử lý", chi tiết lượt |
+| `app/Contracts/Payment/CancelsPaymentLink.php` (mới), `PayosGateway.php`, `PaymentReconciler.php` | Hủy link |
+| `app/Http/Controllers/Admin/*`, `app/Http/Requests/Admin/*`, `resources/views/admin/*`, `public/assets/js/admin-*.js` | API và trang |
+
+## Route và quyền
+
+| Route | Quyền |
+|---|---|
+| `GET /admin/payments`; `GET /api/admin/payments` (`?group=review\|manual\|skipped&page`), `/detail` (`?attempt_id=`) | `payments.review` |
+| `POST /api/admin/payments/requeue`, `/dismiss`; `POST /api/admin/payment-reviews/investigate`, `/resolve` | `payments.review` |
+| `POST /api/admin/payments/record-capture`; `POST /api/admin/refunds/mark-processing`, `/record-result`, `/record-external` | `refunds.record` |
+| `POST /api/admin/refunds/request` | `refunds.request` |
+| `POST /api/admin/refunds/approve`, `/cancel` | `refunds.approve` |
+| `GET /admin` (dashboard), `/admin/bookings`; `GET /api/admin/dashboard`, `/api/admin/bookings`, `/api/admin/bookings/detail` | `bookings.view` |
+| `GET /admin/price-rules`, `/admin/concessions`; `GET\|POST /api/admin/price-rules`, `/api/admin/concessions`; `POST …/price-rules/deactivate`, `…/concessions/update` | `catalog.manage` |
+| `GET /admin/audit-logs`, `/api/admin/audit-logs` | `audit.view` |
+| `GET /admin/failed-mails`, `/api/admin/failed-mails`; `POST /api/admin/failed-mails/retry` | `outbox.resend` |
+
+Lệnh test (skill `run-tests`): `docker compose -f compose.verify.yaml -p cbcancelapiverify20261030a exec -T -e CINEMA_VERIFY_SERVER_UUID=<uuid> app vendor/bin/phpunit <path>`; jsdom chạy trên host. "Đỏ" = fail đúng lý do thiếu hành vi; "xanh" = dán dòng tổng kết thật.
+
+---
+
+## Phase A — M7b (TASKS 12.2, một phần 12.5)
+
+### Task A0: Nhánh và mốc
+
+- [ ] Kiểm `git status`, không phiên khác đang ghi; tạo `feature/m7b-payments-refunds` từ `main`; ghi số dòng bảng DB test; commit plan.
+
+### Task A1: Sổ hoàn tiền
+
+**Files:** Create `RefundLedger.php`, `RefundException.php`, `RefundQueries.php`, `tests/Integration/Payment/RefundLedgerTest.php`, `RefundApproveRaceTest.php`, `tests/Support/refund_worker.php`.
+
+**Interfaces — Produces** (`RefundLedger(Connection $connection)`, mọi hàm nhận cuối cùng `AuditActor $actor`):
+`request(int $transactionId, string $reason): int` · `approve(int $refundId, int $version): void` · `markProcessing(int $refundId, int $version): void` · `recordResult(int $refundId, int $version, string $outcome, ?string $providerRefundId, ?string $evidence, ?string $refundedAtUtc): void` · `cancel(int $refundId, int $version, string $reason): void` · `recordExternal(int $transactionId, int $amountVnd, string $providerRefundId, string $evidence, string $refundedAtUtc): int`.
+`RefundException::reason()`: `not_found`, `invalid_state`, `stale_version`, `not_captured`, `winning_payment`, `over_limit`, `active_refund_exists`, `evidence_required`, `duplicate_refund_id`.
+
+- [ ] Test đỏ: `testRequestUsesRemainingCapture`, `testSecondOpenRequestRejected`, `testWinningPaymentRejectedOnRequestApproveExternal` (Review Focus 2), `testApproveRejectsWhenReservedSumExceedsCapture`, `testUnknownKeepsReservation` (R03, R07), `testSucceededRequiresRefundIdEvidenceAndPastTime` (R04), `testReplaySameResultIsNoopAndOtherRowSameIdConflicts` (R05), `testFailedAllowsNewRequestWithNewRef`, `testFullRefundResolvesCaptureReviews` (R07; gồm dòng `requested` thừa thành `cancelled`, lượt `settled`), `testPartialExternalThenRequestRemainder` (R08), `testSucceededImmutableAndAttemptStaysSucceeded`, `testStaleVersionRejected`, `testAuditFailureRollsBack`; race: `testConcurrentApproveKeepsSumWithinCapture` (hai `refunds.requested` khác review, hai process, đúng một thắng — R02, Review Focus 1).
+- [ ] Code theo D3–D7 ⇒ xanh `tests/Integration/Payment`. Commit `feat(refund): add compensation refund ledger`. Review `APPROVED`.
+
+### Task A2: Đối soát tay
+
+**Files:** Create `ManualReconciliation.php`, `tests/Integration/Payment/ManualReconciliationTest.php`; Modify `PaymentReviewResolver.php`, `PaymentRecordQueries.php` (`resolved_by`, `requested_by`), `RefundService.php` (người yêu cầu), `PaymentException.php`, `ResolvePaymentReviewTest.php`.
+
+**Interfaces — Produces** (lỗi là `PaymentException`): `requeue(int $attemptId, AuditActor $actor): void` · `dismiss(int $attemptId, string $reference, AuditActor $actor): void` · `recordCapture(int $attemptId, int $amountVnd, string $reference, string $paidAtUtc, AuditActor $actor): int` (id refund) · `startInvestigation(int $reviewId, AuditActor $actor): void` · `resolveReview(int $reviewId, string $resolutionCode, string $reference, AuditActor $actor): void`. `PaymentReviewResolver::resolveNotCaptured(int $reviewId, string $reference, ?AuditActor $actor = null)` (mặc định `system`, CLI không đổi).
+
+- [ ] Test đỏ: `testRequeueSchedulesNowAndReconcilerQueries`, `testRequeueRejectsDisabledGatewayCapturedLeasedOrDeferredReview` (lượt `deferred_review` cũ chỉ kết luận không thu hoặc ghi nhận thu), `testRequeuedInconclusiveOldAttemptReturnsToManualReview`, `testDismissNeedsClosedBookingAndNoOpenReview`, `testRecordCaptureRefusedWhilePendingPayment`, `testRecordCaptureReasonByBookingAndAmount` (ba nhánh D8), `testRecordCaptureIssuesNoTicketAndKeepsSeats`, `testWebhookAfterManualCaptureIsReplayed` (Review Focus 3), `testManualResolveCodesPerCase` (review có tiền không đóng tay được), `testNewEvidenceReopensResolvedReview`.
+- [ ] Code ⇒ xanh `tests/Integration/Payment`. Commit `feat(payment): add manual reconciliation actions`. Review `APPROVED`.
+
+### Task A3: API đọc
+
+**Files:** Create `PaymentAdminReadService.php`, `Admin/PaymentController.php`, `Requests/Admin/PaymentListRequest.php`, `tests/Integration/Admin/AdminPaymentReadTest.php`; Modify `PaymentQueries.php` (liệt kê `skipped`, dùng chung điều kiện `DUE` và `targetClause`), `routes/admin.php`, `AllowedMethods.php`, `permissions.php`.
+
+**Produces:** list → `{ok, items:[{attempt_id, booking_code, provider, amount_vnd, captured_amount_vnd, status, reconciliation_state, review_reasons, created_at}], pagination, counts:{review,manual,skipped}}`; detail → `{ok, attempt, booking, reviews[], refunds[] (kèm version), notifications[] (source, result_code, observed_amount_vnd, received_at), audit[], actions[]}`; `actions` là tên thao tác server cho phép lúc đọc.
+
+- [ ] Test đỏ: `testThreeGroupsAndCounts`, `testSkippedMatchesReconcilerCount`, `testDetailOmitsPaymentUrlAndPayload`, `testCustomerAndStaffForbidden` (R06, A02), `testBadGroupOrIdRejected`.
+- [ ] Code ⇒ xanh, cùng `AllowedMethodsTest`, `PermissionMatrixTest`. Commit `feat(admin): list payments needing attention`. Review `APPROVED`.
+
+### Task A4: API ghi
+
+**Files:** Create `Admin/PaymentActionController.php`, `Admin/RefundController.php`, `Requests/Admin/PaymentActionRequest.php`, `RefundActionRequest.php`, `tests/Integration/Admin/AdminRefundActionTest.php`; Modify `routes/admin.php`, `AllowedMethods.php`, `permissions.php`.
+
+**Consumes:** A1, A2. Mã HTTP: input sai 400; không thấy 404; `invalid_state`, `stale_version`, `over_limit`, `winning_payment`, `active_refund_exists`, `duplicate_refund_id`, `busy`, điều kiện đối soát 409; `COMMIT_OUTCOME_UNKNOWN` 503. Giờ nhập là UTC RFC 3339.
+
+- [ ] Test đỏ: một ca thành công cho mỗi route, bảng mã lỗi, `testActorTakenFromSessionNotBody` (A02), `testMissingCsrfRejected`, `testStaffCannotApproveOrRecord` (R06), `testControlCharactersAndOverlongReferenceRejected`.
+- [ ] Code ⇒ xanh. Commit `feat(admin): add refund and reconciliation endpoints`. Review `APPROVED`.
+
+### Task A5: Trang "Thanh toán"
+
+**Files:** Create `Admin/PaymentPageController.php`, `resources/views/admin/payments/index.blade.php`, `public/assets/js/admin-payments.js`, `tests/JavaScript/AdminPaymentsPageTest.mjs`, `tests/Integration/Admin/AdminPaymentPageTest.php`; Modify `routes/admin.php`, `AllowedMethods.php`, `permissions.php`, `layouts/main.blade.php` (link).
+
+- [ ] Test đỏ: ba tab và số đếm; chỉ hiện nút có trong `actions`; mỗi thao tác tiền qua bước xác nhận trong trang nêu số tiền, mã đơn; 409 ⇒ tải lại chi tiết và báo; bấm đúp gửi một lần; `<script>` trong chứng từ hiện nguyên chữ (Review Focus 4).
+- [ ] Code ⇒ xanh jsdom, `tests/Integration/Admin`. Commit `feat(admin): add payment operations page`. Review `APPROVED`.
+
+### Task A6: Hủy link payOS
+
+**Files:** Create `CancelsPaymentLink.php`, `tests/Integration/Payment/PayosCancelTest.php`; Modify `PayosGateway.php`, `PaymentReconciler.php`, `app/Console/ScheduleOutput.php`, `tests/Unit/Payment/…` (gateway payOS), `README.md`.
+
+**Produces:** `CancelsPaymentLink::cancelPayment(PaymentQuery $query): void`, ném `QueryFailed`; cùng timeout như `query()`. Log `cancel_failed provider=… attempt=… reason=…`.
+
+- [ ] Đo trước: đọc tài liệu API hủy; script tạm ngoài repo, tối đa 8 request: tạo link 2.000đ, hủy, tra, hủy lại, hủy mã lạ. Không chuyển tiền. Kết quả trái D10 ⇒ dừng, hỏi.
+- [ ] Test đỏ: `testClosedBookingPendingLinkIsCancelled`, `testOpenBookingLinkNotCancelled`, `testNoCancelWhenBudgetShort`, `testCancelFailureKeepsAttemptScheduled`, `testPaidBeforeCancelBecomesLateCapture` (Review Focus 5), `testCancelResponseSignatureNotTrustedForState` (trạng thái chỉ đổi qua query).
+- [ ] Code ⇒ xanh `tests/Integration/Payment`, `tests/Unit/Payment`. Commit `feat(payment): cancel payOS links of closed bookings`. Review `APPROVED`.
+
+### Task A7: Đóng phase A
+
+- [ ] Codex review toàn nhánh tới `APPROVED`.
+- [ ] Full suite một lần, chạy nền: unit, feature, integration, jsdom (mốc M4: 669 / 1001 / 1661 / 9). Số dòng DB test khớp A0. Destructive không chạy (không đổi `database/`).
+- [ ] Smoke dev bằng `fake`: đơn hủy rồi IPN thành công ⇒ review ⇒ duyệt ⇒ đang xử lý ⇒ ghi kết quả ⇒ review tự đóng; tắt `fake` với một lượt chờ ⇒ thấy ở nhóm `skipped`; payOS: hủy đơn có link ⇒ scheduler hủy link. Không chạy được ⇒ ghi "chưa RUN". Xóa đúng dữ liệu smoke, tắt cổng đã bật.
+- [ ] `README.md`, `docs/architecture.md`, `TASKS.md` 12.2, 12.5, `HANDOFF.md`, "Kết quả thực thi"; `graphify update .`; commit docs.
+
+## Phase B — M7a, M7c, M7d (TASKS 5.1, 5.5, 12.1, 12.3, 12.4, 12.5)
+
+Quyền xin lại ở đầu phiên phase B theo bảng dưới. Mỗi task gồm hai commit (API + service, rồi trang + JS), mỗi commit tối đa khoảng 10 file; route, quyền, `AllowedMethods` đi cùng commit tạo controller.
+
+### Task B0: Nhánh và mốc
+
+- [ ] Tạo `feature/m7-admin-ops` từ `main` đã có phase A; ghi số dòng DB test.
+
+### Task B1: Đơn đặt vé (5.5)
+
+**Files:** `app/Services/Admin/AdminBookingQueries.php`, `Admin/BookingController.php`, `BookingPageController.php`, `BookingListRequest.php`, `views/admin/bookings/index.blade.php`, `admin-bookings.js`, `AdminBookingTest.php`, `AdminBookingsPageTest.mjs`.
+**Produces:** `search(array $filters, int $page, int $perPage): array`, `detail(string $code): ?array` (items, concessions, attempts kèm `attempt_id` để mở trang Thanh toán, tickets không token, reviews, refunds, audit).
+
+- [ ] Test đỏ: lọc từng tiêu chí; `q` khớp một phần không ra; chi tiết không có `qr_`, `token`, `payment_url`; mã lạ 404; staff 403; JS hiện tên khách chứa HTML nguyên chữ.
+- [ ] Code ⇒ xanh. Commits `feat(admin): …`.
+
+### Task B2: Dashboard (5.1)
+
+**Files:** `app/Services/Admin/AdminDashboard.php`, `Admin/DashboardController.php`, `DashboardPageController.php`, `DashboardRequest.php`, `views/admin/dashboard.blade.php`, `admin-dashboard.js`, `AdminDashboardTest.php`, jsdom; `layouts/main` đổi các link admin thành một link "Quản trị" cùng menu ở trang `/admin`.
+**Produces:** `summary(int $cinemaId, string $date): array{bookings_confirmed:int,tickets_sold:int,gross_captured_vnd:int,refunded_vnd:int,net_vnd:int,open_reviews:int,attention_attempts:int,failed_mails:int}`.
+
+- [ ] Test đỏ: `testRequestedRefundDoesNotReduceNet` (R01), `testSucceededRefundCountsOnRefundDay`, `testCompensationCaptureCountedOnce`, `testDayBoundaryFollowsCinemaTimezone` (16:59:59Z và 17:00:00Z), `testOtherCinemaExcluded`, ngày sai 400.
+- [ ] Code ⇒ xanh. Commits.
+
+### Task B3: Giá vé
+
+**Files:** `app/Services/Admin/AdminPriceRuleService.php`, `Admin/PriceRuleController.php`, `PriceRulePageController.php`, `PriceRuleCreateRequest.php`, trang + JS, `AdminPriceRuleTest.php`, race + worker, jsdom.
+**Produces:** `create(array $input): int`, `deactivate(int $id): void`, `list(int $cinemaId, int $page, int $perPage): array`.
+
+- [ ] Test đỏ: chồng lấn từng chiều (hiệu lực nửa mở kề nhau được nhận; thứ không giao; khung giờ qua nửa đêm; priority khác); `testConcurrentOverlappingCreateOnlyOne`; `testCreatedRuleResolvableByPriceRuleService`; cấu hình hỏng theo hợp đồng `PriceRuleService` bị từ chối; giá ngoài miền; ngừng rule không đổi giá suất đã publish.
+- [ ] Code ⇒ xanh cùng `tests/*/Pricing`. Commits.
+
+### Task B4: Bắp nước
+
+**Files:** `app/Services/Admin/AdminConcessionService.php`, controller, page controller, hai request, trang + JS, `AdminConcessionTest.php`, jsdom.
+
+- [ ] Test đỏ: SKU trùng 409; sửa SKU bị từ chối; `expected_updated_at` cũ 409; ngừng bán biến khỏi `/api/concessions`; đơn cũ giữ snapshot.
+- [ ] Code ⇒ xanh. Commits.
+
+### Task B5: Audit và mail lỗi
+
+**Files:** `app/Services/Admin/{AuditLogQueries,FailedMailService}.php`, hai controller, page controller, hai trang + JS, `AdminAuditLogTest.php`, `AdminFailedMailTest.php`, jsdom. Quá 10 file ⇒ tách commit audit và mail.
+**Produces:** `AuditLogQueries::page(?string $entityType, ?int $entityId, int $page, int $perPage): array`; `FailedMailService::page(int $page, int $perPage): array`, `retry(string $uuid): void`.
+
+- [ ] Test đỏ: lọc audit; `before_safe` chứa HTML hiện nguyên chữ; danh sách mail không trả payload, ciphertext, email; payload lạ ⇒ dòng "không đọc được", không unserialize class khác; retry chuyển đúng một job sang `jobs` cùng token; hai process retry cùng uuid ⇒ một job (race); uuid lạ 404; thiếu quyền 403.
+- [ ] Code ⇒ xanh cùng `tests/Integration/Outbox`. Commits.
+
+### Task B6: Đóng M7
+
+- [ ] Codex review toàn nhánh; full suite một lần; kiểm trình duyệt các trang admin (roadmap: M7 kiểm browser cuối milestone) gồm bề rộng 375 px; smoke gửi lại mail lỗi bằng Mailpit tắt rồi bật; xóa dữ liệu thử.
+- [ ] `TASKS.md` 5.1, 5.5, 12.1, 12.3–12.5; `HANDOFF.md`; ghi chú trang mới vào plan UI (D2); `graphify update .`; commit docs.
+
+## Quyền xin duyệt (cho phase A; phase B xin lại cùng bảng, trừ P8)
+
+| # | Quyền | Phạm vi |
+|---|---|---|
+| P1 | Git | Tạo nhánh phase; stage từng path, commit trên nhánh (gồm plan này) |
+| P2 | Ghi file | File nêu trong task của phase, docs nêu ở task đóng phase, `HANDOFF.md`, `TASKS.md` |
+| P3 | Docker verify | `ps`, `start`, `exec` `php -l`, `artisan`, PHPUnit; xóa theo id dòng thử do phiên này để lại |
+| P4 | Host | Test jsdom, `graphify update .`, `docker compose config --quiet` |
+| P5 | Codex CLI | Review chỉ đọc (gửi mã nguồn tới Codex như các phase trước), tắt fast, được dùng account hai |
+| P6 | Dev | `docker compose --profile dev up -d --no-deps app scheduler` (bật/tắt cổng bằng biến shell), restart `worker`; sao lưu `mysqldump` ra ngoài repo; tạo dữ liệu smoke (gồm một admin thử nếu cần), đọc để kiểm, xóa đúng dữ liệu đó |
+| P7 | Trình duyệt | Browser pane tại `localhost:8080`, đăng nhập bằng tài khoản thử do phiên tạo |
+| P8 | API payOS thật (A6) | Tối đa 8 request đo và một lượt smoke tạo/hủy, bằng khóa trong env container (không đọc, không in); không chuyển tiền |
+
+**Không gồm, hỏi riêng:** merge `main`, push, `down`/`down -v`, đọc/sửa `.env`, mở tunnel, chạy migration, cài dependency/skill, xóa file untracked, mọi thao tác chuyển hoặc hoàn tiền thật.
+
+**Điểm dừng khi thiếu quota:** sau commit đã `APPROVED` của một task bất kỳ; ghi `HANDOFF.md` và nhắc người dùng. A1–A2 dùng được ngay qua test; từ A5 mới dùng được trên giao diện.
+
+## Giới hạn dự kiến
+
+- shortcut: khoản chuyển lần hai vào cùng một lượt (payOS chuyển bù) không vào sổ vì hạn mức là tiền thu đã ghi; trả tay rồi đóng review mã `extra_funds_returned_externally`.
+- shortcut: nhập tay sai số tiền hoặc kết quả hoàn không sửa được trong app (dòng `succeeded` và tiền thu bất biến); đính chính cần thao tác DB có chứng từ.
+- shortcut: nhóm `skipped` tính theo cấu hình container `app`; lệch với `scheduler` thì số hiện khác log.
+- shortcut: dashboard và danh sách chưa có index riêng; thêm migration khi dữ liệu lớn.
+- Hoàn tiền thật luôn làm tay ngoài hệ thống (Q3); app chỉ ghi sổ.
