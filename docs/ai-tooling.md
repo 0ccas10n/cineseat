@@ -220,6 +220,25 @@ Người dùng duyệt cài ngày 16/11/2026, phạm vi **mức user, không hoo
 - **Công cụ khác:** theo mục 6.1, Cursor cũng nạp `~/.claude/skills/`, nên skill này có thể xuất hiện trong Cursor. Chưa xác minh.
 - **Gỡ cài:** `pip uninstall graphifyy`, xóa `~/.claude/skills/graphify/`, `~/.codex/skills/graphify/` và `~/.claude/CLAUDE.md` (nếu file đó vẫn chỉ chứa phần graphify).
 
+### 3.7. Hai skill thiết kế giao diện (29/11/2026) — `frontend-design`, `impeccable`
+
+Người dùng duyệt ngày 29/11/2026 để phục vụ plan `docs/plans/2026-11-29-ui-refresh-web-admin.md`, sau khi xem bảng so sánh sáu skill UI (UI UX Pro Max, Taste Skill, Hallmark, Emil Design Engineering bị loại: nặng, trùng ý hoặc thiên React/Tailwind). Bộ workspace thành **9 skill**.
+
+| Mục | `frontend-design` | `impeccable` |
+|---|---|---|
+| Nguồn | https://github.com/anthropics/skills, thư mục `skills/frontend-design/` | https://github.com/pbakaus/impeccable, thư mục `.agents/skills/impeccable/` (bản dựng sẵn cho runtime đọc `.agents/skills/`) |
+| Commit | `e4bb5d960d87126ff3b3a8af1a104b7db67560ba` (2026-11-16) | `89dd7ea1627fa5a68fc528212293fa9e46ee8972` (2026-11-28), skill `version: 4.12.0` |
+| License | Apache-2.0, `LICENSE.txt` đi kèm trong thư mục skill | Apache-2.0; `LICENSE` và `NOTICE.md` gốc lưu ở `.agents/skills/_licenses/impeccable/` |
+| Đã chép | `SKILL.md`, `LICENSE.txt` (2 file, ~20 KB) | `SKILL.md`, `agents/` (6 file), `reference/` (50 file): 57 file, ~666 KB |
+| **Không chép** | — | `scripts/` (~1,8 MB): launcher `impeccable`/`impeccable.cmd` tải và chạy engine nhị phân từ mạng ở lần đầu, kèm `live-browser.js`, `font-index.json`. Thiếu launcher thì skill tự đi nhánh "Launcher unavailable" (đọc context trực tiếp) |
+| Dùng khi | Chọn hướng thẩm mỹ, font, bảng màu, bố cục cho UI mới hoặc làm lại | Rà và chỉnh UI có sẵn: `critique`, `audit`, `polish`, `typeset`, `layout`, `colorize`, `adapt`, `harden`, `clarify` |
+
+- **Byte-identity:** xuất bằng `git archive` với `core.autocrlf=false` (LF, không BOM), so `git hash-object --no-filters` với blob upstream: 2/2 và 57/57 file khớp; `LICENSE`, `NOTICE.md` khớp. Repo nguồn để ở `research/anthropic-skills/` (sparse) và `research/impeccable/` (gitignore).
+- **Bản trỏ Claude Code:** `.claude/skills/frontend-design/SKILL.md`, `.claude/skills/impeccable/SKILL.md`, giữ `description` gốc và thêm ràng buộc dự án (Bootstrap 5 + Q5, giữ hook JS, tương phản AA).
+- **Giới hạn `impeccable` trong dự án:** không chạy hoặc tải launcher/engine, không bật hook detector (`impeccable hooks`), không tạo `PRODUCT.md`/`DESIGN.md`/cấu hình Impeccable khi người dùng chưa yêu cầu; xem kết quả bằng browser pane thay cho `impeccable shot`. Các lệnh `live`, `generate`, `pin`, `doctor`, `foundations` phụ thuộc launcher nên coi như không có.
+- **Lưu ý nội dung:** `frontend-design` liệt kê "nền gần đen + một màu nhấn đỏ son/xanh acid" là kiểu mặc định nên tránh khi brief không yêu cầu. D1 của plan UI (nền `#0f1115` + đỏ `#e50914`) rơi đúng vào đó, cần xem lại trước khi làm Task 1.
+- **Xác minh discovery:** ngay sau khi tạo bản trỏ (29/11/2026), danh sách skill khả dụng của chính phiên Claude Code đang chạy đã liệt kê `frontend-design` và `impeccable`. **Chưa xác minh:** Codex/Cursor/Antigravity; chưa gọi thử skill nào.
+
 ---
 
 ## 4. Cấu trúc file đã cài (13 file, tổng ~46.5 KB)
@@ -357,6 +376,7 @@ Việc **đọc file SKILL.md** chỉ chứng minh agent có thể làm theo tà
 
 ## 7. Lịch sử cập nhật
 
+- **29/11/2026:** người dùng duyệt thêm `frontend-design` (anthropics/skills `e4bb5d9`) và `impeccable` (pbakaus/impeccable `89dd7ea`, không gồm `scripts/`), Apache-2.0; thêm mục 3.7, bản trỏ `.claude/skills/`, dòng bảng ở `AGENTS.md` mục 8, mục mới trong `THIRD-PARTY-NOTICES.md`. Các mục 0, 1, 4, 5 (số skill, cây file) chưa viết lại theo số 9; mục 3.7 là nguồn đúng cho hai skill này.
 - **16/11/2026:** cài skill `graphify` ở mức user (không hook) theo yêu cầu người dùng; thêm mục 3.6, một đoạn ở mục 6.4 và dòng `graphify-out/` trong `.gitignore`. Không đổi bộ skill workspace. Cùng ngày: cài thêm cho Codex (`~/.codex/skills/graphify/`), mở rộng graph sang `tests`/`routes`/`config`/`public`, và theo yêu cầu người dùng thêm quy ước dùng graphify ở `AGENTS.md` mục 8.2.
 - **18/10/2026 (phiên 9):** cập nhật `docs/ai-tooling.md` (chỉ phần bảng "Skill KHÔNG cài" — thêm 1 dòng `affaan-m/ECC`), `HANDOFF.md` (ghi nhận phiên 9). **Phạm vi phiên 9: 1 dòng trong bảng mục 3.5, không động đến phần còn lại của file.**
 - **18/10/2026 (phiên 10):**
