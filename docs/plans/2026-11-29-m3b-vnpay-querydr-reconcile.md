@@ -169,6 +169,12 @@ Script tạm ngoài repo, chạy trong container `app` dev, gọi QueryDR sandbo
 
 **Suy luận:** lỗi xảy ra sau bước kiểm đủ tham số và trước bước kiểm chữ ký, nên không phụ thuộc chữ ký hay giao dịch; nhiều khả năng do phía sandbox (sự cố hoặc tài khoản chưa dùng được QueryDR). **Chưa xác minh được** điểm nào trong danh sách "tài liệu không nói": thuật toán, field vắng, đơn vị `vnp_Amount`, `91/94`, `TransactionStatus` đang chờ/hủy. Điểm duy nhất mới: adapter bắt buộc gửi `User-Agent`.
 
+## Lệch so với plan
+
+- Sau T1 (QueryDR sandbox lỗi) người dùng duyệt đổi thứ tự: T3 → T4 → T5 → đo lại → T2 → T6. Phần `QueryResult` (`suspect`, `observedAmountVnd`) cùng `QueryResultTest` chuyển từ T2 sang T3.
+- T3 đổi hai ca cũ theo D6: capture thứ hai mâu thuẫn trên lượt đã `settled` nay chuyển `manual_review` (`PaymentServiceApplyVerifiedTest`); ca query trên lượt đã thu phải mở lại `pending` trước (`PaymentReconcilerTest`).
+- `safe_payload` của query: `PaymentService` lọc theo allowlist bốn mã VNPay, giá trị chỉ chữ số.
+
 ## Giới hạn đã biết
 
 - shortcut: lượt của cổng đang tắt nằm chờ vô hạn, chỉ thấy ở `skipped=N`; M7 thêm màn đối soát tay.

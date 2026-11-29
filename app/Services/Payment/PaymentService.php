@@ -324,8 +324,35 @@ final class PaymentService
                 }
             }
 
-            return $this->branchAndApply($notification, $notificationId, $booking, $attempt, $showtime, $now);
+            $outcome = $this->branchAndApply($notification, $notificationId, $booking, $attempt, $showtime, $now);
+            $this->settleAfterNotification($attemptId, $notification->outcome, $now);
+
+            return $outcome;
         });
+    }
+
+    /**
+     * Thông báo đã chốt kết quả thì thôi hỏi cổng ngay trong cùng transaction: còn review mở ⇒ chờ người đối
+     * soát; đã thu hoặc thất bại chắc chắn ⇒ `settled`. Đường query tự làm việc này khi kết thúc lease.
+     */
+    private function settleAfterNotification(int $attemptId, string $observed, string $now): void
+    {
+        $current = $this->payments->find($attemptId);
+        if ($this->records->hasOpenReview($attemptId)) {
+            $state = 'manual_review';
+        } elseif ($current['reconciliation_state'] !== 'manual_review'
+            && ($current['status'] === 'succeeded' || $observed === VerifiedNotification::FAILED)) {
+            $state = 'settled';
+        } else {
+            return;
+        }
+        if ($current['reconciliation_state'] === $state && $current['next_reconcile_at'] === null
+            && $current['reconcile_locked_by'] === null) {
+            return;
+        }
+        if ($this->payments->setReconciliation($attemptId, $state, null, $now) !== 1) {
+            throw PaymentException::of(PaymentException::INCONSISTENT_STATE, 'Không chốt được trạng thái đối soát.');
+        }
     }
 
     /** Query đã xác thực được chuẩn hóa tại attempt đang khóa; không lấy số tiền expected giả làm observed. */
@@ -356,9 +383,17 @@ final class PaymentService
         if ($queryAttempted && $this->payments->stampQueried($id, $owner, $now) !== 1) {
             throw PaymentException::of(PaymentException::INCONSISTENT_STATE, 'Không ghi được query clock dưới lease.');
         }
-        $safe = ['status' => $query->status, 'captured_amount_vnd' => $query->capturedAmountVnd];
-        $key = hash('sha256', json_encode(['query', $attempt['provider'], $attempt['merchant_account_code'],
-            $attempt['merchant_ref'], $query->status, $query->capturedAmountVnd, $query->gatewayTransactionId], JSON_THROW_ON_ERROR), true);
+        $safe = ['status' => $query->status, 'captured_amount_vnd' => $query->capturedAmountVnd]
+            + $this->queryEvidence($query->rawSafe);
+        $identity = ['query', $attempt['provider'], $attempt['merchant_account_code'],
+            $attempt['merchant_ref'], $query->status, $query->capturedAmountVnd, $query->gatewayTransactionId];
+        $mismatch = $query->observedAmountVnd !== null && $query->observedAmountVnd !== (int) $attempt['amount_vnd'];
+        if ($mismatch) {
+            $identity[] = $query->observedAmountVnd;
+        }
+        $key = hash('sha256', json_encode($identity, JSON_THROW_ON_ERROR), true);
+        // Kết quả có hệ quả: đã thu, thất bại, nghi ngờ, hoặc bất kỳ kết quả nào báo sai số tiền.
+        $decisive = in_array($query->status, ['captured', 'failed', 'suspect'], true) || $mismatch;
         $existing = $this->records->lockNotification((string) $attempt['provider'], $key);
         $outcome = $ignored;
         if ($transportFailure) {
@@ -366,13 +401,16 @@ final class PaymentService
         } elseif ($existing === null) {
             $notificationId = $this->records->insertNotification([
                 'provider' => $attempt['provider'], 'eventKey' => $key, 'merchantRef' => $attempt['merchant_ref'],
-                'transactionId' => $id, 'source' => 'query', 'observedAmountVnd' => $query->capturedAmountVnd,
+                'transactionId' => $id, 'source' => 'query',
+                'observedAmountVnd' => $query->capturedAmountVnd ?? $query->observedAmountVnd,
                 'signatureValid' => true, 'payloadHash' => hash('sha256', json_encode($safe, JSON_THROW_ON_ERROR), true),
                 'safePayload' => json_encode($safe, JSON_THROW_ON_ERROR), 'now' => $now,
             ]);
-            if (in_array($query->status, ['captured', 'failed'], true)) {
+            if ($decisive) {
+                // Trạng thái query trùng giá trị `VerifiedNotification`; `pending` chỉ tới đây khi lệch tiền.
                 $normalized = new VerifiedNotification((string) $attempt['merchant_ref'], $query->gatewayTransactionId,
-                    $query->capturedAmountVnd ?? 0, $query->status, $key, $query->providerPaidAt, $safe);
+                    $query->capturedAmountVnd ?? $query->observedAmountVnd ?? 0, $query->status, $key,
+                    $query->providerPaidAt, $safe);
                 $outcome = $this->branchAndApply($normalized, $notificationId, $booking, $attempt, $showtime, $now);
             } else {
                 if ($this->records->markNotificationProcessed($notificationId, ApplyOutcome::IGNORED, $now) !== 1) {
@@ -383,7 +421,7 @@ final class PaymentService
             if ((int) $existing['transaction_id'] !== $id) {
                 throw PaymentException::of(PaymentException::INCONSISTENT_STATE, 'Query dedupe không thuộc attempt.');
             }
-            $outcome = in_array($query->status, ['captured', 'failed'], true)
+            $outcome = $decisive
                 ? new ApplyOutcome(ApplyOutcome::REPLAYED, (string) $booking['public_code'], $id) : $ignored;
         }
         if ($attempt['status'] === 'creating') {
@@ -416,6 +454,21 @@ final class PaymentService
             throw PaymentException::of(PaymentException::INCONSISTENT_STATE, 'Lease query thay đổi trong pipeline.');
         }
         return $outcome;
+    }
+
+    /**
+     * Mã của cổng cần cho người đối soát; mọi field khác của adapter không được lưu.
+     * @param array<string,mixed> $rawSafe
+     * @return array<string,string>
+     */
+    private function queryEvidence(array $rawSafe): array
+    {
+        $allowed = ['vnp_ResponseCode', 'vnp_TransactionStatus', 'vnp_TransactionType', 'vnp_TransactionNo'];
+
+        return array_filter(
+            array_intersect_key($rawSafe, array_flip($allowed)),
+            static fn (mixed $value): bool => is_string($value) && preg_match('/\A[0-9]{1,15}\z/D', $value) === 1
+        );
     }
 
     /** @param array<string,mixed> $booking @param array<string,mixed> $attempt @param array<string,mixed> $showtime */

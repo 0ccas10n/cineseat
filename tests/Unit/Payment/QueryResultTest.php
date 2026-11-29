@@ -23,6 +23,25 @@ final class QueryResultTest extends TestCase
         new QueryResult('pending', 75000, []);
     }
 
+    public function testAcceptsSuspectAndObservedAmountForUncapturedResults(): void
+    {
+        $result = new QueryResult('suspect', null, [], null, null, 75000);
+
+        $this->assertSame(['suspect', null, 75000], [$result->status, $result->capturedAmountVnd, $result->observedAmountVnd]);
+    }
+
+    public function testCapturedCannotCarryObservedAmount(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        new QueryResult('captured', 75000, [], null, null, 75000);
+    }
+
+    public function testObservedAmountMustBePositive(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        new QueryResult('failed', null, [], null, null, 0);
+    }
+
     public function testRejectsUnknownStatus(): void
     {
         $this->expectException(InvalidArgumentException::class);
