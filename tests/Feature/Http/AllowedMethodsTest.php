@@ -15,7 +15,7 @@ final class AllowedMethodsTest extends TestCase
 
     public function test_allowed_methods_match_registered_routes(): void
     {
-        config(['cinema.app.app_env' => 'test', 'cinema.app.payment.enabled_providers' => ['fake']]);
+        config(['cinema.app.app_env' => 'test', 'cinema.app.payment.enabled_providers' => ['fake', 'vnpay']]);
 
         $registered = [];
         foreach (Route::getRoutes() as $route) {
@@ -32,7 +32,7 @@ final class AllowedMethodsTest extends TestCase
             $this->assertSame($methods, AllowedMethods::for($path), $path);
         }
         $table = (new \ReflectionClass(AllowedMethods::class))->getConstants();
-        $listed = array_keys($table['ROUTES'] + $table['FAKE_GATEWAY_ROUTES']);
+        $listed = array_keys($table['ROUTES'] + $table['FAKE_GATEWAY_ROUTES'] + $table['VNPAY_ROUTES']);
         $this->assertSame([], array_values(array_diff($listed, array_keys($registered))), 'Bảng có path thừa.');
     }
 
@@ -40,6 +40,15 @@ final class AllowedMethodsTest extends TestCase
     {
         foreach ([...self::NOT_LISTED, '/nope', '/health/'] as $path) {
             $this->assertSame([], AllowedMethods::for($path), $path);
+        }
+    }
+
+    public function test_vnpay_ipn_path_needs_enabled_non_production(): void
+    {
+        foreach ([['test', ['vnpay'], true], ['test', ['fake'], false], ['production', ['vnpay'], false]] as [$env, $on, $listed]) {
+            config(['cinema.app.app_env' => $env, 'cinema.app.payment.enabled_providers' => $on]);
+
+            $this->assertSame($listed ? ['GET'] : [], AllowedMethods::for('/api/payments/vnpay/ipn'), "$env " . implode(',', $on));
         }
     }
 

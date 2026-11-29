@@ -62,10 +62,17 @@ final class AllowedMethods
         '/api/payments/fake/ipn' => ['POST'],
     ];
 
+    /** Chỉ có khi VNPay (sandbox) được bật ngoài production. */
+    private const VNPAY_ROUTES = [
+        '/api/payments/vnpay/ipn' => ['GET'],
+    ];
+
     /** @return list<string> rỗng ⇒ path không tồn tại */
     public static function for(string $rawPath): array
     {
-        $routes = self::fakeGatewayEnabled() ? self::ROUTES + self::FAKE_GATEWAY_ROUTES : self::ROUTES;
+        $routes = self::ROUTES
+            + (self::fakeGatewayEnabled() ? self::FAKE_GATEWAY_ROUTES : [])
+            + (self::vnpayEnabled() ? self::VNPAY_ROUTES : []);
 
         return $routes[$rawPath] ?? [];
     }
@@ -73,7 +80,17 @@ final class AllowedMethods
     /** Đọc config lúc chạy để `route:cache` không đóng băng quyết định. */
     public static function fakeGatewayEnabled(): bool
     {
+        return self::sandboxProviderEnabled('fake');
+    }
+
+    public static function vnpayEnabled(): bool
+    {
+        return self::sandboxProviderEnabled('vnpay');
+    }
+
+    private static function sandboxProviderEnabled(string $provider): bool
+    {
         return config('cinema.app.app_env') !== 'production'
-            && in_array('fake', (array) config('cinema.app.payment.enabled_providers'), true);
+            && in_array($provider, (array) config('cinema.app.payment.enabled_providers'), true);
     }
 }

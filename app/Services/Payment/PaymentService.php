@@ -428,6 +428,10 @@ final class PaymentService
     ): ApplyOutcome {
         $attemptId = (int) $attempt['id'];
         $attemptOpen = in_array($attempt['status'], ['creating', 'pending', 'unknown'], true);
+        // Cổng báo có thể đã trừ tiền: giữ đơn, ghế và attempt (còn mở thì vẫn chặn lượt mới), chờ người đối soát.
+        if ($notification->outcome === VerifiedNotification::SUSPECT) {
+            return $this->holdForReview($notificationId, $booking, $attemptId, 'provider_suspect', $now);
+        }
         if ($notification->outcome === VerifiedNotification::FAILED && $attemptOpen) {
             if ($this->payments->markFailedByNotification($attemptId, $now) !== 1) {
                 throw PaymentException::of(PaymentException::INCONSISTENT_STATE, 'Không ghi được failed.');
@@ -458,9 +462,17 @@ final class PaymentService
         }
 
         // Bước 1: luôn ghi tiền thật trước khi phân loại theo booking; mọi bước chung một tx.
-        $changed = $attemptOpen
-            ? $this->payments->markSucceeded($attemptId, $notification->amountVnd, $notification->gatewayTransactionId, $notification->providerPaidAt, $now)
-            : $this->payments->markSucceededFromTerminal($attemptId, $notification->amountVnd, $notification->gatewayTransactionId, $notification->providerPaidAt, $now);
+        try {
+            $changed = $attemptOpen
+                ? $this->payments->markSucceeded($attemptId, $notification->amountVnd, $notification->gatewayTransactionId, $notification->providerPaidAt, $now)
+                : $this->payments->markSucceededFromTerminal($attemptId, $notification->amountVnd, $notification->gatewayTransactionId, $notification->providerPaidAt, $now);
+        } catch (PDOException $e) {
+            if (!$this->isGatewayTransactionReuse($e)) {
+                throw $e;
+            }
+            // Lỗi trùng khóa chỉ hủy câu lệnh: vẫn commit audit, không ghi cùng một giao dịch cổng lần hai.
+            return $this->holdForReview($notificationId, $booking, $attemptId, 'gateway_transaction_reused', $now);
+        }
         if ($changed !== 1) {
             throw PaymentException::of(PaymentException::INCONSISTENT_STATE, 'Không ghi nhận được capture.');
         }
@@ -499,6 +511,23 @@ final class PaymentService
             return $this->recordReviewAndRefund($notification, $notificationId, $booking, $attempt, ApplyOutcome::LATE_CAPTURE, $now);
         }
         return $this->confirm($notificationId, $booking, $attempt, $showtime, $now);
+    }
+
+    /** @param array<string,mixed> $booking */
+    private function holdForReview(
+        int $notificationId,
+        array $booking,
+        int $attemptId,
+        string $notes,
+        string $now
+    ): ApplyOutcome {
+        $reviewId = $this->recordReview($attemptId, ApplyOutcome::UNKNOWN_OUTCOME, $now, $notes);
+        if ($this->payments->setReconciliation($attemptId, 'manual_review', null, $now) !== 1) {
+            throw PaymentException::of(PaymentException::INCONSISTENT_STATE, 'Không chuyển được attempt sang đối soát tay.');
+        }
+        $this->records->markNotificationProcessed($notificationId, ApplyOutcome::UNKNOWN_OUTCOME, $now);
+
+        return new ApplyOutcome(ApplyOutcome::UNKNOWN_OUTCOME, (string) $booking['public_code'], $attemptId, $reviewId);
     }
 
     /** Đóng đơn và chỉ thả allocation còn thuộc đúng đơn dưới khóa showtime/booking. */
@@ -659,6 +688,12 @@ final class PaymentService
             return;
         }
         $this->commitOrReport($pdo, $context);
+    }
+
+    private function isGatewayTransactionReuse(PDOException $e): bool
+    {
+        return ($e->errorInfo[1] ?? null) === 1062
+            && str_contains($e->getMessage(), 'uq_payment_transactions_provider_gateway_tx');
     }
 
     private function isProviderEventDuplicate(PDOException $e): bool

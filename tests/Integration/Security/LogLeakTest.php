@@ -48,6 +48,7 @@ final class LogLeakTest extends TestCase
             'merchant_ref' => $ref, 'sig' => $signature, 'secret' => $secret,
             'redirect_url' => 'https://payment.example/pay?token=' . $urlToken,
             'amount_vnd' => '75000', 'result' => 'success',
+            'provider' => 'vnpay', 'vnp_SecureHash' => $signature, 'vnp_TxnRef' => $ref,
         ]);
         $response = $this->sendRequest($method, $path . '?' . $payload,
             ['Content-Type: application/x-www-form-urlencoded', 'Referer: https://payment.example/pay?sig=' . $signature],
@@ -74,6 +75,9 @@ final class LogLeakTest extends TestCase
             'pay' => ['POST', '/api/bookings/pay', 401],
             'IPN' => ['POST', '/api/payments/fake/ipn', 400],
             'fake page' => ['GET', '/payments/fake/pay', 401],
+            // Apache của stack verify không bật vnpay nên cả hai trả 404; điều kiểm ở đây là query không được log.
+            'VNPay IPN' => ['GET', '/api/payments/vnpay/ipn', 404],
+            'VNPay return' => ['GET', '/payments/return', 404],
         ];
     }
 
