@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Payment;
 
 use App\Contracts\Payment\CreateResult;
+use App\Contracts\Payment\GeneratesMerchantRef;
 use App\Contracts\Payment\PacesQueries;
 use App\Contracts\Payment\QueryResult;
 use App\Contracts\Payment\PaymentRequest;
@@ -909,8 +910,10 @@ final class PaymentService
             }
 
             $this->writesAttempted = true;
-            $merchantRef = bin2hex(random_bytes(24));
             $gatewayConfig = $this->registry->forProvider($provider);
+            $merchantRef = $gatewayConfig instanceof GeneratesMerchantRef
+                ? $gatewayConfig->newMerchantRef()
+                : bin2hex(random_bytes(24));
             try {
                 $attemptId = $this->payments->insertCreating([
                     'publicCode' => bin2hex(random_bytes(24)),
@@ -1079,7 +1082,14 @@ final class PaymentService
                 if ($changed !== 1) {
                     throw PaymentException::of(PaymentException::INCONSISTENT_STATE, 'Không ghi được create result dưới khóa.');
                 }
-                $this->scheduleFirstQuery($attemptId, (string) $attempt['provider'], $now);
+                if ($result?->outcome === CreateResult::REJECTED) {
+                    // Cổng nói không tạo: không có gì để hỏi (và mã trùng có thể là link của đơn khác).
+                    if ($this->payments->setReconciliation($attemptId, 'settled', null, $now) !== 1) {
+                        throw PaymentException::of(PaymentException::INCONSISTENT_STATE, 'Không chốt được lượt bị từ chối.');
+                    }
+                } else {
+                    $this->scheduleFirstQuery($attemptId, (string) $attempt['provider'], $now);
+                }
                 $attempt = $this->payments->find($attemptId);
             }
 

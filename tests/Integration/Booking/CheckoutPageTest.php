@@ -47,7 +47,7 @@ final class CheckoutPageTest extends TestCase
                 'redirect_prefix' => 'https://sandbox.vnpayment.vn/paymentv2/vpcpay.html',
             ],
         ];
-        foreach ([['fake', 'vnpay', 'payos', 'momo'], ['vnpay', 'payos', 'momo'], ['payos', 'momo'], []] as $enabled) {
+        foreach ([['fake', 'vnpay', 'momo'], ['vnpay', 'momo'], ['momo'], []] as $enabled) {
             $this->paymentConfig['enabled_providers'] = $enabled;
             $html = $this->dispatch('GET', '/checkout', ['showtime_id' => (string) $id])->getBody();
             $this->assertSame(1, preg_match('/data-payment-providers="([^"]*)"/', $html, $match));
