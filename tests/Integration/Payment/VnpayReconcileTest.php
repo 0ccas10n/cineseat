@@ -256,6 +256,65 @@ final class VnpayReconcileTest extends TestCase
         $this->assertSame('manual_review', $this->row($fx['id'])['reconciliation_state']);
     }
 
+    #[DataProvider('ipnReviewsDuringQuery')]
+    public function testCapturedQueryIsNotLostWhenIpnOpensReviewDuringQuery(string $outcome, int $amount, string $reason): void
+    {
+        $fx = $this->attempt();
+        $ref = (string) $this->row($fx['id'])['merchant_ref'];
+
+        $run = $this->reconcile(new QueryResult('captured', 75000, [], '14900011'), function () use ($ref, $outcome, $amount): void {
+            $ipn = new VerifiedNotification($ref, null, $amount, $outcome, random_bytes(32), null, []);
+            (new PaymentService($this->database, $this->registry(), $this->vault))->applyVerified('vnpay', $ipn, '', 'ipn');
+        });
+
+        $this->assertSame([1, 0], [$run['resolved'], $run['failed']]);
+        $row = $this->row($fx['id']);
+        $this->assertSame(
+            ['succeeded', 75000, 'manual_review', null, null],
+            [$row['status'], (int) $row['captured_amount_vnd'], $row['reconciliation_state'], $row['next_reconcile_at'], $row['reconcile_locked_by']]
+        );
+        $this->assertSame('confirmed', $this->bookingByCode($fx['bookingCode'])['status']);
+        $this->assertSame([$reason], array_column($this->reviews($fx['id']), 0));
+    }
+
+    public static function ipnReviewsDuringQuery(): array
+    {
+        return [
+            'nghi ngờ' => [VerifiedNotification::SUSPECT, 75000, 'unknown_outcome'],
+            'thất bại lệch tiền' => [VerifiedNotification::FAILED, 76000, 'amount_mismatch'],
+        ];
+    }
+
+    /** Lượt cũ vừa `failed` nhưng đang được hỏi: câu trả lời có thể là "đã thu", chưa được mở link thứ hai. */
+    public function testNewAttemptBlockedWhileOldAttemptIsBeingQueried(): void
+    {
+        $fx = $this->attempt();
+        $ref = (string) $this->row($fx['id'])['merchant_ref'];
+
+        $this->reconcile(new QueryResult('failed', null, []), function () use ($fx, $ref): void {
+            $ipn = new VerifiedNotification($ref, null, 75000, VerifiedNotification::FAILED, random_bytes(32), null, []);
+            (new PaymentService($this->database, $this->registry(), $this->vault))->applyVerified('vnpay', $ipn, '', 'ipn');
+            $this->assertPayBlocked($fx);
+        });
+
+        $this->assertSame(1, $this->countWhere('payment_transactions', 'booking_id', $fx['booking_id']));
+        $this->assertSame('pending', $this->pay($fx)['status']);
+    }
+
+    public function testPendingResultsWithDifferentProviderCodesAreBothAudited(): void
+    {
+        $fx = $this->attempt();
+
+        foreach (['01', '02', '02'] as $code) {
+            $this->makeDue($fx['id']);
+            $this->assertSame(0, $this->reconcile(
+                new QueryResult('pending', null, ['vnp_TransactionStatus' => $code], null, null, 75000)
+            )['failed']);
+        }
+
+        $this->assertSame(2, $this->countWhere('payment_notifications', 'transaction_id', $fx['id']));
+    }
+
     public function testInconclusiveQueryAfterFailedIpnRequeries(): void
     {
         $fx = $this->attempt();
