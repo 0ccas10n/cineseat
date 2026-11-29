@@ -232,6 +232,7 @@ Quyền xin lại ở đầu phiên phase B theo bảng dưới. Mỗi task gồ
 |---|---|---|
 | A0 plan, mốc DB (37 bảng) | `1fcbb05` | — |
 | A1 sổ hoàn tiền | `d8e3380`, `4f1c5d9`, `07d37fd`, `2ff5be8` | `APPROVED` lượt 4 (tại `2ff5be8`) |
+| A2 đối soát tay | `17dceec`, `f7ec384`, `625d6ca` | `APPROVED` lượt 3 (tại `625d6ca`) |
 
 Bản tóm tắt từng lượt ở `storage/logs/codex-m7-a1*.md` (không commit). Test trên stack verify: `tests/Integration/Payment` tại `07d37fd` `OK (381 tests, 7149 assertions)`; sau `2ff5be8` chỉ chạy lại hai class của sổ hoàn tiền, `OK (21 tests, 485 assertions)`. Số dòng DB test khớp A0. Unit, feature, jsdom và full suite chưa chạy.
 
@@ -241,9 +242,20 @@ Bản tóm tắt từng lượt ở `storage/logs/codex-m7-a1*.md` (không commi
 - `RefundException` thêm `invalid_input`, `commit_unknown`; A4 trả `invalid_input`, `evidence_required` là 400 và `commit_unknown` là 503.
 - Sổ chỉ nhận actor loại `staff`. Audit refund có `reason`, **không** có `evidence_reference`; duyệt ghi thêm audit `payment_review.refund_required`.
 - `PaymentService`: thông báo không thu tiền sai số trên lượt **đã thu** vẫn trả `amount_mismatch` cho cổng nhưng review lưu là `unknown_outcome`.
-- Hoàn đủ không đưa lượt còn thông báo `deferred_review` cũ ra khỏi `manual_review`.
+- Hoàn đủ không đưa lượt còn thông báo `deferred_review` cũ ra khỏi `manual_review` (đã đổi ở A2).
 - Chuyển tiền hoàn khác số của yêu cầu: giữ D5; ghi `failed`, nhập số đã chuyển bằng "hoàn ngoài", yêu cầu phần còn lại. Bước xác nhận ở A5 phải hiện số tiền và nêu quy trình này.
 - Không sửa theo review: hoàn đủ đóng mọi review tiền của lượt, kể cả `amount_mismatch` ghi trước khi thu (D7); `refund_worker.php` không tự kiểm server UUID (theo mẫu sẵn có).
+
+### Lệch so với plan (A2)
+
+Bản tóm tắt review ở `storage/logs/codex-m7-a2*.md`. `tests/Integration/Payment` tại `f7ec384` `OK (399 tests, 7590 assertions)`, `tests/Unit/Payment` tại `17dceec` `OK (326 tests, 1269 assertions)`; sau `625d6ca` chỉ chạy lại bốn class sổ hoàn tiền và đối soát tay, `OK (52 tests, 1183 assertions)`. Số dòng DB test khớp A0.
+
+- Thêm file `OperatorInput.php` (kiểm dữ liệu nhập, dùng chung với sổ hoàn tiền). `PaymentGatewayRegistry::serves()` thay hàm riêng của `PaymentService`.
+- `resolveReview()` thêm tham số `int $seenNotificationId` trước `$actor`: lệch thông báo mới nhất ⇒ `STALE_VIEW`. **A3 phải trả id thông báo mới nhất của lượt trong chi tiết; A4 nhận lại nó và trả 409.** CLI không kiểm.
+- Mã lỗi mới của `PaymentException`: `ATTEMPT_NOT_FOUND` (404), `ACTION_NOT_ALLOWED`, `STALE_VIEW`, `REVIEW_BUSY`, `REVIEW_NOT_RESOLVABLE` (409), `INVALID_INPUT` (400).
+- D7 siết thêm: `unknown_outcome` trên lượt đã thu **không thắng** chỉ đóng khi còn review tiền khác đang mở hoặc đã hoàn đủ (ca thu mà không phát vé phải hoàn trước).
+- D8 bổ sung: lượt ghi thu bằng tay nhận mã giao dịch của thông báo cùng số tiền đầu tiên; mã khác về sau ⇒ `unknown_outcome`. Lượt cổng tự báo thu giữ luật replay M2c. Dấu ghi tay là `payment_reviews.notes = manual_capture`.
+- Người đã kết luận (hoàn đủ, đóng review cuối, kết luận không thu, ghi nhận thu) thì thông báo `deferred_review` cũ chuyển `ignored` và lượt thôi bị cách ly; thay hành vi giữ `manual_review` ghi ở A1.
 
 ### Quyết định bổ sung trước A2
 
