@@ -89,7 +89,8 @@ final class VnpayQueryDr
         if (!is_string($signature) || !hash_equals($this->sign(self::RESPONSE_SIGNED, $fields), strtolower($signature))) {
             throw new QueryFailed('signature');
         }
-        if ($fields['vnp_TmnCode'] !== $this->tmnCode || $fields['vnp_TxnRef'] !== $query->merchantRef) {
+        if ($fields['vnp_TmnCode'] !== $this->tmnCode || $fields['vnp_TxnRef'] !== $query->merchantRef
+            || !in_array($fields['vnp_Command'], ['', 'querydr'], true)) {
             throw new QueryFailed('mismatch');
         }
         if (preg_match('/\A[1-9][0-9]{2,11}\z/D', $fields['vnp_Amount']) !== 1 || (int) $fields['vnp_Amount'] % 100 !== 0) {
@@ -99,7 +100,7 @@ final class VnpayQueryDr
         $status = $fields['vnp_TransactionStatus'];
         $number = $fields['vnp_TransactionNo'];
         if (preg_match('/\A[0-9]{2}\z/D', $type) !== 1 || preg_match('/\A[0-9]{2}\z/D', $status) !== 1
-            || preg_match('/\A[0-9]{0,15}\z/D', $number) !== 1) {
+            || preg_match('/\A[0-9]{1,15}\z/D', $number) !== 1) {
             throw new QueryFailed('format');
         }
 
@@ -136,7 +137,8 @@ final class VnpayQueryDr
         $fields = [];
         foreach (self::RESPONSE_SIGNED as $name) {
             $value = $response[$name] ?? '';
-            if (!is_string($value) && !is_int($value)) {
+            // `|` là dấu nối của chuỗi ký: giá trị chứa nó làm ranh giới field không còn chắc chắn.
+            if ((!is_string($value) && !is_int($value)) || str_contains((string) $value, '|')) {
                 throw new QueryFailed('format');
             }
             $fields[$name] = (string) $value;

@@ -141,6 +141,10 @@ final class VnpayQueryTest extends TestCase
             'thiếu trạng thái' => [['vnp_TransactionStatus' => ''], true, 'format'],
             'thiếu loại' => [['vnp_TransactionType' => ''], true, 'format'],
             'mã giao dịch lạ' => [['vnp_TransactionNo' => 'abc'], true, 'format'],
+            'thiếu mã giao dịch' => [['vnp_TransactionNo' => ''], true, 'format'],
+            'lệnh khác' => [['vnp_Command' => 'refund'], true, 'mismatch'],
+            // Dấu nối trong giá trị làm ranh giới field của chuỗi ký không còn chắc chắn.
+            'dấu nối trong giá trị' => [['vnp_OrderInfo' => 'a|b'], true, 'format'],
         ];
     }
 
