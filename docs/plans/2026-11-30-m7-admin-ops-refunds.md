@@ -2,7 +2,7 @@
 
 > **For agentic workers:** Claude Code là writer duy nhất, làm native, không sub-agent ghi code. Codex CLI review chỉ đọc theo commit, tắt fast; account một hết quota thì dùng account hai. Task ở phase A (tiền) phải `APPROVED` mới đi tiếp; phase B review cuối phase. TDD theo skill `tdd`. Bước dùng checkbox.
 >
-> **Trạng thái:** 30/11/2026 — người dùng duyệt D1–D17 và quyền P1–P8 ("Duyệt, làm ngay"). Phase A đã vào `main` (`18c6311`). Phase B đã fast-forward vào `main` theo duyệt ngày 30/11 (Codex chưa `APPROVED`); xem "Kết quả thực thi".
+> **Trạng thái:** 30/11/2026 — người dùng duyệt D1–D17 và quyền P1–P8 ("Duyệt, làm ngay"). Phase A đã vào `main` (`18c6311`). Phase B đã fast-forward vào `main` theo duyệt ngày 30/11 (lúc đó Codex chưa `APPROVED`). Phần sửa sau đóng nằm ở `fix/m7-open-findings`, Codex `APPROVED`, chưa merge; xem "Kết quả thực thi".
 
 **Goal:** Admin đối soát tay được lượt thanh toán bị kẹt, đóng review có tiền bằng luồng hoàn tiền thủ công có duyệt và chứng từ, xem đơn và doanh thu, quản lý giá vé và bắp nước, xem audit và gửi lại mail lỗi.
 
@@ -328,6 +328,18 @@ Bản tóm tắt review ở `storage/logs/codex-m7-a3*.md`. Test trên stack ver
 - `AdminGate::isMoneyApi` đổi thành `isStrictApi`, áp thêm cho API M7.
 - Sự cố test: hai tên hàm request (`date()`, `uuid()`) đè `Illuminate\Http\Request` làm PHPUnit chết giữa chừng, để lại dòng thử trong DB test; đã đổi tên và xóa đúng các dòng đó.
 
+### Sửa sau khi đóng M7 (30/11, `fix/m7-open-findings` từ `main` = `f1b073c`)
+
+| Commit | Sửa gì |
+|---|---|
+| `bde6863` | Cổng báo thu bằng mã đã được ghi thu tay cho lượt khác ⇒ lượt này không được ghi thu, không phát vé, vào đối soát tay (`gateway_transaction_reused`). Giờ hoàn sớm hơn giờ khách trả đã biết bị từ chối (`evidence_required`) |
+| `6c61dd1` | Mail lỗi chỉ gửi lại được khi chuỗi job trùng đúng job `BookingMailQueue` tạo ra; thay các phép soát từng thuộc tính |
+| `7310c67` | Đối chiếu mã ghi tay ở thông báo cổng chỉ trong cùng provider và tài khoản merchant. Đường ghi thu tay vẫn kiểm toàn cục |
+
+**Codex (chỉ đọc, ba lượt): lượt 3 `APPROVED` toàn nhánh tại `7310c67`** (review tĩnh, không chạy test). Lượt 1 còn job mail mang callback dạng chuỗi; lượt 2 còn mã ghi tay của cổng khác chặn nhầm giao dịch hợp lệ. Bản tóm tắt ở `storage/logs/codex-m7-fix*.md`.
+
+**Test.** Full suite một lần tại `7310c67` (stack verify): unit `OK (677 tests, 2066 assertions)`, feature `OK (1001 tests, 15945 assertions)`, integration `OK (1935 tests, 39876 assertions)`, jsdom 16/16; số dòng DB test khớp A0. Destructive không chạy (không đổi `database/`). Không chạy smoke dev hay trình duyệt cho các sửa này; `worker`, `scheduler` dev chưa khởi động lại.
+
 ## Giới hạn dự kiến
 
 - shortcut: khoản chuyển lần hai vào cùng một lượt (payOS chuyển bù) không vào sổ vì hạn mức là tiền thu đã ghi; trả tay rồi đóng review mã `extra_funds_returned_externally`.
@@ -336,13 +348,15 @@ Bản tóm tắt review ở `storage/logs/codex-m7-a3*.md`. Test trên stack ver
 - shortcut: dashboard và danh sách chưa có index riêng; thêm migration khi dữ liệu lớn.
 - shortcut: người đã bắt đầu chuyển không còn thì dòng kẹt ở `processing`/`unknown`, gỡ bằng thao tác DB có chứng từ.
 - shortcut: chứng từ thu trùng chỉ chặn bằng kiểm dưới khóa suất, không có unique index.
-- shortcut: chiều ngược chưa chặn: mã đã nhập khi ghi thu tay cho lượt A, sau đó cổng báo đúng mã đó cho lượt B, thì B vẫn được ghi thu và có yêu cầu hoàn (chỉ xảy ra khi người vận hành ghi nhầm lượt; muốn chặn phải giữ khoản đến sau trong pipeline thanh toán để đối soát).
+- shortcut: hai suất khóa riêng nên ghi thu tay cho lượt A và thông báo cổng mang cùng mã cho lượt B đến đúng cùng lúc vẫn lọt cả hai; muốn chặn cần unique index (migration).
+- shortcut: ghi nhầm mã cho lượt A thì lượt B bị giữ ở đối soát tay, khách chưa có vé; chứng từ đã ghi không sửa được trong app.
 - shortcut: người đã kết luận (ghi thu tay, hoàn đủ, đóng review) thì thông báo `deferred_review` cũ của M2b thành `ignored`, không đối chiếu từng thông báo; vẫn hiện trong chi tiết lượt.
-- shortcut: giờ hoàn chỉ kiểm không ở tương lai, không so với giờ khách trả.
+- shortcut: lượt không biết giờ khách trả thì giờ hoàn chỉ kiểm không ở tương lai.
 - shortcut: hệ thống không thấy ngân hàng; số tiền và kết quả người vận hành khai là nguồn sự thật, có audit và chứng từ.
 - shortcut: lượt đối soát hết ngân sách sau query thì hủy link ở lượt hỏi sau (thêm một giãn cách 30 giây).
 - shortcut: gửi lại mail là at-least-once; thư đã tới mà job vẫn lỗi thì gửi lại ra thư thứ hai, trang chỉ cảnh báo.
 - shortcut: kiểm job trước khi gửi lại chỉ soát handler và dữ liệu job, không soát metadata cấp payload (sửa được `failed_jobs` nghĩa là đã có quyền ghi DB).
+- shortcut: job lỗi phải trùng đúng dạng serialize hiện tại; đổi lớp job hoặc nâng Laravel làm đổi dạng thì job cũ hiện "không đọc được" và chỉ còn đường dòng lệnh.
 - shortcut: sai method hoặc URI lạ dưới API M7 vẫn đi fallback chung, không có `no-store` (phản hồi không mang dữ liệu).
 - shortcut: `php artisan queue:retry` bỏ qua mọi kiểm tra của trang mail lỗi.
 - Hoàn tiền thật luôn làm tay ngoài hệ thống (Q3); app chỉ ghi sổ.
