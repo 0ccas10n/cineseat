@@ -160,6 +160,11 @@ final class ManualReconciliation
                 throw $this->invalid();
             }
             $this->assertAllowed(self::RECORD_CAPTURE, $scope);
+            // shortcut: kiểm dưới khóa suất, không có unique index; hai người ghi cùng chứng từ cho hai suất đúng
+            // cùng lúc vẫn lọt. Cần chặn tuyệt đối thì thêm cột có unique index.
+            if ((new PaymentRecordQueries($this->connection))->captureReferenceUsed($reference, $id)) {
+                throw PaymentException::of(PaymentException::DUPLICATE_REFERENCE, 'Chứng từ thu đã dùng cho lượt khác.');
+            }
             $reason = match (true) {
                 $booking['status'] === 'confirmed' => ApplyOutcome::DUPLICATE_CAPTURE,
                 $amountVnd === (int) $attempt['amount_vnd'] => ApplyOutcome::LATE_CAPTURE,

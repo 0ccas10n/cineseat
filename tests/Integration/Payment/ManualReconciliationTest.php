@@ -160,6 +160,33 @@ final class ManualReconciliationTest extends TestCase
         $this->assertCaptureRecorded($first['id'], $refundId, 75000, 'duplicate_capture');
     }
 
+    /** Một chứng từ thu chỉ được ghi một lần: ghi cho lượt thứ hai sẽ thành hai yêu cầu hoàn cho một khoản tiền. */
+    public function testCaptureReferenceCannotBeUsedTwice(): void
+    {
+        $first = $this->attempt();
+        $this->cancel($first);
+        $second = $this->attempt();
+        $this->cancel($second);
+        $record = fn (array $fx, string $reference): int => $this->manual()
+            ->recordCapture($fx['id'], 75000, $reference, $this->past(), $this->actor);
+        $record($first, 'SAO KE 0001');
+        // Hoàn xong ghi đè mã trên review: vẫn không được dùng lại.
+        $refund = $this->refundsOf($first['id'])[0];
+        $ledger = new \App\Services\Payment\RefundLedger(LaravelConnection::on($this->pdo));
+        $ledger->approve((int) $refund['id'], 1, $this->actor);
+        $ledger->markProcessing((int) $refund['id'], 2, $this->actor);
+        $ledger->recordResult((int) $refund['id'], 3, 'succeeded', 'HOAN-1', 'bien nhan', $this->past(), $this->actor);
+
+        foreach (['SAO KE 0001', 'sao ke 0001', ' SAO KE 0001 '] as $reference) {
+            $this->assertRefused(PaymentException::DUPLICATE_REFERENCE, fn () => $record($second, $reference));
+        }
+        $this->assertSame([], $this->refundsOf($second['id']));
+        $this->assertNull($this->row($second['id'])['captured_amount_vnd']);
+
+        $record($second, 'SAO KE 0002');
+        $this->assertCount(1, $this->refundsOf($second['id']));
+    }
+
     public function testRecordCaptureIssuesNoTicketAndKeepsSeats(): void
     {
         $fx = $this->attempt();
@@ -388,7 +415,8 @@ final class ManualReconciliationTest extends TestCase
 
     private function capture(int $attemptId, int $amount): int
     {
-        return $this->manual()->recordCapture($attemptId, $amount, self::REFERENCE, $this->past(), $this->actor);
+        return $this->manual()
+            ->recordCapture($attemptId, $amount, self::REFERENCE . ' #' . $attemptId, $this->past(), $this->actor);
     }
 
     private function resolveAs(int $reviewId, string $code, ?int $seen = null): void
@@ -461,7 +489,7 @@ final class ManualReconciliationTest extends TestCase
         );
         $review = $this->review((int) $refund['review_id']);
         $this->assertSame(
-            [$reason, 'open', self::REFERENCE],
+            [$reason, 'open', self::REFERENCE . ' #' . $attemptId],
             [$review['reason'], $review['status'], $review['action_reference']]
         );
         $this->assertCount(1, $this->all(

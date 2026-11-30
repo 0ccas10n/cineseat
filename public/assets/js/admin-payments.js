@@ -110,6 +110,7 @@
         action_not_allowed: 'Trạng thái đã thay đổi, thao tác không còn được phép.',
         review_not_resolvable: 'Review không đóng được bằng kết luận này; dữ liệu có thể đã thay đổi.',
         busy: 'Lượt đang được hỏi cổng; thử lại sau một phút.',
+        duplicate_reference: 'Mã tham chiếu này đã dùng để ghi khoản thu cho lượt khác; kiểm lại chứng từ.',
         not_captured: 'Lượt chưa ghi nhận thu tiền.',
         winning_payment: 'Không hoàn khoản đã dùng để phát vé.',
         over_limit: 'Số tiền vượt phần còn được hoàn.',

@@ -410,6 +410,16 @@ const tests = {
         assert.deepEqual(Object.fromEntries(new URLSearchParams(posts()[0].init.body)),
             {attempt_id: '7', expected_amount_vnd: '60000', reason: 'x'});
     }),
+    duplicateReferenceExplained: () => scenario(async ({$, click, fill, submit, respond, open}) => {
+        await open(detail({actions: ['record_capture']}));
+        await click('[data-action="record_capture"]');
+        fill('amount_vnd', '75000');
+        fill('reference', 'SK');
+        fill('paid_at', '2026-11-30T10:00');
+        await submit();
+        await respond({ok: false, error: 'duplicate_reference'}, 409);
+        assert.match($('#payments-message').textContent, /đã dùng để ghi khoản thu/);
+    }),
     busyAttemptExplained: () => scenario(async ({w, $, open}) => {
         await open(detail({busy: true, actions: [], refunds: [], reviews: []}));
         assert.match($('#payment-detail').textContent, /đang được hỏi cổng/);
