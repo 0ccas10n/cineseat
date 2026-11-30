@@ -2,7 +2,7 @@
 
 > **For agentic workers:** Claude Code là writer duy nhất, làm native trong một phiên, không sub-agent ghi code. Codex review chỉ đọc, review cuối phase (việc giao diện, rủi ro thấp; riêng Task 3 sơ đồ ghế review ngay vì chạm luồng giữ ghế). Bước dùng checkbox.
 >
-> **Trạng thái:** 29/11/2026 — D1–D3 viết lại theo skill `frontend-design` (mục "Hướng thiết kế"); **người dùng đã duyệt brief, hướng "Rạp nhung lúc đèn tắt" và toàn bộ D1–D8, quyền P1–P5 ngày 29/11/2026**. Bắt đầu Task 0 khi M3b đã vào `main`. Chỉ bắt đầu sau khi M3b (`feature/m3b-vnpay-querydr`) đã vào `main`; không làm chung nhánh với thanh toán.
+> **Trạng thái:** 29/11/2026 — D1–D3 viết lại theo skill `frontend-design` (mục "Hướng thiết kế"); **người dùng đã duyệt brief, hướng "Rạp nhung lúc đèn tắt" và toàn bộ D1–D8, quyền P1–P5 ngày 29/11/2026**. Bắt đầu Task 0 khi M3b đã vào `main`. **01/12/2026: đã thực hiện trên `feature/ui-refresh`; xem "Kết quả thực thi" cuối file.** Chỉ bắt đầu sau khi M3b (`feature/m3b-vnpay-querydr`) đã vào `main`; không làm chung nhánh với thanh toán.
 
 **Goal:** Web khách trông như một trang đặt vé rạp phim hoàn chỉnh (giao diện tối, poster nổi bật, sơ đồ ghế rõ ràng, có các bước đặt vé), web quản trị có layout riêng với sidebar, bảng và trạng thái dễ đọc. Không đổi nghiệp vụ, API hay route.
 
@@ -226,3 +226,85 @@ Thêm D3/D4/D5 tức là mở rộng câu "không thêm framework CSS/JS khác" 
 - Email xác nhận: giữ nguyên HTML email (client mail không đọc CSS ngoài), làm riêng nếu cần.
 - Chế độ chuyển sáng/tối cho khách: không làm.
 - Follow-up đã biết "checkout chỉ phục hồi đơn chờ trong đúng tab": là lỗi luồng, không phải giao diện, để task riêng.
+
+## Kết quả thực thi (01/12/2026)
+
+Nhánh `feature/ui-refresh` từ `main` = `c301e6c`, mã đến `592f423` + docs. Chưa merge, chưa push. Người dùng duyệt quyền P1–P7 (đã đối chiếu với hiện trạng) trong phiên làm: P1 git trên nhánh; P2 sửa file theo task và docs; P3 test jsdom, stack verify, full suite; P4 dữ liệu thử trên dev rồi xóa; P5 kiểm trình duyệt `localhost:8080`; P6 tải hai file Bootstrap để tính SRI; P7 Codex chỉ đọc.
+
+| Task | Commit |
+|---|---|
+| 1 nền giao diện, layout khách | `d7b3069` |
+| 2 trang chủ, chi tiết phim | `ba42cf7` |
+| 3 sơ đồ ghế | `50921c1`, sửa review `73ffc21`, `ad8df37`, `f0203ec` |
+| 4 checkout, thanh toán, vé | `77dc2b7` |
+| 5 đăng nhập, đăng ký, lỗi | `0254798` |
+| 6 layout admin/staff (13 view) | `22e29f8`, `d95a0b9` |
+| 7 bảng, form, badge | `36e0dd7`, `2d8f20e` |
+| Sửa review toàn nhánh | `be06c8e`, `592f423` |
+
+**Codex (chỉ đọc, `service_tier` default).** Sơ đồ ghế: `APPROVED` lượt 4 tại `f0203ec`. Toàn nhánh: `APPROVED` lượt 3 tại `592f423`. Bản tóm tắt ở `storage/logs/codex-ui-*.md` (không commit).
+
+**Test.** Trên stack verify tại `592f423`: jsdom 16/16 (mốc gốc 16/16); unit `OK (677 tests, 2066 assertions)`; feature `OK (1002 tests, 15987 assertions)`; integration `OK (1935 tests, 39881 assertions)`. Số dòng 37 bảng DB test không đổi so với trước phase. Destructive không chạy (không đổi `database/`). Test mới `testFieldErrorIsBoundToItsInput` không chạy lượt đỏ.
+
+**Kiểm trình duyệt** (dev; Edge headless điều khiển bằng script trong scratchpad, không phải browser pane): 22 trang ở 1366 và 375 px không tràn ngang (trước đó `/admin/showtimes` rộng 496–540 px ở 375); giữ ghế, đặt vé, thanh toán `fake`, xem vé đi hết bằng bàn phím ở 375 px; offcanvas quản trị mở bằng bàn phím, Esc đóng, focus quay về nút; lỗi form đăng ký đọc được trong cây trợ năng; chặn Google Fonts và Bootstrap Icons thì nút vẫn có chữ hoặc `aria-label`; bề rộng 683 px (tương đương zoom 200% của 1366) không tràn ngang; thêm, sửa, lưu trữ phim và tạo suất nháp qua UI; trang xem đơn của khách mở từ link trong Mailpit. **Chưa RUN:** Lighthouse; zoom 200% bằng trình duyệt thật; thiết bị thật; trình đọc màn hình; chế độ forced colors.
+
+### Tương phản đã đo (script trong trang, công thức WCAG, tại `592f423`)
+
+| Theme và thành phần | Tỷ lệ | Cần | Trang | Kết quả |
+|---|---|---|---|---|
+| sáng | breadcrumb-item | 6.59 | 4.5 | a-movies | đạt |
+| sáng | btn-outline-danger | 4.53 | 4.5 | a-price | đạt |
+| sáng | btn-outline-primary | 4.5 | 4.5 | a-payments | đạt |
+| sáng | btn-outline-secondary (disabled) | 2.41 | 4.5 | a-payments | miễn trừ (vô hiệu hóa) |
+| sáng | btn-outline-secondary | 4.69 | 4.5 | a-movies | đạt |
+| sáng | btn-primary | 4.5 | 4.5 | a-movies | đạt |
+| sáng | cb-sidebar-group | 8.56 | 4.5 | a-movies | đạt |
+| sáng | cb-status-badge | 10.35 | 4.5 | a-movies | đạt |
+| sáng | chữ thường | 4.5 | 4.5 | a-movies | đạt |
+| sáng | link | 6.11 | 4.5 | a-dashboard | đạt |
+| sáng | text-muted | 6.59 | 4.5 | a-movies | đạt |
+| sáng | viền form-control | 1.95 | 3 | a-checkin | THẤP |
+| sáng | viền form-select | 4.45 | 3 | a-dashboard | đạt |
+| tối | alert | 10.04 | 4.5 | seats | đạt |
+| tối | badge | 7.03 | 4.5 | home | đạt |
+| tối | breadcrumb-item | 8.56 | 4.5 | detail | đạt |
+| tối | btn-outline-primary | 16.04 | 4.5 | seats | đạt |
+| tối | btn-primary | 10.1 | 4.5 | login | đạt |
+| tối | cb-status | 8.57 | 4.5 | mybookings | đạt |
+| tối | chữ thường | 6.63 | 4.5 | home | đạt |
+| tối | form-text | 7.73 | 4.5 | register | đạt |
+| tối | ghế seat-status-available | 7.03 | 4.5 | seats | đạt |
+| tối | ghế seat-status-blocked | 5.43 | 4.5 | seats | đạt |
+| tối | ghế seat-status-sold | 5.43 | 4.5 | seats | đạt |
+| tối | link | 6.82 | 4.5 | home | đạt |
+| tối | text-danger | 7.26 | 3 | notfound | đạt |
+| tối | text-muted | 7.73 | 4.5 | mybookings | đạt |
+| tối | viền cb-showtime-chip | 4.13 | 3 | detail | đạt |
+| tối | viền form-control | 3.73 | 3 | login | đạt |
+| tối | viền ghế seat | 4.68 | 3 | seats | đạt |
+| tối | viền ghế seat-mine | 9.5 | 3 | seats | đạt |
+| tối | viền ghế seat-status-available | 4.68 | 3 | seats | đạt |
+| tối | viền ghế seat-status-blocked | 4.13 | 3 | seats | đạt |
+| tối | viền ghế seat-status-sold | 4.13 | 3 | seats | đạt |
+| tối | viền ghế | 10.1 | 3 | seats | đạt |
+
+Dòng `viền form-control` 1,95 ở `a-checkin` đo khi ô đang được focus: dấu focus là outline 3 px `#0a58ca` quanh ô.
+
+### Lệch so với plan
+
+- Quyết định D3: Big Shoulders Display hiện dấu hỏi giống dấu huyền ở 20–28 px ("Của" đọc thành "Cùa") ⇒ đổi sang Barlow Condensed 700 theo phương án dự phòng.
+- Hash SRI của bundle khớp `hugo.yml` của Bootstrap v5.3.3; hash của Bootstrap Icons chỉ tính từ file tải về, chưa đối chiếu nguồn chính thức.
+- Trang chủ giữ câu "Chào mừng đến Cinema Booking" làm dòng phụ (`FrontControllerTest` ghim). Lưới phim dùng CSS grid thay `row-cols-*`.
+- Sơ đồ ghế: sơ đồ đứng trước, thanh giữ ghế đứng sau; nhãn hàng thành hai cột ngoài khung cuộn; thêm liên kết bỏ qua sơ đồ; ghế 40 px từ 992 px, 44 px dưới mức đó.
+- Trang xem đơn của khách và chi tiết vé **không nạp Bootstrap JS** (`GuestBookingViewRoutesTest` cấm script từ xa): view khai báo `local_scripts_only`, menu luôn mở. Hai trang này vẫn nạp CSS và font từ CDN; ghi nhớ cho CSP ở 13.5.
+- Ngoài danh sách file: `BookingController` (tài khoản) truyền thêm `status`; `bootstrap/app.php` truyền `error_field` cho form đăng ký (lỗi đăng nhập là lỗi chung của form); thêm partial `layouts/partials/{assets,scripts}`.
+- Trang lỗi chỉ đổi bằng CSS (`UnmatchedRequestContractTest` ghim nguyên đoạn HTML).
+- Task 6–7 gồm 13 view quản trị và staff, chia hai commit mỗi task. Trạng thái dạng chữ của các trang M7 giữ là chữ (chỉ phim, phòng, suất có badge). Phân trang chỉ căn giữa, không đổi JS.
+- Dữ liệu thử thêm so với Task 0: poster SVG tạm trong `public/assets/uitest/`, một đơn khách, một phim thao tác UI, một suất nháp. Số dòng DB dev trở về như trước phase, trừ `cache` 20 thành 66 (bộ đếm giới hạn tần suất, tự hết hạn) và `sessions` 3 thành 0 (3 phiên cũ hết hạn đã được Laravel tự dọn trong phase; phiên sinh khi thử đã xóa); thư thử còn trong Mailpit. Bản sao lưu ngay trước khi dọn: `dev-before-ui-refresh-cleanup-20261201.sql`.
+
+### Giới hạn và việc sau
+
+- shortcut: phím Tab đi qua từng ghế; cần roving tabindex (logic JS mới, ngoài D6) khi làm a11y ở 13.8.
+- shortcut: mũi tên gặp ghế bị khóa thì focus đứng yên và khung cuộn trôi theo phím (hành vi có từ trước); ghế nhận focus ở mép khung có thể chỉ hiện một phần.
+- shortcut: topbar quản trị ở 375 px xuống ba dòng khi tên người dùng dài.
+- Checkout vẫn hiện thông tin suất nối bằng "·" (controller dựng, test jsdom khớp).
