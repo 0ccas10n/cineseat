@@ -310,6 +310,17 @@ const tests = {
         await submit();
         assert.equal(new URLSearchParams(posts()[0].init.body).get('transferred_vnd'), '');
     }),
+    onlyExecutorFailureExplained: () => scenario(async ({$, click, fill, submit, respond, open}) => {
+        await open(detail({refunds: [refund({status: 'processing', actions: ['record_result']})]}));
+        await click('[data-action="record_result"]');
+        assert.match($('#payment-action-summary').textContent, /Chỉ người đã bấm "Bắt đầu chuyển tiền"/);
+        fill('outcome', 'failed');
+        fill('transferred_vnd', '0');
+        fill('evidence_reference', 'x');
+        await submit();
+        await respond({ok: false, error: 'not_executor'}, 409);
+        assert.match($('#payments-message').textContent, /Chỉ người đã bấm "Bắt đầu chuyển tiền"/);
+    }),
     unknownRefundCannotStayUnknown: () => scenario(async ({$, click, open}) => {
         await open(detail({refunds: [refund({status: 'unknown', actions: ['record_result']})]}));
         await click('[data-action="record_result"]');
