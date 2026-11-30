@@ -1,0 +1,82 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Http\Requests\Admin;
+
+/** Form của sổ hoàn tiền; trường theo method của route. Nội dung chữ và trạng thái do `RefundLedger` kiểm. */
+final class RefundActionRequest extends AdminFormRequest
+{
+    protected function parse(): array
+    {
+        return match ($this->route()->getActionMethod()) {
+            'request' => ['attempt_id' => $this->postPositiveInt('attempt_id')] + $this->postStrings(['reason']),
+            'approve', 'markProcessing' => $this->step(),
+            'cancel' => $this->step() + $this->postStrings(['reason']),
+            // Ba trường chứng cứ tùy kết quả: vắng hoặc rỗng là không có.
+            'recordResult' => $this->step() + $this->postStrings(['outcome']) + [
+                'provider_refund_id' => $this->postOptionalString('provider_refund_id'),
+                'evidence_reference' => $this->postOptionalString('evidence_reference'),
+                'refunded_at' => $this->postOptionalString('refunded_at') === null
+                    ? null : $this->postUtcTimestamp('refunded_at'),
+            ],
+            'recordExternal' => [
+                'attempt_id' => $this->postPositiveInt('attempt_id'),
+                'amount_vnd' => $this->postPositiveInt('amount_vnd'),
+                'refunded_at' => $this->postUtcTimestamp('refunded_at'),
+            ] + $this->postStrings(['provider_refund_id', 'evidence_reference']),
+        };
+    }
+
+    public function attemptId(): int
+    {
+        return $this->parsed('attempt_id');
+    }
+
+    public function refundId(): int
+    {
+        return $this->parsed('refund_id');
+    }
+
+    /** Version người dùng đã xem; lệch thì sổ từ chối. */
+    public function seenVersion(): int
+    {
+        return $this->parsed('version');
+    }
+
+    public function amountVnd(): int
+    {
+        return $this->parsed('amount_vnd');
+    }
+
+    public function reason(): string
+    {
+        return $this->parsed('reason');
+    }
+
+    public function outcome(): string
+    {
+        return $this->parsed('outcome');
+    }
+
+    public function providerRefundId(): ?string
+    {
+        return $this->parsed('provider_refund_id');
+    }
+
+    public function evidence(): ?string
+    {
+        return $this->parsed('evidence_reference');
+    }
+
+    public function refundedAt(): ?string
+    {
+        return $this->parsed('refunded_at');
+    }
+
+    /** @return array{refund_id:int,version:int} */
+    private function step(): array
+    {
+        return ['refund_id' => $this->postPositiveInt('refund_id'), 'version' => $this->postPositiveInt('version')];
+    }
+}

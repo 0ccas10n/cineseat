@@ -106,6 +106,30 @@ abstract class AdminFormRequest extends FormRequest
         return $this->positiveInt($field, $this->body()[$field] ?? null);
     }
 
+    /** Chuỗi tùy chọn: vắng hoặc rỗng là null; kiểu khác chuỗi là sai dạng. */
+    protected function postOptionalString(string $field): ?string
+    {
+        $value = $this->body()[$field] ?? '';
+        if (!is_string($value)) {
+            throw new InvalidArgumentException("{$field} must be a string.");
+        }
+
+        return $value === '' ? null : $value;
+    }
+
+    /** Giờ UTC RFC 3339 (`2026-01-31T09:05:00Z`, tối đa 6 chữ số lẻ) đổi sang `Y-m-d H:i:s[.u]`; ngày do service kiểm. */
+    protected function postUtcTimestamp(string $field): string
+    {
+        $value = $this->body()[$field] ?? null;
+        $parts = [];
+        if (!is_string($value)
+            || preg_match('/\A(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?)Z\z/D', $value, $parts) !== 1) {
+            throw new InvalidArgumentException("{$field} must be a UTC RFC 3339 timestamp.");
+        }
+
+        return $parts[1] . ' ' . $parts[2];
+    }
+
     /** @param list<string> $fields */
     protected function rejectFields(array $fields): void
     {

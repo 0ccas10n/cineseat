@@ -39,6 +39,17 @@ final class AdminGateTest extends TestCase
         'GET /admin/movies' => [200, null],
         'GET /api/admin/payments' => [200, null],
         'GET /api/admin/payments/detail' => [400, 'invalid_request'],
+        'POST /api/admin/payments/requeue' => [400, 'invalid_request'],
+        'POST /api/admin/payments/dismiss' => [400, 'invalid_request'],
+        'POST /api/admin/payments/record-capture' => [400, 'invalid_request'],
+        'POST /api/admin/payment-reviews/investigate' => [400, 'invalid_request'],
+        'POST /api/admin/payment-reviews/resolve' => [400, 'invalid_request'],
+        'POST /api/admin/refunds/request' => [400, 'invalid_request'],
+        'POST /api/admin/refunds/approve' => [400, 'invalid_request'],
+        'POST /api/admin/refunds/cancel' => [400, 'invalid_request'],
+        'POST /api/admin/refunds/mark-processing' => [400, 'invalid_request'],
+        'POST /api/admin/refunds/record-result' => [400, 'invalid_request'],
+        'POST /api/admin/refunds/record-external' => [400, 'invalid_request'],
         'GET /admin/rooms' => [200, null],
         'GET /admin/showtimes' => [200, null],
         'GET /admin/showtimes/detail' => [404, null],
@@ -107,7 +118,7 @@ final class AdminGateTest extends TestCase
         $covered = array_keys($moved);
         sort($mapped);
         sort($covered);
-        $this->assertCount(24, $mapped);
+        $this->assertCount(35, $mapped);
         $this->assertSame($mapped, $covered, 'Mọi route quản trị chạy trên Laravel, đúng tập map.');
 
         foreach ($moved as $key => $middleware) {
