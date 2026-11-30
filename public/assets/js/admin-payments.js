@@ -452,6 +452,12 @@
         formError.textContent = '';
     }
 
+    /** Kết quả khai không có tiền đi (chưa rõ, hoặc thất bại với 0) thì không kèm mã giao dịch hay giờ hoàn. */
+    function movesNothing(name, body) {
+        return ['provider_refund_id', 'refunded_at'].includes(name)
+            && (body.outcome === 'unknown' || (body.outcome === 'failed' && body.transferred_vnd === '0'));
+    }
+
     /** Ghi thất bại mà đã chuyển một phần: mã giao dịch, chứng từ và giờ đều bắt buộc. */
     function needsProof(name, body) {
         return ['provider_refund_id', 'evidence_reference', 'refunded_at'].includes(name)
@@ -477,6 +483,9 @@
                 value = '';
             } else if (name === 'transferred_vnd' && !/^(0|[1-9]\d*)$/.test(value)) {
                 problem = 'Nhập số đã chuyển được, chỉ gồm chữ số; gõ 0 nếu chưa chuyển.';
+            } else if (value !== '' && movesNothing(name, body)) {
+                problem = `Đã nhập "${spec.label}" thì phải nêu số đã chuyển lớn hơn 0 (kết quả "Thất bại"), `
+                    + 'hoặc xóa ô này.';
             } else if (needsProof(name, body) && value === '') {
                 problem = `Đã chuyển tiền thì phải nhập "${spec.label}".`;
             } else if (spec.type === 'datetime-local' && value !== '') {

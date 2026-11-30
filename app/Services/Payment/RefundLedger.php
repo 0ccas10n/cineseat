@@ -164,6 +164,10 @@ final class RefundLedger
         }
         $succeeded = $outcome === 'succeeded';
         $moved = $succeeded || $transferredVnd > 0;
+        // Mã giao dịch hay giờ hoàn mà khai không có tiền đi là mâu thuẫn: không lặng lẽ bỏ rồi nhả hạn mức.
+        if (!$moved && (($providerRefundId ?? '') !== '' || ($refundedAtUtc ?? '') !== '')) {
+            throw RefundException::of(RefundException::INVALID_INPUT);
+        }
         $evidence = $evidence === null && $outcome === 'unknown'
             ? null : $this->text($evidence, 255, RefundException::EVIDENCE_REQUIRED);
         $providerRefundId = $moved ? $this->text($providerRefundId, 64, RefundException::EVIDENCE_REQUIRED) : null;
