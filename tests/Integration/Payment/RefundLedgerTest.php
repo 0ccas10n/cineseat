@@ -88,8 +88,10 @@ final class RefundLedgerTest extends TestCase
         $record = fn () => $ledger->recordResult($fx['refund'], 3, 'failed', 'PART-1', 'chuyển thiếu', $at, $this->actor, 40000);
 
         $record();
-        // Gửi lại đúng như vậy thì không thêm dòng.
-        $record();
+        // `failed` không gắn được số đã chuyển với dòng yêu cầu: gửi lại (đúng hay khác số) đều không báo thành công.
+        $this->assertRefused('invalid_state', $record);
+        $this->assertRefused('invalid_state',
+            fn () => $ledger->recordResult($fx['refund'], 3, 'failed', null, 'chuyển thiếu', null, $this->actor));
 
         $rows = $this->refundsOf($fx['id']);
         $this->assertSame(
