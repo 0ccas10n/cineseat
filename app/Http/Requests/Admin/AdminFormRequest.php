@@ -24,6 +24,9 @@ abstract class AdminFormRequest extends FormRequest
     /** Mã HTTP khi parse lỗi: 400, riêng POST suất chiếu cũ dùng 422. */
     protected int $invalidStatus = 400;
 
+    /** Route tiền gửi `no-store` cả khi parse lỗi. */
+    protected bool $noStore = false;
+
     /** @var array<string,mixed> */
     private array $parsed = [];
 
@@ -61,10 +64,11 @@ abstract class AdminFormRequest extends FormRequest
         try {
             $this->parsed = $this->parse();
         } catch (InvalidArgumentException) {
-            throw new HttpResponseException(AdminResponses::json($this->invalidStatus, [
-                'ok' => false,
-                'error' => 'invalid_request',
-            ]));
+            $response = AdminResponses::jsonError($this->invalidStatus, 'invalid_request');
+            if ($this->noStore) {
+                $response->header('Cache-Control', 'no-store');
+            }
+            throw new HttpResponseException($response);
         }
     }
 

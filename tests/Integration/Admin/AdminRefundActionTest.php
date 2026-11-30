@@ -234,6 +234,10 @@ final class AdminRefundActionTest extends TestCase
             'giờ có xuống dòng' => [self::RECORD_CAPTURE, ['paid_at' => "2026-01-01T00:00:00Z\n"] + $capture],
             'thiếu giờ hoàn ngoài' => [self::EXTERNAL, ['attempt_id' => '1', 'amount_vnd' => '1',
                 'provider_refund_id' => 'x', 'evidence_reference' => 'x']],
+            'mã kết luận rỗng' => [self::RESOLVE, ['review_id' => '1', 'resolution_code' => '', 'reference' => 'SK',
+                'latest_notification_id' => '0']],
+            'mã kết luận lạ' => [self::RESOLVE, ['review_id' => '1', 'resolution_code' => 'refunded', 'reference' => 'SK',
+                'latest_notification_id' => '0']],
             'giờ hoàn sai dạng' => [self::RESULT, ['refunded_at' => 'hôm qua'] + $result],
             'chứng từ dạng mảng' => [self::RESULT, ['evidence_reference' => ['x']] + $result],
             'thiếu version' => [self::APPROVE, ['refund_id' => '1']],
@@ -292,7 +296,7 @@ final class AdminRefundActionTest extends TestCase
         $form = ['refund_id' => (string) $late['refund'], 'version' => '1'];
         foreach (self::ROUTES as $path) {
             foreach ([null, 'sai'] as $token) {
-                $this->assertError(403, 'invalid_csrf', $this->post($path, $form, token: $token), false);
+                $this->assertError(403, 'invalid_csrf', $this->post($path, $form, token: $token));
             }
         }
         $this->assertSame('requested', $this->refund($late['refund'])['status']);
@@ -306,9 +310,9 @@ final class AdminRefundActionTest extends TestCase
         $customer = $this->account('customer');
         foreach (self::ROUTES as $path) {
             foreach ([$staff, $customer] as $account) {
-                $this->assertSame(403, $this->post($path, $form, $account, $account['token'])->getStatus(), $path);
+                $this->assertError(403, 'forbidden', $this->post($path, $form, $account, $account['token']));
             }
-            $this->assertSame(401, $this->dispatch(Request::forTest('POST', $path, post: $form))->getStatus(), $path);
+            $this->assertError(401, 'unauthenticated', $this->dispatch(Request::forTest('POST', $path, post: $form)));
         }
         $this->assertSame('requested', $this->refund($late['refund'])['status']);
     }
@@ -444,13 +448,10 @@ final class AdminRefundActionTest extends TestCase
         return $body;
     }
 
-    private function assertError(int $status, string $error, Response $response, bool $handled = true): void
+    private function assertError(int $status, string $error, Response $response): void
     {
         $this->assertSame($status, $response->getStatus(), $response->getBody());
         $this->assertSame(['ok' => false, 'error' => $error], json_decode($response->getBody(), true));
-        // `invalid_request` và CSRF do lớp chung trả, không qua controller.
-        if ($handled && $error !== 'invalid_request') {
-            $this->assertSame('no-store', $response->getHeaders()['Cache-Control'] ?? null);
-        }
+        $this->assertSame('no-store', $response->getHeaders()['Cache-Control'] ?? null);
     }
 }

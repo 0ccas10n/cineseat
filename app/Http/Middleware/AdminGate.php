@@ -17,6 +17,8 @@ use Symfony\Component\HttpFoundation\Response;
 final class AdminGate
 {
     private const CHECKIN_API = '/api/staff/checkins';
+    /** API đọc và ghi tiền của quản trị (M7). */
+    private const MONEY_API = '#\A/api/admin/(payments|payment-reviews|refunds)(/|\z)#';
 
     public function __construct(private readonly AreaAccess $access)
     {
@@ -38,8 +40,9 @@ final class AdminGate
         if (str_starts_with($path, '/api/')) {
             $response = AdminResponses::guardJson($status, $failure);
 
-            // Chỉ API check-in gửi `no-store` khi bị chặn, như guard cũ.
-            return $path === self::CHECKIN_API ? $response->header('Cache-Control', 'no-store') : $response;
+            // Check-in (như guard cũ) và API tiền gửi `no-store` cả khi bị chặn.
+            return $path === self::CHECKIN_API || preg_match(self::MONEY_API, $path) === 1
+                ? $response->header('Cache-Control', 'no-store') : $response;
         }
 
         return match ($status) {
