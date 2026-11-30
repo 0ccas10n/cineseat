@@ -291,6 +291,20 @@ final class PayosReconcileTest extends TestCase
         $this->assertSame(['GET'], array_column($calls, 0));
     }
 
+    /** Quá 24 giờ lượt rời hàng đối soát: không còn lượt query nào xác nhận kết quả hủy nên không gọi hủy. */
+    public function testNoCancelWhenAttemptLeavesReconcileQueue(): void
+    {
+        $fx = $this->attempt();
+        $this->cancelBooking($fx);
+        $this->pdo->exec("UPDATE payment_transactions SET created_at = created_at - INTERVAL 25 HOUR WHERE id = {$fx['id']}");
+        $calls = [];
+
+        $this->reconcileThenCancel($fx, 'PENDING', ['code' => '00'], $calls);
+
+        $this->assertSame(['GET'], array_column($calls, 0));
+        $this->assertSame('manual_review', $this->row($fx['id'])['reconciliation_state']);
+    }
+
     public function testNoCancelWhenBudgetShort(): void
     {
         $fx = $this->attempt();
