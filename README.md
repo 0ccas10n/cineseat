@@ -167,8 +167,9 @@ docker compose logs --tail 40 scheduler worker
 ```
 
 Thư gửi lỗi nằm trong `failed_jobs`. Nên gửi lại từ trang **Mail lỗi** của quản trị (`/admin/failed-mails`): trang
-chỉ đưa lại job mail đọc được và cảnh báo khả năng khách nhận thư thứ hai. Dòng lệnh (`queue:retry all` đưa lại mọi
-job, không kiểm gì):
+chỉ đưa lại job mail đúng dạng hệ thống tạo ra (job khác dạng hiện "không đọc được", kể cả job cũ sau khi đổi mã job
+hoặc nâng Laravel) và cảnh báo khả năng khách nhận thư thứ hai. Dòng lệnh (`queue:retry all` đưa lại mọi job, không
+kiểm gì):
 
 ```powershell
 docker compose exec app php artisan queue:failed
@@ -254,7 +255,8 @@ Tài khoản quản trị mở `/admin/payments`: ba nhóm cần xử lý (revie
 **Tiền luôn chuyển tay ngoài hệ thống; trang chỉ ghi sổ.** Số đã chuyển khác số yêu cầu thì ghi "thất bại" và nhập
 đúng số đã chuyển kèm mã giao dịch, chứng từ, giờ (ghi trong một bước), rồi tạo yêu cầu cho phần còn lại. Chỉ admin đã
 bấm "Bắt đầu chuyển tiền" được ghi "thất bại"; chưa rõ thì ghi "Chưa rõ kết quả". Một mã chứng từ thu chỉ ghi được một
-lần. Số tiền và kết quả đã ghi không sửa được trong app. Không nhập số tài khoản, tên khách hay mật khẩu vào ô chứng
+lần; cổng báo thu bằng mã đã ghi tay cho lượt khác (cùng tài khoản cổng) thì lượt đó không được phát vé mà chờ đối
+soát. Giờ hoàn không được sớm hơn giờ khách trả. Số tiền và kết quả đã ghi không sửa được trong app. Không nhập số tài khoản, tên khách hay mật khẩu vào ô chứng
 từ. Báo "Không rõ thao tác đã được lưu chưa" thì đọc lại chi tiết trước khi làm tiếp.
 
 ### Đóng review khi cổng không thu tiền (dòng lệnh)

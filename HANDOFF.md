@@ -34,6 +34,12 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 
 ## Công việc hiện tại (snapshot)
 
+**01/12/2026 — Sửa các ý còn mở của M7 trên `fix/m7-open-findings` (từ `main` = `f1b073c`, mã đến `7310c67` + docs), CHƯA merge, chưa push.**
+- Sửa: cổng báo mã đã ghi tay cho lượt khác cùng tài khoản cổng ⇒ giữ đối soát; giờ hoàn trước giờ khách trả bị từ chối; mail lỗi chỉ gửi lại khi trùng đúng job hệ thống tạo.
+- Codex lượt 3 `APPROVED` toàn nhánh. Full suite tại `7310c67`: unit 677, feature 1001, integration 1935, jsdom 16/16, đạt; số dòng DB test khớp A0. Chưa smoke dev.
+- Còn mở (cần migration hoặc chấp nhận): cửa sổ đua giữa ghi tay và thông báo cổng, gửi mail at-least-once. Chi tiết: mục "Sửa sau khi đóng M7" và "Giới hạn dự kiến" của plan M7.
+- **Tiếp:** người dùng quyết merge vào `main`; rồi plan UI `2026-11-29-ui-refresh-web-admin.md`.
+
 **30/11/2026 — M7 phase B (M7a, M7c, M7d: TASKS 5.1, 5.5, 12.1, 12.3–12.5) XONG trên `feature/m7-admin-ops` (từ `main` = `18c6311`, mã đến `a41865b` + docs), đã fast-forward vào `main` theo duyệt của người dùng ngày 30/11, chưa push.**
 - Mới: dashboard `/admin` với menu quản trị, trang đơn, giá vé, bắp nước, audit, mail lỗi (README mục "Trang quản trị"). Không migration, không dependency mới.
 - Full suite tại `a41865b`: unit 677, feature 1001, integration 1929, jsdom 16/16, đều đạt; smoke dev đạt, dữ liệu đã xóa.
