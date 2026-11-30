@@ -33,8 +33,8 @@
     <div id="admin-showtimes-message" class="mb-3"></div>
 
     <div id="admin-showtimes-results" hidden>
-        <div class="table-responsive">
-            <table class="table table-sm table-hover align-middle">
+        <div class="table-responsive position-relative">
+            <table class="table table-sm table-hover align-middle cb-table-actions">
                 <caption id="admin-showtimes-caption" tabindex="-1">Danh sách suất chiếu</caption>
                 <thead>
                     <tr>
@@ -54,7 +54,7 @@
     </div>
 
     <nav aria-label="Phân trang suất chiếu" id="admin-showtimes-pager" hidden>
-        <ul class="pagination pagination-sm flex-wrap">
+        <ul class="pagination pagination-sm flex-wrap justify-content-center">
             <li class="page-item"><a class="page-link" id="admin-showtimes-prev" href="#" hidden>Trang trước</a></li>
             <li class="page-item active" aria-current="page"><span class="page-link" id="admin-showtimes-current"></span></li>
             <li class="page-item"><a class="page-link" id="admin-showtimes-next" href="#" hidden>Trang sau</a></li>

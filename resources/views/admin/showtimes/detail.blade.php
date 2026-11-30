@@ -44,12 +44,12 @@
             <div class="d-flex flex-wrap gap-2 mb-3">
                 <button type="button" class="btn btn-outline-primary btn-sm" id="admin-showtime-edit"
                         aria-controls="admin-showtime-form" aria-expanded="false">Sửa lịch</button>
-                <button type="button" class="btn btn-success btn-sm" id="admin-showtime-publish">Publish (mở bán)</button>
+                <button type="button" class="btn btn-primary btn-sm" id="admin-showtime-publish">Publish (mở bán)</button>
                 <button type="button" class="btn btn-outline-danger btn-sm" id="admin-showtime-cancel">Hủy suất</button>
             </div>
         </div>
 
-        <form id="admin-showtime-form" class="row g-3 border rounded p-3 mb-3" novalidate hidden>
+        <form id="admin-showtime-form" class="row g-3 cb-form-card mb-3" novalidate hidden>
             <h3 class="h6 col-12 mb-0">Sửa lịch suất nháp</h3>
             <div class="col-md-4">
                 <label for="st-starts" class="form-label">Bắt đầu</label>

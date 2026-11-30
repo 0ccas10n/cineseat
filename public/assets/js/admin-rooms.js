@@ -215,7 +215,7 @@
 
     function activeBadge(active) {
         var badge = document.createElement('span');
-        badge.className = 'badge ' + (active ? 'text-bg-success' : 'text-bg-secondary');
+        badge.className = 'cb-status-badge cb-status-badge-' + (active ? 'active' : 'inactive');
         badge.textContent = active ? 'Hoạt động' : 'Ngừng';
         return badge;
     }
@@ -768,7 +768,7 @@
         var button = document.createElement('button');
         button.type = 'button';
         var vip = seat.seat_type_code === 'vip';
-        button.className = 'btn btn-sm ' + (!seat.is_active ? 'btn-secondary' : (vip ? 'btn-outline-warning' : 'btn-outline-primary'));
+        button.className = 'cb-seat-edit' + (vip ? ' cb-seat-edit-vip' : '') + (seat.is_active ? '' : ' cb-seat-edit-off');
         button.setAttribute('data-seat-id', String(seat.id));
         button.setAttribute('aria-pressed', 'false');
         // Loại/khóa thể hiện bằng chữ, không chỉ bằng màu.
@@ -799,7 +799,7 @@
         for (var r = 1; r <= map.room.row_count; r += 1) {
             var rowLabel = r <= 26 ? String.fromCharCode(64 + r) : String(r);
             var row = document.createElement('div');
-            row.className = 'd-flex flex-wrap align-items-center gap-1 mb-1';
+            row.className = 'd-flex align-items-center gap-1 mb-1';
             row.setAttribute('role', 'group');
             var label = document.createElement('span');
             label.className = 'small text-muted me-1';

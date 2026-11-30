@@ -29,11 +29,11 @@
     var LOCAL_INPUT_PATTERN = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/;
     var NON_NEGATIVE_INTEGER = /^(?:0|[1-9][0-9]{0,4})$/;
     var STATUS_LABELS = {
-        draft: ['Nháp', 'text-bg-secondary'],
-        open: ['Đang mở bán', 'text-bg-success'],
-        closed: ['Đã đóng bán', 'text-bg-warning'],
-        completed: ['Đã chiếu xong', 'text-bg-dark'],
-        cancelled: ['Đã hủy', 'text-bg-danger']
+        draft: ['Nháp', 'cb-status-badge-draft'],
+        open: ['Đang mở bán', 'cb-status-badge-open'],
+        closed: ['Đã đóng bán', 'cb-status-badge-closed'],
+        completed: ['Đã chiếu xong', 'cb-status-badge-completed'],
+        cancelled: ['Đã hủy', 'cb-status-badge-cancelled']
     };
     var ACTION_ERRORS = {
         invalid_request: 'Dữ liệu gửi lên không đúng định dạng. Kiểm tra lại các trường.',
@@ -184,7 +184,7 @@
         var status = text(value, false);
         var known = Object.prototype.hasOwnProperty.call(STATUS_LABELS, status) ? STATUS_LABELS[status] : null;
         var badge = document.createElement('span');
-        badge.className = 'badge ' + (known !== null ? known[1] : 'text-bg-light border');
+        badge.className = 'cb-status-badge' + (known !== null ? ' ' + known[1] : '');
         badge.textContent = known !== null ? known[0] : status;
         return badge;
     }
