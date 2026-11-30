@@ -257,7 +257,7 @@ final class AdminRefundActionTest extends TestCase
         $external = ['attempt_id' => $late['id'], 'amount_vnd' => '1000', 'provider_refund_id' => 'EXT-3',
             'evidence_reference' => 'biên nhận', 'refunded_at' => $this->past()];
 
-        foreach (["a\nb", "a\0b", str_repeat('a', 129), "\xff", '   '] as $reference) {
+        foreach (["a\nb", "a\0b", "SK\n", "\tSK", "SK\0", str_repeat('a', 129), "\xff", '   '] as $reference) {
             $this->assertError(400, 'invalid_input', $this->post(self::RECORD_CAPTURE, ['reference' => $reference] + $capture));
             $this->assertError(400, 'invalid_input', $this->post(self::DISMISS,
                 ['attempt_id' => $closed['id'], 'reference' => $reference]));
@@ -366,6 +366,7 @@ final class AdminRefundActionTest extends TestCase
     {
         return [
             'đọc phiên' => [RoleGuardFailingPdo::SESSION_STORE, 'requested'],
+            'tra quyền' => [RoleGuardFailingPdo::ROLE_LOOKUP, 'requested'],
             'lưu phiên sau khi ghi' => [RoleGuardFailingPdo::SESSION_SAVE, 'approved'],
         ];
     }
