@@ -104,6 +104,19 @@ final class AdminDashboardTest extends TestCase
         $this->assertSame([1, 1, 75000, 0, 75000], $this->money($cinema, self::DAY));
     }
 
+    /** Múi giờ đổi giờ đúng nửa đêm: 14/03/2021 ở Havana bắt đầu lúc 01:00, ngày 15 vẫn bắt đầu lúc 00:00. */
+    public function testMidnightClockChangeKeepsNextDaySeparate(): void
+    {
+        $fx = $this->confirmed();
+        $cinema = $this->cinemaOf($fx);
+        $this->pdo->prepare("UPDATE cinemas SET timezone = 'America/Havana' WHERE id = ?")->execute([$cinema]);
+        // 04:30Z là 00:30 ngày 15 (UTC-4).
+        $this->happenedAt($fx, '2021-03-15 04:30:00');
+
+        $this->assertSame([0, 0, 0, 0, 0], $this->money($cinema, '2021-03-14'));
+        $this->assertSame([1, 1, 75000, 0, 75000], $this->money($cinema, '2021-03-15'));
+    }
+
     public function testOtherCinemaExcluded(): void
     {
         $mine = $this->confirmed();

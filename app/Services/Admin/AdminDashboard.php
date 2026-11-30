@@ -63,12 +63,12 @@ final class AdminDashboard
                 throw new RuntimeException('Rạp không tồn tại.');
             }
             // Nửa mở [đầu ngày, đầu ngày kế) ở giờ rạp, đổi sang UTC như cột lưu.
-            $start = new DateTimeImmutable($date . ' 00:00:00', new DateTimeZone((string) $timezone));
+            // Dựng riêng từng mốc đầu ngày: nơi đổi giờ đúng nửa đêm thì "đầu ngày + 1 ngày" không phải đầu ngày kế.
             $utc = new DateTimeZone('UTC');
-            $day = [
-                $start->setTimezone($utc)->format('Y-m-d H:i:s.u'),
-                $start->modify('+1 day')->setTimezone($utc)->format('Y-m-d H:i:s.u'),
-            ];
+            $zone = new DateTimeZone((string) $timezone);
+            $next = (new DateTimeImmutable($date, $utc))->modify('+1 day')->format('Y-m-d');
+            $day = array_map(static fn (string $one): string => (new DateTimeImmutable($one . ' 00:00:00', $zone))
+                ->setTimezone($utc)->format('Y-m-d H:i:s.u'), [$date, $next]);
             $in = static fn (Builder $query, string $column): Builder => $query
                 ->where($column, '>=', $day[0])->where($column, '<', $day[1]);
 

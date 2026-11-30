@@ -35,6 +35,8 @@
         unreadable: 'Không đọc được job, không gửi lại được',
         unknown: 'Lỗi chưa rõ; xem log worker',
     };
+    // Lỗi có thể xảy ra sau khi máy chủ mail đã nhận thư.
+    const MAYBE_SENT = ['mail_transport', 'max_attempts', 'timeout', 'unknown'];
     const DENIED = 'Phiên làm việc hết hạn hoặc không có quyền. Vui lòng tải lại trang.';
     const ERRORS = {
         invalid_request: 'Dữ liệu gửi không hợp lệ.',
@@ -86,7 +88,9 @@
                     return;
                 }
                 target = item.uuid;
-                $('mail-confirm-text').textContent = `Gửi lại thư xác nhận của đơn ${code} (lỗi lúc ${when})?`;
+                const risk = MAYBE_SENT.includes(item.reason)
+                    ? ' Khách có thể đã nhận thư này; gửi lại sẽ thành thư thứ hai cùng link.' : '';
+                $('mail-confirm-text').textContent = `Gửi lại thư xác nhận của đơn ${code} (lỗi lúc ${when})?${risk}`;
                 say('', '');
                 confirmBox.hidden = false;
                 $('mail-confirm-text').focus();
@@ -105,6 +109,8 @@
         prev.disabled = true;
         next.disabled = true;
         closeConfirm();
+        // Không còn nút của danh sách cũ trong lúc tải.
+        list.replaceChildren();
         let result = null;
         try {
             const response = await fetch(`${root.dataset.api}?page=${page}`,

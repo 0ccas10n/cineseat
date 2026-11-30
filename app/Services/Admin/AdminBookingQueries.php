@@ -37,9 +37,11 @@ final class AdminBookingQueries
                 $query->where('b.showtime_id', $filters['showtime_id']);
             }
             if ($filters['q'] !== null) {
-                // So sánh bằng theo collation của cột: không phân biệt hoa thường, không dùng LIKE.
-                $query->where(fn (Builder $one) => $one->where('b.public_code', $filters['q'])
-                    ->orWhere('b.customer_email', $filters['q']));
+                // So bằng, không LIKE. Collation của cột bỏ qua dấu nên ép bản phân biệt dấu (vẫn không phân biệt
+                // hoa thường): email khác dấu là email khác.
+                $query->where(fn (Builder $one) => $one
+                    ->whereRaw('b.public_code = ? COLLATE utf8mb4_0900_as_ci', [$filters['q']])
+                    ->orWhereRaw('b.customer_email = ? COLLATE utf8mb4_0900_as_ci', [$filters['q']]));
             }
             $rows = $this->rows($query->orderByDesc('b.id')->offset(($page - 1) * $perPage)->limit($perPage + 1));
             $hasMore = count($rows) > $perPage;

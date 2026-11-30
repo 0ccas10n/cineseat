@@ -91,6 +91,18 @@ final class AdminBookingTest extends TestCase
         }
     }
 
+    /** Collation của cột bỏ qua dấu: tìm "chính xác" thì email khác dấu là email khác; hoa thường vẫn khớp. */
+    public function testAccentedQueryIsAnotherEmail(): void
+    {
+        $fx = $this->attempt();
+        $tag = bin2hex(random_bytes(6));
+        $this->pdo->prepare('UPDATE bookings SET customer_email = ? WHERE id = ?')
+            ->execute(["lan-{$tag}@example.com", $fx['booking_id']]);
+
+        $this->assertSame([$fx['bookingCode']], $this->codes(['q' => "LAN-{$tag}@example.com"]));
+        $this->assertSame([], $this->codes(['q' => "l\u{e1}n-{$tag}@example.com"]));
+    }
+
     public function testDetailShowsOrderPaymentsAndTickets(): void
     {
         $fx = $this->confirmed();
