@@ -13,6 +13,8 @@ use App\Http\Controllers\Admin\MoviePageController;
 use App\Http\Controllers\Admin\PaymentActionController;
 use App\Http\Controllers\Admin\PaymentController;
 use App\Http\Controllers\Admin\PaymentPageController;
+use App\Http\Controllers\Admin\PriceRuleController;
+use App\Http\Controllers\Admin\PriceRulePageController;
 use App\Http\Controllers\Admin\RefundController;
 use App\Http\Controllers\Admin\RoomController;
 use App\Http\Controllers\Admin\RoomPageController;
@@ -45,6 +47,11 @@ Route::get('/admin/bookings', [BookingPageController::class, 'index']);
 
 Route::get('/api/admin/bookings', [BookingController::class, 'index']);
 Route::get('/api/admin/bookings/detail', [BookingController::class, 'detail']);
+
+Route::get('/admin/price-rules', [PriceRulePageController::class, 'index']);
+Route::get('/api/admin/price-rules', [PriceRuleController::class, 'index']);
+Route::post('/api/admin/price-rules', [PriceRuleController::class, 'create']);
+Route::post('/api/admin/price-rules/deactivate', [PriceRuleController::class, 'deactivate']);
 
 Route::get('/api/admin/movies', [MovieController::class, 'index']);
 Route::post('/api/admin/movies', [MovieController::class, 'create']);
