@@ -151,18 +151,10 @@ final class PaymentReconciler
         $booking = OwnedTransaction::read(
             fn (): ?array => (new BookingQueries($this->connection))->find((int) $attempt['booking_id'])
         );
-        if ($booking === null || $booking['status'] === 'pending_payment') {
-            return;
-        }
-        if (hrtime(true) + 5_000_000_000 > $deadline) {
-            // Hết budget cho lượt này: lượt chạy kế hỏi và hủy ngay thay vì chờ hết giãn cách.
-            if (hrtime(true) + self::APPLY_RESERVE_NS <= $deadline) {
-                OwnedTransaction::read(function () use ($attempt): void {
-                    $now = (new SeatAllocationQueries($this->connection))->dbNow();
-                    (new PaymentQueries($this->connection))->expediteReconcile((int) $attempt['id'], $now);
-                });
-            }
-
+        // shortcut: hết budget sau query thì lượt hỏi sau (theo giãn cách của cổng) mới hủy; cần chặt hơn một nhịp
+        // thì chừa budget hủy ngay lúc claim.
+        if ($booking === null || $booking['status'] === 'pending_payment'
+            || hrtime(true) + 5_000_000_000 > $deadline) {
             return;
         }
         try {

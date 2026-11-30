@@ -310,17 +310,6 @@ final class PaymentQueries
      *
      * @param list<array{provider:string,merchantAccountCode:string,protocolVersion:string}> $targets
      */
-    /** Đưa lượt còn trong hàng đối soát, không ai giữ lease, về đến hạn ngay. */
-    public function expediteReconcile(int $id, string $now): void
-    {
-        $this->connection->affectingStatement(
-            "UPDATE payment_transactions SET next_reconcile_at = ?, version = version + 1, updated_at = ?
-             WHERE id = ? AND reconciliation_state = 'pending'
-             AND (reconcile_locked_until IS NULL OR reconcile_locked_until <= ?)",
-            [$now, $now, $id, $now]
-        );
-    }
-
     public function countSkippedDue(string $now, int $creatingGraceSeconds, array $targets): int
     {
         return $this->countAttention('skipped', $now, $creatingGraceSeconds, $targets);
