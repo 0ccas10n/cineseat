@@ -233,6 +233,7 @@ Quyền xin lại ở đầu phiên phase B theo bảng dưới. Mỗi task gồ
 | A0 plan, mốc DB (37 bảng) | `1fcbb05` | — |
 | A1 sổ hoàn tiền | `d8e3380`, `4f1c5d9`, `07d37fd`, `2ff5be8` | `APPROVED` lượt 4 (tại `2ff5be8`) |
 | A2 đối soát tay | `17dceec`, `f7ec384`, `625d6ca` | `APPROVED` lượt 3 (tại `625d6ca`) |
+| A3 API đọc | `7e8d314`, `cba34c2`, `5b91213`, `2814be8` | `APPROVED` lượt 4 (tại `2814be8`) |
 
 Bản tóm tắt từng lượt ở `storage/logs/codex-m7-a1*.md` (không commit). Test trên stack verify: `tests/Integration/Payment` tại `07d37fd` `OK (381 tests, 7149 assertions)`; sau `2ff5be8` chỉ chạy lại hai class của sổ hoàn tiền, `OK (21 tests, 485 assertions)`. Số dòng DB test khớp A0. Unit, feature, jsdom và full suite chưa chạy.
 
@@ -256,6 +257,16 @@ Bản tóm tắt review ở `storage/logs/codex-m7-a2*.md`. `tests/Integration/P
 - D7 siết thêm: `unknown_outcome` trên lượt đã thu **không thắng** chỉ đóng khi còn review tiền khác đang mở hoặc đã hoàn đủ (ca thu mà không phát vé phải hoàn trước).
 - D8 bổ sung: lượt ghi thu bằng tay nhận mã giao dịch của thông báo cùng số tiền đầu tiên; mã khác về sau ⇒ `unknown_outcome`. Lượt cổng tự báo thu giữ luật replay M2c. Dấu ghi tay là `payment_reviews.notes = manual_capture`.
 - Người đã kết luận (hoàn đủ, đóng review cuối, kết luận không thu, ghi nhận thu) thì thông báo `deferred_review` cũ chuyển `ignored` và lượt thôi bị cách ly; thay hành vi giữ `manual_review` ghi ở A1.
+
+### Lệch so với plan (A3)
+
+Bản tóm tắt review ở `storage/logs/codex-m7-a3*.md`. Test trên stack verify: unit `OK (669 tests, 2015 assertions)`; feature 1001 ca, 1 ca đỏ `AdminGateTest` (coi mọi route admin là `catalog.manage`), sửa rồi chạy lại class đó `OK (34 tests, 756 assertions)`, không chạy lại cả feature; unit cùng `tests/Integration/{Database,Admin,Payment}` tại `5b91213` `OK (1757 tests, 25826 assertions)`; sau `2814be8` chỉ chạy lại `AdminPaymentReadTest` `OK (14 tests, 263 assertions)`. Số dòng DB test khớp A0.
+
+- Thêm file `PaymentDetailRequest.php`. Luật cho phép thao tác thành hàm tĩnh ở `ManualReconciliation` (`attemptActions`, `resolutionCodes`) và `RefundLedger` (`attemptActions`, `refundActions`), lệnh ghi và trang đọc dùng chung. Ba test cũ ghim danh sách route đã cập nhật.
+- Chi tiết trả thêm `latest_notification_id`, `busy`; `actions` cấp lượt gồm `requeue`, `dismiss`, `record_capture`, `request_refund`, `record_external`; mỗi review có `actions` (`investigate`) và `resolution_codes`; mỗi refund có `actions` (`approve`, `cancel`, `mark_processing`, `record_result`).
+- `OwnedTransaction::begin()` thêm tham số `$snapshot` (`REPEATABLE READ`); danh sách và chi tiết đọc trong một transaction.
+- Không sửa theo review: chi tiết vẫn trả email khách cho người có `payments.review` (ràng buộc plan cấm log và commit email, không cấm màn quản trị; người hoàn tiền tay cần liên hệ).
+- Cho A4: đóng review nhận `latest_notification_id` người dùng đã xem. Cho A5: nút chỉ hiện theo `actions`, `resolution_codes`; `busy` thì báo đang hỏi cổng.
 
 ### Quyết định bổ sung trước A2
 
