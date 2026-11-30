@@ -119,8 +119,14 @@ final class FailedMailService
             if (!$job instanceof SendBookingConfirmedMail) {
                 return null;
             }
-            // Thuộc tính chưa khởi tạo không có trong mảng.
+            // Thuộc tính chưa khởi tạo không có trong mảng. Worker chạy middleware và chuỗi job ghi trong payload,
+            // nên mảng phải rỗng như job mà `BookingMailQueue` đẩy.
             $state = (array) $job;
+            foreach ($state as $value) {
+                if ($value !== null && $value !== [] && !is_scalar($value)) {
+                    return null;
+                }
+            }
             $bookingId = $state['bookingId'] ?? null;
             foreach (['payload', 'keyId'] as $field) {
                 if (!is_string($state[$field] ?? null) || $state[$field] === '') {
