@@ -10,10 +10,10 @@ use DateTimeZone;
 /** Kiểm dữ liệu người vận hành nhập (M7 D11), dùng chung cho sổ hoàn tiền và đối soát tay. */
 final class OperatorInput
 {
-    /** Chuỗi một dòng 1..$max ký tự, không ký tự điều khiển, đã cắt khoảng trắng hai đầu; sai ⇒ null. */
+    /** Chuỗi một dòng 1..$max ký tự, không ký tự điều khiển (kể cả ở hai đầu), đã cắt dấu cách hai đầu; sai ⇒ null. */
     public static function text(?string $value, int $max): ?string
     {
-        $value = trim((string) $value);
+        $value = trim((string) $value, ' ');
 
         return preg_match('/\A[^\p{C}]{1,' . $max . '}\z/Du', $value) === 1 ? $value : null;
     }

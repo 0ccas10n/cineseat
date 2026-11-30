@@ -44,7 +44,9 @@ final class AdminGate
         };
         $path = ExactPath::rawPath($request);
         if (str_starts_with($path, '/api/')) {
-            $response = AdminResponses::guardJson($status, $failure);
+            // Route ghi tiền: lỗi hạ tầng ở lớp chung luôn báo chưa rõ kết quả, như lỗi lưu phiên.
+            $unknown = $status === 503 && self::isMoneyApi($path) && $request->isMethod('POST');
+            $response = AdminResponses::guardJson($status, $unknown ? 'commit_unknown' : $failure);
 
             // Check-in (như guard cũ) và API tiền gửi `no-store` cả khi bị chặn.
             return $path === self::CHECKIN_API || self::isMoneyApi($path)
