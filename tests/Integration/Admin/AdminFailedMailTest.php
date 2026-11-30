@@ -27,6 +27,7 @@ final class AdminFailedMailTest extends TestCase
 
     private const PATH = '/api/admin/failed-mails';
     private const RETRY = '/api/admin/failed-mails/retry';
+    private const HANDLER = 'Illuminate\\Queue\\CallQueuedHandler@call';
 
     /** @var list<string> */
     private array $uuids = [];
@@ -83,10 +84,14 @@ final class AdminFailedMailTest extends TestCase
 
     public static function unreadablePayloads(): array
     {
-        $payload = static fn (string $name, string $command): string => json_encode(
-            ['data' => ['commandName' => $name, 'command' => $command]]
+        $payload = static fn (string $name, string $command, string $handler = self::HANDLER): string => json_encode(
+            ['job' => $handler, 'data' => ['commandName' => $name, 'command' => $command]]
         );
         $mail = 'App\\Jobs\\SendBookingConfirmedMail';
+        $good = serialize(new SendBookingConfirmedMail(5, 'eA==', 'k1'));
+        // Thuộc tính không khai báo: job dựng lại bỏ nó, nhưng worker vẫn dựng đối tượng bên trong.
+        $hidden = preg_replace_callback('/\A(O:33:"[^"]+":)(\d+):\{(.*)\}\z/s', static fn (array $part): string
+            => $part[1] . ($part[2] + 1) . ':{' . $part[3] . 's:5:"extra";O:8:"stdClass":0:{}}', $good);
 
         return [
             'không phải JSON' => ['not json'],
@@ -100,6 +105,8 @@ final class AdminFailedMailTest extends TestCase
             'thiếu nội dung mail' => [$payload($mail,
                 'O:33:"App\\Jobs\\SendBookingConfirmedMail":1:{s:9:"bookingId";i:5;}')],
             'đối tượng lạ lồng trong job' => [$payload($mail, self::jobCarrying(new ArrayObject([1])))],
+            'đối tượng trong thuộc tính lạ' => [$payload($mail, $hidden)],
+            'handler khác' => [$payload($mail, $good, 'App\\Other@call')],
         ];
     }
 

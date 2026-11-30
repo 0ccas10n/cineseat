@@ -102,12 +102,13 @@ const tests = {
         assert.equal(requests.at(-1).url, '/api/admin/failed-mails?page=1');
     }),
 
-    warnsWhenCustomerMayAlreadyHaveIt: () => scenario(async ({$, respond, click}) => {
-        await respond(listing([mail(), mail({uuid: 'cccc-3', reason: 'decrypt_failed'})]));
-        await click('[data-resend="aaaa-1"]');
-        assert.match($('#mail-confirm-text').textContent, /có thể đã nhận/);
-        await click('[data-resend="cccc-3"]');
-        assert.doesNotMatch($('#mail-confirm-text').textContent, /có thể đã nhận/);
+    // Mã lỗi là của lượt cuối: lượt trước có thể đã gửi được, nên lần gửi lại nào cũng cảnh báo.
+    everyResendWarnsAboutSecondMail: () => scenario(async ({$, respond, click}) => {
+        await respond(listing([mail(), mail({uuid: 'cccc-3', reason: 'mail_rejected'})]));
+        for (const uuid of ['aaaa-1', 'cccc-3']) {
+            await click(`[data-resend="${uuid}"]`);
+            assert.match($('#mail-confirm-text').textContent, /thư thứ hai/);
+        }
     }),
 
     oldRowsRemovedWhileLoading: () => scenario(async ({$, respond, click}) => {

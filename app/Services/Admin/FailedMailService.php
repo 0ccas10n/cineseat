@@ -30,6 +30,8 @@ final class FailedMailService
     use OwnsAdminTransaction;
 
     private const TABLE = 'failed_jobs';
+    /** Handler của job thường trong hàng đợi Laravel; payload của app không dùng handler khác. */
+    private const HANDLER = 'Illuminate\\Queue\\CallQueuedHandler@call';
     /** Mã được trả ra; chuỗi khác trong cột `exception` thành `unknown`. */
     private const REASONS = [
         BookingMailFailed::DECRYPT_FAILED, BookingMailFailed::PAYLOAD_INVALID, BookingMailFailed::BOOKING_MISMATCH,
@@ -102,7 +104,13 @@ final class FailedMailService
         $data = json_decode($payload, true);
         $name = $data['data']['commandName'] ?? null;
         $command = $data['data']['command'] ?? null;
-        if ($name !== SendBookingConfirmedMail::class || !is_string($command)) {
+        if (($data['job'] ?? null) !== self::HANDLER || $name !== SendBookingConfirmedMail::class
+            || !is_string($command)) {
+            return null;
+        }
+        // Worker giải tuần tự không giới hạn lớp, kể cả phần job dựng lại sẽ bỏ qua. Chuỗi hợp lệ chỉ có đúng một
+        // đối tượng là job (các trường khác là số, base64 và mã khóa).
+        if (preg_match_all('/[OCE]:\+?\d+:"/', $command) !== 1) {
             return null;
         }
         try {
@@ -111,14 +119,8 @@ final class FailedMailService
             if (!$job instanceof SendBookingConfirmedMail) {
                 return null;
             }
-            // Thuộc tính chưa khởi tạo không có trong mảng. Worker giải tuần tự không giới hạn lớp, nên job mang
-            // đối tượng hay mảng có nội dung không được đưa lại vào hàng.
+            // Thuộc tính chưa khởi tạo không có trong mảng.
             $state = (array) $job;
-            foreach ($state as $value) {
-                if ($value !== null && $value !== [] && !is_scalar($value)) {
-                    return null;
-                }
-            }
             $bookingId = $state['bookingId'] ?? null;
             foreach (['payload', 'keyId'] as $field) {
                 if (!is_string($state[$field] ?? null) || $state[$field] === '') {
