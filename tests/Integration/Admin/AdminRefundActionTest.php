@@ -8,6 +8,7 @@ use App\Contracts\Payment\VerifiedNotification;
 use App\Tests\Integration\Payment\RefundFixtureTrait;
 use App\Tests\Support\DispatchesHttp;
 use App\Tests\Support\FaultInjectingPdo;
+use App\Tests\Support\RoleGuardFailingPdo;
 use App\Tests\Support\TestRequest as Request;
 use App\Tests\Support\TestResponse as Response;
 use PDO;
@@ -169,7 +170,9 @@ final class AdminRefundActionTest extends TestCase
 
         $id = $this->ok($this->post(self::EXTERNAL, $form))['refund_id'];
 
-        $this->assertSame($id, $this->ok($this->post(self::EXTERNAL, $form))['refund_id']);
+        // Gửi lại, ghi giờ UTC bằng `+00:00`: cùng một khoản.
+        $again = ['refunded_at' => substr($form['refunded_at'], 0, -1) . '+00:00'] + $form;
+        $this->assertSame($id, $this->ok($this->post(self::EXTERNAL, $again))['refund_id']);
         $this->assertSame(['succeeded', 25000], [$this->refund($id)['status'], (int) $this->refund($id)['amount_vnd']]);
     }
 
@@ -336,6 +339,35 @@ final class AdminRefundActionTest extends TestCase
     public static function commitFailures(): array
     {
         return ['sổ hoàn tiền' => [self::APPROVE], 'đối soát tay' => [self::INVESTIGATE]];
+    }
+
+    /** Lỗi bảng phiên, kể cả sau khi đã ghi tiền, vẫn là JSON báo chưa rõ kết quả. */
+    #[DataProvider('sessionFaults')]
+    public function testSessionStorageFailureStaysJson(string $fault, string $status): void
+    {
+        $late = $this->lateCapture();
+        $this->adminId();
+        $pdo = new RoleGuardFailingPdo(sprintf('mysql:host=%s;port=%s;dbname=cinema_booking_test;charset=utf8mb4',
+            getenv('CINEMA_DB_HOST'), getenv('CINEMA_DB_PORT')), $fault);
+        $log = (string) tempnam(sys_get_temp_dir(), 'money-');
+        $previous = ini_set('error_log', $log);
+        try {
+            $response = $this->post(self::APPROVE, ['refund_id' => $late['refund'], 'version' => '1'], pdo: $pdo);
+        } finally {
+            ini_set('error_log', (string) $previous);
+            unlink($log);
+        }
+
+        $this->assertError(503, 'commit_unknown', $response);
+        $this->assertSame($status, $this->refund($late['refund'])['status']);
+    }
+
+    public static function sessionFaults(): array
+    {
+        return [
+            'đọc phiên' => [RoleGuardFailingPdo::SESSION_STORE, 'requested'],
+            'lưu phiên sau khi ghi' => [RoleGuardFailingPdo::SESSION_SAVE, 'approved'],
+        ];
     }
 
     private function faultPdo(): FaultInjectingPdo
