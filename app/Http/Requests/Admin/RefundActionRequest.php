@@ -91,10 +91,14 @@ final class RefundActionRequest extends AdminFormRequest
         return $this->parsed('refunded_at');
     }
 
-    /** Ghi `failed` bắt buộc nêu số đã chuyển được (`0` là không chuyển đồng nào); kết quả khác không nhận. */
+    /**
+     * Ghi `failed` bắt buộc nêu số đã chuyển được (`0` là không chuyển đồng nào). Kết quả khác được bỏ trống; số
+     * khác 0 vẫn chuyển cho sổ để bị từ chối, không lặng lẽ bỏ đi.
+     */
     private function transferred(): int
     {
-        if (($this->body()['outcome'] ?? null) !== 'failed' || ($this->body()['transferred_vnd'] ?? null) === '0') {
+        $value = $this->body()['transferred_vnd'] ?? '';
+        if ($value === '0' || ($value === '' && ($this->body()['outcome'] ?? null) !== 'failed')) {
             return 0;
         }
 

@@ -294,6 +294,22 @@ const tests = {
             provider_refund_id: 'PART-3', evidence_reference: 'chuyển thiếu', refunded_at: '2026-11-30T03:00:00.000Z',
         });
     }),
+    transferredAmountBlocksOtherOutcome: () => scenario(async ({$, posts, click, fill, submit, open}) => {
+        await open(detail({refunds: [refund({status: 'processing', actions: ['record_result']})]}));
+        await click('[data-action="record_result"]');
+        fill('outcome', 'failed');
+        fill('transferred_vnd', '40000');
+        fill('provider_refund_id', 'P-4');
+        fill('evidence_reference', 'sao kê');
+        fill('refunded_at', '2026-11-30T10:00');
+        fill('outcome', 'succeeded');
+        await submit();
+        assert.equal(posts().length, 0);
+        assert.match($('#payment-action-error').textContent, /Thất bại/);
+        fill('transferred_vnd', '');
+        await submit();
+        assert.equal(new URLSearchParams(posts()[0].init.body).get('transferred_vnd'), '');
+    }),
     unknownRefundCannotStayUnknown: () => scenario(async ({$, click, open}) => {
         await open(detail({refunds: [refund({status: 'unknown', actions: ['record_result']})]}));
         await click('[data-action="record_result"]');

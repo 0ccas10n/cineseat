@@ -166,6 +166,23 @@ final class AdminRefundActionTest extends TestCase
         $this->assertCount(1, $this->refundsOf($late['id']));
     }
 
+    /** Số đã chuyển đi kèm kết quả khác "thất bại" là mâu thuẫn: không được lặng lẽ bỏ rồi ghi hoàn đủ. */
+    public function testTransferredAmountContradictingSuccessRejected(): void
+    {
+        $late = $this->lateCapture();
+        $this->ok($this->post(self::APPROVE, ['refund_id' => $late['refund'], 'version' => '1']));
+        $this->ok($this->post(self::PROCESSING, ['refund_id' => $late['refund'], 'version' => '2']));
+        $form = ['refund_id' => $late['refund'], 'version' => '3', 'outcome' => 'succeeded', 'provider_refund_id' => 'P-4',
+            'evidence_reference' => 'sao kê', 'refunded_at' => $this->past()];
+
+        $this->assertError(400, 'invalid_input', $this->post(self::RESULT, ['transferred_vnd' => '40000'] + $form));
+        $this->assertError(400, 'invalid_request', $this->post(self::RESULT, ['transferred_vnd' => 'abc'] + $form));
+
+        $this->assertSame('processing', $this->refund($late['refund'])['status']);
+        $this->assertCount(1, $this->refundsOf($late['id']));
+        $this->ok($this->post(self::RESULT, ['transferred_vnd' => '0'] + $form));
+    }
+
     public function testRecordResultFailedWithTransferredAmount(): void
     {
         $late = $this->lateCapture();
