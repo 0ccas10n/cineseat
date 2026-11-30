@@ -161,7 +161,7 @@ final class AuthNavigationTest extends TestCase
         $session = $this->session('admin');
         $response = $this->dispatch('/admin/movies', $session['secret']);
         $this->assertSame(200, $response->getStatus());
-        $this->assertStringContainsString('href="/admin/movies"', $response->getBody());
+        $this->assertStringContainsString('class="nav-link" href="/admin"', $response->getBody());
         $this->assertAuthenticatedMenu($response);
     }
 
@@ -172,7 +172,7 @@ final class AuthNavigationTest extends TestCase
 
         $this->assertSame(403, $response->getStatus());
         $this->assertAuthenticatedMenu($response);
-        $this->assertStringNotContainsString('class="nav-link" href="/admin/movies"', $response->getBody());
+        $this->assertStringNotContainsString('class="nav-link" href="/admin"', $response->getBody());
     }
 
     public function testForbiddenStaffPageShowsLoggedInMenu(): void
@@ -190,7 +190,7 @@ final class AuthNavigationTest extends TestCase
 
         $this->assertSame(403, $response->getStatus());
         $this->assertAuthenticatedMenu($response);
-        $this->assertStringNotContainsString('class="nav-link" href="/admin/movies"', $response->getBody());
+        $this->assertStringNotContainsString('class="nav-link" href="/admin"', $response->getBody());
     }
 
     public function testLoggedInMenuOnAccountAndGuestViewPages(): void

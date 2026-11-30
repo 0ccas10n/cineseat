@@ -37,7 +37,7 @@ final class AdminRoomPageTest extends TestCase
         $customer = $this->dispatch($this->get(self::PATH, [], $this->authenticatedFixture('customer')));
         $this->assertSame(403, $customer->getStatus());
         $this->assertStringNotContainsString('admin-rooms.js', $customer->getBody());
-        $this->assertStringNotContainsString('href="/admin/rooms"', $customer->getBody());
+        $this->assertStringNotContainsString('href="/admin', $customer->getBody());
     }
 
     public function testAdminGetsShellWithActiveCinemasCsrfAndNoRoomData(): void
@@ -73,9 +73,7 @@ final class AdminRoomPageTest extends TestCase
             $this->assertSame($value, $root->getAttribute($attribute), $attribute);
         }
         $this->assertSame(1, $xpath->query('//script[@src="/assets/js/admin-rooms.js"]')->length);
-        foreach (['/admin/movies', '/admin/rooms', '/admin/showtimes'] as $href) {
-            $this->assertSame(1, $xpath->query('//nav//a[@href="' . $href . '"]')->length, $href);
-        }
+        $this->assertSame(1, $xpath->query('//nav//a[@href="/admin"]')->length);
 
         $names = [];
         foreach ($xpath->query('//form[@id="admin-room-form"]//*[@name]') as $node) {

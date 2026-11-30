@@ -34,6 +34,8 @@ final class AllowedMethods
         '/api/admin/refunds/mark-processing' => ['POST'],
         '/api/admin/refunds/record-result' => ['POST'],
         '/api/admin/refunds/record-external' => ['POST'],
+        '/admin' => ['GET'],
+        '/api/admin/dashboard' => ['GET'],
         '/admin/bookings' => ['GET'],
         '/api/admin/bookings' => ['GET'],
         '/api/admin/bookings/detail' => ['GET'],

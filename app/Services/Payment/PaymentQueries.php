@@ -274,6 +274,27 @@ final class PaymentQueries
     }
 
     /**
+     * Số lượt khác nhau thuộc ít nhất một nhóm cần xử lý.
+     *
+     * @param list<array{provider:string,merchantAccountCode:string,protocolVersion:string}> $targets
+     */
+    public function countAttentionAny(string $now, int $creatingGraceSeconds, array $targets): int
+    {
+        $clauses = [];
+        $bindings = [];
+        foreach (['review', 'manual', 'skipped'] as $group) {
+            [$where, $more] = $this->attentionClause($group, $now, $creatingGraceSeconds, $targets);
+            $clauses[] = '(' . $where . ')';
+            array_push($bindings, ...$more);
+        }
+
+        return (int) $this->connection->selectOne(
+            'SELECT COUNT(*) AS total FROM payment_transactions p WHERE ' . implode(' OR ', $clauses),
+            $bindings
+        )->total;
+    }
+
+    /**
      * @param list<array{provider:string,merchantAccountCode:string,protocolVersion:string}> $targets
      * @return array{0:string,1:list<int|string>}
      */

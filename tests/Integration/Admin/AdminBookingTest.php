@@ -201,7 +201,7 @@ final class AdminBookingTest extends TestCase
             $response = $this->get('/admin/bookings', [], $this->account($role));
             $this->assertSame(403, $response->getStatus(), $role);
             $this->assertStringNotContainsString('admin-bookings.js', $response->getBody());
-            $this->assertStringNotContainsString('href="/admin/bookings"', $response->getBody());
+            $this->assertStringNotContainsString('href="/admin', $response->getBody());
         }
 
         $response = $this->get('/admin/bookings');
@@ -216,7 +216,7 @@ final class AdminBookingTest extends TestCase
         $this->assertSame('/api/admin/bookings', $root->getAttribute('data-list-api'));
         $this->assertSame('/api/admin/bookings/detail', $root->getAttribute('data-detail-api'));
         $this->assertSame(1, $xpath->query('//script[@src="/assets/js/admin-bookings.js"]')->length);
-        $this->assertSame(1, $xpath->query('//nav//a[@href="/admin/bookings"]')->length);
+        $this->assertSame(1, $xpath->query('//nav//a[@href="/admin"]')->length);
     }
 
     /** @param array<string,string> $query @return list<string> */
