@@ -194,12 +194,13 @@ Giai đoạn này **không được làm và không được tính là hoàn th�
 
 | # | Task | Trạng thái | Ghi chú |
 |---|---|---|---|
-| 7.1 | Validate form, báo lỗi | ⬜ | |
+| 7.1 | Validate form, báo lỗi | ⬜ | 01/12 (7.7): form đăng ký gắn lỗi vào đúng ô; các form khác chưa rà. |
 | 7.2 | CSRF token | ✅ | 04/11/2026: CSRF đã có code + test (`app/Services/CsrfService.php`, `tests/Integration/Auth/CsrfServiceIntegrationTest.php`; guard admin Phiên 34) nhưng **chưa rà bằng chứng để đóng**; rà và đánh ✅ ở F1 (13.1–13.4) theo roadmap. 15/11/2026 (F1d, D11): rà bằng chứng xong — 59 testcase CSRF (27 class) PASSED trong cả hai full suite S5 (`f1d-s5s3-crosscheck.txt` SHA-256 `a5147dbf…1bdf`); không sửa code CSRF; đóng ở C2 F1d. |
-| 7.3 | Flash message | ⬜ | |
-| 7.4 | Phân trang | ⬜ | |
+| 7.3 | Flash message | ⬜ | 01/12 (7.7): thông báo quản trị có màu, ký hiệu và chữ; chưa có flash qua phiên. |
+| 7.4 | Phân trang | ⬜ | 01/12 (7.7): phần giao diện đã căn giữa; logic không đổi. |
 | 7.5 | Test thủ công toàn bộ luồng | ⬜ | 04/11/2026: thực hiện qua **13.8** (browser checklist) + **13.9** (E2E). |
 | 7.6 | Viết README hướng dẫn chạy | ⬜ | 04/11/2026: thực hiện qua **13.7** (README đầy đủ, M9a). |
+| 7.7 | Làm đẹp web khách và quản trị (plan `docs/plans/2026-11-29-ui-refresh-web-admin.md`) | ✅ | Xong 01/12 trên `feature/ui-refresh` (mã đến `592f423`), Codex `APPROVED`, chưa merge, chưa push. Test, lệch và giới hạn: mục "Kết quả thực thi" của plan. |
 
 *7.1, 7.3, 7.4 được xử lý dần trong từng màn hình mới của giai đoạn 8–12; rà và đóng/hủy có lý do ở 13.9 (M9c dọn `TASKS.md`).*
 
@@ -276,7 +277,7 @@ Giai đoạn này **không được làm và không được tính là hoàn th�
 | 13.5 | M8a — security headers + rate limit booking/payment/IPN + race 5.4 còn thiếu + H07 + quyết định 3.1.5 | ⬜ | Q17/Q18: rate limit gồm cả webhook payOS và IPN MoMo. |
 | 13.6 | M8b — backup/restore (O01) + O02/O03 scan + O04 đo p95 | ⬜ | Scan qua Docker image cần duyệt riêng. |
 | 13.7 | M9a — seed demo + `bin/demo-scenarios.php` + README đầy đủ + `THIRD-PARTY-NOTICES.md` | ⬜ | Thay 3.4.2; đóng 7.6. Q17 — phân vai cổng khi demo: fake cho ca khó (late/duplicate/mismatch), VNPay sandbox cho luồng thẻ, payOS cho màn quét VietQR, MoMo sandbox cho luồng ví (Q18). |
-| 13.8 | M9b — browser + accessibility checklist (1366/375 px, bàn phím, zoom 200%, Lighthouse ≥ 90) | ⬜ | Gồm kiểm trình duyệt còn nợ của 5.2/5.3/5.4. |
+| 13.8 | M9b — browser + accessibility checklist (1366/375 px, bàn phím, zoom 200%, Lighthouse ≥ 90) | ⬜ | Gồm kiểm trình duyệt còn nợ của 5.2/5.3/5.4. 01/12 (7.7) đã kiểm một phần bằng Edge headless (1366/375/683 px, bàn phím luồng đặt vé, tương phản); còn Lighthouse, zoom và trình đọc màn hình thật, roving tabindex cho sơ đồ ghế. |
 | 13.9 | M9c — E2E demo + security checklist + full suite 2 lần + dọn `TASKS.md`/test residue/legacy scripts + HANDOFF cuối | ⬜ | Đóng 7.5. Người dùng nghiệm thu E2E. Q17/Q18 — checklist: credential VNPay/payOS/MoMo chỉ trong `.env`, không commit; payOS tắt khi demo công khai/cho người ngoài dùng (chỉ nhận tiền số nhỏ của chính người làm đồ án). |
 
 ## Giai đoạn 14 — Chuyển sang Laravel đầy đủ (Q19, plan `docs/plans/2026-11-23-laravel-full-migration-roadmap.md`)
