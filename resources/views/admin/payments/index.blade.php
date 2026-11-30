@@ -6,7 +6,7 @@
     - Phần `content` không có điều kiện hay vòng lặp Blade: `tests/JavaScript/AdminPaymentsPageTest.mjs` đọc file này.
     - Khối có `hidden` không mang utility `d-flex` (`!important` sẽ đè `[hidden]`).
 --}}
-@extends('layouts.main')
+@extends('layouts.admin')
 
 @section('title', $page_title)
 

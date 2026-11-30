@@ -6,7 +6,7 @@
     - Phần `content` chỉ có biến CSRF: `tests/JavaScript/AdminConcessionsPageTest.mjs` đọc file này.
     - Khối có `hidden` không mang utility `d-flex` (`!important` sẽ đè `[hidden]`).
 --}}
-@extends('layouts.main')
+@extends('layouts.admin')
 
 @section('title', $page_title)
 
