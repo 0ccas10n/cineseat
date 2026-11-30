@@ -242,6 +242,9 @@
         border-width: 1px 0 0;
         border-radius: var(--cb-radius-lg) var(--cb-radius-lg) 0 0;
         padding: 0.75rem;
+        /* Không bao giờ cao hơn khoảng chừa cho focus ở `scroll-padding-bottom`; chữ phóng to thì cuộn trong thanh. */
+        max-height: 13.5rem;
+        overflow-y: auto;
     }
 
     #hold-countdown {
@@ -264,5 +267,48 @@
 
     .seat-hold-panel .btn {
         flex: 1 1 auto;
+    }
+}
+
+/* Màn thấp (kể cả zoom 200%): thanh dính đáy chiếm quá nhiều chỗ nên trả về dòng chảy bình thường. */
+@media (max-width: 767.98px) and (max-height: 35rem) {
+    html:has(.seat-hold-panel) {
+        scroll-padding-bottom: 0;
+    }
+
+    .seat-hold-panel {
+        position: static;
+        max-height: none;
+    }
+}
+
+/* Tương phản cao của Windows bỏ màu nền và bóng đổ: phân biệt trạng thái bằng viền và màu hệ thống. */
+@media (forced-colors: active) {
+    .seat.seat-mine {
+        border-width: 4px;
+        border-style: double;
+    }
+
+    .seat[aria-pressed="true"],
+    .seat.seat-sample-chosen {
+        forced-color-adjust: none;
+        border-color: Highlight;
+        background: Highlight;
+        color: HighlightText;
+        box-shadow: none;
+    }
+
+    .seat-status-held,
+    .seat-status-pending_payment,
+    .seat-status-sold,
+    .seat-status-blocked {
+        border-style: dashed;
+        color: GrayText;
+    }
+
+    .seat.seat-mine[aria-pressed="false"] {
+        border-width: 2px;
+        border-style: dashed;
+        color: CanvasText;
     }
 }
