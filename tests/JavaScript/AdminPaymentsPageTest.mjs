@@ -65,8 +65,8 @@ const detail = (extra = {}) => ({
 
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
-async function scenario(run) {
-    const dom = new JSDOM(html, {url: 'http://localhost/admin/payments', runScripts: 'outside-only'});
+async function scenario(run, query = '') {
+    const dom = new JSDOM(html, {url: 'http://localhost/admin/payments' + query, runScripts: 'outside-only'});
     const w = dom.window;
     const $ = selector => w.document.querySelector(selector);
     const requests = [];
@@ -126,6 +126,22 @@ const actionButtons = w => [...w.document.querySelectorAll('#payment-detail [dat
     .map(button => button.dataset.action + ':' + button.dataset.target).sort();
 
 const tests = {
+    linkFromBookingOpensAttempt: () => scenario(async ({$, requests, respond}) => {
+        assert.deepEqual(requests.map(request => request.url), [
+            '/api/admin/payments?group=review&page=1', '/api/admin/payments/detail?attempt_id=7',
+        ]);
+        await respond(detail(), 200, requests[1]);
+        assert.equal($('#payment-detail').hidden, false);
+    }, '?attempt_id=7'),
+
+    badAttemptQueryIgnored: async () => {
+        for (const query of ['?attempt_id=abc', '?attempt_id=0', '?attempt_id=7%26group%3Dx', '?attempt_id=']) {
+            await scenario(async ({requests}) => {
+                assert.equal(requests.length, 1, query);
+            }, query);
+        }
+    },
+
     tabsLoadGroupsAndCounts: () => scenario(async ({w, $, requests, respond, click}) => {
         assert.equal(requests[0].url, '/api/admin/payments?group=review&page=1');
         await respond(listing([listItem], {pagination: {page: 1, per_page: 20, has_more: true}}));

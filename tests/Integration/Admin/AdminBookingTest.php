@@ -7,6 +7,8 @@ namespace App\Tests\Integration\Admin;
 use App\Services\BookingService;
 use App\Tests\Integration\Payment\RefundFixtureTrait;
 use App\Tests\Support\LaravelConnection;
+use DOMDocument;
+use DOMXPath;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -189,6 +191,32 @@ final class AdminBookingTest extends TestCase
             $this->assertSame(403, $this->get($path, $query, $staff)->getStatus(), $path);
             $this->assertSame(401, $this->guest($path)->getStatus(), $path);
         }
+    }
+
+    public function testPageShellForAdminOnly(): void
+    {
+        $guest = $this->guest('/admin/bookings');
+        $this->assertSame([302, '/login'], [$guest->getStatus(), $guest->getHeaders()['Location'] ?? null]);
+        foreach (['customer', 'staff'] as $role) {
+            $response = $this->get('/admin/bookings', [], $this->account($role));
+            $this->assertSame(403, $response->getStatus(), $role);
+            $this->assertStringNotContainsString('admin-bookings.js', $response->getBody());
+            $this->assertStringNotContainsString('href="/admin/bookings"', $response->getBody());
+        }
+
+        $response = $this->get('/admin/bookings');
+
+        $this->assertSame(200, $response->getStatus(), $response->getBody());
+        $this->assertSame('no-store', $response->getHeaders()['Cache-Control'] ?? null);
+        $document = new DOMDocument();
+        $document->loadHTML('<?xml encoding="UTF-8">' . $response->getBody(), LIBXML_NOERROR | LIBXML_NOWARNING);
+        $xpath = new DOMXPath($document);
+        $root = $xpath->query('//*[@id="admin-bookings"]')->item(0);
+        $this->assertNotNull($root);
+        $this->assertSame('/api/admin/bookings', $root->getAttribute('data-list-api'));
+        $this->assertSame('/api/admin/bookings/detail', $root->getAttribute('data-detail-api'));
+        $this->assertSame(1, $xpath->query('//script[@src="/assets/js/admin-bookings.js"]')->length);
+        $this->assertSame(1, $xpath->query('//nav//a[@href="/admin/bookings"]')->length);
     }
 
     /** @param array<string,string> $query @return list<string> */
