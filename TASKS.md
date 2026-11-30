@@ -257,10 +257,10 @@ Giai đoạn này **không được làm và không được tính là hoàn th�
 | # | Task | Trạng thái | Ghi chú |
 |---|---|---|---|
 | 12.1 | M7a — admin bookings list/detail + dashboard (doanh thu trừ refund đã hoàn) | ⬜ | Đóng 5.1 + 5.5. Có thể bắt đầu sau M2. |
-| 12.2 | M7b — payment reviews + refund ledger UI (request/approve/processing/record-result/cancel) | 🟡 | R01–R08; permission `refunds.*`. 30/11: plan `docs/plans/2026-11-30-m7-admin-ops-refunds.md` đã duyệt; A1 sổ hoàn tiền, A2 đối soát tay, A3 API đọc xong trên `feature/m7b-payments-refunds` (Codex `APPROVED` tại `2ff5be8`, `625d6ca`, `2814be8`). Còn A4–A7. |
+| 12.2 | M7b — payment reviews + refund ledger UI (request/approve/processing/record-result/cancel) | ✅ | R01–R08; permission `refunds.*`. 30/11: plan `docs/plans/2026-11-30-m7-admin-ops-refunds.md` phase A (sổ hoàn tiền, đối soát tay, API, trang `/admin/payments`, hủy link payOS); full suite và smoke dev đạt. Codex A4, A5 và toàn nhánh chưa `APPROVED` (người dùng cho dừng vòng); giới hạn ở plan. |
 | 12.3 | M7c — admin price rules + concessions | ⬜ | Q13. Có thể bắt đầu sau M2. |
 | 12.4 | M7d — audit log viewer + outbox dead/resend | ⬜ | |
-| 12.5 | Models/test theo consumer: `AuditLog` đọc (12.4), `PriceRule`/`Concession` ghi (12.3), `Refund`/`PaymentReview` chuyển trạng thái (12.2) | ⬜ | Làm trong batch 12.2–12.4. |
+| 12.5 | Models/test theo consumer: `AuditLog` đọc (12.4), `PriceRule`/`Concession` ghi (12.3), `Refund`/`PaymentReview` chuyển trạng thái (12.2) | 🟡 | Làm trong batch 12.2–12.4. 30/11: phần `Refund`/`PaymentReview` xong ở 12.2. |
 
 *M10 voucher (tùy chọn) không có task: ngoài phạm vi theo Q6, chỉ thêm nếu người dùng đổi Q6.*
 

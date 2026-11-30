@@ -234,6 +234,10 @@ Quyền xin lại ở đầu phiên phase B theo bảng dưới. Mỗi task gồ
 | A1 sổ hoàn tiền | `d8e3380`, `4f1c5d9`, `07d37fd`, `2ff5be8` | `APPROVED` lượt 4 (tại `2ff5be8`) |
 | A2 đối soát tay | `17dceec`, `f7ec384`, `625d6ca` | `APPROVED` lượt 3 (tại `625d6ca`) |
 | A3 API đọc | `7e8d314`, `cba34c2`, `5b91213`, `2814be8` | `APPROVED` lượt 4 (tại `2814be8`) |
+| A4 API ghi | `b9899ba`, `7670a12`, `24c5b52`, `987a9ad`, `58141b0`, `46fa6e6`, `cd2bd20`, `0038f58`, `815b452`, `8ec9c43`, `68da946` | Chưa `APPROVED`; người dùng cho dừng vòng sau khi sửa `68da946` |
+| A5 trang Thanh toán | `3b6bb1d`, `d4f4c3a` và các commit sửa chung với A4, `67ff202` | Như A4 |
+| A6 hủy link payOS | `5ab1b81`, `79925b9`, `b4fa2d2`, `58bf102` (gỡ `b4fa2d2`) | `APPROVED` lượt 4 (tại `58bf102`) |
+| A7 đóng phase A | `f34c195`, commit docs | Toàn nhánh: lượt 2 còn `CHANGES REQUESTED` chỉ vì ca chiều ngược (ghi ở "Giới hạn dự kiến"); người dùng duyệt merge khi full suite đạt |
 
 Bản tóm tắt từng lượt ở `storage/logs/codex-m7-a1*.md` (không commit). Test trên stack verify: `tests/Integration/Payment` tại `07d37fd` `OK (381 tests, 7149 assertions)`; sau `2ff5be8` chỉ chạy lại hai class của sổ hoàn tiền, `OK (21 tests, 485 assertions)`. Số dòng DB test khớp A0. Unit, feature, jsdom và full suite chưa chạy.
 
@@ -268,6 +272,29 @@ Bản tóm tắt review ở `storage/logs/codex-m7-a3*.md`. Test trên stack ver
 - Không sửa theo review: chi tiết vẫn trả email khách cho người có `payments.review` (ràng buộc plan cấm log và commit email, không cấm màn quản trị; người hoàn tiền tay cần liên hệ).
 - Cho A4: đóng review nhận `latest_notification_id` người dùng đã xem. Cho A5: nút chỉ hiện theo `actions`, `resolution_codes`; `busy` thì báo đang hỏi cổng.
 
+### Lệch so với plan (A4–A5)
+
+- Thêm file `RespondsToMoneyAction.php`; sửa thêm `AdminFormRequest.php` (giờ UTC `Z` hoặc `+00:00`, trường tùy chọn, `no-store`), `AdminGate.php`, `bootstrap/app.php`. Mọi phản hồi API tiền là JSON `no-store`, kể cả khi bị chặn; lỗi hạ tầng ở lớp chung trên POST là `commit_unknown`.
+- Mã lỗi: đối soát `attempt_not_found`, `review_not_found`, `action_not_allowed`, `stale_view`, `busy`, `review_not_resolvable`, `duplicate_reference`, `invalid_input`, `commit_unknown`; sổ hoàn tiền trả `reason()` (thêm `not_executor`); sai dạng hoặc mã kết luận lạ là `invalid_request`.
+- Chuỗi nhập chỉ cắt dấu cách hai đầu; ký tự điều khiển và `U+2028/2029` bị từ chối.
+- Thay đổi hành vi (người dùng duyệt 30/11): **đổi D5** — ghi `failed` phải nêu số đã chuyển (`transferred_vnd`, `0` được); số khác 0 ghi thêm khoản đã hoàn ngoài trong cùng transaction (thay quy trình hai bước ở mục A1); chỉ admin đã bấm "Bắt đầu chuyển tiền" được ghi `failed`; `failed` không có đường gửi lại; mã hoặc giờ hoàn kèm kết quả không có tiền đi bị từ chối.
+- `POST /api/admin/refunds/request` nhận `expected_amount_vnd`; chi tiết lượt trả `refund_remaining_vnd`.
+- Một mã chứng từ thu chỉ ghi được một lần (kiểm trên audit, không phân biệt hoa thường).
+- Review: `storage/logs/codex-m7-a4*.md`, `a5*.md`, `a45*.md`. Tài khoản Codex một hết quota giữa chừng, dùng tài khoản hai; sandbox của tài khoản hai không đọc được file nên diff được đưa thẳng vào prompt.
+- Ngày 30/11 người dùng quyết định: ý gia cố nhập liệu ngoài D1–D17 ghi thành giới hạn, không chạy thêm lượt cho A4/A5.
+
+### Lệch so với plan (A6)
+
+- Đo API thật 30/11 (5 request, link 2.000đ, không trả tiền): hủy và hủy lại đều `00`, `data.status` `CANCELLED`; mã lạ `101`.
+- Test đối soát nằm trong `PayosReconcileTest.php` (không tạo `PayosCancelTest.php`), test gateway trong `PayosQueryTest.php`.
+- Chỉ hủy khi lượt còn trong hàng đối soát. Lượt chạy hết ngân sách sau query thì lượt hỏi sau mới hủy (đã thử đưa lượt về đến hạn ngay ở `b4fa2d2`, review chỉ ra lỗi, gỡ ở `58bf102`).
+
+### Đóng phase A (A7)
+
+- Full suite một lần tại `f34c195` (30/11, stack verify): unit `OK (677 tests, 2048 assertions)`, feature `OK (1001 tests, 15508 assertions)`, integration `OK (1776 tests, 37002 assertions)`, jsdom 10/10; số dòng DB test khớp A0. Destructive không chạy (không đổi `database/`).
+- Smoke dev đạt: (1) `fake`: đơn hủy rồi IPN thành công ⇒ review ⇒ duyệt ⇒ đang chuyển ⇒ ghi `failed` kèm 25.000đ đã chuyển ⇒ yêu cầu 50.000đ ⇒ duyệt ⇒ đang chuyển ⇒ `succeeded` ⇒ review tự đóng "Đã hoàn đủ", lượt `settled`; (2) chỉ bật `payos`: lượt `fake` đang chờ hiện ở nhóm `skipped`; (3) payOS thật, link 2.000đ: hủy đơn ⇒ query `PENDING` ⇒ hủy ⇒ query `CANCELLED` ⇒ `settled`, không review, không chuyển tiền; (4) trang Thanh toán ở 375px không tràn ngang. Dữ liệu smoke đã xóa, số dòng khớp bản sao lưu (`Downloads/cinema_booking_backups/dev-before-m7a-smoke-20261130.sql`).
+- Review toàn nhánh (`storage/logs/codex-m7-a7*.md`): lượt 1 sửa dùng lại mã giao dịch cổng làm chứng từ thu và `no-store` trên lỗi nhập của API đọc (`f34c195`); lượt 2 chỉ còn ca chiều ngược, không sửa.
+
 ### Quyết định bổ sung trước A2
 
 - Review `amount_mismatch` ghi trước khi thu trên lượt sau đó **thắng** (đã phát vé) không hoàn được (D3) và D7 cũ không cho đóng tay. Người dùng duyệt ngày 30/11: đóng tay được, mã `no_extra_funds`, áp cho mọi review của lượt thắng (đã ghi vào D7 và test A2).
@@ -278,4 +305,11 @@ Bản tóm tắt review ở `storage/logs/codex-m7-a3*.md`. Test trên stack ver
 - shortcut: nhập tay sai số tiền hoặc kết quả hoàn không sửa được trong app (dòng `succeeded` và tiền thu bất biến); đính chính cần thao tác DB có chứng từ.
 - shortcut: nhóm `skipped` tính theo cấu hình container `app`; lệch với `scheduler` thì số hiện khác log.
 - shortcut: dashboard và danh sách chưa có index riêng; thêm migration khi dữ liệu lớn.
+- shortcut: người đã bắt đầu chuyển không còn thì dòng kẹt ở `processing`/`unknown`, gỡ bằng thao tác DB có chứng từ.
+- shortcut: chứng từ thu trùng chỉ chặn bằng kiểm dưới khóa suất, không có unique index.
+- shortcut: chiều ngược chưa chặn: mã đã nhập khi ghi thu tay cho lượt A, sau đó cổng báo đúng mã đó cho lượt B, thì B vẫn được ghi thu và có yêu cầu hoàn (chỉ xảy ra khi người vận hành ghi nhầm lượt; muốn chặn phải giữ khoản đến sau trong pipeline thanh toán để đối soát).
+- shortcut: người đã kết luận (ghi thu tay, hoàn đủ, đóng review) thì thông báo `deferred_review` cũ của M2b thành `ignored`, không đối chiếu từng thông báo; vẫn hiện trong chi tiết lượt.
+- shortcut: giờ hoàn chỉ kiểm không ở tương lai, không so với giờ khách trả.
+- shortcut: hệ thống không thấy ngân hàng; số tiền và kết quả người vận hành khai là nguồn sự thật, có audit và chứng từ.
+- shortcut: lượt đối soát hết ngân sách sau query thì hủy link ở lượt hỏi sau (thêm một giãn cách 30 giây).
 - Hoàn tiền thật luôn làm tay ngoài hệ thống (Q3); app chỉ ghi sổ.
