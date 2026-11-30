@@ -200,8 +200,8 @@ final class AdminDashboardTest extends TestCase
         foreach ($xpath->query('//*[@id="admin-menu"]//a') as $link) {
             $menu[] = $link->getAttribute('href');
         }
-        $this->assertSame(['/admin/bookings', '/admin/payments', '/admin/movies', '/admin/rooms', '/admin/showtimes'],
-            $menu);
+        $this->assertSame(['/admin/bookings', '/admin/payments', '/admin/movies', '/admin/rooms', '/admin/showtimes',
+            '/admin/price-rules'], $menu);
     }
 
     private function ledger(): RefundLedger
