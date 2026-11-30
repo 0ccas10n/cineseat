@@ -167,7 +167,12 @@ $app = Application::configure(basePath: dirname(__DIR__))
                 return null;
             }
 
-            $data = ['error' => $message];
+            // Ô bị lỗi để form gắn thông báo vào đúng ô; lỗi chung (sai mật khẩu, tài khoản khóa) để null.
+            $data = ['error' => $message, 'error_field' => match (true) {
+                $error instanceof ValidationException => $error->field(),
+                $error instanceof EmailTakenException => 'email',
+                default => null,
+            }];
             foreach (['email', 'full_name', 'phone'] as $field) {
                 $value = $request->post($field);
                 $data[$field] = is_scalar($value) ? (string) $value : '';

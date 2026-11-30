@@ -99,6 +99,14 @@ main h1 {
     box-shadow: 0 0 0 0.2rem rgba(244, 183, 64, 0.35);
 }
 
+[data-bs-theme="dark"] .form-control.is-invalid {
+    border-color: var(--cb-danger);
+}
+
+[data-bs-theme="dark"] .invalid-feedback {
+    color: var(--cb-danger);
+}
+
 [data-bs-theme="dark"] .form-check-input:checked {
     background-color: var(--cb-light);
     border-color: var(--cb-light);
@@ -688,6 +696,23 @@ a.cb-showtime-chip:hover {
 
 .cb-ticket-tear::after {
     right: -0.6rem;
+}
+
+/* ---------- Đăng nhập, đăng ký, trang lỗi ---------- */
+
+.cb-auth {
+    max-width: 420px;
+    margin: 0 auto;
+}
+
+/* Trang lỗi giữ nguyên markup đang được test ghim; chỉ đổi kiểu chữ và nhịp khoảng cách. */
+main .text-center > .display-1 {
+    margin-bottom: 0.25rem;
+}
+
+main .text-center > .display-1 + h2 {
+    margin-bottom: 0.75rem;
+    font-size: 1.5rem;
 }
 
 /* Vùng chạm tối thiểu 44 × 44 px trên màn hẹp. */
