@@ -377,6 +377,17 @@ final class RefundLedger
     }
 
     /**
+     * Phần đã thu chưa bị giữ chỗ, không âm: số mà yêu cầu hoàn mới sẽ lấy. Dùng cho trang đọc.
+     *
+     * @param array<string,mixed>       $attempt
+     * @param list<array<string,mixed>> $refunds
+     */
+    public static function remaining(array $attempt, array $refunds): int
+    {
+        return self::captured($attempt) ? max(0, self::remainingOf($attempt, $refunds)) : 0;
+    }
+
+    /**
      * @param array<string,mixed>       $attempt
      * @param list<array<string,mixed>> $refunds
      */

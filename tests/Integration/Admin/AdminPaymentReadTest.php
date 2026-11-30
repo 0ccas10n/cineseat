@@ -91,6 +91,8 @@ final class AdminPaymentReadTest extends TestCase
         $this->assertSame([75000, 'manual_review'],
             [$detail['attempt']['captured_amount_vnd'], $detail['attempt']['reconciliation_state']]);
         $this->assertSame(['record_external'], $detail['actions']);
+        // Yêu cầu chưa duyệt không giữ chỗ hạn mức.
+        $this->assertSame(75000, $detail['refund_remaining_vnd']);
         $this->assertFalse($detail['busy']);
         [$review] = $detail['reviews'];
         $this->assertSame(['late_capture', ['investigate'], []], [$review['reason'], $review['actions'], $review['resolution_codes']]);
@@ -108,6 +110,7 @@ final class AdminPaymentReadTest extends TestCase
         $ledger->approve($late['refund'], 1, $this->actor);
         $approved = $this->detail($late['id']);
         $this->assertSame(['cancel', 'mark_processing'], $approved['refunds'][0]['actions']);
+        $this->assertSame(0, $approved['refund_remaining_vnd']);
         $this->assertSame(['refund.approved', 'payment_review.refund_required'], array_column($approved['audit'], 'action'));
         $ledger->markProcessing($late['refund'], 2, $this->actor);
         $this->assertSame(['record_result'], $this->detail($late['id'])['refunds'][0]['actions']);
@@ -118,6 +121,7 @@ final class AdminPaymentReadTest extends TestCase
     {
         $suspect = $this->suspect();
         $detail = $this->detail($suspect['id']);
+        $this->assertSame(0, $detail['refund_remaining_vnd'], 'Chưa thu thì không có gì để hoàn.');
         $this->assertSame(['requeue'], $detail['actions']);
         $this->assertSame(['confirmed_not_captured'], $detail['reviews'][0]['resolution_codes']);
 
