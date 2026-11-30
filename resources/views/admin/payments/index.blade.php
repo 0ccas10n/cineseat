@@ -71,7 +71,7 @@
     </form>
 
     <section id="payment-detail" aria-labelledby="payment-detail-title" hidden>
-        <h2 class="h4" id="payment-detail-title" tabindex="-1">Chi tiết</h2>
+        <h2 class="h4 text-break" id="payment-detail-title" tabindex="-1">Chi tiết</h2>
         <div id="payment-detail-body"></div>
     </section>
 
