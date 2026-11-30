@@ -72,7 +72,8 @@ final class RefundController
                 $request->providerRefundId(),
                 $request->evidence(),
                 $request->refundedAt(),
-                $this->actor($request)
+                $this->actor($request),
+                $request->transferredVnd()
             );
 
             return [];

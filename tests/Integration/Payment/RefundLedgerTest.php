@@ -65,6 +65,80 @@ final class RefundLedgerTest extends TestCase
         $this->assertSame(50000, (int) $this->refund($ledger->request($fx['id'], 'x', $this->actor, 50000))['amount_vnd']);
     }
 
+    /** Đã hoàn đủ trong lúc người yêu cầu còn xem số cũ: vẫn là dữ liệu cũ, không phải vượt hạn mức. */
+    public function testRequestAfterFullRefundReportsStaleAmount(): void
+    {
+        $fx = $this->lateCapture();
+        $ledger = new \App\Services\Payment\RefundLedger(\App\Tests\Support\LaravelConnection::on($this->pdo));
+        $ledger->recordExternal($fx['id'], 75000, 'EXT-FULL', 'biên nhận', gmdate('Y-m-d H:i:s', time() - 60), $this->actor);
+
+        try {
+            $ledger->request($fx['id'], 'x', $this->actor, 75000);
+            $this->fail('Phải từ chối.');
+        } catch (\App\Services\Payment\RefundException $e) {
+            $this->assertSame('stale_version', $e->reason());
+        }
+    }
+
+    /** Chuyển thiếu: ghi thất bại và khoản đã chuyển trong một transaction, hạn mức không hở ra giữa chừng. */
+    public function testFailedWithTransferredAmountRecordsBothAtOnce(): void
+    {
+        [$fx, $ledger] = $this->sending();
+        $at = gmdate('Y-m-d H:i:s', time() - 60);
+        $record = fn () => $ledger->recordResult($fx['refund'], 3, 'failed', 'PART-1', 'chuyển thiếu', $at, $this->actor, 40000);
+
+        $record();
+        // Gửi lại đúng như vậy thì không thêm dòng.
+        $record();
+
+        $rows = $this->refundsOf($fx['id']);
+        $this->assertSame(
+            [['failed', 75000, null], ['succeeded', 40000, 'PART-1']],
+            array_map(static fn (array $row): array => [$row['status'], (int) $row['amount_vnd'], $row['provider_refund_id']], $rows)
+        );
+        $this->assertSame(['refund.external_recorded'], $this->auditActions('refund', (int) $rows[1]['id']));
+        $this->assertSame(35000, (int) $this->refund($ledger->request($fx['id'], 'phần còn lại', $this->actor, 35000))['amount_vnd']);
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('badTransfers')]
+    public function testBadTransferredAmountWritesNothing(string $outcome, int $transferred, ?string $id, string $reason): void
+    {
+        [$fx, $ledger] = $this->sending();
+
+        try {
+            $ledger->recordResult($fx['refund'], 3, $outcome, $id, 'chứng từ', gmdate('Y-m-d H:i:s', time() - 60),
+                $this->actor, $transferred);
+            $this->fail('Phải từ chối.');
+        } catch (\App\Services\Payment\RefundException $e) {
+            $this->assertSame($reason, $e->reason());
+        }
+
+        $this->assertCount(1, $this->refundsOf($fx['id']));
+        $this->assertSame('processing', $this->refund($fx['refund'])['status']);
+    }
+
+    public static function badTransfers(): array
+    {
+        return [
+            'đúng số yêu cầu thì là thành công' => ['failed', 75000, 'P', 'invalid_input'],
+            'vượt tiền thu' => ['failed', 75001, 'P', 'over_limit'],
+            'số âm' => ['failed', -1, 'P', 'invalid_input'],
+            'kèm kết quả thành công' => ['succeeded', 1000, 'P', 'invalid_input'],
+            'thiếu mã giao dịch' => ['failed', 1000, null, 'evidence_required'],
+        ];
+    }
+
+    /** @return array{0:array<string,mixed>,1:\App\Services\Payment\RefundLedger} yêu cầu 75.000đ đang chuyển, version 3 */
+    private function sending(): array
+    {
+        $fx = $this->lateCapture();
+        $ledger = new \App\Services\Payment\RefundLedger(\App\Tests\Support\LaravelConnection::on($this->pdo));
+        $ledger->approve($fx['refund'], 1, $this->actor);
+        $ledger->markProcessing($fx['refund'], 2, $this->actor);
+
+        return [$fx, $ledger];
+    }
+
     public function testSecondOpenRequestRejected(): void
     {
         $fx = $this->lateCapture();
