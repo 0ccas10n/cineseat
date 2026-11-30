@@ -45,7 +45,7 @@
     </div>
 
     <div class="table-responsive position-relative">
-        <table class="table table-sm align-middle" style="min-width: 56rem">
+        <table class="table table-sm table-hover align-middle cb-table-actions" style="min-width: 56rem">
             <thead>
             <tr>
                 <th scope="col">Đơn</th>
@@ -61,7 +61,7 @@
             <tbody id="bookings-list"></tbody>
         </table>
     </div>
-    <div class="d-flex gap-2 mb-3">
+    <div class="d-flex justify-content-center gap-2 my-3">
         <button type="button" class="btn btn-outline-secondary btn-sm" id="bookings-prev" disabled>Trang trước</button>
         <button type="button" class="btn btn-outline-secondary btn-sm" id="bookings-next" disabled>Trang sau</button>
     </div>

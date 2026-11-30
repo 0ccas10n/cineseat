@@ -38,7 +38,7 @@
     </div>
 
     <div class="table-responsive position-relative">
-        <table class="table table-sm align-middle">
+        <table class="table table-sm table-hover align-middle cb-table-actions">
             <thead>
             <tr>
                 <th scope="col">Đơn</th>
@@ -54,7 +54,7 @@
             <tbody id="payments-list"></tbody>
         </table>
     </div>
-    <div class="d-flex gap-2 mb-3">
+    <div class="d-flex justify-content-center gap-2 my-3">
         <button type="button" class="btn btn-outline-secondary btn-sm" id="payments-prev" disabled>Trang trước</button>
         <button type="button" class="btn btn-outline-secondary btn-sm" id="payments-next" disabled>Trang sau</button>
     </div>
