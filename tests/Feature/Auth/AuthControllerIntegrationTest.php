@@ -383,6 +383,24 @@ final class AuthControllerIntegrationTest extends AuthTestCase
             ->assertConflict()->assertSeeText('Email đã được sử dụng.');
     }
 
+    /** Lỗi của một ô nằm cạnh đúng ô đó và được trình đọc màn hình đọc cùng ô; lỗi chung không đánh dấu ô nào. */
+    public function testFieldErrorIsBoundToItsInput(): void
+    {
+        $invalid = ['password' => 'ngan'] + $this->registration();
+
+        $this->submit('/register', $this->guest(), $invalid)->assertUnprocessable()
+            ->assertSee('class="form-control is-invalid" id="password"', false)
+            ->assertSee('aria-describedby="password-help password-error"', false)
+            ->assertSee('<div class="invalid-feedback" id="password-error" role="alert">', false)
+            ->assertDontSee('id="email-error"', false);
+        $this->submit('/register', $this->guest(), $this->registration($this->createUser()->email))->assertConflict()
+            ->assertSee('<div class="invalid-feedback" id="email-error" role="alert">', false);
+        $this->submit('/login', $this->guest(), ['email' => $this->email(), 'password' => 'WrongPassword?'])
+            ->assertUnprocessable()
+            ->assertSee('<div class="alert alert-danger" role="alert">', false)
+            ->assertDontSee('is-invalid', false);
+    }
+
     public function testSuccessfulRegisterRedirectsToLoginWithoutAuthSession(): void
     {
         Role::firstOrCreate(['code' => 'customer'], ['name' => 'Khách hàng']);
