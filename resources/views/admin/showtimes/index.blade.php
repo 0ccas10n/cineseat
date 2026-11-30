@@ -1,5 +1,5 @@
 {{-- Trang quản trị suất chiếu: khung danh sách; `admin-showtimes.js` tải dữ liệu qua API, view không chứa suất chiếu. --}}
-@extends('layouts.main')
+@extends('layouts.admin')
 
 @section('title', $page_title)
 
@@ -11,8 +11,8 @@
     </ol>
 </nav>
 
-<div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
-    <h1 class="h3 mb-1">Suất chiếu</h1>
+<div class="cb-admin-header">
+    <h1 class="h3">Suất chiếu</h1>
     <a href="/admin/showtimes/create" class="btn btn-primary btn-sm">Tạo suất chiếu</a>
 </div>
 <p class="text-muted small">

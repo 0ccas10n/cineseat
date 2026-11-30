@@ -1,5 +1,5 @@
 {{-- Form tạo suất nháp: chỉ nhúng danh mục phim đã công bố, phòng đang hoạt động và token CSRF; ghi qua API. --}}
-@extends('layouts.main')
+@extends('layouts.admin')
 
 @section('title', $page_title)
 

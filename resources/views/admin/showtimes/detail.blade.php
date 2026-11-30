@@ -1,5 +1,5 @@
 {{-- Trang chi tiết suất chiếu: khung cho xem, sửa lịch, publish và hủy qua API; chỉ nhúng id đã kiểm và token CSRF. --}}
-@extends('layouts.main')
+@extends('layouts.admin')
 
 @section('title', $page_title)
 

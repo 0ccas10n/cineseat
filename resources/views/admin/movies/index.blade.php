@@ -6,7 +6,7 @@
     - "Xóa" = lưu trữ (archived), luôn qua bước xác nhận; server mới là nơi quyết định.
     - Khối có `hidden` không mang utility `d-flex` (`!important` sẽ đè `[hidden]`).
 --}}
-@extends('layouts.main')
+@extends('layouts.admin')
 
 @section('title', $page_title)
 
@@ -18,8 +18,8 @@
     </ol>
 </nav>
 
-<div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
-    <h1 class="h3 mb-0">Phim</h1>
+<div class="cb-admin-header">
+    <h1 class="h3">Phim</h1>
     <button type="button" class="btn btn-primary btn-sm" id="admin-movie-new"
             aria-controls="admin-movie-form" aria-expanded="false" disabled>Thêm phim</button>
 </div>
