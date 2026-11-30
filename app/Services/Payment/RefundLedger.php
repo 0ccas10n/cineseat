@@ -144,6 +144,7 @@ final class RefundLedger
      * `failed` kèm `$transferredVnd` > 0 (chuyển thiếu hoặc khác số): cùng transaction ghi thêm một khoản đã hoàn
      * ngoài, để hạn mức không hở ra cho người khác giữa hai bước. Khi đó cần cả mã giao dịch và giờ hoàn.
      *
+     * `failed` không có đường gửi lại: dòng không mang số đã chuyển, nên không xác nhận được hai lần gửi giống nhau.
      * `failed` nhả hạn mức nên chỉ người đã `markProcessing` được ghi: người khác không biết tiền đã đi hay chưa.
      * shortcut: người đó không còn thì dòng kẹt ở `processing`/`unknown`, gỡ bằng thao tác DB có chứng từ.
      */
@@ -172,11 +173,8 @@ final class RefundLedger
             $version, $outcome, $providerRefundId, $evidence, $refundedAt, $actor, $succeeded, $transferredVnd
         ): void {
             $partial = $transferredVnd > 0;
-            if ($refund['status'] === $outcome && $refund['evidence_reference'] === $evidence
-                && $refund['provider_refund_id'] === ($succeeded ? $providerRefundId : null)
-                && $refund['provider_refunded_at'] === ($succeeded ? $refundedAt : null)
-                && (!$partial || self::recorded($scope['refunds'], (string) $providerRefundId, $transferredVnd,
-                    (string) $evidence, (string) $refundedAt))) {
+            if ($outcome !== 'failed' && $refund['status'] === $outcome && $refund['evidence_reference'] === $evidence
+                && $refund['provider_refund_id'] === $providerRefundId && $refund['provider_refunded_at'] === $refundedAt) {
                 return;
             }
             $this->assertStep($refund, $outcome === 'unknown' ? ['processing'] : ['processing', 'unknown'], $version);
@@ -277,24 +275,6 @@ final class RefundLedger
         if (in_array($providerRefundId, array_column($others, 'provider_refund_id'), true)) {
             throw RefundException::of(RefundException::DUPLICATE_REFUND_ID);
         }
-    }
-
-    /** @param list<array<string,mixed>> $refunds đã có đúng khoản hoàn này trong sổ */
-    private static function recorded(
-        array $refunds,
-        string $providerRefundId,
-        int $amountVnd,
-        string $evidence,
-        string $refundedAt
-    ): bool {
-        foreach ($refunds as $row) {
-            if ($row['provider_refund_id'] === $providerRefundId && (int) $row['amount_vnd'] === $amountVnd
-                && $row['evidence_reference'] === $evidence && $row['provider_refunded_at'] === $refundedAt) {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     /** @param array<string,mixed> $scope */
