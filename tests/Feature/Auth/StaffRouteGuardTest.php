@@ -204,7 +204,7 @@ final class StaffRouteGuardTest extends TestCase
         $this->assertFalse($this->probeRan);
         $this->assertSame(403, $response->getStatus());
         $this->assertSame('text/html; charset=utf-8', $response->getHeaders()['Content-Type'] ?? null);
-        $this->assertStringNotContainsString('href="/admin/movies"', $response->getBody());
+        $this->assertStringNotContainsString('href="/admin', $response->getBody());
     }
 
     public function testStaffReachesStaffPageProbe(): void

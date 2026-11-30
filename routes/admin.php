@@ -6,6 +6,8 @@ declare(strict_types=1);
 
 use App\Http\Controllers\Admin\BookingController;
 use App\Http\Controllers\Admin\BookingPageController;
+use App\Http\Controllers\Admin\DashboardController;
+use App\Http\Controllers\Admin\DashboardPageController;
 use App\Http\Controllers\Admin\MovieController;
 use App\Http\Controllers\Admin\MoviePageController;
 use App\Http\Controllers\Admin\PaymentActionController;
@@ -35,6 +37,9 @@ Route::post('/api/admin/refunds/cancel', [RefundController::class, 'cancel']);
 Route::post('/api/admin/refunds/mark-processing', [RefundController::class, 'markProcessing']);
 Route::post('/api/admin/refunds/record-result', [RefundController::class, 'recordResult']);
 Route::post('/api/admin/refunds/record-external', [RefundController::class, 'recordExternal']);
+
+Route::get('/admin', [DashboardPageController::class, 'index']);
+Route::get('/api/admin/dashboard', [DashboardController::class, 'summary']);
 
 Route::get('/admin/bookings', [BookingPageController::class, 'index']);
 

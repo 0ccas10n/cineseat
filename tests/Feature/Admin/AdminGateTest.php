@@ -51,6 +51,8 @@ final class AdminGateTest extends TestCase
         'POST /api/admin/refunds/mark-processing' => [400, 'invalid_request'],
         'POST /api/admin/refunds/record-result' => [400, 'invalid_request'],
         'POST /api/admin/refunds/record-external' => [400, 'invalid_request'],
+        'GET /admin' => [200, null],
+        'GET /api/admin/dashboard' => [200, null],
         'GET /admin/bookings' => [200, null],
         'GET /api/admin/bookings' => [200, null],
         'GET /api/admin/bookings/detail' => [400, 'invalid_request'],
@@ -122,7 +124,7 @@ final class AdminGateTest extends TestCase
         $covered = array_keys($moved);
         sort($mapped);
         sort($covered);
-        $this->assertCount(39, $mapped);
+        $this->assertCount(41, $mapped);
         $this->assertSame($mapped, $covered, 'Mọi route quản trị chạy trên Laravel, đúng tập map.');
 
         foreach ($moved as $key => $middleware) {
@@ -232,7 +234,7 @@ final class AdminGateTest extends TestCase
         $body = (string) $response->getContent();
         $this->assertStringContainsString('<h2>Không có quyền truy cập</h2>', $body);
         $this->assertStringContainsString('href="/logout"', $body);
-        $this->assertStringNotContainsString('href="/admin/movies"', $body);
+        $this->assertStringNotContainsString('href="/admin', $body);
         $this->assertStringNotContainsString('admin-movies.js', $body);
     }
 

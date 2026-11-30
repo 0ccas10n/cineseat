@@ -81,6 +81,8 @@ return [
         'POST /api/admin/refunds/mark-processing' => 'refunds.record',
         'POST /api/admin/refunds/record-result' => 'refunds.record',
         'POST /api/admin/refunds/record-external' => 'refunds.record',
+        'GET /admin' => 'bookings.view',
+        'GET /api/admin/dashboard' => 'bookings.view',
         'GET /admin/bookings' => 'bookings.view',
         'GET /api/admin/bookings' => 'bookings.view',
         'GET /api/admin/bookings/detail' => 'bookings.view',

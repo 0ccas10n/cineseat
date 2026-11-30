@@ -35,7 +35,7 @@ final class AdminPaymentPageTest extends TestCase
             $response = $this->dispatch($this->get(self::PATH, [], $this->authenticatedFixture($role)));
             $this->assertSame(403, $response->getStatus(), $role);
             $this->assertStringNotContainsString('admin-payments.js', $response->getBody());
-            $this->assertStringNotContainsString('href="/admin/payments"', $response->getBody());
+            $this->assertStringNotContainsString('href="/admin', $response->getBody());
         }
     }
 
@@ -60,6 +60,6 @@ final class AdminPaymentPageTest extends TestCase
         $this->assertSame('X-CSRF-Token', $root->getAttribute('data-csrf-header'));
         $this->assertNotSame('', $root->getAttribute('data-csrf-token'));
         $this->assertSame(1, $xpath->query('//script[@src="/assets/js/admin-payments.js"]')->length);
-        $this->assertSame(1, $xpath->query('//nav//a[@href="/admin/payments"]')->length);
+        $this->assertSame(1, $xpath->query('//nav//a[@href="/admin"]')->length);
     }
 }

@@ -44,7 +44,7 @@ final class AdminMoviePageTest extends TestCase
 
         $this->assertSame(403, $response->getStatus());
         $this->assertStringNotContainsString('admin-movies.js', $response->getBody());
-        $this->assertStringNotContainsString('href="/admin/movies"', $response->getBody());
+        $this->assertStringNotContainsString('href="/admin', $response->getBody());
     }
 
     public function testAdminGetsShellWithCsrfAndNoMovieData(): void
@@ -79,8 +79,7 @@ final class AdminMoviePageTest extends TestCase
             $this->assertSame($value, $root->getAttribute($attribute), $attribute);
         }
         $this->assertSame(1, $xpath->query('//script[@src="/assets/js/admin-movies.js"]')->length);
-        $this->assertSame(1, $xpath->query('//nav//a[@href="/admin/movies"]')->length, 'Layout có link Quản lý phim.');
-        $this->assertSame(1, $xpath->query('//nav//a[@href="/admin/showtimes"]')->length);
+        $this->assertSame(1, $xpath->query('//nav//a[@href="/admin"]')->length, 'Layout có link Quản trị.');
 
         // Form có đủ 8 trường MVP; không có input cho slug hay cột ngoài form.
         $names = [];
@@ -155,11 +154,11 @@ final class AdminMoviePageTest extends TestCase
 
         $showtimes = $this->dispatch($this->get('/admin/showtimes', [], $auth));
         $this->assertSame(200, $showtimes->getStatus());
-        $this->assertSame(1, $this->xpath($showtimes->getBody())->query('//nav//a[@href="/admin/movies"]')->length);
+        $this->assertSame(1, $this->xpath($showtimes->getBody())->query('//nav//a[@href="/admin"]')->length);
 
         $home = $this->dispatch(Request::forTest('GET', '/'));
         $this->assertSame(200, $home->getStatus());
-        $this->assertStringNotContainsString('/admin/movies', $home->getBody());
+        $this->assertStringNotContainsString('href="/admin', $home->getBody());
     }
 
     public function testScriptNeverWritesHtmlStrings(): void
