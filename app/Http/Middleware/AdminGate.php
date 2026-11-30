@@ -20,6 +20,12 @@ final class AdminGate
     /** API đọc và ghi tiền của quản trị (M7). */
     private const MONEY_API = '#\A/api/admin/(payments|payment-reviews|refunds)(/|\z)#';
 
+    /** Route tiền luôn trả JSON `no-store`, kể cả khi bị chặn hay lỗi trước và sau controller. */
+    public static function isMoneyApi(string $rawPath): bool
+    {
+        return preg_match(self::MONEY_API, $rawPath) === 1;
+    }
+
     public function __construct(private readonly AreaAccess $access)
     {
     }
@@ -41,7 +47,7 @@ final class AdminGate
             $response = AdminResponses::guardJson($status, $failure);
 
             // Check-in (như guard cũ) và API tiền gửi `no-store` cả khi bị chặn.
-            return $path === self::CHECKIN_API || preg_match(self::MONEY_API, $path) === 1
+            return $path === self::CHECKIN_API || self::isMoneyApi($path)
                 ? $response->header('Cache-Control', 'no-store') : $response;
         }
 
