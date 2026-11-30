@@ -1,0 +1,323 @@
+/** Kiểm hợp đồng trang "Thanh toán" của quản trị bằng view thật và fetch điều khiển được. */
+import fs from 'node:fs';
+import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+
+const viewPath = new URL('../../resources/views/admin/payments/index.blade.php', import.meta.url);
+const scriptPath = process.env.ADMIN_PAYMENTS_JS || new URL('../../public/assets/js/admin-payments.js', import.meta.url);
+const csrf = 'csrf-fixture';
+const evil = '<img src=x onerror=alert(1)><script>alert(2)</script>';
+const code = 'BK-ABC123';
+
+const {JSDOM} = createRequire(import.meta.url)('jsdom');
+const view = fs.existsSync(viewPath) ? fs.readFileSync(viewPath, 'utf8') : '';
+const html = (view.match(/@section\('content'\)([\s\S]*?)@endsection/)?.[1] ?? '')
+    .replace('{{ $csrf_token }}', csrf)
+    .replace('{{ $csrf_header }}', 'X-CSRF-Token');
+assert.ok(!/\{\{|\{!!|@\w/.test(html), 'View phải render được trong jsdom.');
+const source = fs.existsSync(scriptPath) ? fs.readFileSync(scriptPath, 'utf8') : '';
+
+const listItem = {
+    attempt_id: 7, booking_code: code, provider: 'payos', amount_vnd: 75000, captured_amount_vnd: 75000,
+    status: 'succeeded', reconciliation_state: 'manual_review', review_reasons: ['late_capture'],
+    created_at: '2026-11-30T03:00:00.000000Z',
+};
+const listing = (items = [listItem], extra = {}) => ({
+    ok: true, items, pagination: {page: 1, per_page: 20, has_more: false},
+    counts: {review: 3, manual: 2, skipped: 1}, ...extra,
+});
+const refund = (extra = {}) => ({
+    id: 31, code: 'RF-1', review_id: 11, amount_vnd: 75000, status: 'requested', version: 4, reason: evil,
+    provider_refund_id: null, evidence_reference: evil, actions: ['approve', 'cancel'],
+    provider_refunded_at: null, created_at: '2026-11-30T03:00:00.000000Z', ...extra,
+});
+const detail = (extra = {}) => ({
+    ok: true,
+    attempt: {
+        id: 7, payment_code: 'PM-1', provider: 'payos', merchant_ref: '123', gateway_transaction_id: null,
+        amount_vnd: 75000, captured_amount_vnd: 75000, status: 'succeeded', reconciliation_state: 'manual_review',
+        provider_paid_at: null, captured_observed_at: null, last_queried_at: null, next_reconcile_at: null,
+        created_at: '2026-11-30T03:00:00.000000Z',
+    },
+    booking: {
+        code, status: 'cancelled', total_vnd: 75000, customer_name: evil, customer_email: 'a@example.com',
+        customer_phone: null, winning: false, expires_at: '2026-11-30T03:15:00.000000Z',
+    },
+    reviews: [{
+        id: 11, reason: 'late_capture', status: 'open', resolution_code: null, action_reference: null, notes: evil,
+        actions: ['investigate'], resolution_codes: [], resolved_at: null, created_at: '2026-11-30T03:00:00.000000Z',
+    }],
+    refunds: [refund()],
+    notifications: [{
+        id: 51, source: 'ipn', result_code: 'late_capture', observed_amount_vnd: 75000, signature_valid: true,
+        received_at: '2026-11-30T03:00:00.000000Z',
+    }],
+    audit: [{
+        action: 'refund.requested', entity_type: 'refund', entity_id: 31, actor_kind: 'system', actor_user_id: null,
+        after: {reason: evil}, created_at: '2026-11-30T03:00:00.000000Z',
+    }],
+    latest_notification_id: 51,
+    busy: false,
+    actions: ['record_external'],
+    ...extra,
+});
+
+const tick = () => new Promise(resolve => setImmediate(resolve));
+
+async function scenario(run) {
+    const dom = new JSDOM(html, {url: 'http://localhost/admin/payments', runScripts: 'outside-only'});
+    const w = dom.window;
+    const $ = selector => w.document.querySelector(selector);
+    const requests = [];
+    w.confirm = () => assert.fail('Không dùng window.confirm.');
+    w.fetch = (url, init = {}) => new Promise((resolve, reject) => requests.push({url, init, resolve, reject}));
+    const respond = async (payload, status = 200, request = requests.at(-1)) => {
+        request.resolve({status, ok: status < 300, json: async () => payload});
+        await tick();
+        await tick();
+    };
+    const click = async selector => {
+        const element = $(selector);
+        assert.ok(element, 'Thiếu phần tử ' + selector);
+        element.dispatchEvent(new w.MouseEvent('click', {bubbles: true, cancelable: true}));
+        await tick();
+    };
+    const fill = (name, value) => {
+        const field = $(`#payment-action [name="${name}"]`);
+        assert.ok(field, 'Thiếu trường ' + name);
+        field.value = value;
+        field.dispatchEvent(new w.Event('input', {bubbles: true}));
+        field.dispatchEvent(new w.Event('change', {bubbles: true}));
+    };
+    const submit = async () => {
+        $('#payment-action').dispatchEvent(new w.Event('submit', {bubbles: true, cancelable: true}));
+        await tick();
+    };
+    const posts = () => requests.filter(request => request.init.method === 'POST');
+    const open = async (payload = detail()) => {
+        await respond(listing());
+        await click('[data-open="7"]');
+        await respond(payload);
+    };
+    try {
+        w.eval(source);
+        await tick();
+        await run({w, $, requests, posts, respond, click, fill, submit, open});
+    } finally {
+        w.close();
+    }
+}
+
+/** Không rõ đã lưu chưa: đóng form, nhắc kiểm, đọc lại chi tiết. */
+const unknownOutcome = finish => scenario(async context => {
+    const {$, requests, click, submit, open} = context;
+    await open();
+    await click('[data-action="approve"]');
+    await submit();
+    const sent = requests.length;
+    await finish(context);
+    assert.match($('#payments-message').textContent, /Không rõ/);
+    assert.equal($('#payment-action').hidden, true);
+    assert.ok(requests.slice(sent).some(request => request.url.includes('detail?attempt_id=7')));
+});
+
+const actionButtons = w => [...w.document.querySelectorAll('#payment-detail [data-action]')]
+    .map(button => button.dataset.action + ':' + button.dataset.target).sort();
+
+const tests = {
+    tabsLoadGroupsAndCounts: () => scenario(async ({w, $, requests, respond, click}) => {
+        assert.equal(requests[0].url, '/api/admin/payments?group=review&page=1');
+        await respond(listing([listItem], {pagination: {page: 1, per_page: 20, has_more: true}}));
+        assert.deepEqual([...w.document.querySelectorAll('[data-group] .badge')].map(node => node.textContent),
+            ['3', '2', '1']);
+        const row = $('#payments-list tr');
+        for (const text of [code, 'payos', '75.000']) {
+            assert.ok(row.textContent.includes(text), text);
+        }
+        assert.equal($('#payments-prev').disabled, true);
+        assert.equal($('#payments-next').disabled, false);
+        await click('#payments-next');
+        assert.equal(requests.at(-1).url, '/api/admin/payments?group=review&page=2');
+        await respond(listing([], {pagination: {page: 2, per_page: 20, has_more: false}}));
+        await click('[data-group="skipped"]');
+        assert.equal(requests.at(-1).url, '/api/admin/payments?group=skipped&page=1');
+        assert.equal($('[data-group="skipped"]').getAttribute('aria-pressed'), 'true');
+        await respond(listing([]));
+        assert.match($('#payments-status').textContent, /Không có/);
+    }),
+    staleListResponseIgnored: () => scenario(async ({$, requests, respond, click}) => {
+        await click('[data-group="manual"]');
+        await respond(listing([{...listItem, booking_code: 'BK-MOI'}]), 200, requests[1]);
+        await respond(listing([{...listItem, booking_code: 'BK-CU'}]), 200, requests[0]);
+        assert.ok($('#payments-list').textContent.includes('BK-MOI'));
+        assert.ok(!$('#payments-list').textContent.includes('BK-CU'));
+    }),
+    showsOnlyAllowedActions: () => scenario(async ({w, requests, open}) => {
+        await open(detail({
+            actions: ['requeue', 'record_capture'],
+            reviews: [{...detail().reviews[0], actions: [], resolution_codes: ['no_extra_funds']}],
+            refunds: [refund({actions: ['mark_processing']}), refund({id: 32, status: 'succeeded', actions: []})],
+        }));
+        assert.equal(requests.at(-1).url, '/api/admin/payments/detail?attempt_id=7');
+        assert.deepEqual(actionButtons(w),
+            ['mark_processing:31', 'record_capture:7', 'requeue:7', 'resolve:11']);
+    }),
+    htmlFromServerShownAsText: () => scenario(async ({w, $, open}) => {
+        await open();
+        const panel = $('#payment-detail');
+        assert.equal(panel.hidden, false);
+        assert.ok(panel.textContent.includes(evil));
+        assert.equal(panel.querySelector('img, script'), null);
+        assert.equal(w.document.querySelectorAll('script:not([src])').length, 0);
+    }),
+    moneyActionNeedsConfirmationWithAmountAndCode: () => scenario(async ({$, posts, click, submit, respond, open}) => {
+        await open();
+        await click('[data-action="approve"][data-target="31"]');
+        assert.equal(posts().length, 0, 'Bấm nút chỉ mở bước xác nhận.');
+        const form = $('#payment-action');
+        assert.equal(form.hidden, false);
+        const summary = $('#payment-action-summary').textContent;
+        for (const text of [code, '75.000', 'thất bại', 'hoàn ngoài']) {
+            assert.ok(summary.includes(text), text);
+        }
+        await submit();
+        const [{url, init}] = posts();
+        assert.equal(url, '/api/admin/refunds/approve');
+        assert.equal(init.headers['X-CSRF-Token'], csrf);
+        assert.equal(init.credentials, 'same-origin');
+        assert.deepEqual(Object.fromEntries(new URLSearchParams(init.body)), {refund_id: '31', version: '4'});
+        await respond({ok: true});
+        assert.match($('#payments-message').textContent, /Đã/);
+        assert.equal(form.hidden, true);
+    }),
+    doubleSubmitSendsOnce: () => scenario(async ({w, $, posts, requests, click, submit, respond, open}) => {
+        await open();
+        await click('[data-action="approve"]');
+        await submit();
+        await submit();
+        assert.equal(posts().length, 1);
+        assert.equal($('#payment-action-submit').disabled, true);
+        assert.ok([...w.document.querySelectorAll('#payment-detail [data-action]')].every(button => button.disabled));
+        await respond({ok: true});
+        // Ghi xong tải lại cả danh sách và chi tiết.
+        const reloaded = requests.slice(-2).map(request => request.url).sort();
+        assert.deepEqual(reloaded,
+            ['/api/admin/payments/detail?attempt_id=7', '/api/admin/payments?group=review&page=1']);
+    }),
+    conflictReloadsDetailAndExplains: () => scenario(async ({$, requests, click, submit, respond, open}) => {
+        await open();
+        await click('[data-action="approve"]');
+        await submit();
+        await respond({ok: false, error: 'stale_version'}, 409);
+        assert.ok(requests.some((request, index) => index > 2 && request.url.includes('detail?attempt_id=7')));
+        assert.match($('#payments-message').textContent, /đã thay đổi/);
+        assert.equal($('#payment-action').hidden, true, 'Form giữ version cũ phải đóng.');
+    }),
+    commitUnknownAsksToCheck: () => unknownOutcome(({respond}) => respond({ok: false, error: 'commit_unknown'}, 503)),
+    networkErrorAsksToCheck: () => unknownOutcome(async ({requests}) => {
+        requests.at(-1).reject(new Error('offline'));
+        await tick();
+        await tick();
+    }),
+    invalidInputKeepsForm: () => scenario(async ({$, requests, click, fill, submit, respond, open}) => {
+        await open();
+        await click('[data-action="cancel"]');
+        fill('reason', 'x');
+        await submit();
+        const before = requests.length;
+        await respond({ok: false, error: 'invalid_input'}, 400);
+        assert.equal($('#payment-action').hidden, false);
+        assert.equal($('#payment-action [name="reason"]').value, 'x');
+        assert.match($('#payment-action-error').textContent, /không hợp lệ/);
+        assert.equal(requests.length, before);
+        assert.equal($('#payment-action-submit').disabled, false);
+    }),
+    externalRefundConvertsTimeAndShowsAmount: () => scenario(async ({$, posts, click, fill, submit, open}) => {
+        await open();
+        await click('[data-action="record_external"]');
+        assert.match($('#payment-action').textContent, /số tài khoản/);
+        fill('amount_vnd', '25.000');
+        fill('provider_refund_id', 'FT1');
+        fill('evidence_reference', 'sao kê');
+        fill('refunded_at', '2026-11-30T10:00');
+        await submit();
+        assert.equal(posts().length, 0, 'Số tiền sai dạng không gửi.');
+        fill('amount_vnd', '25000');
+        assert.ok($('#payment-action-summary').textContent.includes('25.000'));
+        fill('refunded_at', '');
+        await submit();
+        assert.equal(posts().length, 0, 'Thiếu giờ không gửi.');
+        fill('refunded_at', '2026-11-30T10:00');
+        await submit();
+        assert.deepEqual(Object.fromEntries(new URLSearchParams(posts()[0].init.body)), {
+            attempt_id: '7', amount_vnd: '25000', provider_refund_id: 'FT1', evidence_reference: 'sao kê',
+            refunded_at: '2026-11-30T03:00:00.000Z',
+        });
+        assert.equal(posts()[0].url, '/api/admin/refunds/record-external');
+    }),
+    resultOutcomesFollowStatus: () => scenario(async ({$, posts, click, fill, submit, respond, open}) => {
+        const processing = detail({refunds: [refund({status: 'processing', actions: ['record_result']})]});
+        await open(processing);
+        await click('[data-action="record_result"]');
+        const options = () => [...$('#payment-action [name="outcome"]').options].map(option => option.value);
+        assert.deepEqual(options(), ['', 'succeeded', 'unknown', 'failed']);
+        await submit();
+        assert.equal(posts().length, 0, 'Phải chọn kết quả.');
+        fill('outcome', 'failed');
+        fill('evidence_reference', 'ngân hàng trả lại');
+        await submit();
+        assert.deepEqual(Object.fromEntries(new URLSearchParams(posts()[0].init.body)), {
+            refund_id: '31', version: '4', outcome: 'failed', provider_refund_id: '',
+            evidence_reference: 'ngân hàng trả lại', refunded_at: '',
+        });
+        await respond({ok: false, error: 'invalid_state'}, 409);
+    }),
+    unknownRefundCannotStayUnknown: () => scenario(async ({$, click, open}) => {
+        await open(detail({refunds: [refund({status: 'unknown', actions: ['record_result']})]}));
+        await click('[data-action="record_result"]');
+        assert.deepEqual([...$('#payment-action [name="outcome"]').options].map(option => option.value),
+            ['', 'succeeded', 'failed']);
+    }),
+    resolveSendsSeenNotification: () => scenario(async ({$, posts, click, fill, submit, open}) => {
+        await open(detail({
+            reviews: [{...detail().reviews[0], resolution_codes: ['no_extra_funds', 'extra_funds_returned_externally']}],
+        }));
+        await click('[data-action="resolve"]');
+        assert.deepEqual([...$('#payment-action [name="resolution_code"]').options].map(option => option.value),
+            ['', 'no_extra_funds', 'extra_funds_returned_externally']);
+        fill('resolution_code', 'no_extra_funds');
+        fill('reference', 'SK-1');
+        await submit();
+        assert.deepEqual(Object.fromEntries(new URLSearchParams(posts()[0].init.body)), {
+            review_id: '11', latest_notification_id: '51', resolution_code: 'no_extra_funds', reference: 'SK-1',
+        });
+    }),
+    busyAttemptExplained: () => scenario(async ({w, $, open}) => {
+        await open(detail({busy: true, actions: [], refunds: [], reviews: []}));
+        assert.match($('#payment-detail').textContent, /đang được hỏi cổng/);
+        assert.deepEqual(actionButtons(w), []);
+    }),
+    deniedAndMissingDetail: () => scenario(async ({$, respond, click}) => {
+        await respond({ok: false, error: 'forbidden'}, 403);
+        assert.match($('#payments-status').textContent, /tải lại trang/i);
+        await click('#payments-retry');
+        await respond(listing());
+        await click('[data-open="7"]');
+        await respond({ok: false, error: 'attempt_not_found'}, 404);
+        assert.match($('#payments-message').textContent, /Không tìm thấy/);
+        assert.equal($('#payment-detail').hidden, true);
+    }),
+};
+
+let failed = 0;
+for (const [name, test] of Object.entries(tests)) {
+    try {
+        await test();
+        console.log('ok', name);
+    } catch (error) {
+        failed++;
+        console.log('FAIL', name, '-', error.message);
+    }
+}
+console.log(`${Object.keys(tests).length - failed}/${Object.keys(tests).length} đạt`);
+process.exit(failed === 0 ? 0 : 1);

@@ -8,6 +8,7 @@ use App\Http\Controllers\Admin\MovieController;
 use App\Http\Controllers\Admin\MoviePageController;
 use App\Http\Controllers\Admin\PaymentActionController;
 use App\Http\Controllers\Admin\PaymentController;
+use App\Http\Controllers\Admin\PaymentPageController;
 use App\Http\Controllers\Admin\RefundController;
 use App\Http\Controllers\Admin\RoomController;
 use App\Http\Controllers\Admin\RoomPageController;
@@ -16,6 +17,8 @@ use App\Http\Controllers\Admin\ShowtimePageController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/admin/movies', [MoviePageController::class, 'index']);
+
+Route::get('/admin/payments', [PaymentPageController::class, 'index']);
 
 Route::get('/api/admin/payments', [PaymentController::class, 'index']);
 Route::get('/api/admin/payments/detail', [PaymentController::class, 'detail']);

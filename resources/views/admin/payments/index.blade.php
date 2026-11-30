@@ -1,0 +1,81 @@
+{{--
+    Trang "Thanh toán" của quản trị — `GET /admin/payments`.
+
+    - View KHÔNG chứa dữ liệu: `admin-payments.js` đọc/ghi qua API và ghi DOM bằng `textContent`/`createElement`.
+    - Mọi thao tác đi qua form xác nhận trong trang (không dùng hộp thoại của trình duyệt).
+    - Phần `content` không có điều kiện hay vòng lặp Blade: `tests/JavaScript/AdminPaymentsPageTest.mjs` đọc file này.
+    - Khối có `hidden` không mang utility `d-flex` (`!important` sẽ đè `[hidden]`).
+--}}
+@extends('layouts.main')
+
+@section('title', $page_title)
+
+@section('content')
+<section id="admin-payments"
+         data-list-api="/api/admin/payments"
+         data-detail-api="/api/admin/payments/detail"
+         data-action-api="/api/admin/"
+         data-csrf-token="{{ $csrf_token }}"
+         data-csrf-header="{{ $csrf_header }}">
+    <h1 class="h3 mb-2">Thanh toán cần xử lý</h1>
+    <p class="text-muted small">Hoàn tiền luôn làm tay ngoài hệ thống; trang này chỉ ghi sổ và đối soát.</p>
+
+    <div class="btn-group flex-wrap mb-2" role="group" aria-label="Nhóm cần xử lý">
+        <button type="button" class="btn btn-outline-primary active" data-group="review" aria-pressed="true">
+            Review mở <span class="badge text-bg-secondary">–</span>
+        </button>
+        <button type="button" class="btn btn-outline-primary" data-group="manual" aria-pressed="false">
+            Chờ người xử lý <span class="badge text-bg-secondary">–</span>
+        </button>
+        <button type="button" class="btn btn-outline-primary" data-group="skipped" aria-pressed="false">
+            Cổng không hỏi được <span class="badge text-bg-secondary">–</span>
+        </button>
+    </div>
+
+    <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+        <span class="text-muted small" id="payments-status" role="status" aria-live="polite">Đang tải danh sách…</span>
+        <button type="button" class="btn btn-outline-primary btn-sm" id="payments-retry" hidden>Thử lại</button>
+    </div>
+
+    <div class="table-responsive">
+        <table class="table table-sm align-middle">
+            <thead>
+            <tr>
+                <th scope="col">Đơn</th>
+                <th scope="col">Cổng</th>
+                <th scope="col" class="text-end">Cần trả</th>
+                <th scope="col" class="text-end">Đã thu</th>
+                <th scope="col">Trạng thái</th>
+                <th scope="col">Lý do review</th>
+                <th scope="col">Tạo lúc</th>
+                <th scope="col"><span class="visually-hidden">Thao tác</span></th>
+            </tr>
+            </thead>
+            <tbody id="payments-list"></tbody>
+        </table>
+    </div>
+    <div class="d-flex gap-2 mb-3">
+        <button type="button" class="btn btn-outline-secondary btn-sm" id="payments-prev" disabled>Trang trước</button>
+        <button type="button" class="btn btn-outline-secondary btn-sm" id="payments-next" disabled>Trang sau</button>
+    </div>
+
+    <div id="payments-message" role="status" aria-live="polite" tabindex="-1"></div>
+
+    <form id="payment-action" class="border border-primary rounded p-3 mb-3" novalidate hidden>
+        <h2 class="h5" id="payment-action-title" tabindex="-1"></h2>
+        <p id="payment-action-summary" class="mb-2 text-break" aria-live="polite"></p>
+        <div id="payment-action-fields" class="row g-3 mb-2"></div>
+        <div id="payment-action-error" class="text-danger mb-2" role="alert"></div>
+        <button type="submit" class="btn btn-primary" id="payment-action-submit">Xác nhận</button>
+        <button type="button" class="btn btn-outline-secondary" id="payment-action-cancel">Bỏ qua</button>
+    </form>
+
+    <section id="payment-detail" aria-labelledby="payment-detail-title" hidden>
+        <h2 class="h4" id="payment-detail-title" tabindex="-1">Chi tiết</h2>
+        <div id="payment-detail-body"></div>
+    </section>
+
+    <noscript><p>Bật JavaScript để dùng trang thanh toán.</p></noscript>
+</section>
+<script src="/assets/js/admin-payments.js" defer></script>
+@endsection
