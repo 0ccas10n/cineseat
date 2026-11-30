@@ -292,10 +292,15 @@
     .seat[aria-pressed="true"],
     .seat.seat-sample-chosen {
         forced-color-adjust: none;
-        border-color: Highlight;
+        border-color: HighlightText;
         background: Highlight;
         color: HighlightText;
         box-shadow: none;
+    }
+
+    /* `forced-color-adjust: none` giữ màu của trang, nên viền focus phải tự đổi sang màu hệ thống. */
+    .seat[aria-pressed="true"]:focus-visible {
+        outline-color: CanvasText;
     }
 
     .seat-status-held,
