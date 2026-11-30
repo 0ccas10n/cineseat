@@ -332,7 +332,8 @@
         ]));
         nodes.push(...section('Thông báo của cổng', detail.notifications, row => [element('span',
             [time(row.received_at), row.source, row.result_code ?? '—', vnd(row.observed_amount_vnd),
-                row.signature_valid ? 'chữ ký đúng' : 'chữ ký sai'].join(' · '))]));
+                // `false` gồm cả kết quả tra cứu không mang chữ ký (không thấy, chưa rõ).
+                row.signature_valid ? 'chữ ký đúng' : 'không kèm chữ ký hợp lệ'].join(' · '))]));
         nodes.push(...section('Nhật ký', detail.audit, row => [element('span',
             [time(row.created_at), row.action, `${row.entity_type} #${row.entity_id}`,
                 row.actor_user_id === null ? row.actor_kind : `${row.actor_kind} #${row.actor_user_id}`,
