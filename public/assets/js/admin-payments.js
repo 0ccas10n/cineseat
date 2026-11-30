@@ -419,6 +419,8 @@
                 : {refund_id: item.id, version: item.version};
         if (name === 'resolve') {
             body.latest_notification_id = detail.latest_notification_id;
+        } else if (name === 'request_refund') {
+            body.expected_amount_vnd = detail.refund_remaining_vnd;
         }
         action = {name, item, body};
         say('', '');

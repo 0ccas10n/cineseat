@@ -131,7 +131,10 @@ final class AdminRefundActionTest extends TestCase
         $this->ok($this->post(self::CANCEL, ['refund_id' => $late['refund'], 'version' => '1', 'reason' => 'tạo lại']));
         $this->assertSame('cancelled', $this->refund($late['refund'])['status']);
 
-        $id = $this->ok($this->post(self::REQUEST, ['attempt_id' => $late['id'], 'reason' => 'hoàn tiền']))['refund_id'];
+        $request = ['attempt_id' => $late['id'], 'reason' => 'hoàn tiền', 'expected_amount_vnd' => '75000'];
+        // Số người vận hành đã xác nhận không còn đúng: không ghi.
+        $this->assertError(409, 'stale_version', $this->post(self::REQUEST, ['expected_amount_vnd' => '50000'] + $request));
+        $id = $this->ok($this->post(self::REQUEST, $request))['refund_id'];
         $this->ok($this->post(self::APPROVE, ['refund_id' => $id, 'version' => '1']));
         $this->ok($this->post(self::PROCESSING, ['refund_id' => $id, 'version' => '2']));
         $this->ok($this->post(self::RESULT, ['refund_id' => $id, 'version' => '3', 'outcome' => 'unknown',
@@ -186,11 +189,12 @@ final class AdminRefundActionTest extends TestCase
         $this->assertError(404, 'attempt_not_found', $this->post(self::REQUEUE, ['attempt_id' => '999999999']));
         $this->assertError(404, 'review_not_found', $this->post(self::INVESTIGATE, ['review_id' => '999999999']));
         $this->assertError(404, 'not_found', $this->post(self::APPROVE, ['refund_id' => '999999999', 'version' => '1']));
-        $this->assertError(404, 'not_found', $this->post(self::REQUEST, ['attempt_id' => '999999999', 'reason' => 'x']));
+        $want = ['reason' => 'x', 'expected_amount_vnd' => '75000'];
+        $this->assertError(404, 'not_found', $this->post(self::REQUEST, ['attempt_id' => '999999999'] + $want));
         $this->assertError(409, 'action_not_allowed', $this->post(self::REQUEUE, ['attempt_id' => $late['id']]));
-        $this->assertError(409, 'active_refund_exists', $this->post(self::REQUEST, ['attempt_id' => $late['id'], 'reason' => 'x']));
-        $this->assertError(409, 'winning_payment', $this->post(self::REQUEST, ['attempt_id' => $winning['id'], 'reason' => 'x']));
-        $this->assertError(409, 'not_captured', $this->post(self::REQUEST, ['attempt_id' => $pending['id'], 'reason' => 'x']));
+        $this->assertError(409, 'active_refund_exists', $this->post(self::REQUEST, ['attempt_id' => $late['id']] + $want));
+        $this->assertError(409, 'winning_payment', $this->post(self::REQUEST, ['attempt_id' => $winning['id']] + $want));
+        $this->assertError(409, 'not_captured', $this->post(self::REQUEST, ['attempt_id' => $pending['id']] + $want));
         $this->assertError(409, 'stale_version', $this->post(self::APPROVE, ['refund_id' => $refund, 'version' => '9']));
         $this->assertError(409, 'invalid_state', $this->post(self::PROCESSING, ['refund_id' => $refund, 'version' => '1']));
         $external = ['attempt_id' => $late['id'], 'amount_vnd' => '75001', 'provider_refund_id' => 'EXT-2',
@@ -244,6 +248,7 @@ final class AdminRefundActionTest extends TestCase
             'giờ hoàn sai dạng' => [self::RESULT, ['refunded_at' => 'hôm qua'] + $result],
             'chứng từ dạng mảng' => [self::RESULT, ['evidence_reference' => ['x']] + $result],
             'thiếu version' => [self::APPROVE, ['refund_id' => '1']],
+            'thiếu số đã xem' => [self::REQUEST, ['attempt_id' => '1', 'reason' => 'x']],
             'thiếu lý do hủy' => [self::CANCEL, ['refund_id' => '1', 'version' => '1']],
         ];
     }
@@ -257,13 +262,14 @@ final class AdminRefundActionTest extends TestCase
         $external = ['attempt_id' => $late['id'], 'amount_vnd' => '1000', 'provider_refund_id' => 'EXT-3',
             'evidence_reference' => 'biên nhận', 'refunded_at' => $this->past()];
 
-        foreach (["a\nb", "a\0b", "SK\n", "\tSK", "SK\0", str_repeat('a', 129), "\xff", '   '] as $reference) {
+        foreach (["a\nb", "a\0b", "SK\n", "\tSK", "SK\0", "SK\u{2028}", "a\u{2029}b", str_repeat('a', 129), "\xff", '   ']
+            as $reference) {
             $this->assertError(400, 'invalid_input', $this->post(self::RECORD_CAPTURE, ['reference' => $reference] + $capture));
             $this->assertError(400, 'invalid_input', $this->post(self::DISMISS,
                 ['attempt_id' => $closed['id'], 'reference' => $reference]));
         }
         $this->assertError(400, 'invalid_input', $this->post(self::REQUEST,
-            ['attempt_id' => $late['id'], 'reason' => str_repeat('a', 256)]));
+            ['attempt_id' => $late['id'], 'reason' => str_repeat('a', 256), 'expected_amount_vnd' => '75000']));
         $this->assertError(400, 'invalid_input', $this->post(self::CANCEL,
             ['refund_id' => $late['refund'], 'version' => '1', 'reason' => "x\ty"]));
         $this->assertError(400, 'evidence_required', $this->post(self::EXTERNAL,

@@ -326,13 +326,18 @@ const tests = {
         assert.equal(posts().length, 0);
         assert.equal(requests.at(-1).url, '/api/admin/payments/detail?attempt_id=8');
     }),
-    requestShowsAmountThatWillBeCreated: () => scenario(async ({$, click, open}) => {
+    requestShowsAmountThatWillBeCreated: () => scenario(async ({$, posts, click, fill, submit, open}) => {
         await open(detail({actions: ['request_refund', 'record_external'], refunds: []}));
         await click('[data-action="request_refund"]');
         const summary = $('#payment-action-summary').textContent;
         assert.ok(summary.includes('60.000') && summary.includes(code), summary);
         await click('[data-action="record_external"]');
         assert.ok($('#payment-action-summary').textContent.includes('còn được hoàn 60.000'));
+        await click('[data-action="request_refund"]');
+        fill('reason', 'x');
+        await submit();
+        assert.deepEqual(Object.fromEntries(new URLSearchParams(posts()[0].init.body)),
+            {attempt_id: '7', expected_amount_vnd: '60000', reason: 'x'});
     }),
     busyAttemptExplained: () => scenario(async ({w, $, open}) => {
         await open(detail({busy: true, actions: [], refunds: [], reviews: []}));

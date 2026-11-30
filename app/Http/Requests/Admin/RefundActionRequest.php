@@ -12,7 +12,10 @@ final class RefundActionRequest extends AdminFormRequest
     protected function parse(): array
     {
         return match ($this->route()->getActionMethod()) {
-            'request' => ['attempt_id' => $this->postPositiveInt('attempt_id')] + $this->postStrings(['reason']),
+            'request' => [
+                'attempt_id' => $this->postPositiveInt('attempt_id'),
+                'expected_amount_vnd' => $this->postPositiveInt('expected_amount_vnd'),
+            ] + $this->postStrings(['reason']),
             'approve', 'markProcessing' => $this->step(),
             'cancel' => $this->step() + $this->postStrings(['reason']),
             // Ba trường chứng cứ tùy kết quả: vắng hoặc rỗng là không có.
@@ -49,6 +52,12 @@ final class RefundActionRequest extends AdminFormRequest
     public function amountVnd(): int
     {
         return $this->parsed('amount_vnd');
+    }
+
+    /** Số tiền người vận hành đã xác nhận khi tạo yêu cầu. */
+    public function expectedAmountVnd(): int
+    {
+        return $this->parsed('expected_amount_vnd');
     }
 
     public function reason(): string
