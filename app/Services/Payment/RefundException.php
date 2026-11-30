@@ -20,6 +20,8 @@ final class RefundException extends RuntimeException
     public const ACTIVE_REFUND_EXISTS = 'active_refund_exists';
     public const EVIDENCE_REQUIRED = 'evidence_required';
     public const DUPLICATE_REFUND_ID = 'duplicate_refund_id';
+    /** Chỉ người đã bắt đầu chuyển tiền được ghi "thất bại". */
+    public const NOT_EXECUTOR = 'not_executor';
     public const COMMIT_UNKNOWN = 'commit_unknown';
 
     private function __construct(private readonly string $reason, ?Throwable $previous = null)

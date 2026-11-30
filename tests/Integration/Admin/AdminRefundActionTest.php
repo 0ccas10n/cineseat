@@ -183,6 +183,19 @@ final class AdminRefundActionTest extends TestCase
         $this->ok($this->post(self::RESULT, ['transferred_vnd' => '0'] + $form));
     }
 
+    public function testOtherAdminCannotRecordFailure(): void
+    {
+        $late = $this->lateCapture();
+        $this->ok($this->post(self::APPROVE, ['refund_id' => $late['refund'], 'version' => '1']));
+        $this->ok($this->post(self::PROCESSING, ['refund_id' => $late['refund'], 'version' => '2']));
+        $other = $this->account('admin');
+
+        $this->assertError(409, 'not_executor', $this->post(self::RESULT, ['refund_id' => $late['refund'], 'version' => '3',
+            'outcome' => 'failed', 'transferred_vnd' => '0', 'evidence_reference' => 'x'], $other, $other['token']));
+
+        $this->assertSame('processing', $this->refund($late['refund'])['status']);
+    }
+
     public function testRecordResultFailedWithTransferredAmount(): void
     {
         $late = $this->lateCapture();

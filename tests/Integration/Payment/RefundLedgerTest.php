@@ -139,6 +139,35 @@ final class RefundLedgerTest extends TestCase
         return [$fx, $ledger];
     }
 
+    /** Chỉ người đã bắt đầu chuyển được nói "không chuyển được": người khác nhả chỗ thì tiền có thể đi hai lần. */
+    public function testOnlyExecutorMayRecordFailure(): void
+    {
+        [$fx, $ledger] = $this->sending();
+        $other = new \App\Services\Audit\AuditActor('staff', $this->makeCustomer()['userId'], null, null);
+
+        foreach ([[0, null, null], [40000, 'P-OTHER', gmdate('Y-m-d H:i:s', time() - 60)]] as [$moved, $id, $at]) {
+            try {
+                $ledger->recordResult($fx['refund'], 3, 'failed', $id, 'chứng từ', $at, $other, $moved);
+                $this->fail('Phải từ chối.');
+            } catch (\App\Services\Payment\RefundException $e) {
+                $this->assertSame('not_executor', $e->reason());
+            }
+        }
+        $this->assertCount(1, $this->refundsOf($fx['id']));
+        // Người khác vẫn được ghi "chưa rõ": chỗ vẫn giữ; rồi cũng không được chốt thất bại.
+        $ledger->recordResult($fx['refund'], 3, 'unknown', null, null, null, $other);
+        try {
+            $ledger->recordResult($fx['refund'], 4, 'failed', null, 'chứng từ', null, $other);
+            $this->fail('Phải từ chối.');
+        } catch (\App\Services\Payment\RefundException $e) {
+            $this->assertSame('not_executor', $e->reason());
+        }
+
+        $ledger->recordResult($fx['refund'], 4, 'failed', null, 'chứng từ', null, $this->actor);
+
+        $this->assertSame('failed', $this->refund($fx['refund'])['status']);
+    }
+
     public function testSecondOpenRequestRejected(): void
     {
         $fx = $this->lateCapture();

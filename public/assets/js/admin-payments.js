@@ -115,6 +115,7 @@
         over_limit: 'Số tiền vượt phần còn được hoàn.',
         active_refund_exists: 'Đã có yêu cầu hoàn đang mở cho lượt này.',
         duplicate_refund_id: 'Mã giao dịch hoàn đã dùng cho dòng khác.',
+        not_executor: 'Chỉ người đã bấm "Bắt đầu chuyển tiền" được ghi thất bại; chưa rõ thì ghi "Chưa rõ kết quả".',
         not_found: 'Không tìm thấy dữ liệu.',
         attempt_not_found: 'Không tìm thấy lượt thanh toán.',
         review_not_found: 'Không tìm thấy review.',
@@ -407,7 +408,7 @@
             mark_processing: `Chuẩn bị chuyển ${vnd(item.amount_vnd)} cho khách của ${order}. Chỉ chuyển tiền sau khi `
                 + `trang báo đã ghi; bị từ chối hoặc không rõ kết quả thì không chuyển. ${SHORT_TRANSFER}`,
             record_result: `Ghi kết quả chuyển ${vnd(item.amount_vnd)} của ${order}.${partial} Số tiền đã ghi không sửa `
-                + `được. ${SHORT_TRANSFER}`,
+                + `được. Chỉ người đã bấm "Bắt đầu chuyển tiền" được ghi thất bại. ${SHORT_TRANSFER}`,
         };
 
         return texts[name];

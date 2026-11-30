@@ -143,6 +143,9 @@ final class RefundLedger
      *
      * `failed` kèm `$transferredVnd` > 0 (chuyển thiếu hoặc khác số): cùng transaction ghi thêm một khoản đã hoàn
      * ngoài, để hạn mức không hở ra cho người khác giữa hai bước. Khi đó cần cả mã giao dịch và giờ hoàn.
+     *
+     * `failed` nhả hạn mức nên chỉ người đã `markProcessing` được ghi: người khác không biết tiền đã đi hay chưa.
+     * shortcut: người đó không còn thì dòng kẹt ở `processing`/`unknown`, gỡ bằng thao tác DB có chứng từ.
      */
     public function recordResult(
         int $refundId,
@@ -177,6 +180,9 @@ final class RefundLedger
                 return;
             }
             $this->assertStep($refund, $outcome === 'unknown' ? ['processing'] : ['processing', 'unknown'], $version);
+            if ($outcome === 'failed' && (int) $refund['executed_by'] !== $actor->userId) {
+                throw RefundException::of(RefundException::NOT_EXECUTOR);
+            }
             if ($refundedAt !== null) {
                 $this->assertPast($refundedAt, $scope['now']);
             }
