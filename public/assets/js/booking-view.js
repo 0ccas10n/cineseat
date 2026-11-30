@@ -62,12 +62,13 @@
         const item = document.createElement('li');
         item.className = 'col';
         const card = document.createElement('div');
-        card.className = 'card h-100 p-3';
+        card.className = 'cb-ticket cb-ticket-info h-100';
         const heading = document.createElement('h3');
-        heading.className = 'h5';
+        heading.className = 'h4 cb-display mb-1';
         heading.textContent = 'Ghế ' + ticket.seatCode;
         const status = document.createElement('p');
         status.textContent = ticket.stateLabel;
+        status.className = 'cb-ticket-tear';
         card.append(heading, status);
         if (typeof ticket.qrDataUri === 'string' && ticket.qrDataUri.startsWith('data:image/svg+xml;base64,')) {
             const image = document.createElement('img');
@@ -75,7 +76,7 @@
             image.alt = 'Mã QR vé ghế ' + ticket.seatCode;
             image.width = 200;
             image.height = 200;
-            image.className = 'img-fluid';
+            image.className = 'img-fluid cb-qr d-block mx-auto';
             card.append(image);
         } else {
             const fallback = document.createElement('p');
@@ -95,6 +96,8 @@
         for (const key of fields) {
             detail.querySelector('[data-booking-field="' + key + '"]').textContent = booking[key];
         }
+        // Màu theo mã trạng thái (CSS `.cb-status-*`); chữ vẫn là nguồn thông tin.
+        detail.querySelector('[data-booking-field="statusLabel"]').className = 'cb-status cb-status-' + booking.status;
         movie.textContent = booking.movieTitle;
         detail.querySelector('[data-booking-field="venue"]').textContent = booking.cinemaName + ' · ' + booking.roomCode;
         seats.replaceChildren(...booking.seats.map(seat => listItem(seat.seatCode + ' · ' + seat.seatType, seat.priceText)));

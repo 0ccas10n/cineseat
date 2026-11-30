@@ -4,6 +4,8 @@
     // `nav_guest`: trang không được đọc phiên (hoặc trang chặn method ghi) luôn hiện menu khách.
     $signed_in = empty($nav_guest) && \Illuminate\Support\Facades\Auth::user() !== null;
     $current_path = '/' . ltrim(request()->path(), '/');
+    // Trang giữ token hoặc mã QR khai báo `local_scripts_only`: không script từ xa, menu luôn mở.
+    $local_scripts_only = $__env->hasSection('local_scripts_only');
 @endphp
 <html lang="vi" data-bs-theme="dark">
 <head>
@@ -16,14 +18,16 @@
     @include('layouts.partials.assets')
 </head>
 <body class="d-flex flex-column min-vh-100">
-    <nav class="navbar navbar-expand-lg cb-navbar" aria-label="Menu chính">
+    <nav class="navbar {{ $local_scripts_only ? 'navbar-expand cb-navbar-static' : 'navbar-expand-lg' }} cb-navbar" aria-label="Menu chính">
         <div class="container">
             <a class="navbar-brand" href="/"><i class="bi bi-film" aria-hidden="true"></i>Cinema Booking</a>
+            @unless ($local_scripts_only)
             <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#main-nav"
                     aria-controls="main-nav" aria-expanded="false" aria-label="Mở hoặc đóng menu">
                 <span class="navbar-toggler-icon" aria-hidden="true"></span>
             </button>
-            <div class="collapse navbar-collapse" id="main-nav">
+            @endunless
+            <div class="{{ $local_scripts_only ? '' : 'collapse ' }}navbar-collapse" id="main-nav">
                 <ul class="navbar-nav ms-auto">
                     {{-- Chỉ trang admin đã qua guard mới đặt cờ này. --}}
                     @if (!empty($admin_nav))
@@ -57,6 +61,8 @@
             </ul>
         </div>
     </footer>
+    @unless ($local_scripts_only)
     @include('layouts.partials.scripts')
+    @endunless
 </body>
 </html>

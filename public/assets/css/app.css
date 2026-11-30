@@ -184,6 +184,16 @@ main h1 {
     text-underline-offset: 0.45em;
 }
 
+/* Menu của trang không nạp Bootstrap JS: xuống dòng thay vì thu gọn. */
+.cb-navbar-static > .container,
+.cb-navbar-static .navbar-nav {
+    flex-wrap: wrap;
+}
+
+.cb-navbar-static .navbar-nav {
+    column-gap: 1rem;
+}
+
 .cb-footer {
     border-top: 1px solid var(--cb-border);
     background: var(--cb-surface);
@@ -482,6 +492,202 @@ a.cb-showtime-chip:hover {
     border-bottom-color: var(--cb-light);
     color: var(--bs-body-color);
     font-weight: 600;
+}
+
+/* ---------- Thanh toán ---------- */
+
+.cb-summary {
+    border: 1px solid var(--bs-border-color);
+    border-radius: var(--cb-radius-lg);
+    background: var(--bs-tertiary-bg);
+    padding: 1.25rem;
+}
+
+@media (min-width: 992px) {
+    .cb-summary {
+        position: sticky;
+        top: 1rem;
+    }
+}
+
+#checkout-countdown,
+#payment-countdown {
+    font-size: 1.4rem;
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+}
+
+#checkout-summary {
+    font-variant-numeric: tabular-nums;
+}
+
+/* Mã đơn dài 48 ký tự phải xuống dòng được. */
+#checkout-status,
+#checkout-message,
+#payment-state {
+    overflow-wrap: anywhere;
+}
+
+/* Cả thẻ là label của radio nên bấm đâu cũng chọn. */
+.cb-choice {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    min-height: 3.5rem;
+    margin-bottom: 0.5rem;
+    padding: 0.75rem 1rem;
+    border: 1px solid var(--cb-seat-sold-edge);
+    border-radius: var(--cb-radius);
+    cursor: pointer;
+}
+
+.cb-choice > .form-check-input {
+    flex: 0 0 auto;
+    margin: 0;
+}
+
+.cb-choice:has(> :checked) {
+    border-color: var(--cb-light);
+    background: var(--bs-secondary-bg);
+}
+
+/* ---------- Trạng thái đơn ---------- */
+
+.cb-status {
+    display: inline-block;
+    padding: 0.2rem 0.6rem;
+    border: 1px solid currentColor;
+    border-radius: var(--cb-radius-sm);
+    font-size: 0.85rem;
+    font-weight: 600;
+}
+
+.cb-status-confirmed {
+    color: var(--cb-mine);
+}
+
+.cb-status-pending_payment {
+    color: var(--cb-light);
+}
+
+.cb-status-expired,
+.cb-status-cancelled {
+    color: var(--cb-text-muted);
+}
+
+/* ---------- Vé và danh sách đơn ---------- */
+
+.cb-code {
+    font-family: var(--bs-font-monospace);
+    letter-spacing: 0.02em;
+}
+
+.cb-ticket {
+    border: 1px solid var(--bs-border-color);
+    border-radius: var(--cb-radius-lg);
+    background: var(--bs-tertiary-bg);
+}
+
+.cb-ticket-info {
+    padding: 1rem;
+}
+
+/* Đường răng cưa giữa phần thông tin và mã QR. */
+.cb-ticket-stub {
+    position: relative;
+    padding: 1rem;
+    border-top: 2px dashed var(--cb-seat-sold-edge);
+    text-align: center;
+}
+
+.cb-ticket-stub::before,
+.cb-ticket-stub::after {
+    position: absolute;
+    top: -0.6rem;
+    width: 1.1rem;
+    height: 1.1rem;
+    border-radius: 50%;
+    background: var(--bs-body-bg);
+    content: "";
+}
+
+.cb-ticket-stub::before {
+    left: -0.6rem;
+}
+
+.cb-ticket-stub::after {
+    right: -0.6rem;
+}
+
+/* QR cần nền trắng để máy quét đọc được trên theme tối. */
+.cb-qr {
+    background: var(--cb-paper);
+    padding: 0.75rem;
+    border-radius: var(--cb-radius-sm);
+}
+
+.cb-booking-list {
+    display: grid;
+    gap: 0.75rem;
+    margin: 0 0 1.25rem;
+    padding: 0;
+    list-style: none;
+}
+
+.cb-booking-card {
+    position: relative;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0.5rem 1rem;
+    padding: 1rem;
+    border: 1px solid var(--bs-border-color);
+    border-radius: var(--cb-radius-lg);
+    background: var(--bs-tertiary-bg);
+}
+
+.cb-booking-card:hover,
+.cb-booking-card:focus-within {
+    border-color: var(--cb-light);
+}
+
+.cb-booking-card h2 {
+    margin-bottom: 0.25rem;
+    font-size: 1.1rem;
+    overflow-wrap: anywhere;
+}
+
+.cb-booking-total {
+    margin-left: auto;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
+/* Vé trên trang xem đơn của khách: JS chỉ đặt class nên đường răng cưa nằm dưới dòng trạng thái. */
+.cb-ticket-tear {
+    position: relative;
+    margin: 0 -1rem 1rem;
+    padding: 0 1rem 1rem;
+    border-bottom: 2px dashed var(--cb-seat-sold-edge);
+}
+
+.cb-ticket-tear::before,
+.cb-ticket-tear::after {
+    position: absolute;
+    bottom: -0.6rem;
+    width: 1.1rem;
+    height: 1.1rem;
+    border-radius: 50%;
+    background: var(--bs-body-bg);
+    content: "";
+}
+
+.cb-ticket-tear::before {
+    left: -0.6rem;
+}
+
+.cb-ticket-tear::after {
+    right: -0.6rem;
 }
 
 /* Vùng chạm tối thiểu 44 × 44 px trên màn hẹp. */
