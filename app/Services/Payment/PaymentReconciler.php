@@ -127,7 +127,9 @@ final class PaymentReconciler
             }
             $current = OwnedTransaction::read(fn (): ?array => $model->find($id));
             $run[$current['reconciliation_state'] === 'pending' ? 'deferred' : 'resolved']++;
-            if ($result->status === 'pending' && $gateway instanceof CancelsPaymentLink) {
+            // Chỉ hủy khi lượt còn trong hàng đối soát: kết quả hủy phải được một lượt query sau xác nhận.
+            if ($result->status === 'pending' && $current['reconciliation_state'] === 'pending'
+                && $gateway instanceof CancelsPaymentLink) {
                 $this->cancelLinkOfClosedBooking($gateway, $query, $attempt, $deadline);
             }
         }
