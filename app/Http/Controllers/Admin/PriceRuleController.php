@@ -7,8 +7,8 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Requests\Admin\PriceRuleCreateRequest;
 use App\Http\Requests\Admin\PriceRuleListRequest;
 use App\Http\Requests\Admin\PriceRuleTargetRequest;
-use App\Services\Admin\AdminCatalogException;
 use App\Services\Admin\AdminPriceRuleService;
+use App\Services\Admin\AdminWriteException;
 use Illuminate\Database\Connection;
 use Illuminate\Http\Response;
 
@@ -16,7 +16,7 @@ use Illuminate\Http\Response;
 final class PriceRuleController
 {
     use FormatsAdminValues;
-    use RespondsToCatalogAction;
+    use RespondsToAdminAction;
 
     public function __construct(private readonly Connection $connection)
     {
@@ -32,7 +32,7 @@ final class PriceRuleController
             ], $options['cinemas']);
             $chosen = $request->cinemaId() ?? ($cinemas[0]['id'] ?? null);
             if ($chosen !== null && !in_array($chosen, array_column($cinemas, 'id'), true)) {
-                throw AdminCatalogException::of(AdminCatalogException::CINEMA_NOT_FOUND);
+                throw AdminWriteException::of(AdminWriteException::CINEMA_NOT_FOUND);
             }
             $result = $chosen === null ? ['items' => [], 'has_more' => false]
                 : $service->list($chosen, $request->page(), $request->perPage());

@@ -10,8 +10,8 @@ declare(strict_types=1);
  * Password đọc từ env CINEMA_DB_PASSWORD, không qua argv.
  */
 
-use App\Services\Admin\AdminCatalogException;
 use App\Services\Admin\AdminPriceRuleService;
+use App\Services\Admin\AdminWriteException;
 use App\Tests\Support\LaravelConnection;
 
 require __DIR__ . '/../../vendor/autoload.php';
@@ -49,7 +49,7 @@ try {
             'valid_until' => null, 'local_start_time' => null, 'local_end_time' => null,
         ]);
         file_put_contents((string) $result, json_encode(['outcome' => 'created']));
-    } catch (AdminCatalogException $e) {
+    } catch (AdminWriteException $e) {
         file_put_contents((string) $result, json_encode(['outcome' => $e->reason()]));
     }
     exit(0);

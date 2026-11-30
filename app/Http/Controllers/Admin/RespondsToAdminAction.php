@@ -5,13 +5,13 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Responses\AdminResponses;
-use App\Services\Admin\AdminCatalogException;
+use App\Services\Admin\AdminWriteException;
 use App\Support\ExceptionSummary;
 use Illuminate\Http\Response;
 use Throwable;
 
-/** Chạy một thao tác giá vé/bắp nước và đổi lỗi thành mã cố định, `no-store`. */
-trait RespondsToCatalogAction
+/** Chạy một thao tác của API quản trị M7 và đổi lỗi thành mã cố định, `no-store`. */
+trait RespondsToAdminAction
 {
     /** @param callable():array{0:int,1:array<string,mixed>} $action status và phần thân khi thành công */
     private function run(string $label, callable $action): Response
@@ -19,8 +19,8 @@ trait RespondsToCatalogAction
         try {
             [$status, $payload] = $action();
             $payload = ['ok' => true] + $payload;
-        } catch (AdminCatalogException $e) {
-            if ($e->reason() === AdminCatalogException::COMMIT_UNKNOWN) {
+        } catch (AdminWriteException $e) {
+            if ($e->reason() === AdminWriteException::COMMIT_UNKNOWN) {
                 error_log("[admin.{$label}] commit outcome unknown");
             }
             [$status, $payload] = [$e->status(), ['ok' => false, 'error' => $e->reason()]];

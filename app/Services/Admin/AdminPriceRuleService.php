@@ -20,7 +20,7 @@ use Illuminate\Database\Connection;
  */
 final class AdminPriceRuleService
 {
-    use OwnsCatalogTransaction;
+    use OwnsAdminTransaction;
 
     public const MIN_PRICE_VND = 1000;
     public const MAX_PRICE_VND = 10_000_000;
@@ -38,7 +38,7 @@ final class AdminPriceRuleService
      *     valid_from:?string,valid_until:?string,local_start_time:?string,local_end_time:?string} $input
      *     `valid_*` là `Y-m-d\TH:i`, `local_*` là `H:i`, đều theo giờ rạp; null là không giới hạn
      * @return int id rule mới
-     * @throws AdminCatalogException
+     * @throws AdminWriteException
      */
     public function create(array $input): int
     {
@@ -49,12 +49,12 @@ final class AdminPriceRuleService
             $cinema = $this->connection->table('cinemas')->where('id', $input['cinema_id'])->lockForUpdate()
                 ->first(['id', 'timezone']);
             if ($cinema === null) {
-                throw AdminCatalogException::of(AdminCatalogException::CINEMA_NOT_FOUND);
+                throw AdminWriteException::of(AdminWriteException::CINEMA_NOT_FOUND);
             }
             $seatType = $this->connection->table('seat_types')->where('id', $input['seat_type_id'])
                 ->where('is_active', 1)->exists();
             if (!$seatType) {
-                throw AdminCatalogException::of(AdminCatalogException::SEAT_TYPE_NOT_FOUND);
+                throw AdminWriteException::of(AdminWriteException::SEAT_TYPE_NOT_FOUND);
             }
             $zone = new DateTimeZone((string) $cinema->timezone);
             $row = [
@@ -73,7 +73,7 @@ final class AdminPriceRuleService
             // Cùng độ rộng `Y-m-d H:i:s.uuuuuu` nên so chuỗi là so thời gian.
             if ($row['valid_from'] !== null && $row['valid_until'] !== null
                 && $row['valid_from'] >= $row['valid_until']) {
-                throw AdminCatalogException::of(AdminCatalogException::INVALID_VALIDITY);
+                throw AdminWriteException::of(AdminWriteException::INVALID_VALIDITY);
             }
             $others = $this->connection->table('price_rules')
                 ->where('cinema_id', $row['cinema_id'])->where('seat_type_id', $row['seat_type_id'])
@@ -82,7 +82,7 @@ final class AdminPriceRuleService
             foreach ($others as $other) {
                 // Định dạng so đúng hoa thường như khi chốt giá, không theo collation của cột.
                 if ($other->format === $row['format'] && $this->overlaps($row, (array) $other)) {
-                    throw AdminCatalogException::of(AdminCatalogException::PRICE_RULE_OVERLAP);
+                    throw AdminWriteException::of(AdminWriteException::PRICE_RULE_OVERLAP);
                 }
             }
             $now = (new SeatAllocationQueries($this->connection))->dbNow();
@@ -92,13 +92,13 @@ final class AdminPriceRuleService
         });
     }
 
-    /** Ngừng một rule; rule đã ngừng thì không đổi gì. @throws AdminCatalogException */
+    /** Ngừng một rule; rule đã ngừng thì không đổi gì. @throws AdminWriteException */
     public function deactivate(int $id): void
     {
         $this->write(function () use ($id): int {
             $rule = $this->connection->table('price_rules')->where('id', $id)->lockForUpdate()->first(['is_active']);
             if ($rule === null) {
-                throw AdminCatalogException::of(AdminCatalogException::PRICE_RULE_NOT_FOUND);
+                throw AdminWriteException::of(AdminWriteException::PRICE_RULE_NOT_FOUND);
             }
             if ((int) $rule->is_active === 1) {
                 $this->connection->table('price_rules')->where('id', $id)->update([
@@ -154,21 +154,21 @@ final class AdminPriceRuleService
     private function assertShape(array $input): void
     {
         if ($input['price_vnd'] < self::MIN_PRICE_VND || $input['price_vnd'] > self::MAX_PRICE_VND) {
-            throw AdminCatalogException::of(AdminCatalogException::INVALID_PRICE);
+            throw AdminWriteException::of(AdminWriteException::INVALID_PRICE);
         }
         if ($input['priority'] < 0 || $input['priority'] > self::MAX_PRIORITY) {
-            throw AdminCatalogException::of(AdminCatalogException::INVALID_PRIORITY);
+            throw AdminWriteException::of(AdminWriteException::INVALID_PRIORITY);
         }
         $mask = $input['weekday_mask'];
         // 0 là rule không khớp ngày nào: hợp lệ với resolver nhưng vô nghĩa khi tạo.
         if ($mask !== null && ($mask < 1 || $mask > self::EVERY_DAY)) {
-            throw AdminCatalogException::of(AdminCatalogException::INVALID_WEEKDAYS);
+            throw AdminWriteException::of(AdminWriteException::INVALID_WEEKDAYS);
         }
         $format = $input['format'];
         if (!mb_check_encoding($format, 'UTF-8') || $format === '' || $format !== trim($format)
             || mb_strlen($format, 'UTF-8') > self::MAX_FORMAT_LENGTH
             || preg_match('/[\p{C}\p{Zl}\p{Zp}]/u', $format) !== 0) {
-            throw AdminCatalogException::of(AdminCatalogException::INVALID_FORMAT);
+            throw AdminWriteException::of(AdminWriteException::INVALID_FORMAT);
         }
         [$start, $end] = [$input['local_start_time'], $input['local_end_time']];
         if ($start === null && $end === null) {
@@ -177,7 +177,7 @@ final class AdminPriceRuleService
         $clock = '/\A([01]\d|2[0-3]):[0-5]\d\z/D';
         if ($start === null || $end === null || preg_match($clock, $start) !== 1 || preg_match($clock, $end) !== 1
             || $start === $end) {
-            throw AdminCatalogException::of(AdminCatalogException::INVALID_TIME_WINDOW);
+            throw AdminWriteException::of(AdminWriteException::INVALID_TIME_WINDOW);
         }
     }
 
@@ -191,7 +191,7 @@ final class AdminPriceRuleService
         $moment = preg_match('/\A2\d{3}-\d\d-\d\dT\d\d:\d\d\z/D', $local) === 1
             ? DateTimeImmutable::createFromFormat('!Y-m-d\TH:i', $local, $zone) : false;
         if ($moment === false || $moment->format('Y-m-d\TH:i') !== $local) {
-            throw AdminCatalogException::of(AdminCatalogException::INVALID_VALIDITY);
+            throw AdminWriteException::of(AdminWriteException::INVALID_VALIDITY);
         }
 
         return $moment->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s.u');
