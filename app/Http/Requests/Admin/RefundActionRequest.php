@@ -7,6 +7,8 @@ namespace App\Http\Requests\Admin;
 /** Form của sổ hoàn tiền; trường theo method của route. Nội dung chữ và trạng thái do `RefundLedger` kiểm. */
 final class RefundActionRequest extends AdminFormRequest
 {
+    protected bool $noStore = true;
+
     protected function parse(): array
     {
         return match ($this->route()->getActionMethod()) {

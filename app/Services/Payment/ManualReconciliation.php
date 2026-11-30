@@ -36,6 +36,8 @@ final class ManualReconciliation
     private const NOT_CAPTURED = 'confirmed_not_captured';
     private const NO_EXTRA = 'no_extra_funds';
     private const RETURNED = 'extra_funds_returned_externally';
+    /** Mã người vận hành được chọn khi đóng tay; mã nào hợp lượt nào do `resolutionCodes` quyết định. */
+    public const MANUAL_CODES = [self::NOT_CAPTURED, self::NO_EXTRA, self::RETURNED];
 
     public function __construct(
         private readonly Connection $connection,
