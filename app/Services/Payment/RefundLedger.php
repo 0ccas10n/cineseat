@@ -42,6 +42,44 @@ final class RefundLedger
     {
     }
 
+    /**
+     * Thao tác trên khoản thu mà sổ cho phép lúc này. Cùng luật với lệnh ghi, dùng cho trang đọc.
+     *
+     * @param array<string,mixed>       $attempt
+     * @param array<string,mixed>       $booking
+     * @param list<array<string,mixed>> $refunds
+     * @return list<string>
+     */
+    public static function attemptActions(array $attempt, array $booking, array $refunds): array
+    {
+        if (!self::refundable($attempt, $booking) || self::remainingOf($attempt, $refunds) <= 0) {
+            return [];
+        }
+
+        return self::filtered($refunds, self::OPEN) === [] ? ['request_refund', 'record_external'] : ['record_external'];
+    }
+
+    /**
+     * @param array<string,mixed>       $refund
+     * @param array<string,mixed>       $attempt
+     * @param array<string,mixed>       $booking
+     * @param list<array<string,mixed>> $refunds mọi refund của khoản thu
+     * @return list<string>
+     */
+    public static function refundActions(array $refund, array $attempt, array $booking, array $refunds): array
+    {
+        $status = $refund['status'];
+        $refundable = self::refundable($attempt, $booking);
+
+        return array_keys(array_filter([
+            'approve' => $status === 'requested' && $refundable
+                && (int) $refund['amount_vnd'] <= self::remainingOf($attempt, $refunds),
+            'cancel' => in_array($status, ['requested', 'approved'], true),
+            'mark_processing' => $status === 'approved' && $refundable,
+            'record_result' => in_array($status, ['processing', 'unknown'], true),
+        ]));
+    }
+
     /** Yêu cầu hoàn toàn bộ phần chưa hoàn của khoản thu; trả id refund. */
     public function request(int $transactionId, string $reason, AuditActor $actor): int
     {
@@ -49,10 +87,10 @@ final class RefundLedger
 
         return $this->withCapture($transactionId, $actor, function (array $scope) use ($reason, $actor): int {
             $this->assertRefundable($scope);
-            if ($this->withStatus($scope, self::OPEN) !== []) {
+            if (self::filtered($scope['refunds'], self::OPEN) !== []) {
                 throw RefundException::of(RefundException::ACTIVE_REFUND_EXISTS);
             }
-            $remaining = $this->remaining($scope);
+            $remaining = self::remainingOf($scope['attempt'], $scope['refunds']);
             if ($remaining <= 0) {
                 throw RefundException::of(RefundException::OVER_LIMIT);
             }
@@ -68,7 +106,7 @@ final class RefundLedger
         $this->withRefund($refundId, $actor, function (array $scope, array $refund) use ($version, $actor): void {
             $this->assertStep($refund, ['requested'], $version);
             $this->assertRefundable($scope);
-            if ((int) $refund['amount_vnd'] > $this->remaining($scope)) {
+            if ((int) $refund['amount_vnd'] > self::remainingOf($scope['attempt'], $scope['refunds'])) {
                 throw RefundException::of(RefundException::OVER_LIMIT);
             }
             $this->change($scope, $refund, $actor, 'refund.approved', ['status' => 'approved', 'approved_by' => $actor->userId]);
@@ -177,7 +215,7 @@ final class RefundLedger
                 }
             }
             $this->assertPast($refundedAt, $scope['now']);
-            if ($amountVnd > $this->remaining($scope)) {
+            if ($amountVnd > self::remainingOf($scope['attempt'], $scope['refunds'])) {
                 throw RefundException::of(RefundException::OVER_LIMIT);
             }
             $id = $this->insert($scope, $actor, 'refund.external_recorded', [
@@ -315,12 +353,50 @@ final class RefundLedger
     /** @param array<string,mixed> $scope */
     private function assertRefundable(array $scope): void
     {
-        if ($scope['attempt']['status'] !== 'succeeded' || $scope['attempt']['captured_amount_vnd'] === null) {
+        if (!self::captured($scope['attempt'])) {
             throw RefundException::of(RefundException::NOT_CAPTURED);
         }
-        if ((int) $scope['booking']['confirmed_payment_id'] === (int) $scope['attempt']['id']) {
+        if (!self::refundable($scope['attempt'], $scope['booking'])) {
             throw RefundException::of(RefundException::WINNING_PAYMENT);
         }
+    }
+
+    /** @param array<string,mixed> $attempt */
+    private static function captured(array $attempt): bool
+    {
+        return $attempt['status'] === 'succeeded' && $attempt['captured_amount_vnd'] !== null;
+    }
+
+    /**
+     * @param array<string,mixed> $attempt
+     * @param array<string,mixed> $booking
+     */
+    private static function refundable(array $attempt, array $booking): bool
+    {
+        return self::captured($attempt) && (int) $booking['confirmed_payment_id'] !== (int) $attempt['id'];
+    }
+
+    /**
+     * @param array<string,mixed>       $attempt
+     * @param list<array<string,mixed>> $refunds
+     */
+    private static function remainingOf(array $attempt, array $refunds): int
+    {
+        return (int) $attempt['captured_amount_vnd']
+            - array_sum(array_map('intval', array_column(self::filtered($refunds, self::RESERVING), 'amount_vnd')));
+    }
+
+    /**
+     * @param list<array<string,mixed>> $refunds
+     * @param list<string> $statuses
+     * @return list<array<string,mixed>>
+     */
+    private static function filtered(array $refunds, array $statuses): array
+    {
+        return array_values(array_filter(
+            $refunds,
+            static fn (array $row): bool => in_array($row['status'], $statuses, true)
+        ));
     }
 
     /**
@@ -335,26 +411,6 @@ final class RefundLedger
         if ((int) $refund['version'] !== $version) {
             throw RefundException::of(RefundException::STALE_VERSION);
         }
-    }
-
-    /**
-     * @param array<string,mixed> $scope
-     * @param list<string> $statuses
-     * @return list<array<string,mixed>>
-     */
-    private function withStatus(array $scope, array $statuses): array
-    {
-        return array_values(array_filter(
-            $scope['refunds'],
-            static fn (array $row): bool => in_array($row['status'], $statuses, true)
-        ));
-    }
-
-    /** @param array<string,mixed> $scope */
-    private function remaining(array $scope): int
-    {
-        return (int) $scope['attempt']['captured_amount_vnd']
-            - array_sum(array_map('intval', array_column($this->withStatus($scope, self::RESERVING), 'amount_vnd')));
     }
 
     /**

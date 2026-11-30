@@ -6,6 +6,7 @@ declare(strict_types=1);
 
 use App\Http\Controllers\Admin\MovieController;
 use App\Http\Controllers\Admin\MoviePageController;
+use App\Http\Controllers\Admin\PaymentController;
 use App\Http\Controllers\Admin\RoomController;
 use App\Http\Controllers\Admin\RoomPageController;
 use App\Http\Controllers\Admin\ShowtimeController;
@@ -13,6 +14,9 @@ use App\Http\Controllers\Admin\ShowtimePageController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/admin/movies', [MoviePageController::class, 'index']);
+
+Route::get('/api/admin/payments', [PaymentController::class, 'index']);
+Route::get('/api/admin/payments/detail', [PaymentController::class, 'detail']);
 
 Route::get('/api/admin/movies', [MovieController::class, 'index']);
 Route::post('/api/admin/movies', [MovieController::class, 'create']);

@@ -30,6 +30,9 @@ final class ManualReconciliation
     ] + PaymentReviewResolver::AUDIT_FIELDS;
     private const OPEN = ['creating', 'pending', 'unknown'];
     private const REFERENCE_MAX = 128;
+    private const REQUEUE = 'requeue';
+    private const DISMISS = 'dismiss';
+    private const RECORD_CAPTURE = 'record_capture';
     private const NOT_CAPTURED = 'confirmed_not_captured';
     private const NO_EXTRA = 'no_extra_funds';
     private const RETURNED = 'extra_funds_returned_externally';
@@ -40,17 +43,70 @@ final class ManualReconciliation
     ) {
     }
 
+    /**
+     * Thao tác trên lượt mà trạng thái cho phép (chưa xét lease). Một nguồn luật cho lệnh ghi và trang đọc.
+     *
+     * @param array<string,mixed> $attempt
+     * @param array<string,mixed> $booking
+     * @return list<string>
+     */
+    public static function attemptActions(
+        array $attempt,
+        array $booking,
+        bool $served,
+        bool $hasUnresolvedReview,
+        bool $hasDeferredReview
+    ): array {
+        if (self::captured($attempt)) {
+            return [];
+        }
+        $state = $attempt['reconciliation_state'];
+        $closed = $booking['status'] !== 'pending_payment';
+        $waitingForPeople = $state === 'manual_review' || ($state === 'pending' && !$served);
+
+        return array_keys(array_filter([
+            // Lượt `deferred_review` cũ bị cách ly vĩnh viễn: đối soát không bao giờ hỏi nó.
+            self::REQUEUE => $state === 'manual_review' && $served && !$hasDeferredReview,
+            self::DISMISS => $waitingForPeople && $closed && !$hasUnresolvedReview,
+            self::RECORD_CAPTURE => $closed,
+        ]));
+    }
+
+    /**
+     * Mã kết luận được phép khi đóng tay một review (D7); rỗng là không đóng tay được.
+     *
+     * @param array<string,mixed>       $attempt
+     * @param array<string,mixed>       $booking
+     * @param array<string,mixed>       $review
+     * @param list<array<string,mixed>> $reviews mọi review (hoặc mọi review tiền) của lượt
+     * @param list<array<string,mixed>> $refunds
+     * @return list<string>
+     */
+    public static function resolutionCodes(array $attempt, array $booking, array $review, array $reviews, array $refunds): array
+    {
+        if ($review['status'] === 'resolved') {
+            return [];
+        }
+        $reason = $review['reason'];
+        if (!self::captured($attempt)) {
+            return in_array($reason, [ApplyOutcome::UNKNOWN_OUTCOME, ApplyOutcome::AMOUNT_MISMATCH], true)
+                ? [self::NOT_CAPTURED] : [];
+        }
+        $winning = (int) $booking['confirmed_payment_id'] === (int) $attempt['id'];
+        if ($reason !== ApplyOutcome::UNKNOWN_OUTCOME) {
+            return $winning ? [self::NO_EXTRA] : [];
+        }
+
+        return $winning || self::captureAccountedFor($attempt, (int) $review['id'], $reviews, $refunds)
+            ? [self::NO_EXTRA, self::RETURNED] : [];
+    }
+
     /** Đưa lượt chưa thu đang chờ người trở lại hàng đối soát; scheduler hỏi cổng ở lượt chạy kế. */
     public function requeue(int $attemptId, AuditActor $actor): void
     {
         $this->withAttempt($attemptId, $actor, function (array $scope) use ($actor): void {
             $attempt = $scope['attempt'];
-            // Lượt `deferred_review` cũ bị cách ly vĩnh viễn: đối soát không bao giờ hỏi nó.
-            if ($attempt['reconciliation_state'] !== 'manual_review' || $this->captured($attempt)
-                || !$this->registry->serves($attempt)
-                || (new PaymentRecordQueries($this->connection))->hasDeferredReview((int) $attempt['id'])) {
-                throw $this->notAllowed();
-            }
+            $this->assertAllowed(self::REQUEUE, $scope);
             $this->setState($scope, 'pending', $scope['now']);
             $this->auditAttempt($scope, $actor, 'payment_transaction.requeued', ['reconciliation_state' => 'pending']);
         });
@@ -63,13 +119,7 @@ final class ManualReconciliation
         $this->withAttempt($attemptId, $actor, function (array $scope) use ($reference, $actor): void {
             $attempt = $scope['attempt'];
             $id = (int) $attempt['id'];
-            $records = new PaymentRecordQueries($this->connection);
-            $waitingForPeople = $attempt['reconciliation_state'] === 'manual_review'
-                || ($attempt['reconciliation_state'] === 'pending' && !$this->registry->serves($attempt));
-            if (!$waitingForPeople || $this->captured($attempt) || $scope['booking']['status'] === 'pending_payment'
-                || $records->hasUnresolvedReview($id)) {
-                throw $this->notAllowed();
-            }
+            $this->assertAllowed(self::DISMISS, $scope);
             $status = $attempt['status'];
             if (in_array($status, self::OPEN, true)) {
                 if ((new PaymentQueries($this->connection))->markFailedByNotification($id, $scope['now']) !== 1) {
@@ -107,9 +157,7 @@ final class ManualReconciliation
             if ($paidAt > $now) {
                 throw $this->invalid();
             }
-            if ($this->captured($attempt) || $booking['status'] === 'pending_payment') {
-                throw $this->notAllowed();
-            }
+            $this->assertAllowed(self::RECORD_CAPTURE, $scope);
             $reason = match (true) {
                 $booking['status'] === 'confirmed' => ApplyOutcome::DUPLICATE_CAPTURE,
                 $amountVnd === (int) $attempt['amount_vnd'] => ApplyOutcome::LATE_CAPTURE,
@@ -184,7 +232,7 @@ final class ManualReconciliation
         if ($attempt === null) {
             throw $this->inconsistent();
         }
-        if (!$this->captured($attempt)) {
+        if (!self::captured($attempt)) {
             if ($resolutionCode !== self::NOT_CAPTURED) {
                 throw $this->notResolvable();
             }
@@ -203,14 +251,15 @@ final class ManualReconciliation
                 throw PaymentException::of(PaymentException::STALE_VIEW, 'Lượt có thông báo mới, xem lại rồi mới đóng.');
             }
             $review = $records->lockReviewById($reviewId);
-            $winning = (int) $scope['booking']['confirmed_payment_id'] === $id;
-            $conflict = $review !== null && $review['reason'] === ApplyOutcome::UNKNOWN_OUTCOME;
-            $allowed = match (true) {
-                $conflict && ($winning || $this->captureAccountedFor($scope, $reviewId)) => [self::NO_EXTRA, self::RETURNED],
-                !$conflict && $winning => [self::NO_EXTRA],
-                default => [],
-            };
-            if ($review === null || $review['status'] === 'resolved' || !in_array($resolutionCode, $allowed, true)) {
+            $queries = new RefundQueries($this->connection);
+            $allowed = $review === null ? [] : self::resolutionCodes(
+                $scope['attempt'],
+                $scope['booking'],
+                $review,
+                $queries->lockCaptureReviews($id),
+                $queries->lockByTransaction($id)
+            );
+            if ($review === null || !in_array($resolutionCode, $allowed, true)) {
                 throw $this->notResolvable();
             }
             $this->close($scope, $review, $resolutionCode, $reference, $actor);
@@ -224,23 +273,25 @@ final class ManualReconciliation
     /**
      * Tiền đã thu của lượt không thắng còn được theo dõi: một review tiền khác chưa đóng, hoặc sổ đã hoàn đủ.
      *
-     * @param array<string,mixed> $scope
+     * @param array<string,mixed>       $attempt
+     * @param list<array<string,mixed>> $reviews
+     * @param list<array<string,mixed>> $refunds
      */
-    private function captureAccountedFor(array $scope, int $reviewId): bool
+    private static function captureAccountedFor(array $attempt, int $reviewId, array $reviews, array $refunds): bool
     {
-        $id = (int) $scope['attempt']['id'];
-        $queries = new RefundQueries($this->connection);
-        foreach ($queries->lockCaptureReviews($id) as $review) {
-            if ((int) $review['id'] !== $reviewId && $review['status'] !== 'resolved') {
+        $money = [ApplyOutcome::LATE_CAPTURE, ApplyOutcome::DUPLICATE_CAPTURE, ApplyOutcome::AMOUNT_MISMATCH];
+        foreach ($reviews as $review) {
+            if ((int) $review['id'] !== $reviewId && $review['status'] !== 'resolved'
+                && in_array($review['reason'], $money, true)) {
                 return true;
             }
         }
         $refunded = 0;
-        foreach ($queries->lockByTransaction($id) as $refund) {
+        foreach ($refunds as $refund) {
             $refunded += $refund['status'] === 'succeeded' ? (int) $refund['amount_vnd'] : 0;
         }
 
-        return $refunded >= (int) $scope['attempt']['captured_amount_vnd'];
+        return $refunded >= (int) $attempt['captured_amount_vnd'];
     }
 
     /** @return array<string,mixed> đọc không khóa để biết lượt cần khóa */
@@ -358,9 +409,26 @@ final class ManualReconciliation
     }
 
     /** @param array<string,mixed> $attempt */
-    private function captured(array $attempt): bool
+    private static function captured(array $attempt): bool
     {
         return $attempt['status'] === 'succeeded' || $attempt['captured_amount_vnd'] !== null;
+    }
+
+    /** @param array<string,mixed> $scope */
+    private function assertAllowed(string $action, array $scope): void
+    {
+        $attempt = $scope['attempt'];
+        $records = new PaymentRecordQueries($this->connection);
+        $allowed = self::attemptActions(
+            $attempt,
+            $scope['booking'],
+            $this->registry->serves($attempt),
+            $records->hasUnresolvedReview((int) $attempt['id']),
+            $records->hasDeferredReview((int) $attempt['id'])
+        );
+        if (!in_array($action, $allowed, true)) {
+            throw $this->notAllowed();
+        }
     }
 
     private function assertStaff(AuditActor $actor): void
