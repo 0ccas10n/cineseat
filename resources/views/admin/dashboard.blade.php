@@ -20,6 +20,7 @@
         <a class="btn btn-outline-primary" href="/admin/rooms">Phòng</a>
         <a class="btn btn-outline-primary" href="/admin/showtimes">Suất chiếu</a>
         <a class="btn btn-outline-primary" href="/admin/price-rules">Giá vé</a>
+        <a class="btn btn-outline-primary" href="/admin/concessions">Bắp nước</a>
     </nav>
 
     <h2 class="h5">Số liệu theo ngày</h2>

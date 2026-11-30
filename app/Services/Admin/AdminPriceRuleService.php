@@ -9,7 +9,6 @@ use App\Services\SeatAllocationQueries;
 use DateTimeImmutable;
 use DateTimeZone;
 use Illuminate\Database\Connection;
-use Throwable;
 
 /**
  * Giá vé của quản trị (M7 D14): liệt kê, tạo, ngừng; không sửa. Chỉ ảnh hưởng suất publish sau vì giá đã chốt
@@ -21,6 +20,8 @@ use Throwable;
  */
 final class AdminPriceRuleService
 {
+    use OwnsCatalogTransaction;
+
     public const MIN_PRICE_VND = 1000;
     public const MAX_PRICE_VND = 10_000_000;
     public const MAX_PRIORITY = 1000;
@@ -244,29 +245,5 @@ final class AdminPriceRuleService
         $end = $seconds((string) $rule['local_end_time']);
 
         return $start < $end ? [[$start, $end]] : [[$start, self::DAY_SECONDS], [0, $end]];
-    }
-
-    /**
-     * Một transaction READ COMMITTED; lỗi trước COMMIT thì rollback, lỗi ở COMMIT thì chưa biết đã lưu.
-     *
-     * @param callable():int $work
-     */
-    private function write(callable $work): int
-    {
-        $pdo = OwnedTransaction::begin($this->connection);
-        try {
-            $result = $work();
-        } catch (Throwable $e) {
-            $e = OwnedTransaction::driverError($e);
-            OwnedTransaction::rollBack($this->connection, $pdo);
-            throw $e;
-        }
-        try {
-            OwnedTransaction::commit($this->connection, $pdo);
-        } catch (Throwable) {
-            throw AdminCatalogException::of(AdminCatalogException::COMMIT_UNKNOWN);
-        }
-
-        return $result;
     }
 }

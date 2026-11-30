@@ -62,6 +62,10 @@ final class PermissionsTest extends TestCase
         'GET /api/admin/price-rules' => 'catalog.manage',
         'POST /api/admin/price-rules' => 'catalog.manage',
         'POST /api/admin/price-rules/deactivate' => 'catalog.manage',
+        'GET /admin/concessions' => 'catalog.manage',
+        'GET /api/admin/concessions' => 'catalog.manage',
+        'POST /api/admin/concessions' => 'catalog.manage',
+        'POST /api/admin/concessions/update' => 'catalog.manage',
     ];
 
     private const STAFF_ROUTES = ['GET /staff/checkin', 'POST /api/staff/checkins'];

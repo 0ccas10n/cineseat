@@ -6,6 +6,8 @@ declare(strict_types=1);
 
 use App\Http\Controllers\Admin\BookingController;
 use App\Http\Controllers\Admin\BookingPageController;
+use App\Http\Controllers\Admin\ConcessionController;
+use App\Http\Controllers\Admin\ConcessionPageController;
 use App\Http\Controllers\Admin\DashboardController;
 use App\Http\Controllers\Admin\DashboardPageController;
 use App\Http\Controllers\Admin\MovieController;
@@ -52,6 +54,11 @@ Route::get('/admin/price-rules', [PriceRulePageController::class, 'index']);
 Route::get('/api/admin/price-rules', [PriceRuleController::class, 'index']);
 Route::post('/api/admin/price-rules', [PriceRuleController::class, 'create']);
 Route::post('/api/admin/price-rules/deactivate', [PriceRuleController::class, 'deactivate']);
+
+Route::get('/admin/concessions', [ConcessionPageController::class, 'index']);
+Route::get('/api/admin/concessions', [ConcessionController::class, 'index']);
+Route::post('/api/admin/concessions', [ConcessionController::class, 'create']);
+Route::post('/api/admin/concessions/update', [ConcessionController::class, 'update']);
 
 Route::get('/api/admin/movies', [MovieController::class, 'index']);
 Route::post('/api/admin/movies', [MovieController::class, 'create']);
