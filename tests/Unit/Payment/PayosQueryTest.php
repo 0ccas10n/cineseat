@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Unit\Payment;
 
+use App\Contracts\Payment\CancelsPaymentLink;
 use App\Contracts\Payment\PacesQueries;
 use App\Contracts\Payment\PaymentQuery;
 use App\Contracts\Payment\QueryFailed;
@@ -220,6 +221,75 @@ final class PayosQueryTest extends TestCase
         $http->fake(fn () => $this->fail('Không được gọi payOS.'));
 
         $this->assertFailsWith('format', fn () => $this->gateway($http)->query($this->paymentQuery('../abc')));
+    }
+
+    public function testCancelPostsWithHeadersTimeoutsNoRedirect(): void
+    {
+        $seen = [];
+        $http = new Factory();
+        $http->preventStrayRequests();
+        $http->fake(function (Request $request, array $options) use (&$seen, $http) {
+            $seen[] = [$request, $options];
+
+            // Chữ ký và trạng thái của response không được dùng.
+            return $http->response(['code' => '00', 'data' => ['status' => 'PAID'], 'signature' => 'sai']);
+        });
+        $gateway = $this->gateway($http);
+
+        $this->assertInstanceOf(CancelsPaymentLink::class, $gateway);
+        $gateway->cancelPayment($this->paymentQuery());
+
+        $this->assertCount(1, $seen);
+        [$request, $options] = $seen[0];
+        $this->assertSame(
+            ['POST', 'https://api-merchant.payos.vn/v2/payment-requests/' . self::REF . '/cancel'],
+            [$request->method(), $request->url()]
+        );
+        $this->assertSame(['cancellationReason' => 'Booking closed'], $request->data());
+        $this->assertSame(['unit-client'], $request->header('x-client-id'));
+        $this->assertSame(['unit-api-key'], $request->header('x-api-key'));
+        $this->assertSame(['cinema-booking'], $request->header('User-Agent'));
+        $this->assertSame([4, 2, false], [$options['timeout'], $options['connect_timeout'], $options['allow_redirects']]);
+    }
+
+    /** @return array<string,array{0:int,1:string,2:string}> */
+    public static function cancelRefusals(): array
+    {
+        return [
+            'quá nhiều request' => [429, '', 'http_429'],
+            'cổng từ chối' => [200, '{"code":"231","desc":"x"}', 'api_231'],
+            'mã lạ' => [200, '{"code":"x y"}', 'format'],
+            'thiếu code' => [200, '{}', 'format'],
+            'không phải JSON' => [200, '<html>', 'format'],
+        ];
+    }
+
+    #[DataProvider('cancelRefusals')]
+    public function testCancelRefusalThrowsOnce(int $status, string $body, string $reason): void
+    {
+        $calls = 0;
+        $http = new Factory();
+        $http->preventStrayRequests();
+        $http->fake(function () use (&$calls, $http, $status, $body) {
+            $calls++;
+
+            return $http->response($body, $status);
+        });
+
+        $this->assertFailsWith($reason, fn () => $this->gateway($http)->cancelPayment($this->paymentQuery()));
+        $this->assertSame(1, $calls);
+    }
+
+    public function testCancelTransportFailureAndBadRef(): void
+    {
+        $http = new Factory();
+        $http->preventStrayRequests();
+        $http->fake(static function (): never {
+            throw new ConnectionException('x-api-key unit-api-key');
+        });
+        $this->assertFailsWith('transport', fn () => $this->gateway($http)->cancelPayment($this->paymentQuery()));
+
+        $this->assertFailsWith('format', fn () => $this->gateway($http)->cancelPayment($this->paymentQuery('../abc')));
     }
 
     public function testPacesQueries(): void

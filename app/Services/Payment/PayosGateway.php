@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Payment;
 
+use App\Contracts\Payment\CancelsPaymentLink;
 use App\Contracts\Payment\CreateResult;
 use App\Contracts\Payment\GatewayAckResponse;
 use App\Contracts\Payment\GeneratesMerchantRef;
@@ -28,7 +29,12 @@ use Throwable;
  * payOS (VietQR). Không có sandbox: mọi lời gọi là production và tiền thật, nên có trần số tiền mỗi lượt. Không DB.
  * Tài liệu: https://payos.vn/docs/api/
  */
-final class PayosGateway implements PaymentGateway, RecordsCreateMetadata, GeneratesMerchantRef, PacesQueries
+final class PayosGateway implements
+    PaymentGateway,
+    RecordsCreateMetadata,
+    GeneratesMerchantRef,
+    PacesQueries,
+    CancelsPaymentLink
 {
     public const API_URL = 'https://api-merchant.payos.vn';
     public const CHECKOUT_PREFIX = 'https://pay.payos.vn/web/';
@@ -234,31 +240,24 @@ final class PayosGateway implements PaymentGateway, RecordsCreateMetadata, Gener
         );
     }
 
-    /** Tổng thời gian dưới 5 giây mà reconciler cho phép; không retry, lượt sau hỏi lại. */
     public function query(PaymentQuery $query): QueryResult
     {
-        // Ref đi vào path của URL.
-        if (preg_match('/\A[1-9][0-9]{0,15}\z/D', $query->merchantRef) !== 1) {
-            throw new QueryFailed('format');
-        }
-        try {
-            $response = $this->http->timeout(4)->connectTimeout(2)->withoutRedirecting()
-                ->withUserAgent('cinema-booking')->acceptJson()
-                ->withHeaders(['x-client-id' => $this->clientId, 'x-api-key' => $this->apiKey])
-                ->get(self::API_URL . '/v2/payment-requests/' . $query->merchantRef);
-        } catch (Throwable) {
-            // Không nối exception gốc: message của HTTP client có thể mang header của request.
-            throw new QueryFailed('transport');
-        }
-        if ($response->status() !== 200) {
-            throw new QueryFailed('http_' . $response->status());
-        }
-        $decoded = json_decode($response->body(), true, 8);
-        if (!is_array($decoded)) {
-            throw new QueryFailed('format');
-        }
+        return PayosPaymentStatus::interpret($this->ask($query, 'get'), $query, $this->checksumKey);
+    }
 
-        return PayosPaymentStatus::interpret($decoded, $query, $this->checksumKey);
+    /**
+     * `POST …/cancel` (đo thật ngày 30/11/2026): thành công và hủy lại link đã hủy đều `00`, mã lạ `101`. Không đọc
+     * trạng thái trong response: lượt chỉ đổi qua query có kiểm chữ ký.
+     */
+    public function cancelPayment(PaymentQuery $query): void
+    {
+        $code = $this->ask($query, 'post', '/cancel', ['cancellationReason' => 'Booking closed'])['code'] ?? null;
+        if (!is_string($code) || preg_match('/\A[0-9]{1,4}\z/D', $code) !== 1) {
+            throw new QueryFailed('format');
+        }
+        if ($code !== '00') {
+            throw new QueryFailed('api_' . $code);
+        }
     }
 
     /**
@@ -274,6 +273,40 @@ final class PayosGateway implements PaymentGateway, RecordsCreateMetadata, Gener
             json_encode(['success' => $success], JSON_THROW_ON_ERROR),
             ['Content-Type' => 'application/json']
         );
+    }
+
+    /**
+     * Một request về link của lượt. Tổng thời gian dưới 5 giây mà reconciler cho phép; không retry, lượt sau hỏi lại.
+     *
+     * @param array<string,string> $body
+     * @return array<array-key,mixed>
+     * @throws QueryFailed
+     */
+    private function ask(PaymentQuery $query, string $method, string $suffix = '', array $body = []): array
+    {
+        // Ref đi vào path của URL.
+        if (preg_match('/\A[1-9][0-9]{0,15}\z/D', $query->merchantRef) !== 1) {
+            throw new QueryFailed('format');
+        }
+        $url = self::API_URL . '/v2/payment-requests/' . $query->merchantRef . $suffix;
+        try {
+            $pending = $this->http->timeout(4)->connectTimeout(2)->withoutRedirecting()
+                ->withUserAgent('cinema-booking')->acceptJson()
+                ->withHeaders(['x-client-id' => $this->clientId, 'x-api-key' => $this->apiKey]);
+            $response = $method === 'post' ? $pending->post($url, $body) : $pending->get($url);
+        } catch (Throwable) {
+            // Không nối exception gốc: message của HTTP client có thể mang header của request.
+            throw new QueryFailed('transport');
+        }
+        if ($response->status() !== 200) {
+            throw new QueryFailed('http_' . $response->status());
+        }
+        $decoded = json_decode($response->body(), true, 8);
+        if (!is_array($decoded)) {
+            throw new QueryFailed('format');
+        }
+
+        return $decoded;
     }
 
     /** Giờ giao dịch của payOS là giờ Việt Nam; sai định dạng thì bỏ qua, không từ chối giao dịch đã ký đúng. */

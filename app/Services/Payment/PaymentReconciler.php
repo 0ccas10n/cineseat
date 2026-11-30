@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Payment;
 
+use App\Contracts\Payment\CancelsPaymentLink;
 use App\Contracts\Payment\PaymentQuery;
 use App\Contracts\Payment\QueryFailed;
 use App\Database\OwnedTransaction;
@@ -126,8 +127,42 @@ final class PaymentReconciler
             }
             $current = OwnedTransaction::read(fn (): ?array => $model->find($id));
             $run[$current['reconciliation_state'] === 'pending' ? 'deferred' : 'resolved']++;
+            if ($result->status === 'pending' && $gateway instanceof CancelsPaymentLink) {
+                $this->cancelLinkOfClosedBooking($gateway, $query, $attempt, $deadline);
+            }
         }
         return $run;
+    }
+
+    /**
+     * Cổng còn chờ trả mà đơn đã đóng thì xin cổng đóng link (M7 D10). Gọi ngoài transaction, không giữ lease và
+     * không đổi gì trong DB: lượt query sau thấy link đóng mới chốt. Lỗi (gồm khách vừa trả) thì hỏi lại như thường.
+     *
+     * @param array<string,mixed> $attempt
+     */
+    private function cancelLinkOfClosedBooking(
+        CancelsPaymentLink $gateway,
+        PaymentQuery $query,
+        array $attempt,
+        int $deadline
+    ): void {
+        $booking = OwnedTransaction::read(
+            fn (): ?array => (new BookingQueries($this->connection))->find((int) $attempt['booking_id'])
+        );
+        if ($booking === null || $booking['status'] === 'pending_payment'
+            || hrtime(true) + 5_000_000_000 > $deadline) {
+            return;
+        }
+        try {
+            $gateway->cancelPayment($query);
+        } catch (Throwable $e) {
+            error_log(sprintf(
+                '[reconcile-payments] cancel_failed provider=%s attempt=%d reason=%s',
+                $attempt['provider'],
+                $attempt['id'],
+                $e instanceof QueryFailed ? $e->reason : 'unexpected'
+            ));
+        }
     }
 
     /** Claim/quarantine recheck sau mutex, không lấy khóa attempt từ cold scan. */
