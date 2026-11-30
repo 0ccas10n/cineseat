@@ -104,17 +104,18 @@ final class AdminFailedMailTest extends TestCase
             'đối tượng rỗng' => [$payload($mail, 'O:33:"App\\Jobs\\SendBookingConfirmedMail":0:{}')],
             'thiếu nội dung mail' => [$payload($mail,
                 'O:33:"App\\Jobs\\SendBookingConfirmedMail":1:{s:9:"bookingId";i:5;}')],
-            'đối tượng lạ lồng trong job' => [$payload($mail, self::jobCarrying(new ArrayObject([1])))],
+            'đối tượng lạ lồng trong job' => [$payload($mail, self::jobWith('middleware', [new ArrayObject([1])]))],
             'đối tượng trong thuộc tính lạ' => [$payload($mail, $hidden)],
             'handler khác' => [$payload($mail, $good, 'App\\Other@call')],
+            'middleware ghi bằng tên lớp' => [$payload($mail, self::jobWith('middleware', ['App\\Other']))],
         ];
     }
 
-    /** Worker giải tuần tự không giới hạn lớp, nên job mang đối tượng khác không được đưa lại vào hàng. */
-    private static function jobCarrying(object $extra): string
+    /** Worker giải tuần tự không giới hạn lớp và chạy middleware ghi trong job: job lệch mặc định không đưa lại. */
+    private static function jobWith(string $property, array $value): string
     {
         $job = new SendBookingConfirmedMail(5, 'eA==', 'k1');
-        $job->middleware = [$extra];
+        $job->{$property} = $value;
 
         return serialize($job);
     }
