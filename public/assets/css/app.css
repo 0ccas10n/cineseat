@@ -441,6 +441,49 @@ a.cb-showtime-chip:hover {
     }
 }
 
+/* ---------- Các bước đặt vé ---------- */
+
+.cb-steps {
+    display: flex;
+    gap: 0.5rem;
+    margin: 0 0 1.25rem;
+    padding: 0;
+    list-style: none;
+    counter-reset: cb-step;
+}
+
+.cb-steps > li {
+    display: flex;
+    flex: 1 1 0;
+    align-items: center;
+    gap: 0.5rem;
+    max-width: 14rem;
+    padding-bottom: 0.5rem;
+    border-bottom: 3px solid var(--bs-border-color);
+    color: var(--bs-secondary-color);
+    font-size: 0.875rem;
+    counter-increment: cb-step;
+}
+
+.cb-steps > li::before {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: center;
+    width: 1.5rem;
+    height: 1.5rem;
+    border: 1px solid currentColor;
+    border-radius: 50%;
+    content: counter(cb-step);
+    font-size: 0.75rem;
+}
+
+.cb-steps > li[aria-current="step"] {
+    border-bottom-color: var(--cb-light);
+    color: var(--bs-body-color);
+    font-weight: 600;
+}
+
 /* Vùng chạm tối thiểu 44 × 44 px trên màn hẹp. */
 @media (max-width: 767.98px) {
     .btn,
