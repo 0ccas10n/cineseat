@@ -13,7 +13,6 @@ use Illuminate\Database\Connection;
 use Illuminate\Queue\DatabaseQueue;
 use Illuminate\Queue\MaxAttemptsExceededException;
 use Illuminate\Queue\TimeoutExceededException;
-use ReflectionClass;
 use Throwable;
 
 /**
@@ -23,8 +22,8 @@ use Throwable;
  * Gửi lại đưa **đúng payload cũ** về hàng `jobs` và xóa dòng lỗi trong một transaction giữ khóa dòng đó, nên
  * token không đổi và hai người bấm cùng lúc chỉ ra một job. Mail đã đi thì job đã bị xóa, không có ở đây.
  *
- * shortcut: gửi là at-least-once; mail đã đi mà worker không xóa được job cho tới khi hết lượt thì gửi lại sẽ
- * ra thư thứ hai.
+ * shortcut: gửi là at-least-once; lỗi xảy ra sau khi máy chủ mail đã nhận thư (mất kết nối, quá giờ, không xóa
+ * được job) thì gửi lại sẽ ra thư thứ hai, trang chỉ cảnh báo. Muốn chặn cần lưu trạng thái giao thư (migration).
  */
 final class FailedMailService
 {
@@ -109,12 +108,25 @@ final class FailedMailService
         try {
             // Chỉ dựng đúng lớp job mail; lớp khác trong chuỗi thành đối tượng không hoàn chỉnh, không chạy code.
             $job = @unserialize($command, ['allowed_classes' => [SendBookingConfirmedMail::class]]);
-            if (!$job instanceof SendBookingConfirmedMail
-                || !(new ReflectionClass($job))->getProperty('bookingId')->isInitialized($job)) {
+            if (!$job instanceof SendBookingConfirmedMail) {
                 return null;
             }
+            // Thuộc tính chưa khởi tạo không có trong mảng. Worker giải tuần tự không giới hạn lớp, nên job mang
+            // đối tượng hay mảng có nội dung không được đưa lại vào hàng.
+            $state = (array) $job;
+            foreach ($state as $value) {
+                if ($value !== null && $value !== [] && !is_scalar($value)) {
+                    return null;
+                }
+            }
+            $bookingId = $state['bookingId'] ?? null;
+            foreach (['payload', 'keyId'] as $field) {
+                if (!is_string($state[$field] ?? null) || $state[$field] === '') {
+                    return null;
+                }
+            }
 
-            return $job->bookingId > 0 ? $job->bookingId : null;
+            return is_int($bookingId) && $bookingId > 0 ? $bookingId : null;
         } catch (Throwable) {
             return null;
         }

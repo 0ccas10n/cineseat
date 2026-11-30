@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace App\Tests\Integration\Admin;
 
 use App\Exceptions\BookingMailFailed;
+use App\Jobs\SendBookingConfirmedMail;
 use App\Tests\Integration\Outbox\OutboxFixtureTrait;
 use App\Tests\Support\BookingMailJobs;
+use App\Tests\Support\RoleGuardFailingPdo;
 use ArrayObject;
 use DOMDocument;
 use DOMXPath;
@@ -95,6 +97,63 @@ final class AdminFailedMailTest extends TestCase
             'kiểu thuộc tính sai' => [$payload($mail,
                 'O:33:"App\\Jobs\\SendBookingConfirmedMail":1:{s:9:"bookingId";s:3:"abc";}')],
             'đối tượng rỗng' => [$payload($mail, 'O:33:"App\\Jobs\\SendBookingConfirmedMail":0:{}')],
+            'thiếu nội dung mail' => [$payload($mail,
+                'O:33:"App\\Jobs\\SendBookingConfirmedMail":1:{s:9:"bookingId";i:5;}')],
+            'đối tượng lạ lồng trong job' => [$payload($mail, self::jobCarrying(new ArrayObject([1])))],
+        ];
+    }
+
+    /** Worker giải tuần tự không giới hạn lớp, nên job mang đối tượng khác không được đưa lại vào hàng. */
+    private static function jobCarrying(object $extra): string
+    {
+        $job = new SendBookingConfirmedMail(5, 'eA==', 'k1');
+        $job->middleware = [$extra];
+
+        return serialize($job);
+    }
+
+    /** API vận hành của M7 giữ JSON `no-store` cả khi bị chặn trước controller. */
+    public function testOperationApisStayNoStoreWhenBlocked(): void
+    {
+        $staff = $this->account('staff');
+        foreach (['bookings', 'bookings/detail', 'dashboard', 'price-rules', 'concessions', 'audit-logs',
+            'failed-mails'] as $api) {
+            $this->assertError(403, 'forbidden', $this->get('/api/admin/' . $api, [], $staff));
+            $this->assertError(401, 'unauthenticated', $this->guest('/api/admin/' . $api));
+        }
+        foreach ([self::RETRY, '/api/admin/price-rules', '/api/admin/price-rules/deactivate',
+            '/api/admin/concessions', '/api/admin/concessions/update'] as $path) {
+            $this->assertError(403, 'forbidden', $this->post($path, [], $staff));
+        }
+    }
+
+    /** Lỗi bảng phiên sau khi đã xếp hàng vẫn là JSON báo chưa rõ kết quả. */
+    #[DataProvider('sessionFaults')]
+    public function testSessionStorageFailureStaysJson(string $fault, int $queued): void
+    {
+        $mail = $this->failedMail((string) new BookingMailFailed(BookingMailFailed::MAIL_TRANSPORT));
+        $admin = $this->account('admin');
+        $pdo = new RoleGuardFailingPdo(sprintf('mysql:host=%s;port=%s;dbname=cinema_booking_test;charset=utf8mb4',
+            getenv('CINEMA_DB_HOST'), getenv('CINEMA_DB_PORT')), $fault);
+        $log = (string) tempnam(sys_get_temp_dir(), 'mail-');
+        $previous = ini_set('error_log', $log);
+        try {
+            $response = $this->post(self::RETRY, ['uuid' => $mail['uuid']], $admin, pdo: $pdo);
+        } finally {
+            ini_set('error_log', (string) $previous);
+            unlink($log);
+        }
+
+        $this->assertError(503, 'commit_unknown', $response);
+        $this->assertCount($queued, BookingMailJobs::of($this->pdo, $mail['bookingId']));
+    }
+
+    public static function sessionFaults(): array
+    {
+        return [
+            'đọc phiên' => [RoleGuardFailingPdo::SESSION_STORE, 0],
+            'tra quyền' => [RoleGuardFailingPdo::ROLE_LOOKUP, 0],
+            'lưu phiên sau khi ghi' => [RoleGuardFailingPdo::SESSION_SAVE, 1],
         ];
     }
 

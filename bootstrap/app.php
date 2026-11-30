@@ -135,8 +135,8 @@ $app = Application::configure(basePath: dirname(__DIR__))
         })->stop();
         // UnmatchedController tự bắt lỗi storage; lỗi tới đây là của middleware (StartSession, visitor) ở mọi route.
         $exceptions->render(static function (PDOException|ServiceUnavailableException $error, Request $request) {
-            // API tiền: lỗi lưu phiên xảy ra sau khi handler đã ghi, nên lệnh ghi phải báo chưa rõ kết quả.
-            if (AdminGate::isMoneyApi(ExactPath::rawPath($request))) {
+            // API M7: lỗi lưu phiên xảy ra sau khi handler đã ghi, nên lệnh ghi phải báo chưa rõ kết quả.
+            if (AdminGate::isStrictApi(ExactPath::rawPath($request))) {
                 $code = $request->isMethod('POST') ? 'commit_unknown' : 'service_unavailable';
 
                 return AdminResponses::jsonError(503, $code)->header('Cache-Control', 'no-store');

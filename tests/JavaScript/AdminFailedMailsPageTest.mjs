@@ -102,6 +102,25 @@ const tests = {
         assert.equal(requests.at(-1).url, '/api/admin/failed-mails?page=1');
     }),
 
+    warnsWhenCustomerMayAlreadyHaveIt: () => scenario(async ({$, respond, click}) => {
+        await respond(listing([mail(), mail({uuid: 'cccc-3', reason: 'decrypt_failed'})]));
+        await click('[data-resend="aaaa-1"]');
+        assert.match($('#mail-confirm-text').textContent, /có thể đã nhận/);
+        await click('[data-resend="cccc-3"]');
+        assert.doesNotMatch($('#mail-confirm-text').textContent, /có thể đã nhận/);
+    }),
+
+    oldRowsRemovedWhileLoading: () => scenario(async ({$, respond, click}) => {
+        await respond(listing([mail()], {pagination: {page: 1, per_page: 20, has_more: true}}));
+        await click('#mail-next');
+        assert.equal($('#mail-list').children.length, 0);
+        await respond(listing([mail()], {pagination: {page: 2, per_page: 20, has_more: false}}));
+        await click('[data-resend="aaaa-1"]');
+        await click('#mail-confirm-yes');
+        await respond({ok: true, outcome: 'retried'});
+        assert.equal($('#mail-list').children.length, 0);
+    }),
+
     goneRowExplainedAndReloaded: () => scenario(async ({$, requests, respond, click}) => {
         await respond(listing());
         await click('[data-resend="aaaa-1"]');

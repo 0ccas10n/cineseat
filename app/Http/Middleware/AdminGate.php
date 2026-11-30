@@ -17,13 +17,14 @@ use Symfony\Component\HttpFoundation\Response;
 final class AdminGate
 {
     private const CHECKIN_API = '/api/staff/checkins';
-    /** API đọc và ghi tiền của quản trị (M7). */
-    private const MONEY_API = '#\A/api/admin/(payments|payment-reviews|refunds)(/|\z)#';
+    /** API tiền và vận hành của quản trị thêm ở M7. */
+    private const STRICT_API = '#\A/api/admin/(payments|payment-reviews|refunds|bookings|dashboard|price-rules'
+        . '|concessions|audit-logs|failed-mails)(/|\z)#';
 
-    /** Route tiền luôn trả JSON `no-store`, kể cả khi bị chặn hay lỗi trước và sau controller. */
-    public static function isMoneyApi(string $rawPath): bool
+    /** Các route này luôn trả JSON `no-store`, kể cả khi bị chặn hay lỗi trước và sau controller. */
+    public static function isStrictApi(string $rawPath): bool
     {
-        return preg_match(self::MONEY_API, $rawPath) === 1;
+        return preg_match(self::STRICT_API, $rawPath) === 1;
     }
 
     public function __construct(private readonly AreaAccess $access)
@@ -45,11 +46,11 @@ final class AdminGate
         $path = ExactPath::rawPath($request);
         if (str_starts_with($path, '/api/')) {
             // Route ghi tiền: lỗi hạ tầng ở lớp chung luôn báo chưa rõ kết quả, như lỗi lưu phiên.
-            $unknown = $status === 503 && self::isMoneyApi($path) && $request->isMethod('POST');
+            $unknown = $status === 503 && self::isStrictApi($path) && $request->isMethod('POST');
             $response = AdminResponses::guardJson($status, $unknown ? 'commit_unknown' : $failure);
 
-            // Check-in (như guard cũ) và API tiền gửi `no-store` cả khi bị chặn.
-            return $path === self::CHECKIN_API || self::isMoneyApi($path)
+            // Check-in (như guard cũ) và API M7 gửi `no-store` cả khi bị chặn.
+            return $path === self::CHECKIN_API || self::isStrictApi($path)
                 ? $response->header('Cache-Control', 'no-store') : $response;
         }
 
