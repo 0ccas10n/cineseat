@@ -108,33 +108,25 @@ final class FailedMailService
             || !is_string($command)) {
             return null;
         }
-        // Worker giải tuần tự không giới hạn lớp, kể cả phần job dựng lại sẽ bỏ qua. Chuỗi hợp lệ chỉ có đúng một
-        // đối tượng là job (các trường khác là số, base64 và mã khóa).
-        if (preg_match_all('/[OCE]:\+?\d+:"/', $command) !== 1) {
-            return null;
-        }
         try {
             // Chỉ dựng đúng lớp job mail; lớp khác trong chuỗi thành đối tượng không hoàn chỉnh, không chạy code.
             $job = @unserialize($command, ['allowed_classes' => [SendBookingConfirmedMail::class]]);
             if (!$job instanceof SendBookingConfirmedMail) {
                 return null;
             }
-            // Thuộc tính chưa khởi tạo không có trong mảng. Worker chạy middleware và chuỗi job ghi trong payload,
-            // nên mảng phải rỗng như job mà `BookingMailQueue` đẩy.
+            // Thuộc tính chưa khởi tạo không có trong mảng.
             $state = (array) $job;
-            foreach ($state as $value) {
-                if ($value !== null && $value !== [] && !is_scalar($value)) {
-                    return null;
-                }
-            }
             $bookingId = $state['bookingId'] ?? null;
-            foreach (['payload', 'keyId'] as $field) {
-                if (!is_string($state[$field] ?? null) || $state[$field] === '') {
-                    return null;
-                }
+            $body = $state['payload'] ?? null;
+            $keyId = $state['keyId'] ?? null;
+            if (!is_int($bookingId) || $bookingId <= 0 || !is_string($body) || $body === ''
+                || !is_string($keyId) || $keyId === '') {
+                return null;
             }
 
-            return is_int($bookingId) && $bookingId > 0 ? $bookingId : null;
+            // Worker giải tuần tự không giới hạn lớp rồi chạy middleware, callback và cấu hình ghi trong job, nên
+            // chỉ nhận đúng chuỗi mà `BookingMailQueue` tạo ra từ ba giá trị này.
+            return $command === serialize(new SendBookingConfirmedMail($bookingId, $body, $keyId)) ? $bookingId : null;
         } catch (Throwable) {
             return null;
         }

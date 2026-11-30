@@ -108,11 +108,14 @@ final class AdminFailedMailTest extends TestCase
             'đối tượng trong thuộc tính lạ' => [$payload($mail, $hidden)],
             'handler khác' => [$payload($mail, $good, 'App\\Other@call')],
             'middleware ghi bằng tên lớp' => [$payload($mail, self::jobWith('middleware', ['App\\Other']))],
+            'middleware là chuỗi' => [$payload($mail, self::jobWith('middleware', 'App\\Other'))],
+            'callback chuỗi khi chuỗi job lỗi' => [$payload($mail, self::jobWith('chainCatchCallbacks', 'phpinfo'))],
+            'số lần thử bị đổi' => [$payload($mail, self::jobWith('tries', 100))],
         ];
     }
 
-    /** Worker giải tuần tự không giới hạn lớp và chạy middleware ghi trong job: job lệch mặc định không đưa lại. */
-    private static function jobWith(string $property, array $value): string
+    /** Worker chạy middleware, callback và cấu hình ghi trong job: job lệch mặc định không đưa lại. */
+    private static function jobWith(string $property, mixed $value): string
     {
         $job = new SendBookingConfirmedMail(5, 'eA==', 'k1');
         $job->{$property} = $value;
