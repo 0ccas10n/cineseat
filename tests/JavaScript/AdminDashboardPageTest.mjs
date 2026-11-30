@@ -73,6 +73,8 @@ const tests = {
         assert.equal($('#dashboard-cinema').options[1].textContent, evil);
         assert.equal(w.document.querySelectorAll('img').length, 0);
         assert.equal($('#dashboard-now [data-metric="open_reviews"] a').getAttribute('href'), '/admin/payments');
+        assert.equal($('#dashboard-now [data-metric="failed_mails"] a').getAttribute('href'),
+            '/admin/failed-mails');
     }),
 
     filterRequestsChosenCinemaAndDay: () => scenario(async ({w, $, requests, respond, submit}) => {

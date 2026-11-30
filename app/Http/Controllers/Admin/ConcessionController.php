@@ -15,7 +15,7 @@ use Illuminate\Http\Response;
 final class ConcessionController
 {
     use FormatsAdminValues;
-    use RespondsToCatalogAction;
+    use RespondsToAdminAction;
 
     public function __construct(private readonly Connection $connection)
     {

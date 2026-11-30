@@ -14,7 +14,7 @@ use Illuminate\Database\UniqueConstraintViolationException;
  */
 final class AdminConcessionService
 {
-    use OwnsCatalogTransaction;
+    use OwnsAdminTransaction;
 
     public const MAX_PRICE_VND = 10_000_000;
     private const MAX_NAME_LENGTH = 150;
@@ -37,11 +37,11 @@ final class AdminConcessionService
         return ['items' => array_slice($rows, 0, $perPage), 'has_more' => count($rows) > $perPage];
     }
 
-    /** @return int id dòng mới, đang bán @throws AdminCatalogException */
+    /** @return int id dòng mới, đang bán @throws AdminWriteException */
     public function create(string $sku, string $name, int $priceVnd): int
     {
         if (preg_match(self::SKU_PATTERN, $sku) !== 1) {
-            throw AdminCatalogException::of(AdminCatalogException::INVALID_SKU);
+            throw AdminWriteException::of(AdminWriteException::INVALID_SKU);
         }
         $this->assertNameAndPrice($name, $priceVnd);
 
@@ -52,7 +52,7 @@ final class AdminConcessionService
                 return (int) $this->connection->table('concessions')->insertGetId(['sku' => $sku, 'name' => $name,
                     'price_vnd' => $priceVnd, 'is_active' => 1, 'created_at' => $now, 'updated_at' => $now]);
             } catch (UniqueConstraintViolationException) {
-                throw AdminCatalogException::of(AdminCatalogException::DUPLICATE_SKU);
+                throw AdminWriteException::of(AdminWriteException::DUPLICATE_SKU);
             }
         });
     }
@@ -60,7 +60,7 @@ final class AdminConcessionService
     /**
      * @param ?string $expectedUpdatedAt `updated_at` người sửa đã thấy (`Y-m-d H:i:s.uuuuuu`), null nếu dòng chưa có
      * @return bool false khi không có gì đổi (token giữ nguyên)
-     * @throws AdminCatalogException
+     * @throws AdminWriteException
      */
     public function update(int $id, string $name, int $priceVnd, bool $active, ?string $expectedUpdatedAt): bool
     {
@@ -70,10 +70,10 @@ final class AdminConcessionService
             $row = $this->connection->table('concessions')->where('id', $id)->lockForUpdate()
                 ->first(['name', 'price_vnd', 'is_active', 'updated_at']);
             if ($row === null) {
-                throw AdminCatalogException::of(AdminCatalogException::CONCESSION_NOT_FOUND);
+                throw AdminWriteException::of(AdminWriteException::CONCESSION_NOT_FOUND);
             }
             if ($row->updated_at !== $expectedUpdatedAt) {
-                throw AdminCatalogException::of(AdminCatalogException::STALE);
+                throw AdminWriteException::of(AdminWriteException::STALE);
             }
             if ($row->name === $name && (int) $row->price_vnd === $priceVnd && (bool) $row->is_active === $active) {
                 return 0;
@@ -92,10 +92,10 @@ final class AdminConcessionService
         if (!mb_check_encoding($name, 'UTF-8') || $name === '' || $name !== trim($name)
             || mb_strlen($name, 'UTF-8') > self::MAX_NAME_LENGTH
             || preg_match('/[\p{C}\p{Zl}\p{Zp}]/u', $name) !== 0) {
-            throw AdminCatalogException::of(AdminCatalogException::INVALID_NAME);
+            throw AdminWriteException::of(AdminWriteException::INVALID_NAME);
         }
         if ($priceVnd < 0 || $priceVnd > self::MAX_PRICE_VND) {
-            throw AdminCatalogException::of(AdminCatalogException::INVALID_PRICE);
+            throw AdminWriteException::of(AdminWriteException::INVALID_PRICE);
         }
     }
 }

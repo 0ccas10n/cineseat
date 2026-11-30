@@ -7,8 +7,8 @@ namespace App\Services\Admin;
 use App\Database\OwnedTransaction;
 use Throwable;
 
-/** Transaction ghi dùng chung của giá vé và bắp nước. Class dùng trait giữ `$this->connection`. */
-trait OwnsCatalogTransaction
+/** Transaction ghi dùng chung của các service quản trị M7. Class dùng trait giữ `$this->connection`. */
+trait OwnsAdminTransaction
 {
     /**
      * Một transaction READ COMMITTED; lỗi trước COMMIT thì rollback, lỗi ở COMMIT thì chưa biết đã lưu.
@@ -28,7 +28,7 @@ trait OwnsCatalogTransaction
         try {
             OwnedTransaction::commit($this->connection, $pdo);
         } catch (Throwable) {
-            throw AdminCatalogException::of(AdminCatalogException::COMMIT_UNKNOWN);
+            throw AdminWriteException::of(AdminWriteException::COMMIT_UNKNOWN);
         }
 
         return $result;

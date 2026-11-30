@@ -201,7 +201,7 @@ final class AdminDashboardTest extends TestCase
             $menu[] = $link->getAttribute('href');
         }
         $this->assertSame(['/admin/bookings', '/admin/payments', '/admin/movies', '/admin/rooms', '/admin/showtimes',
-            '/admin/price-rules', '/admin/concessions'], $menu);
+            '/admin/price-rules', '/admin/concessions', '/admin/audit-logs', '/admin/failed-mails'], $menu);
     }
 
     private function ledger(): RefundLedger

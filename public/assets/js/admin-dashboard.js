@@ -26,7 +26,7 @@
     const NOW = [
         ['open_reviews', 'Review đang mở', '/admin/payments'],
         ['attention_attempts', 'Lượt thanh toán cần xử lý', '/admin/payments'],
-        ['failed_mails', 'Mail gửi lỗi', null],
+        ['failed_mails', 'Mail gửi lỗi', '/admin/failed-mails'],
     ];
 
     let sequence = 0;
