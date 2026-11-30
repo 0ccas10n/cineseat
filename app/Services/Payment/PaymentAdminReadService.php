@@ -9,6 +9,7 @@ use App\Services\BookingQueries;
 use App\Services\SeatAllocationQueries;
 use Illuminate\Database\Connection;
 use Illuminate\Support\Collection;
+use Throwable;
 
 /**
  * Đọc cho trang "Thanh toán" của quản trị (M7 D9): danh sách "Cần xử lý" và chi tiết một lượt kèm thao tác đang
@@ -119,11 +120,18 @@ final class PaymentAdminReadService
      */
     private function snapshot(callable $query): mixed
     {
-        return OwnedTransaction::read(function () use ($query): mixed {
-            $this->connection->getPdo()->exec('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+        $pdo = OwnedTransaction::begin($this->connection, true);
+        try {
+            $result = $query();
+        } catch (Throwable $e) {
+            $e = OwnedTransaction::driverError($e);
+            OwnedTransaction::rollBack($this->connection, $pdo);
+            throw $e;
+        }
+        // COMMIT lỗi thì `commit()` bỏ kết nối rồi ném: không để câu ghi sau rơi vào transaction đọc.
+        OwnedTransaction::commit($this->connection, $pdo);
 
-            return $this->connection->transaction(static fn (): mixed => $query());
-        });
+        return $result;
     }
 
     /**

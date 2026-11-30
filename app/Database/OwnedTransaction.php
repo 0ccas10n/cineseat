@@ -68,15 +68,18 @@ final class OwnedTransaction
      * @throws TransactionCleanupFailed BEGIN lỗi và không rollback được transaction đã lỡ mở.
      * @throws Throwable Lỗi gốc; connection đã bị bỏ và ở level 0.
      */
-    public static function begin(Connection $connection): PDO
+    public static function begin(Connection $connection, bool $snapshot = false): PDO
     {
         $connection->reconnectIfMissingConnection();
         $pdo = $connection->getPdo();
         try {
-            $pdo->exec('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
+            // `$snapshot`: mọi câu đọc thường trong transaction thấy cùng một thời điểm.
+            $pdo->exec($snapshot
+                ? 'SET TRANSACTION ISOLATION LEVEL REPEATABLE READ'
+                : 'SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
             $connection->beginTransaction();
             if ($connection->getRawPdo() !== $pdo || $connection->transactionLevel() !== 1 || !$pdo->inTransaction()) {
-                throw new RuntimeException('BEGIN không mở đúng một transaction trên PDO đã đặt READ COMMITTED.');
+                throw new RuntimeException('BEGIN không mở đúng một transaction trên PDO đã đặt isolation.');
             }
         } catch (Throwable $e) {
             $cleanup = self::drop($connection, $pdo);

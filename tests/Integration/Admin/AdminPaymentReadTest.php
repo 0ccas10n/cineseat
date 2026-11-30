@@ -165,6 +165,25 @@ final class AdminPaymentReadTest extends TestCase
         $this->assertFalse($reader->inTransaction());
     }
 
+    /** COMMIT lỗi khi PDO còn trong transaction: kết nối bị bỏ, lần ghi sau không rơi vào transaction đọc. */
+    public function testFailedSnapshotCommitDropsConnection(): void
+    {
+        $fx = $this->suspect();
+        $reader = $this->faultPdo();
+        $reader->failNextCommit('throw_keep_open');
+        $connection = LaravelConnection::on($reader);
+
+        try {
+            (new PaymentAdminReadService($connection, $this->fakeRegistry()))->detail($fx['id']);
+            $this->fail('COMMIT lỗi phải ném.');
+        } catch (\Throwable) {
+        }
+
+        $this->assertFalse($reader->inTransaction());
+        $this->assertNotSame($reader, $connection->getRawPdo());
+        $this->assertSame(0, $connection->transactionLevel());
+    }
+
     public function testDetailOmitsPaymentUrlAndPayload(): void
     {
         $fx = $this->attempt();
