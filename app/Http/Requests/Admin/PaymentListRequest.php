@@ -10,6 +10,8 @@ use InvalidArgumentException;
 /** `?group=review|manual|skipped&page=&per_page=` của danh sách lượt cần xử lý; mặc định `review`. */
 final class PaymentListRequest extends AdminFormRequest
 {
+    protected bool $noStore = true;
+
     protected function parse(): array
     {
         $group = $this->query->all()['group'] ?? 'review';

@@ -222,6 +222,7 @@ final class AdminPaymentReadTest extends TestCase
 
         $this->assertSame($status, $response->getStatus(), $response->getBody());
         $this->assertSame(['ok' => false, 'error' => $error], json_decode($response->getBody(), true));
+        $this->assertSame('no-store', $response->getHeaders()['Cache-Control'] ?? null);
     }
 
     public static function badRequests(): array

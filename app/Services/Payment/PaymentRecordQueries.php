@@ -166,12 +166,15 @@ final class PaymentRecordQueries
 
     /** Khoản thu của lượt do người ghi nhận, nên hệ thống chưa từng thấy mã giao dịch của cổng. */
     /**
-     * Chứng từ đã dùng để ghi khoản thu cho lượt khác chưa (không phân biệt hoa thường). Đọc từ audit vì mã trên
-     * review bị ghi đè khi review đóng.
+     * Chứng từ đã đại diện cho khoản thu của lượt khác chưa (không phân biệt hoa thường): mã giao dịch cổng của lượt,
+     * hoặc mã đã dùng khi ghi thu tay. Mã ghi tay đọc từ audit vì mã trên review bị ghi đè khi review đóng.
      */
     public function captureReferenceUsed(string $reference, int $attemptId): bool
     {
-        return $this->connection->table('audit_logs')
+        $gatewayId = $this->connection->table('payment_transactions')->where('id', '<>', $attemptId)
+            ->whereRaw('LOWER(gateway_transaction_id) = LOWER(?)', [$reference])->exists();
+
+        return $gatewayId || $this->connection->table('audit_logs')
             ->where('entity_type', 'payment_transaction')
             ->where('action', 'payment_transaction.capture_recorded')
             ->where('entity_id', '<>', $attemptId)
