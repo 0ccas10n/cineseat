@@ -6,6 +6,7 @@ namespace App\Services\Payment;
 
 use Illuminate\Database\Connection;
 use Illuminate\Database\Query\Builder;
+use InvalidArgumentException;
 
 /**
  * Câu đọc, khóa và ghi attempt thanh toán trên connection được tiêm; trả giá trị thô của driver.
@@ -236,11 +237,62 @@ final class PaymentQueries
     }
 
     /**
-     * Số lượt đến hạn nhưng không cổng nào đang bật hỏi được.
+     * Lượt cần người xử lý theo nhóm (`review`: còn review chưa đóng; `manual`: chờ đối soát tay; `skipped`: đến
+     * hạn nhưng không cổng nào đang bật hỏi được), kèm mã đơn, mới trước.
      *
      * @param list<array{provider:string,merchantAccountCode:string,protocolVersion:string}> $targets
+     * @return list<array<string,mixed>>
      */
-    public function countSkippedDue(string $now, int $creatingGraceSeconds, array $targets): int
+    public function attention(
+        string $group,
+        string $now,
+        int $creatingGraceSeconds,
+        array $targets,
+        int $limit,
+        int $offset
+    ): array {
+        [$where, $bindings] = $this->attentionClause($group, $now, $creatingGraceSeconds, $targets);
+
+        return array_values(array_map(static fn (object $row): array => (array) $row, $this->connection->select(
+            'SELECT p.id, b.public_code AS booking_code, p.provider, p.amount_vnd, p.captured_amount_vnd, p.status,
+                    p.reconciliation_state, p.created_at
+             FROM payment_transactions p JOIN bookings b ON b.id = p.booking_id
+             WHERE ' . $where . ' ORDER BY p.id DESC LIMIT ' . $limit . ' OFFSET ' . $offset,
+            $bindings
+        )));
+    }
+
+    /** @param list<array{provider:string,merchantAccountCode:string,protocolVersion:string}> $targets */
+    public function countAttention(string $group, string $now, int $creatingGraceSeconds, array $targets): int
+    {
+        [$where, $bindings] = $this->attentionClause($group, $now, $creatingGraceSeconds, $targets);
+
+        return (int) $this->connection->selectOne(
+            'SELECT COUNT(*) AS total FROM payment_transactions p WHERE ' . $where,
+            $bindings
+        )->total;
+    }
+
+    /**
+     * @param list<array{provider:string,merchantAccountCode:string,protocolVersion:string}> $targets
+     * @return array{0:string,1:list<int|string>}
+     */
+    private function attentionClause(string $group, string $now, int $creatingGraceSeconds, array $targets): array
+    {
+        return match ($group) {
+            'review' => ["EXISTS (SELECT 1 FROM payment_reviews r WHERE r.transaction_id = p.id
+                          AND r.status <> 'resolved')", []],
+            'manual' => ["p.reconciliation_state = 'manual_review'", []],
+            'skipped' => $this->skippedClause($now, $creatingGraceSeconds, $targets),
+            default => throw new InvalidArgumentException('Nhóm cần xử lý không tồn tại.'),
+        };
+    }
+
+    /**
+     * @param list<array{provider:string,merchantAccountCode:string,protocolVersion:string}> $targets
+     * @return array{0:string,1:list<int|string>}
+     */
+    private function skippedClause(string $now, int $creatingGraceSeconds, array $targets): array
     {
         $bindings = [$now, $now, $now, $creatingGraceSeconds];
         $exclude = '';
@@ -250,10 +302,17 @@ final class PaymentQueries
             array_push($bindings, ...$targetBindings);
         }
 
-        return (int) $this->connection->selectOne(
-            'SELECT COUNT(*) AS total FROM payment_transactions p WHERE ' . self::DUE . $exclude,
-            $bindings
-        )->total;
+        return [self::DUE . $exclude, $bindings];
+    }
+
+    /**
+     * Số lượt đến hạn nhưng không cổng nào đang bật hỏi được.
+     *
+     * @param list<array{provider:string,merchantAccountCode:string,protocolVersion:string}> $targets
+     */
+    public function countSkippedDue(string $now, int $creatingGraceSeconds, array $targets): int
+    {
+        return $this->countAttention('skipped', $now, $creatingGraceSeconds, $targets);
     }
 
     /**

@@ -34,6 +34,11 @@ final class PermissionsTest extends TestCase
         'GET /api/admin/rooms/seats', 'POST /api/admin/rooms/update', 'POST /api/admin/rooms/seats/update',
     ];
 
+    private const PAYMENT_ROUTES = [
+        'GET /api/admin/payments' => 'payments.review',
+        'GET /api/admin/payments/detail' => 'payments.review',
+    ];
+
     private const STAFF_ROUTES = ['GET /staff/checkin', 'POST /api/staff/checkins'];
 
     private function realConfig(): array
@@ -49,12 +54,20 @@ final class PermissionsTest extends TestCase
     public function testRealConfigMapsAdminCatalogAndStaffCheckinRoutes(): void
     {
         $config = $this->realConfig();
-        $this->assertSame([...self::ADMIN_ROUTES, ...self::STAFF_ROUTES], array_keys($config['routes']));
+        $this->assertSame(
+            [...self::ADMIN_ROUTES, ...array_keys(self::PAYMENT_ROUTES), ...self::STAFF_ROUTES],
+            array_keys($config['routes'])
+        );
 
         $permissions = $this->permissions();
         foreach (self::ADMIN_ROUTES as $key) {
             [$method, $path] = explode(' ', $key, 2);
             $this->assertSame('catalog.manage', $permissions->permissionForRoute($method, $path), $key);
+        }
+
+        foreach (self::PAYMENT_ROUTES as $key => $permission) {
+            [$method, $path] = explode(' ', $key, 2);
+            $this->assertSame($permission, $permissions->permissionForRoute($method, $path), $key);
         }
 
         foreach (self::STAFF_ROUTES as $key) {

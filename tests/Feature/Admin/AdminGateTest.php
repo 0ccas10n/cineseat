@@ -37,6 +37,8 @@ final class AdminGateTest extends TestCase
     /** Phản hồi của handler khi admin gọi không kèm input: [status, mã lỗi JSON hoặc null]. */
     private const ADMIN_EMPTY_INPUT = [
         'GET /admin/movies' => [200, null],
+        'GET /api/admin/payments' => [200, null],
+        'GET /api/admin/payments/detail' => [400, 'invalid_request'],
         'GET /admin/rooms' => [200, null],
         'GET /admin/showtimes' => [200, null],
         'GET /admin/showtimes/detail' => [404, null],
@@ -97,17 +99,16 @@ final class AdminGateTest extends TestCase
         $moved = $this->movedRoutes();
         $this->assertNotSame([], $moved);
 
-        $catalog = [];
-        foreach ((array) $this->permissionConfig()['routes'] as $key => $permission) {
-            if ($permission === 'catalog.manage') {
-                $catalog[] = $key;
-            }
-        }
+        // Mọi route quản trị trong bảng quyền: catalog và (từ M7) thanh toán; staff không có quyền nào trong số đó.
+        $mapped = array_values(preg_grep(
+            '#\A\S+ /(api/)?admin(/|\z)#',
+            array_keys((array) $this->permissionConfig()['routes'])
+        ));
         $covered = array_keys($moved);
-        sort($catalog);
+        sort($mapped);
         sort($covered);
-        $this->assertCount(22, $catalog);
-        $this->assertSame($catalog, $covered, 'Mọi route catalog.manage chạy trên Laravel, đúng tập map.');
+        $this->assertCount(24, $mapped);
+        $this->assertSame($mapped, $covered, 'Mọi route quản trị chạy trên Laravel, đúng tập map.');
 
         foreach ($moved as $key => $middleware) {
             $this->assertContains(AdminGate::class, $middleware['gathered'], $key);
