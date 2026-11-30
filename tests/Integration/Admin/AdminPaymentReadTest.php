@@ -14,6 +14,7 @@ use App\Tests\Support\LaravelConnection;
 use App\Tests\Support\TestRequest as Request;
 use App\Tests\Support\TestResponse as Response;
 use PDO;
+use PDOException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -173,12 +174,16 @@ final class AdminPaymentReadTest extends TestCase
         $reader->failNextCommit('throw_keep_open');
         $connection = LaravelConnection::on($reader);
 
+        $error = null;
         try {
             (new PaymentAdminReadService($connection, $this->fakeRegistry()))->detail($fx['id']);
-            $this->fail('COMMIT lỗi phải ném.');
-        } catch (\Throwable) {
+        } catch (PDOException $e) {
+            $error = $e;
         }
 
+        // Đúng lỗi COMMIT đã tiêm ra tới caller.
+        $this->assertSame(2013, $error?->errorInfo[1] ?? null);
+        $this->assertStringContainsString('injected commit failure', $error->getMessage());
         $this->assertFalse($reader->inTransaction());
         $this->assertNotSame($reader, $connection->getRawPdo());
         $this->assertSame(0, $connection->transactionLevel());
