@@ -3,14 +3,12 @@
 @section('title', 'Đăng nhập — Cinema Booking')
 
 @section('content')
-@php
-    $error_field = $error_field ?? null;
-@endphp
 <div class="card cb-auth">
     <div class="card-body p-4">
         <h1 class="h2 card-title mb-3">Đăng nhập</h1>
 
-        @if (!empty($error) && $error_field === null)
+        {{-- Lỗi đăng nhập là lỗi chung: không đánh dấu riêng ô nào. --}}
+        @if (!empty($error))
         <div class="alert alert-danger" role="alert">{{ $error }}</div>
         @endif
 
@@ -19,12 +17,8 @@
 
             <div class="mb-3">
                 <label for="email" class="form-label">Email</label>
-                <input type="email" class="form-control{{ $error_field === 'email' ? ' is-invalid' : '' }}" id="email" name="email"
-                       value="{{ $email ?? '' }}" autocomplete="email" required
-                       @if ($error_field === 'email') aria-invalid="true" aria-describedby="email-error" @endif>
-                @if ($error_field === 'email')
-                <div class="invalid-feedback" id="email-error" role="alert">{{ $error }}</div>
-                @endif
+                <input type="email" class="form-control" id="email" name="email"
+                       value="{{ $email ?? '' }}" autocomplete="email" required>
             </div>
 
             <div class="mb-3">

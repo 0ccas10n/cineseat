@@ -16,7 +16,8 @@
         <div class="cb-poster cb-poster-detail">
             @if ($movie['poster_url'] !== null)
                 <img src="{{ $movie['poster_url'] }}"
-                     alt="Poster phim {{ $movie['title'] }}">
+                     alt="Poster phim {{ $movie['title'] }}"
+                     loading="lazy">
             @else
                 <div class="cb-poster-empty"
                      role="img"

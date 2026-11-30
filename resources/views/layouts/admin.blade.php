@@ -37,6 +37,8 @@
     <link href="/assets/css/admin.css" rel="stylesheet">
 </head>
 <body class="cb-admin">
+    {{-- Phần bọc mới được cố định: Bootstrap chỉ tự đóng offcanvas khi qua breakpoint nếu chính nó không `fixed`. --}}
+    <div class="cb-sidebar-column">
     <div class="offcanvas-lg offcanvas-start cb-sidebar" tabindex="-1" id="admin-sidebar" aria-labelledby="admin-sidebar-title">
         <div class="offcanvas-header">
             <p class="offcanvas-title cb-sidebar-brand" id="admin-sidebar-title">Cinema Booking</p>
@@ -57,6 +59,7 @@
             @endforeach
         </nav>
     </div>
+    </div>
 
     <div class="cb-admin-main">
         <nav class="navbar cb-topbar" aria-label="Tài khoản">
@@ -69,6 +72,7 @@
                 <ul class="navbar-nav flex-row flex-wrap align-items-center column-gap-3 ms-auto">
                     <li class="nav-item"><a class="nav-link" href="/">Xem trang khách</a></li>
                     @if ($signed_in)
+                    <li class="nav-item navbar-text text-break">Đang đăng nhập: <strong>{{ \Illuminate\Support\Facades\Auth::user()->full_name }}</strong></li>
                     <li class="nav-item"><a class="nav-link" href="/account/bookings">Vé của tôi</a></li>
                     <li class="nav-item"><a class="nav-link" href="/logout">Đăng xuất</a></li>
                     @endif

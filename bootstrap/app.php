@@ -167,9 +167,10 @@ $app = Application::configure(basePath: dirname(__DIR__))
                 return null;
             }
 
-            // Ô bị lỗi để form gắn thông báo vào đúng ô; lỗi chung (sai mật khẩu, tài khoản khóa) để null.
+            // Ô bị lỗi để form đăng ký gắn thông báo vào đúng ô. Lỗi đăng nhập (thiếu dữ liệu, sai mật khẩu,
+            // tài khoản khóa) là lỗi chung của form nên để null.
             $data = ['error' => $message, 'error_field' => match (true) {
-                $error instanceof ValidationException => $error->field(),
+                $error instanceof ValidationException && $view === 'auth.register' => $error->field(),
                 $error instanceof EmailTakenException => 'email',
                 default => null,
             }];

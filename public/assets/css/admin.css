@@ -4,7 +4,26 @@
  */
 .cb-admin {
     --cb-sidebar-width: 15rem;
+    /* Xanh đậm hơn mặc định để đạt 4,5:1 trên nền xám nhạt. */
+    --bs-link-color: var(--cb-admin-link);
+    --bs-link-color-rgb: 10, 88, 202;
     background: var(--bs-tertiary-bg);
+}
+
+.cb-admin .btn-outline-primary {
+    --bs-btn-color: var(--cb-admin-link);
+    --bs-btn-border-color: var(--cb-admin-link);
+}
+
+.cb-admin .form-control,
+.cb-admin .form-select,
+.cb-admin .form-check-input {
+    border-color: var(--bs-gray-600);
+}
+
+.cb-admin .form-control.is-invalid,
+.cb-admin .form-select.is-invalid {
+    border-color: var(--bs-form-invalid-border-color);
 }
 
 .cb-sidebar {
@@ -17,6 +36,14 @@
     display: flex;
     flex-direction: column;
     padding: 0.75rem;
+}
+
+.cb-sidebar .offcanvas-header .btn-close {
+    box-sizing: border-box;
+    width: 2.75rem;
+    height: 2.75rem;
+    margin: 0 -0.5rem 0 auto;
+    padding: 0;
 }
 
 .cb-sidebar-brand {
@@ -62,21 +89,21 @@
 }
 
 @media (min-width: 992px) {
-    /* offcanvas-lg của Bootstrap đặt nền trong suốt từ breakpoint này. */
-    .cb-sidebar {
+    .cb-sidebar-column {
         position: fixed;
         inset: 0 auto 0 0;
         width: var(--cb-sidebar-width);
         overflow-y: auto;
-        background: var(--cb-bg) !important;
+        background: var(--cb-bg);
+    }
+
+    .cb-sidebar {
         color: var(--cb-text);
     }
 
     .cb-sidebar .offcanvas-body {
         flex-direction: column;
-        flex-grow: 0;
         padding: 0.75rem;
-        overflow: visible;
     }
 
     .cb-admin-main {

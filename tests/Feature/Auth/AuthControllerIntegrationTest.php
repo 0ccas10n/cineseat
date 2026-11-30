@@ -399,6 +399,11 @@ final class AuthControllerIntegrationTest extends AuthTestCase
             ->assertUnprocessable()
             ->assertSee('<div class="alert alert-danger" role="alert">', false)
             ->assertDontSee('is-invalid', false);
+        // Thiếu mật khẩu: thông báo chung, không đánh dấu nhầm ô email.
+        $this->submit('/login', $this->guest(), ['email' => $this->email(), 'password' => ''])
+            ->assertUnprocessable()
+            ->assertSee('<div class="alert alert-danger" role="alert">', false)
+            ->assertDontSee('is-invalid', false);
     }
 
     public function testSuccessfulRegisterRedirectsToLoginWithoutAuthSession(): void
