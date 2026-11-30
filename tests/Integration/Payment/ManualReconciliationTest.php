@@ -187,6 +187,21 @@ final class ManualReconciliationTest extends TestCase
         $this->assertCount(1, $this->refundsOf($second['id']));
     }
 
+    /** Mã giao dịch cổng đã ghi cho lượt khác (kể cả lượt đã phát vé) cũng không làm chứng từ thu lần nữa. */
+    public function testCaptureReferenceCannotBeAnotherAttemptsGatewayId(): void
+    {
+        $paid = $this->attempt();
+        $this->paymentService()->applyVerified('fake', new VerifiedNotification($paid['ref'], 'BANK-9-' . $paid['id'], 75000,
+            VerifiedNotification::CAPTURED, hash('sha256', $paid['ref'] . 'paid', true), null, []), 'paid', 'ipn');
+        $other = $this->attempt();
+        $this->cancel($other);
+
+        $this->assertRefused(PaymentException::DUPLICATE_REFERENCE, fn () => $this->manual()
+            ->recordCapture($other['id'], 75000, 'bank-9-' . $paid['id'], $this->past(), $this->actor));
+
+        $this->assertSame([], $this->refundsOf($other['id']));
+    }
+
     public function testRecordCaptureIssuesNoTicketAndKeepsSeats(): void
     {
         $fx = $this->attempt();
