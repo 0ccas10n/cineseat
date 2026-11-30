@@ -46,6 +46,25 @@ final class RefundLedgerTest extends TestCase
         $this->assertSame(['refund.requested'], $this->auditActions('refund', $id));
     }
 
+    /** Số người yêu cầu đã xem khác số sổ sẽ ghi: từ chối, không ghi gì. */
+    public function testRequestRejectsStaleExpectedAmount(): void
+    {
+        $fx = $this->lateCapture();
+        $ledger = new \App\Services\Payment\RefundLedger(\App\Tests\Support\LaravelConnection::on($this->pdo));
+        $ledger->cancel($fx['refund'], 1, 'tạo lại', $this->actor);
+        $ledger->recordExternal($fx['id'], 25000, 'EXT-SEEN', 'biên nhận', gmdate('Y-m-d H:i:s', time() - 60), $this->actor);
+
+        try {
+            $ledger->request($fx['id'], 'x', $this->actor, 75000);
+            $this->fail('Phải từ chối số đã cũ.');
+        } catch (\App\Services\Payment\RefundException $e) {
+            $this->assertSame('stale_version', $e->reason());
+        }
+        $this->assertCount(2, $this->refundsOf($fx['id']));
+
+        $this->assertSame(50000, (int) $this->refund($ledger->request($fx['id'], 'x', $this->actor, 50000))['amount_vnd']);
+    }
+
     public function testSecondOpenRequestRejected(): void
     {
         $fx = $this->lateCapture();

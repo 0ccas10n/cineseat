@@ -80,12 +80,15 @@ final class RefundLedger
         ]));
     }
 
-    /** Yêu cầu hoàn toàn bộ phần chưa hoàn của khoản thu; trả id refund. */
-    public function request(int $transactionId, string $reason, AuditActor $actor): int
+    /**
+     * Yêu cầu hoàn toàn bộ phần chưa hoàn của khoản thu; trả id refund. `$expectedVnd` là số người yêu cầu đã xem:
+     * sổ vẫn tự tính, lệch thì từ chối `stale_version`.
+     */
+    public function request(int $transactionId, string $reason, AuditActor $actor, ?int $expectedVnd = null): int
     {
         $reason = $this->text($reason, 255, RefundException::INVALID_INPUT);
 
-        return $this->withCapture($transactionId, $actor, function (array $scope) use ($reason, $actor): int {
+        return $this->withCapture($transactionId, $actor, function (array $scope) use ($reason, $actor, $expectedVnd): int {
             $this->assertRefundable($scope);
             if (self::filtered($scope['refunds'], self::OPEN) !== []) {
                 throw RefundException::of(RefundException::ACTIVE_REFUND_EXISTS);
@@ -93,6 +96,9 @@ final class RefundLedger
             $remaining = self::remainingOf($scope['attempt'], $scope['refunds']);
             if ($remaining <= 0) {
                 throw RefundException::of(RefundException::OVER_LIMIT);
+            }
+            if ($expectedVnd !== null && $expectedVnd !== $remaining) {
+                throw RefundException::of(RefundException::STALE_VERSION);
             }
 
             return $this->insert($scope, $actor, 'refund.requested', [

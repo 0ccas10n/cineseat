@@ -15,7 +15,7 @@ final class OperatorInput
     {
         $value = trim((string) $value, ' ');
 
-        return preg_match('/\A[^\p{C}]{1,' . $max . '}\z/Du', $value) === 1 ? $value : null;
+        return preg_match('/\A[^\p{C}\p{Zl}\p{Zp}]{1,' . $max . '}\z/Du', $value) === 1 ? $value : null;
     }
 
     /** Giờ UTC `Y-m-d H:i:s[.u]` chuẩn hóa về DATETIME(6) để so được với giá trị đọc lại; sai ⇒ null. */

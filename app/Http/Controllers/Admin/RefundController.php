@@ -26,7 +26,12 @@ final class RefundController
     public function request(RefundActionRequest $request): Response
     {
         return $this->run('request', fn (RefundLedger $ledger): array => [
-            'refund_id' => $ledger->request($request->attemptId(), $request->reason(), $this->actor($request)),
+            'refund_id' => $ledger->request(
+                $request->attemptId(),
+                $request->reason(),
+                $this->actor($request),
+                $request->expectedAmountVnd()
+            ),
         ]);
     }
 
