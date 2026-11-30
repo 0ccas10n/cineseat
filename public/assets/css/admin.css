@@ -15,18 +15,26 @@
     --bs-btn-border-color: var(--cb-admin-link);
 }
 
-.cb-admin .form-control,
-.cb-admin .form-select,
-.cb-admin .form-check-input {
+.cb-admin .form-control:not(:focus),
+.cb-admin .form-select:not(:focus),
+.cb-admin .form-check-input:not(:checked):not(:focus) {
     border-color: var(--bs-gray-600);
 }
 
-.cb-admin .form-control.is-invalid,
-.cb-admin .form-select.is-invalid {
+/* Viền focus rõ cho mọi điều khiển; sidebar và sơ đồ ghế có màu riêng ở dưới. */
+.cb-admin :focus-visible {
+    outline: 3px solid var(--cb-admin-link);
+    outline-offset: 1px;
+}
+
+.cb-admin .form-control.is-invalid:not(:focus),
+.cb-admin .form-select.is-invalid:not(:focus) {
     border-color: var(--bs-form-invalid-border-color);
 }
 
 .cb-sidebar {
+    /* Không trượt: đổi bề rộng cửa sổ giữa chừng hiệu ứng làm Bootstrap bật lại khóa focus sau khi đã đóng. */
+    transition: none;
     --bs-offcanvas-width: var(--cb-sidebar-width);
     --bs-offcanvas-bg: var(--cb-bg);
     --bs-offcanvas-color: var(--cb-text);

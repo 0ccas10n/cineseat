@@ -767,6 +767,14 @@ main .text-center > .display-1 + h2 {
     }
 }
 
+/* Tương phản cao của Windows: dùng ô chọn gốc của hệ điều hành thay dấu chọn vẽ bằng SVG. */
+@media (forced-colors: active) {
+    .form-check-input {
+        appearance: auto;
+        background-image: none !important;
+    }
+}
+
 @media (prefers-reduced-motion: reduce) {
     *,
     *::before,
