@@ -294,6 +294,29 @@ const tests = {
             provider_refund_id: 'PART-3', evidence_reference: 'chuyển thiếu', refunded_at: '2026-11-30T03:00:00.000Z',
         });
     }),
+    proofWithoutAmountBlocked: () => scenario(async ({$, posts, click, fill, submit, open}) => {
+        await open(detail({refunds: [refund({status: 'processing', actions: ['record_result']})]}));
+        await click('[data-action="record_result"]');
+        for (const [outcome, moved] of [['failed', '0'], ['unknown', '']]) {
+            fill('outcome', outcome);
+            fill('transferred_vnd', moved);
+            fill('provider_refund_id', 'P-5');
+            fill('evidence_reference', 'sao kê');
+            fill('refunded_at', '');
+            await submit();
+            assert.equal(posts().length, 0, outcome);
+            assert.match($('#payment-action-error').textContent, /đã chuyển/);
+            fill('provider_refund_id', '');
+            fill('refunded_at', '2026-11-30T10:00');
+            await submit();
+            assert.equal(posts().length, 0, outcome);
+        }
+        fill('outcome', 'failed');
+        fill('transferred_vnd', '0');
+        fill('refunded_at', '');
+        await submit();
+        assert.equal(posts().length, 1);
+    }),
     transferredAmountBlocksOtherOutcome: () => scenario(async ({$, posts, click, fill, submit, open}) => {
         await open(detail({refunds: [refund({status: 'processing', actions: ['record_result']})]}));
         await click('[data-action="record_result"]');

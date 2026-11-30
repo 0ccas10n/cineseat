@@ -127,6 +127,8 @@ final class RefundLedgerTest extends TestCase
             'số âm' => ['failed', -1, 'P', 'invalid_input'],
             'kèm kết quả thành công' => ['succeeded', 1000, 'P', 'invalid_input'],
             'thiếu mã giao dịch' => ['failed', 1000, null, 'evidence_required'],
+            'khai chưa chuyển nhưng có mã và giờ' => ['failed', 0, 'P', 'invalid_input'],
+            'chưa rõ nhưng có mã và giờ' => ['unknown', 0, 'P', 'invalid_input'],
         ];
     }
 
