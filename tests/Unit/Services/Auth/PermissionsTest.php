@@ -51,6 +51,12 @@ final class PermissionsTest extends TestCase
         'POST /api/admin/refunds/record-external' => 'refunds.record',
     ];
 
+    /** Vận hành (M7 phase B): đơn, doanh thu, giá, bắp nước, audit, mail lỗi. */
+    private const OPERATION_ROUTES = [
+        'GET /api/admin/bookings' => 'bookings.view',
+        'GET /api/admin/bookings/detail' => 'bookings.view',
+    ];
+
     private const STAFF_ROUTES = ['GET /staff/checkin', 'POST /api/staff/checkins'];
 
     private function realConfig(): array
@@ -67,7 +73,8 @@ final class PermissionsTest extends TestCase
     {
         $config = $this->realConfig();
         $this->assertSame(
-            [...self::ADMIN_ROUTES, ...array_keys(self::PAYMENT_ROUTES), ...self::STAFF_ROUTES],
+            [...self::ADMIN_ROUTES, ...array_keys(self::PAYMENT_ROUTES), ...array_keys(self::OPERATION_ROUTES),
+                ...self::STAFF_ROUTES],
             array_keys($config['routes'])
         );
 
@@ -77,7 +84,7 @@ final class PermissionsTest extends TestCase
             $this->assertSame('catalog.manage', $permissions->permissionForRoute($method, $path), $key);
         }
 
-        foreach (self::PAYMENT_ROUTES as $key => $permission) {
+        foreach (self::PAYMENT_ROUTES + self::OPERATION_ROUTES as $key => $permission) {
             [$method, $path] = explode(' ', $key, 2);
             $this->assertSame($permission, $permissions->permissionForRoute($method, $path), $key);
         }

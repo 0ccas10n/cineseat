@@ -9,7 +9,6 @@ use App\Services\BookingQueries;
 use App\Services\SeatAllocationQueries;
 use Illuminate\Database\Connection;
 use Illuminate\Support\Collection;
-use Throwable;
 
 /**
  * Đọc cho trang "Thanh toán" của quản trị (M7 D9): danh sách "Cần xử lý" và chi tiết một lượt kèm thao tác đang
@@ -35,7 +34,7 @@ final class PaymentAdminReadService
      */
     public function attention(string $group, int $page, int $perPage): array
     {
-        return $this->snapshot(function () use ($group, $page, $perPage): array {
+        return OwnedTransaction::snapshot($this->connection, function () use ($group, $page, $perPage): array {
             $payments = new PaymentQueries($this->connection);
             $now = (new SeatAllocationQueries($this->connection))->dbNow();
             $targets = $this->registry->queryTargets();
@@ -61,7 +60,7 @@ final class PaymentAdminReadService
     /** @return array<string,mixed>|null null khi không có lượt đó; giá trị thời gian là chuỗi DB UTC */
     public function detail(int $attemptId): ?array
     {
-        return $this->snapshot(function () use ($attemptId): ?array {
+        return OwnedTransaction::snapshot($this->connection, function () use ($attemptId): ?array {
             $attempt = (new PaymentQueries($this->connection))->find($attemptId);
             if ($attempt === null) {
                 return null;
@@ -109,30 +108,6 @@ final class PaymentAdminReadService
                 'actions' => array_merge($manual, RefundLedger::attemptActions($attempt, $booking, $refunds)),
             ];
         });
-    }
-
-    /**
-     * Mọi câu đọc của một trang dùng chung một ảnh chụp, để trạng thái, thông báo mới nhất và thao tác được
-     * phép khớp nhau khi webhook ghi xen giữa. Không khóa hàng nào.
-     *
-     * @template T
-     * @param callable():T $query
-     * @return T
-     */
-    private function snapshot(callable $query): mixed
-    {
-        $pdo = OwnedTransaction::begin($this->connection, true);
-        try {
-            $result = $query();
-        } catch (Throwable $e) {
-            $e = OwnedTransaction::driverError($e);
-            OwnedTransaction::rollBack($this->connection, $pdo);
-            throw $e;
-        }
-        // COMMIT lỗi thì `commit()` bỏ kết nối rồi ném: không để câu ghi sau rơi vào transaction đọc.
-        OwnedTransaction::commit($this->connection, $pdo);
-
-        return $result;
     }
 
     /**

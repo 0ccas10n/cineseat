@@ -4,6 +4,7 @@
 
 declare(strict_types=1);
 
+use App\Http\Controllers\Admin\BookingController;
 use App\Http\Controllers\Admin\MovieController;
 use App\Http\Controllers\Admin\MoviePageController;
 use App\Http\Controllers\Admin\PaymentActionController;
@@ -33,6 +34,9 @@ Route::post('/api/admin/refunds/cancel', [RefundController::class, 'cancel']);
 Route::post('/api/admin/refunds/mark-processing', [RefundController::class, 'markProcessing']);
 Route::post('/api/admin/refunds/record-result', [RefundController::class, 'recordResult']);
 Route::post('/api/admin/refunds/record-external', [RefundController::class, 'recordExternal']);
+
+Route::get('/api/admin/bookings', [BookingController::class, 'index']);
+Route::get('/api/admin/bookings/detail', [BookingController::class, 'detail']);
 
 Route::get('/api/admin/movies', [MovieController::class, 'index']);
 Route::post('/api/admin/movies', [MovieController::class, 'create']);
