@@ -598,7 +598,7 @@ final class PaymentService
         // Mã này đã được ghi thu tay cho lượt khác: ghi tiếp ở đây thì một khoản tiền thành hai yêu cầu hoàn.
         // shortcut: hai suất khóa riêng nên ghi tay và thông báo đến đúng cùng lúc vẫn lọt (cần unique index).
         if ($notification->outcome === VerifiedNotification::CAPTURED && $notification->gatewayTransactionId !== null
-            && $this->records->manualCaptureUsedReference($notification->gatewayTransactionId, $attemptId)) {
+            && $this->records->gatewayIdRecordedByHandElsewhere($attempt, $notification->gatewayTransactionId)) {
             return $this->holdForReview($notificationId, $booking, $attemptId, ApplyOutcome::UNKNOWN_OUTCOME,
                 'gateway_transaction_reused', $now);
         }

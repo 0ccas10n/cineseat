@@ -174,18 +174,32 @@ final class PaymentRecordQueries
         $gatewayId = $this->connection->table('payment_transactions')->where('id', '<>', $attemptId)
             ->whereRaw('LOWER(gateway_transaction_id) = LOWER(?)', [$reference])->exists();
 
-        return $gatewayId || $this->manualCaptureUsedReference($reference, $attemptId);
+        return $gatewayId || $this->manualEvidence($reference, $attemptId)->exists();
     }
 
-    /** Mã đã được người vận hành nhập làm chứng từ thu tay cho một lượt khác (nội dung chỉ nằm ở audit). */
-    public function manualCaptureUsedReference(string $reference, int $attemptId): bool
+    /**
+     * Mã giao dịch cổng báo cho `$attempt` đã được nhập làm chứng từ thu tay cho lượt khác **cùng tài khoản cổng**
+     * (mã giao dịch chỉ duy nhất trong phạm vi đó).
+     *
+     * @param array<string,mixed> $attempt
+     */
+    public function gatewayIdRecordedByHandElsewhere(array $attempt, string $gatewayTransactionId): bool
+    {
+        return $this->manualEvidence($gatewayTransactionId, (int) $attempt['id'])
+            ->whereIn('entity_id', $this->connection->table('payment_transactions')->select('id')
+                ->where('provider', $attempt['provider'])
+                ->where('merchant_account_code', $attempt['merchant_account_code']))
+            ->exists();
+    }
+
+    /** Chứng từ thu tay mang mã này của lượt khác; nội dung chỉ nằm ở audit. */
+    private function manualEvidence(string $reference, int $attemptId): Builder
     {
         return $this->connection->table('audit_logs')
             ->where('entity_type', 'payment_transaction')
             ->where('action', 'payment_transaction.capture_recorded')
             ->where('entity_id', '<>', $attemptId)
-            ->whereRaw("LOWER(JSON_UNQUOTE(JSON_EXTRACT(after_safe, '$.action_reference'))) = LOWER(?)", [$reference])
-            ->exists();
+            ->whereRaw("LOWER(JSON_UNQUOTE(JSON_EXTRACT(after_safe, '$.action_reference'))) = LOWER(?)", [$reference]);
     }
 
     public function isRecordedByHand(int $attemptId): bool

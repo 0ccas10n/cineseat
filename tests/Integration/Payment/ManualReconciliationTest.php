@@ -235,6 +235,21 @@ final class ManualReconciliationTest extends TestCase
         $this->assertSame('replayed', $this->transfer($recorded, $reference));
     }
 
+    /** Mã giao dịch chỉ duy nhất trong một tài khoản cổng: chứng từ ghi cho tài khoản khác không chặn khách. */
+    public function testManualEvidenceOfAnotherMerchantAccountDoesNotBlockCapture(): void
+    {
+        $recorded = $this->attempt();
+        $this->cancel($recorded);
+        $this->pdo->prepare("UPDATE payment_transactions SET merchant_account_code = 'other-account' WHERE id = ?")
+            ->execute([$recorded['id']]);
+        $reference = 'BANK-ACC-' . $recorded['id'];
+        $this->manual()->recordCapture($recorded['id'], 75000, $reference, $this->past(), $this->actor);
+        $paid = $this->attempt();
+
+        $this->assertSame('confirmed', $this->transfer($paid, $reference));
+        $this->assertSame('confirmed', $this->bookingByCode($paid['bookingCode'])['status']);
+    }
+
     public function testRecordCaptureIssuesNoTicketAndKeepsSeats(): void
     {
         $fx = $this->attempt();
