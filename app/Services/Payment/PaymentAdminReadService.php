@@ -34,7 +34,7 @@ final class PaymentAdminReadService
      */
     public function attention(string $group, int $page, int $perPage): array
     {
-        return OwnedTransaction::read(function () use ($group, $page, $perPage): array {
+        return $this->snapshot(function () use ($group, $page, $perPage): array {
             $payments = new PaymentQueries($this->connection);
             $now = (new SeatAllocationQueries($this->connection))->dbNow();
             $targets = $this->registry->queryTargets();
@@ -60,7 +60,7 @@ final class PaymentAdminReadService
     /** @return array<string,mixed>|null null khi không có lượt đó; giá trị thời gian là chuỗi DB UTC */
     public function detail(int $attemptId): ?array
     {
-        return OwnedTransaction::read(function () use ($attemptId): ?array {
+        return $this->snapshot(function () use ($attemptId): ?array {
             $attempt = (new PaymentQueries($this->connection))->find($attemptId);
             if ($attempt === null) {
                 return null;
@@ -106,6 +106,23 @@ final class PaymentAdminReadService
                 'busy' => $busy,
                 'actions' => array_merge($manual, RefundLedger::attemptActions($attempt, $booking, $refunds)),
             ];
+        });
+    }
+
+    /**
+     * Mọi câu đọc của một trang dùng chung một ảnh chụp, để trạng thái, thông báo mới nhất và thao tác được
+     * phép khớp nhau khi webhook ghi xen giữa. Không khóa hàng nào.
+     *
+     * @template T
+     * @param callable():T $query
+     * @return T
+     */
+    private function snapshot(callable $query): mixed
+    {
+        return OwnedTransaction::read(function () use ($query): mixed {
+            $this->connection->getPdo()->exec('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+
+            return $this->connection->transaction(static fn (): mixed => $query());
         });
     }
 
