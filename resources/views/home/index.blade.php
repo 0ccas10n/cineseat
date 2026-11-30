@@ -4,56 +4,55 @@
 @section('title', $page_title)
 
 @section('content')
-<div class="row mb-4">
-    <div class="col-12 text-center">
-        <h1 class="display-5">Chào mừng đến Cinema Booking</h1>
-        <p class="lead text-muted">Đặt vé xem phim online — nhanh chóng và dễ dàng.</p>
+<div class="cb-page-header">
+    <div>
+        <h1 class="mb-1">Phim đang chiếu</h1>
+        <p class="text-muted mb-0">Chào mừng đến Cinema Booking. Chọn phim, chọn suất rồi giữ ghế.</p>
     </div>
 </div>
 
-<h2 class="h4 mb-3">Phim đang chiếu</h2>
-
 @if ($movies === [])
-    <div class="alert alert-info" role="status">
+    <div class="cb-empty" role="status">
+        <i class="bi bi-film" aria-hidden="true"></i>
         Hiện chưa có phim nào đang chiếu. Vui lòng quay lại sau.
     </div>
 @else
-    <div class="row g-3">
+    <ul class="cb-movie-grid">
         @foreach ($movies as $movie)
-            <div class="col-sm-6 col-md-4 col-lg-3">
-                <div class="card h-100">
+            {{-- Phim đầu danh sách được thẻ lớn khi có poster. --}}
+            <li class="cb-movie-card{{ $loop->first && $movie['poster_url'] !== null ? ' cb-movie-card-featured' : '' }}">
+                <div class="cb-poster">
                     @if ($movie['poster_url'] !== null)
                         <img src="{{ $movie['poster_url'] }}"
-                             class="card-img-top"
-                             alt="Poster phim {{ $movie['title'] }}">
+                             alt="Poster phim {{ $movie['title'] }}"
+                             loading="lazy">
                     @else
-                        <div class="card-img-top d-flex align-items-center justify-content-center bg-light text-muted"
-                             style="height: 300px;"
+                        <div class="cb-poster-empty"
                              role="img"
                              aria-label="Chưa có poster cho phim {{ $movie['title'] }}">
-                            Không có poster
+                            <span class="cb-poster-empty-title cb-display">{{ $movie['title'] }}</span>
+                            <small>Không có poster</small>
                         </div>
                     @endif
-                    <div class="card-body">
-                        <h3 class="card-title h5">{{ $movie['title'] }}</h3>
-                        <p class="card-text text-muted mb-0">
-                            {{ $movie['duration_minutes'] }} phút
-                            @if ($movie['age_rating'] !== null)
-                                <span class="badge text-bg-secondary ms-1">
-                                    {{ $movie['age_rating'] }}
-                                </span>
-                            @endif
-                        </p>
-                        @if ($movie['slug'] !== null)
-                            <a class="btn btn-sm btn-outline-primary mt-3"
-                               href="/movies?slug={{ rawurlencode($movie['slug']) }}">
-                                Xem lịch chiếu
-                            </a>
-                        @endif
-                    </div>
+                    @if ($movie['age_rating'] !== null)
+                        <span class="badge cb-age">{{ $movie['age_rating'] }}</span>
+                    @endif
                 </div>
-            </div>
+                <div class="cb-movie-card-body">
+                    <h2 class="cb-movie-title cb-display" title="{{ $movie['title'] }}">
+                        @if ($movie['slug'] !== null)
+                            <a class="stretched-link" href="/movies?slug={{ rawurlencode($movie['slug']) }}">{{ $movie['title'] }}</a>
+                        @else
+                            {{ $movie['title'] }}
+                        @endif
+                    </h2>
+                    <p class="text-muted mb-0">
+                        <i class="bi bi-clock" aria-hidden="true"></i>
+                        {{ $movie['duration_minutes'] }} phút
+                    </p>
+                </div>
+            </li>
         @endforeach
-    </div>
+    </ul>
 @endif
 @endsection
