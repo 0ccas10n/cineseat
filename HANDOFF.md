@@ -34,6 +34,14 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 
 ## Công việc hiện tại (snapshot)
 
+**30/11/2026 — M7 phase B (M7a, M7c, M7d: TASKS 5.1, 5.5, 12.1, 12.3–12.5) XONG trên `feature/m7-admin-ops` (từ `main` = `18c6311`, mã đến `a41865b` + docs), CHƯA merge `main` (chờ người dùng duyệt), chưa push.**
+- Mới: dashboard `/admin` với menu quản trị, trang đơn, giá vé, bắp nước, audit, mail lỗi (README mục "Trang quản trị"). Không migration, không dependency mới.
+- Full suite tại `a41865b`: unit 677, feature 1001, integration 1929, jsdom 16/16, đều đạt; smoke dev đạt, dữ liệu đã xóa.
+- Codex ba lượt **chưa** `APPROVED`: lỗi cuối đã sửa ở `a41865b`, chưa review lại. Lệch, ý không sửa và giới hạn: mục "Phase B" và "Giới hạn dự kiến" của plan `docs/plans/2026-11-30-m7-admin-ops-refunds.md`.
+- Tránh: đặt tên hàm trong FormRequest trùng `Illuminate\Http\Request` (`date()`, `uuid()`): PHP fatal, PHPUnit chết và để lại dòng thử trong DB test.
+- **Tiếp:** người dùng quyết merge. Đã duyệt nhưng chưa làm: plan UI `2026-11-29-ui-refresh-web-admin.md` (Task 6–7 phải gồm các trang M7); sau đó M6 (cần token TMDB), M8, M9.
+- **Stack:** verify `cbcancelapiverify20261030a` đang chạy (UUID `ac980b57-d44b-11f1-bed6-eea7761b6d84`), số dòng 37 bảng không đổi; dev đang chạy, không bật cổng thử.
+
 **30/11/2026 — M7 phase A (M7b, TASKS 12.2) XONG ✅ trên `feature/m7b-payments-refunds` (từ `main` = `a60afd4`, mã đến `f34c195` + docs), đã fast-forward vào `main` theo duyệt của người dùng ngày 30/11, chưa push.**
 - Plan `docs/plans/2026-11-30-m7-admin-ops-refunds.md`: sổ hoàn tiền, đối soát tay, API đọc/ghi `/api/admin/{payments,payment-reviews,refunds}`, trang `/admin/payments`, scheduler hủy link payOS của đơn đã đóng. Không migration, không dependency mới. Cách dùng: README mục "Trang Thanh toán của quản trị".
 - Full suite tại `f34c195`: unit 677, feature 1001, integration 1776, jsdom 10/10, đều đạt; smoke dev đạt (gồm một lượt payOS thật tạo rồi hủy, không chuyển tiền), dữ liệu đã xóa.

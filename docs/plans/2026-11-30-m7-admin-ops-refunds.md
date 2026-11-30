@@ -2,7 +2,7 @@
 
 > **For agentic workers:** Claude Code là writer duy nhất, làm native, không sub-agent ghi code. Codex CLI review chỉ đọc theo commit, tắt fast; account một hết quota thì dùng account hai. Task ở phase A (tiền) phải `APPROVED` mới đi tiếp; phase B review cuối phase. TDD theo skill `tdd`. Bước dùng checkbox.
 >
-> **Trạng thái:** 30/11/2026 — người dùng duyệt D1–D17 và quyền P1–P8 ("Duyệt, làm ngay"). Phase A đang thực thi trên `feature/m7b-payments-refunds`.
+> **Trạng thái:** 30/11/2026 — người dùng duyệt D1–D17 và quyền P1–P8 ("Duyệt, làm ngay"). Phase A đã vào `main` (`18c6311`). Phase B xong trên `feature/m7-admin-ops`, chưa merge; xem "Kết quả thực thi".
 
 **Goal:** Admin đối soát tay được lượt thanh toán bị kẹt, đóng review có tiền bằng luồng hoàn tiền thủ công có duyệt và chứng từ, xem đơn và doanh thu, quản lý giá vé và bắp nước, xem audit và gửi lại mail lỗi.
 
@@ -299,6 +299,35 @@ Bản tóm tắt review ở `storage/logs/codex-m7-a3*.md`. Test trên stack ver
 
 - Review `amount_mismatch` ghi trước khi thu trên lượt sau đó **thắng** (đã phát vé) không hoàn được (D3) và D7 cũ không cho đóng tay. Người dùng duyệt ngày 30/11: đóng tay được, mã `no_extra_funds`, áp cho mọi review của lượt thắng (đã ghi vào D7 và test A2).
 
+### Phase B (30/11, `feature/m7-admin-ops` từ `main` = `18c6311`)
+
+| Phần | Commit |
+|---|---|
+| B1 đơn đặt vé: API, trang | `ac53167`, `840aa33` |
+| B2 dashboard và menu quản trị | `a885455` |
+| B3 giá vé | `0645bdc` |
+| B4 bắp nước | `b23f223` |
+| B5 audit và mail lỗi | `8e6560e` |
+| Sửa theo review và kiểm trình duyệt | `6da9164`, `f42f67e`, `ab69019`, `a41865b` |
+
+**Codex (chỉ đọc, ba lượt cuối phase): chưa `APPROVED`.** Lượt 3 còn một lỗi do lượt sửa trước tạo ra (job mail mang middleware dạng chuỗi vẫn gửi lại được), đã sửa ở `a41865b` kèm test; commit này **chưa** được review lại. Bản tóm tắt ở `storage/logs/codex-m7-b6*.md`.
+
+- Đã sửa: tra đơn khớp cả dấu; mốc ngày dashboard khi rạp đổi giờ đúng nửa đêm; chỉ đưa lại job mail đúng dạng chuẩn; API M7 giữ `no-store` và `commit_unknown` khi lỗi ở lớp chung; xóa hàng cũ khi đang tải; mọi lần gửi lại đều cảnh báo thư trùng.
+- Không sửa: chặn gửi lại thư có thể đã tới (gửi là at-least-once, muốn chặn cần migration); `per_page` tới 100 (quy ước chung, mặc định 20); lý do hoàn tiền do người vận hành gõ hiện trong audit (D11, chỉ `audit.view`).
+
+**Test.** Full suite một lần tại `a41865b` (stack verify): unit `OK (677 tests, 2066 assertions)`, feature `OK (1001 tests, 15945 assertions)`, integration `OK (1929 tests, 39739 assertions)`, jsdom 16/16; số dòng DB test khớp A0. Destructive không chạy (không đổi `database/`). TDD: PHPUnit có lượt đỏ cho B1–B4 và các lượt sửa review, jsdom có lượt đỏ cho B1, B2; test jsdom của B3–B5 và PHPUnit của B5 viết trước nhưng không chạy lượt đỏ.
+
+**Smoke dev đạt** (30/11, sao lưu `Documents/cinema_booking_backups/dev-before-m7b-smoke-20261130.sql`): dashboard đúng 1 đơn, 1 vé, 120.000đ; tạo giá 90.000đ, rule chồng lấn bị từ chối, suất publish sau đó mang giá mới; món bắp nước mới hiện ở checkout; thanh toán `fake`; tắt Mailpit ⇒ mail vào `failed_jobs` (`mail_transport`) ⇒ bật lại ⇒ gửi lại từ trang ⇒ đúng một thư; link từ chi tiết đơn sang trang Thanh toán; 375px: bảy trang quản trị không tràn ngang. Bước gửi lại chạy trên mã `6da9164`; kiểm payload chặt hơn ở hai commit sau chỉ có PHPUnit. Dữ liệu smoke đã xóa, số dòng khớp trước smoke.
+
+**Lệch so với plan:**
+
+- B1: thêm `BookingDetailRequest.php`; `snapshot()` chuyển từ `PaymentAdminReadService` sang `OwnedTransaction`; trang Thanh toán mở chi tiết theo `?attempt_id=`.
+- B2–B5 mỗi task một commit (plan ghi hai); B5 gộp audit và mail trong một commit 35 file, không tách như plan.
+- B3–B5 thêm file request, trait `RespondsToAdminAction`, `OwnsAdminTransaction`; `AdminCatalogException` đổi tên `AdminWriteException`.
+- B5 (D16): "Gửi lại" tự `pushRaw` đúng payload rồi xóa dòng lỗi trong một transaction, không gọi `queue:retry`.
+- `AdminGate::isMoneyApi` đổi thành `isStrictApi`, áp thêm cho API M7.
+- Sự cố test: hai tên hàm request (`date()`, `uuid()`) đè `Illuminate\Http\Request` làm PHPUnit chết giữa chừng, để lại dòng thử trong DB test; đã đổi tên và xóa đúng các dòng đó.
+
 ## Giới hạn dự kiến
 
 - shortcut: khoản chuyển lần hai vào cùng một lượt (payOS chuyển bù) không vào sổ vì hạn mức là tiền thu đã ghi; trả tay rồi đóng review mã `extra_funds_returned_externally`.
@@ -312,4 +341,8 @@ Bản tóm tắt review ở `storage/logs/codex-m7-a3*.md`. Test trên stack ver
 - shortcut: giờ hoàn chỉ kiểm không ở tương lai, không so với giờ khách trả.
 - shortcut: hệ thống không thấy ngân hàng; số tiền và kết quả người vận hành khai là nguồn sự thật, có audit và chứng từ.
 - shortcut: lượt đối soát hết ngân sách sau query thì hủy link ở lượt hỏi sau (thêm một giãn cách 30 giây).
+- shortcut: gửi lại mail là at-least-once; thư đã tới mà job vẫn lỗi thì gửi lại ra thư thứ hai, trang chỉ cảnh báo.
+- shortcut: kiểm job trước khi gửi lại chỉ soát handler và dữ liệu job, không soát metadata cấp payload (sửa được `failed_jobs` nghĩa là đã có quyền ghi DB).
+- shortcut: sai method hoặc URI lạ dưới API M7 vẫn đi fallback chung, không có `no-store` (phản hồi không mang dữ liệu).
+- shortcut: `php artisan queue:retry` bỏ qua mọi kiểm tra của trang mail lỗi.
 - Hoàn tiền thật luôn làm tay ngoài hệ thống (Q3); app chỉ ghi sổ.
