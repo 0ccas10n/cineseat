@@ -178,7 +178,7 @@ const tests = {
         const form = $('#payment-action');
         assert.equal(form.hidden, false);
         const summary = $('#payment-action-summary').textContent;
-        for (const text of [code, '75.000', 'thất bại', 'hoàn ngoài']) {
+        for (const text of [code, '75.000', 'thất bại', 'số đã chuyển']) {
             assert.ok(summary.includes(text), text);
         }
         await submit();
@@ -267,11 +267,32 @@ const tests = {
         fill('outcome', 'failed');
         fill('evidence_reference', 'ngân hàng trả lại');
         await submit();
+        assert.equal(posts().length, 0, 'Thất bại phải nêu số đã chuyển, kể cả 0.');
+        assert.match($('#payment-action-error').textContent, /đã chuyển/);
+        fill('transferred_vnd', '0');
+        await submit();
         assert.deepEqual(Object.fromEntries(new URLSearchParams(posts()[0].init.body)), {
-            refund_id: '31', version: '4', outcome: 'failed', provider_refund_id: '',
+            refund_id: '31', version: '4', outcome: 'failed', transferred_vnd: '0', provider_refund_id: '',
             evidence_reference: 'ngân hàng trả lại', refunded_at: '',
         });
         await respond({ok: false, error: 'invalid_state'}, 409);
+    }),
+    partialTransferNeedsProofAndShowsAmount: () => scenario(async ({$, posts, click, fill, submit, open}) => {
+        await open(detail({refunds: [refund({status: 'processing', actions: ['record_result']})]}));
+        await click('[data-action="record_result"]');
+        fill('outcome', 'failed');
+        fill('transferred_vnd', '40000');
+        assert.ok($('#payment-action-summary').textContent.includes('40.000'));
+        fill('evidence_reference', 'chuyển thiếu');
+        await submit();
+        assert.equal(posts().length, 0, 'Đã chuyển tiền thì cần mã giao dịch và giờ.');
+        fill('provider_refund_id', 'PART-3');
+        fill('refunded_at', '2026-11-30T10:00');
+        await submit();
+        assert.deepEqual(Object.fromEntries(new URLSearchParams(posts()[0].init.body)), {
+            refund_id: '31', version: '4', outcome: 'failed', transferred_vnd: '40000',
+            provider_refund_id: 'PART-3', evidence_reference: 'chuyển thiếu', refunded_at: '2026-11-30T03:00:00.000Z',
+        });
     }),
     unknownRefundCannotStayUnknown: () => scenario(async ({$, click, open}) => {
         await open(detail({refunds: [refund({status: 'unknown', actions: ['record_result']})]}));

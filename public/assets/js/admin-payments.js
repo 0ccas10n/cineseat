@@ -79,11 +79,11 @@
         mark_processing: {title: 'Bắt đầu chuyển tiền', path: 'refunds/mark-processing', target: 'refund'},
         record_result: {
             title: 'Ghi kết quả hoàn', path: 'refunds/record-result', target: 'refund',
-            fields: ['outcome', 'provider_refund_id', 'evidence_reference', 'refunded_at'],
+            fields: ['outcome', 'transferred_vnd', 'provider_refund_id', 'evidence_reference', 'refunded_at'],
         },
     };
     // Kết quả hoàn tùy loại mới cần mã, chứng từ, giờ: server kiểm.
-    const OPTIONAL = {record_result: ['provider_refund_id', 'evidence_reference', 'refunded_at']};
+    const OPTIONAL = {record_result: ['transferred_vnd', 'provider_refund_id', 'evidence_reference', 'refunded_at']};
     const FIELDS = {
         amount_vnd: {label: 'Số tiền (đồng, chỉ gõ chữ số)', inputmode: 'numeric', maxlength: 12},
         reference: {label: 'Mã tham chiếu đối chiếu', maxlength: 128},
@@ -93,10 +93,13 @@
         paid_at: {label: 'Giờ khách trả (giờ Việt Nam)', type: 'datetime-local'},
         refunded_at: {label: 'Giờ đã hoàn (giờ Việt Nam)', type: 'datetime-local'},
         outcome: {label: 'Kết quả', select: 'outcome'},
+        transferred_vnd: {
+            label: 'Khi thất bại: số đã chuyển được (0 nếu chưa chuyển đồng nào)', inputmode: 'numeric', maxlength: 12,
+        },
         resolution_code: {label: 'Kết luận', select: 'resolution'},
     };
-    const SHORT_TRANSFER = 'Nếu số tiền thực chuyển khác số này: ghi kết quả "thất bại", nhập số đã chuyển bằng '
-        + '"Ghi khoản đã hoàn ngoài", rồi tạo yêu cầu cho phần còn lại.';
+    const SHORT_TRANSFER = 'Nếu số tiền thực chuyển khác số này: ghi kết quả "thất bại" và nhập đúng số đã chuyển '
+        + 'kèm mã giao dịch, chứng từ, giờ (ghi trong một bước), rồi tạo yêu cầu cho phần còn lại.';
     const ERRORS = {
         invalid_request: 'Dữ liệu gửi không hợp lệ.',
         invalid_input: 'Dữ liệu nhập không hợp lệ: không để trống, không quá dài; giờ không ở tương lai.',
@@ -383,6 +386,9 @@
         const order = 'đơn ' + booking.code;
         const typed = fields.querySelector('[name="amount_vnd"]')?.value.trim() ?? '';
         const amount = /^[1-9]\d*$/.test(typed) ? vnd(Number(typed)) : '(chưa nhập)';
+        const moved = fields.querySelector('[name="transferred_vnd"]')?.value.trim() ?? '';
+        const partial = fields.querySelector('[name="outcome"]')?.value === 'failed' && /^[1-9]\d*$/.test(moved)
+            ? ` Sẽ ghi thêm khoản đã chuyển ${vnd(Number(moved))}.` : '';
         const texts = {
             requeue: `Đặt lại lịch hỏi cổng cho ${order}; hệ thống hỏi ở lượt chạy kế tiếp.`,
             dismiss: `Kết luận cổng không thu ${vnd(attempt.amount_vnd)} của ${order} và thôi hỏi cổng.`,
@@ -400,8 +406,8 @@
             cancel: `Hủy yêu cầu hoàn ${vnd(item.amount_vnd)} của ${order}.`,
             mark_processing: `Chuẩn bị chuyển ${vnd(item.amount_vnd)} cho khách của ${order}. Chỉ chuyển tiền sau khi `
                 + `trang báo đã ghi; bị từ chối hoặc không rõ kết quả thì không chuyển. ${SHORT_TRANSFER}`,
-            record_result: `Ghi kết quả chuyển ${vnd(item.amount_vnd)} của ${order}. "Đã hoàn" không sửa được. `
-                + SHORT_TRANSFER,
+            record_result: `Ghi kết quả chuyển ${vnd(item.amount_vnd)} của ${order}.${partial} Số tiền đã ghi không sửa `
+                + `được. ${SHORT_TRANSFER}`,
         };
 
         return texts[name];
@@ -444,6 +450,12 @@
         formError.textContent = '';
     }
 
+    /** Ghi thất bại mà đã chuyển một phần: mã giao dịch, chứng từ và giờ đều bắt buộc. */
+    function needsProof(name, body) {
+        return ['provider_refund_id', 'evidence_reference', 'refunded_at'].includes(name)
+            && body.outcome === 'failed' && /^[1-9]/.test(body.transferred_vnd ?? '');
+    }
+
     /** @returns {?Object} body để gửi; null khi thiếu hoặc sai dạng (đã hiện lỗi). */
     function readForm() {
         const body = {...action.body};
@@ -456,6 +468,12 @@
                 problem = `Nhập "${spec.label}".`;
             } else if (name === 'amount_vnd' && !/^[1-9]\d*$/.test(value)) {
                 problem = 'Số tiền chỉ gồm chữ số, không dấu chấm.';
+            } else if (name === 'transferred_vnd' && body.outcome !== 'failed') {
+                value = '';
+            } else if (name === 'transferred_vnd' && !/^(0|[1-9]\d*)$/.test(value)) {
+                problem = 'Nhập số đã chuyển được, chỉ gồm chữ số; gõ 0 nếu chưa chuyển.';
+            } else if (needsProof(name, body) && value === '') {
+                problem = `Đã chuyển tiền thì phải nhập "${spec.label}".`;
             } else if (spec.type === 'datetime-local' && value !== '') {
                 // Việt Nam không đổi giờ theo mùa: độ lệch cố định.
                 const parsed = new Date(value + '+07:00');

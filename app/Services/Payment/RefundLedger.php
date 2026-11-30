@@ -94,11 +94,11 @@ final class RefundLedger
                 throw RefundException::of(RefundException::ACTIVE_REFUND_EXISTS);
             }
             $remaining = self::remainingOf($scope['attempt'], $scope['refunds']);
-            if ($remaining <= 0) {
-                throw RefundException::of(RefundException::OVER_LIMIT);
-            }
             if ($expectedVnd !== null && $expectedVnd !== $remaining) {
                 throw RefundException::of(RefundException::STALE_VERSION);
+            }
+            if ($remaining <= 0) {
+                throw RefundException::of(RefundException::OVER_LIMIT);
             }
 
             return $this->insert($scope, $actor, 'refund.requested', [
@@ -140,6 +140,9 @@ final class RefundLedger
     /**
      * Ghi kết quả: `succeeded` cần mã giao dịch hoàn, chứng từ và giờ hoàn (UTC `Y-m-d H:i:s[.u]`, không ở tương
      * lai); `failed` cần chứng từ; `unknown` vẫn giữ chỗ hạn mức. Gửi lại đúng kết quả đã ghi thì không đổi gì.
+     *
+     * `failed` kèm `$transferredVnd` > 0 (chuyển thiếu hoặc khác số): cùng transaction ghi thêm một khoản đã hoàn
+     * ngoài, để hạn mức không hở ra cho người khác giữa hai bước. Khi đó cần cả mã giao dịch và giờ hoàn.
      */
     public function recordResult(
         int $refundId,
@@ -148,34 +151,48 @@ final class RefundLedger
         ?string $providerRefundId,
         ?string $evidence,
         ?string $refundedAtUtc,
-        AuditActor $actor
+        AuditActor $actor,
+        int $transferredVnd = 0
     ): void {
-        if (!in_array($outcome, self::RESULTS, true)) {
+        if (!in_array($outcome, self::RESULTS, true) || $transferredVnd < 0
+            || ($transferredVnd > 0 && $outcome !== 'failed')) {
             throw RefundException::of(RefundException::INVALID_INPUT);
         }
         $succeeded = $outcome === 'succeeded';
+        $moved = $succeeded || $transferredVnd > 0;
         $evidence = $evidence === null && $outcome === 'unknown'
             ? null : $this->text($evidence, 255, RefundException::EVIDENCE_REQUIRED);
-        $providerRefundId = $succeeded ? $this->text($providerRefundId, 64, RefundException::EVIDENCE_REQUIRED) : null;
-        $refundedAt = $succeeded ? $this->timestamp($refundedAtUtc) : null;
+        $providerRefundId = $moved ? $this->text($providerRefundId, 64, RefundException::EVIDENCE_REQUIRED) : null;
+        $refundedAt = $moved ? $this->timestamp($refundedAtUtc) : null;
 
         $this->withRefund($refundId, $actor, function (array $scope, array $refund) use (
-            $version, $outcome, $providerRefundId, $evidence, $refundedAt, $actor, $succeeded
+            $version, $outcome, $providerRefundId, $evidence, $refundedAt, $actor, $succeeded, $transferredVnd
         ): void {
+            $partial = $transferredVnd > 0;
             if ($refund['status'] === $outcome && $refund['evidence_reference'] === $evidence
-                && $refund['provider_refund_id'] === $providerRefundId && $refund['provider_refunded_at'] === $refundedAt) {
+                && $refund['provider_refund_id'] === ($succeeded ? $providerRefundId : null)
+                && $refund['provider_refunded_at'] === ($succeeded ? $refundedAt : null)
+                && (!$partial || self::recorded($scope['refunds'], (string) $providerRefundId, $transferredVnd,
+                    (string) $evidence, (string) $refundedAt))) {
                 return;
             }
             $this->assertStep($refund, $outcome === 'unknown' ? ['processing'] : ['processing', 'unknown'], $version);
-            if ($succeeded) {
-                $this->assertPast((string) $refundedAt, $scope['now']);
+            if ($refundedAt !== null) {
+                $this->assertPast($refundedAt, $scope['now']);
+            }
+            if ($partial) {
+                $this->assertTransferable($scope, $refund, $transferredVnd, (string) $providerRefundId);
             }
             $this->change($scope, $refund, $actor, 'refund.result', ['status' => $outcome, 'evidence_reference' => $evidence]
                 + ($succeeded ? [
                     'provider_refund_id' => $providerRefundId, 'provider_refunded_at' => $refundedAt,
                     'confirmed_at' => $scope['now'],
                 ] : []));
-            if ($succeeded) {
+            if ($partial) {
+                $this->insertExternal($scope, $actor, $transferredVnd, (string) $providerRefundId, (string) $evidence,
+                    (string) $refundedAt);
+            }
+            if ($succeeded || $partial) {
                 $this->closeWhenFullyRefunded((int) $scope['attempt']['id'], (string) $providerRefundId, $scope, $actor);
             }
         });
@@ -224,16 +241,71 @@ final class RefundLedger
             if ($amountVnd > self::remainingOf($scope['attempt'], $scope['refunds'])) {
                 throw RefundException::of(RefundException::OVER_LIMIT);
             }
-            $id = $this->insert($scope, $actor, 'refund.external_recorded', [
-                'amount_vnd' => $amountVnd, 'reason' => 'external refund', 'status' => 'succeeded',
-                'provider_refund_id' => $providerRefundId, 'evidence_reference' => $evidence,
-                'provider_refunded_at' => $refundedAt, 'confirmed_at' => $scope['now'],
-                'approved_by' => $actor->userId, 'executed_by' => $actor->userId,
-            ]);
+            $id = $this->insertExternal($scope, $actor, $amountVnd, $providerRefundId, $evidence, $refundedAt);
             $this->closeWhenFullyRefunded((int) $scope['attempt']['id'], $providerRefundId, $scope, $actor);
 
             return $id;
         });
+    }
+
+    /**
+     * Số đã chuyển thay cho yêu cầu đang ghi thất bại: khác số yêu cầu, trong hạn mức khi yêu cầu này đã nhả chỗ,
+     * mã giao dịch chưa dùng.
+     *
+     * @param array<string,mixed> $scope
+     * @param array<string,mixed> $refund
+     */
+    private function assertTransferable(array $scope, array $refund, int $amountVnd, string $providerRefundId): void
+    {
+        $this->assertRefundable($scope);
+        if ($amountVnd === (int) $refund['amount_vnd']) {
+            throw RefundException::of(RefundException::INVALID_INPUT);
+        }
+        $others = array_values(array_filter(
+            $scope['refunds'],
+            static fn (array $row): bool => (int) $row['id'] !== (int) $refund['id']
+        ));
+        if ($amountVnd > self::remainingOf($scope['attempt'], $others)) {
+            throw RefundException::of(RefundException::OVER_LIMIT);
+        }
+        if (in_array($providerRefundId, array_column($others, 'provider_refund_id'), true)) {
+            throw RefundException::of(RefundException::DUPLICATE_REFUND_ID);
+        }
+    }
+
+    /** @param list<array<string,mixed>> $refunds đã có đúng khoản hoàn này trong sổ */
+    private static function recorded(
+        array $refunds,
+        string $providerRefundId,
+        int $amountVnd,
+        string $evidence,
+        string $refundedAt
+    ): bool {
+        foreach ($refunds as $row) {
+            if ($row['provider_refund_id'] === $providerRefundId && (int) $row['amount_vnd'] === $amountVnd
+                && $row['evidence_reference'] === $evidence && $row['provider_refunded_at'] === $refundedAt) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /** @param array<string,mixed> $scope */
+    private function insertExternal(
+        array $scope,
+        AuditActor $actor,
+        int $amountVnd,
+        string $providerRefundId,
+        string $evidence,
+        string $refundedAt
+    ): int {
+        return $this->insert($scope, $actor, 'refund.external_recorded', [
+            'amount_vnd' => $amountVnd, 'reason' => 'external refund', 'status' => 'succeeded',
+            'provider_refund_id' => $providerRefundId, 'evidence_reference' => $evidence,
+            'provider_refunded_at' => $refundedAt, 'confirmed_at' => $scope['now'],
+            'approved_by' => $actor->userId, 'executed_by' => $actor->userId,
+        ]);
     }
 
     /**

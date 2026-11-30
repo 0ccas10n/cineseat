@@ -160,9 +160,26 @@ final class AdminRefundActionTest extends TestCase
         $this->ok($this->post(self::PROCESSING, ['refund_id' => $late['refund'], 'version' => '2']));
 
         $this->ok($this->post(self::RESULT, ['refund_id' => $late['refund'], 'version' => '3', 'outcome' => 'failed',
-            'evidence_reference' => 'ngân hàng trả lại']));
+            'transferred_vnd' => '0', 'evidence_reference' => 'ngân hàng trả lại']));
 
         $this->assertSame('failed', $this->refund($late['refund'])['status']);
+        $this->assertCount(1, $this->refundsOf($late['id']));
+    }
+
+    public function testRecordResultFailedWithTransferredAmount(): void
+    {
+        $late = $this->lateCapture();
+        $this->ok($this->post(self::APPROVE, ['refund_id' => $late['refund'], 'version' => '1']));
+        $this->ok($this->post(self::PROCESSING, ['refund_id' => $late['refund'], 'version' => '2']));
+
+        $this->ok($this->post(self::RESULT, ['refund_id' => $late['refund'], 'version' => '3', 'outcome' => 'failed',
+            'transferred_vnd' => '40000', 'provider_refund_id' => 'PART-2', 'evidence_reference' => 'chuyển thiếu',
+            'refunded_at' => $this->past()]));
+
+        $this->assertSame([['failed', 75000], ['succeeded', 40000]], array_map(
+            static fn (array $row): array => [$row['status'], (int) $row['amount_vnd']],
+            $this->refundsOf($late['id'])
+        ));
     }
 
     public function testRecordExternalRoute(): void
@@ -248,6 +265,8 @@ final class AdminRefundActionTest extends TestCase
             'giờ hoàn sai dạng' => [self::RESULT, ['refunded_at' => 'hôm qua'] + $result],
             'chứng từ dạng mảng' => [self::RESULT, ['evidence_reference' => ['x']] + $result],
             'thiếu version' => [self::APPROVE, ['refund_id' => '1']],
+            'thất bại thiếu số đã chuyển' => [self::RESULT, $result],
+            'số đã chuyển âm' => [self::RESULT, ['transferred_vnd' => '-1'] + $result],
             'thiếu số đã xem' => [self::REQUEST, ['attempt_id' => '1', 'reason' => 'x']],
             'thiếu lý do hủy' => [self::CANCEL, ['refund_id' => '1', 'version' => '1']],
         ];

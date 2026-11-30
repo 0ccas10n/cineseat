@@ -20,6 +20,7 @@ final class RefundActionRequest extends AdminFormRequest
             'cancel' => $this->step() + $this->postStrings(['reason']),
             // Ba trường chứng cứ tùy kết quả: vắng hoặc rỗng là không có.
             'recordResult' => $this->step() + $this->postStrings(['outcome']) + [
+                'transferred_vnd' => $this->transferred(),
                 'provider_refund_id' => $this->postOptionalString('provider_refund_id'),
                 'evidence_reference' => $this->postOptionalString('evidence_reference'),
                 'refunded_at' => $this->postOptionalString('refunded_at') === null
@@ -60,6 +61,11 @@ final class RefundActionRequest extends AdminFormRequest
         return $this->parsed('expected_amount_vnd');
     }
 
+    public function transferredVnd(): int
+    {
+        return $this->parsed('transferred_vnd');
+    }
+
     public function reason(): string
     {
         return $this->parsed('reason');
@@ -83,6 +89,16 @@ final class RefundActionRequest extends AdminFormRequest
     public function refundedAt(): ?string
     {
         return $this->parsed('refunded_at');
+    }
+
+    /** Ghi `failed` bắt buộc nêu số đã chuyển được (`0` là không chuyển đồng nào); kết quả khác không nhận. */
+    private function transferred(): int
+    {
+        if (($this->body()['outcome'] ?? null) !== 'failed' || ($this->body()['transferred_vnd'] ?? null) === '0') {
+            return 0;
+        }
+
+        return $this->postPositiveInt('transferred_vnd');
     }
 
     /** @return array{refund_id:int,version:int} */
