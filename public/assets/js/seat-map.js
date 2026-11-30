@@ -510,6 +510,8 @@
             }
         }
         holdSubmit.textContent = hold === null ? 'Giữ ghế đã chọn' : 'Cập nhật ghế đang giữ';
+        // Một nút chính mỗi lúc: đang giữ thì bước tiếp theo là thanh toán.
+        holdSubmit.className = hold === null ? 'btn btn-primary' : 'btn btn-outline-primary';
         holdSubmit.disabled = writeBusy || writeLocked;
         holdRelease.disabled = writeBusy || writeLocked;
     }
@@ -521,7 +523,7 @@
         }
         holdContinueLink = document.createElement('a');
         holdContinueLink.id = 'hold-continue';
-        holdContinueLink.className = 'btn btn-outline-primary btn-sm';
+        holdContinueLink.className = 'btn btn-primary';
         holdContinueLink.textContent = 'Tiếp tục thanh toán';
         holdContinueLink.hidden = true;
         holdRelease.parentNode.appendChild(holdContinueLink);
