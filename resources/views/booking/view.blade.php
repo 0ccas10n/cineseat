@@ -5,12 +5,19 @@
 
 @section('title', $page_title)
 
+@section('local_scripts_only', '1')
+
 @section('content')
 <section id="guest-booking"
          data-view-api="{{ $view_api }}"
          data-csrf-token="{{ $csrf_token }}"
          data-csrf-header="{{ $csrf_header }}">
-    <h1 class="mb-4">Chi tiết đơn đặt vé</h1>
+    <h1 class="mb-3">Chi tiết đơn đặt vé</h1>
+    <ol class="cb-steps" aria-label="Các bước đặt vé">
+        <li>Chọn ghế</li>
+        <li>Thanh toán</li>
+        <li aria-current="step">Nhận vé</li>
+    </ol>
     <p id="guest-booking-state" role="status" aria-live="polite">Đang tải đơn đặt vé…</p>
     <p id="guest-booking-error" role="alert" class="text-danger"></p>
     <button id="guest-booking-retry" type="button" class="btn btn-outline-primary" hidden>Thử lại</button>
@@ -19,9 +26,9 @@
     <div id="guest-booking-detail" hidden>
         <dl class="row">
             <dt class="col-sm-3">Mã đơn</dt>
-            <dd class="col-sm-9 text-break" data-booking-field="code"></dd>
+            <dd class="col-sm-9 text-break cb-code" data-booking-field="code"></dd>
             <dt class="col-sm-3">Trạng thái</dt>
-            <dd class="col-sm-9" data-booking-field="statusLabel"></dd>
+            <dd class="col-sm-9"><span data-booking-field="statusLabel"></span></dd>
             <dt class="col-sm-3">Thời gian đặt</dt>
             <dd class="col-sm-9" data-booking-field="createdAtLocal"></dd>
             <dt class="col-sm-3">Khách hàng</dt>

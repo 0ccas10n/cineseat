@@ -50,6 +50,7 @@ final class BookingController
             'code' => $row['public_code'],
             'movieTitle' => $row['movie_title'],
             'startsAtLocal' => BookingTicketReadService::formatLocalTime($row['starts_at'], $timezone),
+            'status' => $row['status'],
             'statusLabel' => BookingTicketReadService::BOOKING_STATUS_LABELS[$row['status']],
             'totalText' => BookingTicketReadService::formatVnd((int) $row['total_vnd']),
         ], array_slice($rows, 0, self::PAGE_SIZE));

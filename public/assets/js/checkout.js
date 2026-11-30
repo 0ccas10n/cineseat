@@ -85,13 +85,13 @@
     if (providersBox && paymentMessage) {
         providers.forEach(function (provider, index) {
             var label = document.createElement('label');
-            label.className = 'd-block mb-2';
+            label.className = 'cb-choice';
             var radio = document.createElement('input');
             radio.type = 'radio';
             radio.name = 'payment-provider';
             radio.value = provider.code;
             radio.checked = index === 0;
-            radio.className = 'form-check-input me-2';
+            radio.className = 'form-check-input';
             label.appendChild(radio);
             label.appendChild(document.createTextNode(provider.label));
             providersBox.appendChild(label);
