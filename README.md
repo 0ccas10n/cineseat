@@ -206,7 +206,7 @@ của cổng giả lập nằm trong repo, còn tunnel đưa cả ứng dụng d
 
 `scheduler` chạy `cinema:reconcile-payments` mỗi 30 giây. Lượt VNPay được hỏi lần đầu sau 180 giây, sau đó cách 300
 giây (VNPay coi hỏi lại trong 5 phút là request trùng); đơn bị hủy hoặc hết hạn thì hỏi ngay. Lượt đã có kết quả
-qua IPN không bị hỏi nữa; quá 24 giờ chưa ngã ngũ thì chuyển sang đối soát tay.
+qua IPN không bị hỏi nữa; quá 24 giờ chưa ngã ngũ thì chuyển sang đối soát tay (trang **Thanh toán** của quản trị).
 
 **Chưa xác minh được với sandbox:** ngày 29/11/2026 API `querydr` trả `99 Unexpected error` cho mọi request, nên
 thuật toán ký response, đơn vị `vnp_Amount` và nghĩa của `vnp_TransactionStatus` mới theo tài liệu. Vì vậy:
@@ -222,7 +222,23 @@ Mỗi lần query hỏng, log của `scheduler` có một dòng
 Bỏ một cổng khỏi `CINEMA_PAYMENT_PROVIDERS` khi còn lượt chờ thì các lượt đó nằm chờ tới khi bật lại, dòng bộ đếm
 hiện `skipped=<số lượt>`; cổng khác vẫn được đối soát.
 
-### Đóng review khi cổng không thu tiền
+### Trang "Thanh toán" của quản trị
+
+Tài khoản quản trị mở `/admin/payments`: ba nhóm cần xử lý (review chưa đóng, lượt chờ người, lượt cổng không hỏi
+được), chi tiết từng lượt, và chỉ những nút mà trạng thái cho phép:
+
+- đối soát: hỏi lại cổng, kết luận không thu, ghi nhận khoản thu đã đối chiếu (chỉ khi đơn không còn chờ trả; không
+  xác nhận đơn, không phát vé), đánh dấu đang kiểm tra, đóng review;
+- hoàn tiền: tạo yêu cầu → duyệt → **bấm "Bắt đầu chuyển tiền" trước khi chuyển** → ghi kết quả kèm mã giao dịch,
+  chứng từ, giờ hoàn; khoản đã trả ngoài hệ thống ghi bằng "Ghi khoản đã hoàn ngoài".
+
+**Tiền luôn chuyển tay ngoài hệ thống; trang chỉ ghi sổ.** Số đã chuyển khác số yêu cầu thì ghi "thất bại" và nhập
+đúng số đã chuyển kèm mã giao dịch, chứng từ, giờ (ghi trong một bước), rồi tạo yêu cầu cho phần còn lại. Chỉ admin đã
+bấm "Bắt đầu chuyển tiền" được ghi "thất bại"; chưa rõ thì ghi "Chưa rõ kết quả". Một mã chứng từ thu chỉ ghi được một
+lần. Số tiền và kết quả đã ghi không sửa được trong app. Không nhập số tài khoản, tên khách hay mật khẩu vào ô chứng
+từ. Báo "Không rõ thao tác đã được lưu chưa" thì đọc lại chi tiết trước khi làm tiếp.
+
+### Đóng review khi cổng không thu tiền (dòng lệnh)
 
 Lượt bị nghi ngờ hoặc lệch tiền tạo một dòng `payment_reviews` và chặn khách mở lượt mới cho tới khi review
 `resolved`. Sau khi đã đối chiếu trên trang quản trị của VNPay rằng lượt đó **đã chốt và không thu tiền**:
@@ -232,7 +248,7 @@ docker compose exec app php artisan cinema:resolve-payment-review 12 --reference
 ```
 
 `--reference` chỉ ghi mã hồ sơ đối soát (được lưu vào review và audit), không dán bí mật hay dữ liệu khách. Lệnh từ
-chối review đã đóng, review thuộc khoản đã thu (xử lý bằng luồng hoàn tiền, chưa có giao diện) và lượt đang được hỏi
+chối review đã đóng, review thuộc khoản đã thu (xử lý bằng luồng hoàn tiền ở trang Thanh toán) và lượt đang được hỏi
 cổng (chạy lại sau một phút). Cổng báo tin mới về lượt đó thì review tự mở lại.
 
 Khi thư mục `docker/` đổi, build lại image rồi tạo lại service:
@@ -266,14 +282,18 @@ Xác nhận thanh toán đến theo hai đường:
 
 - **Đối soát:** `scheduler` hỏi payOS sau 30 giây, rồi mỗi 30 giây. Đường này chạy được trên máy dev không có tunnel.
   Link bị hủy hoặc hết hạn mà chưa thu tiền thì lượt đóng ngay, khách trả lại được nếu đơn còn hạn.
+- **Hủy link:** query còn "đang chờ" mà đơn không còn chờ trả (hủy, hết hạn, đã trả bằng lượt khác) thì `scheduler`
+  xin payOS hủy link; lượt hỏi sau thấy link đã đóng mới chốt. Lỗi thì log
+  `[reconcile-payments] cancel_failed provider=payos attempt=<id> reason=<mã>` và thử lại ở lượt sau.
 - **Webhook:** mở tunnel HTTPS trỏ tới `127.0.0.1:8080`, đăng ký `https://<tên-miền-tunnel>/api/payments/payos/webhook`
   trên my.payos.vn (payOS gửi thử một dữ liệu mẫu, phải trả 200). Mở tunnel thì **tắt `fake`** và đóng tunnel ngay sau
   khi thử, như phần VNPay.
 
-Giới hạn: không có webhook thì khoản tiền tới sau khi lượt đã đóng không được ghi nhận (đối chiếu trên my.payos.vn);
-đơn bị hủy không hủy link trên payOS (link tự hết hạn theo đơn). Khách chuyển lệch số tiền: webhook báo về thì đơn bị
+Giới hạn: không có webhook thì khoản tiền tới sau khi lượt đã đóng không được ghi nhận (đối chiếu trên my.payos.vn
+rồi ghi ở trang Thanh toán); link bị hủy trễ tối đa một nhịp đối soát, khách trả trong khoảng đó thì thành khoản tới
+muộn cần hoàn. Khách chuyển lệch số tiền: webhook báo về thì đơn bị
 hủy và tạo yêu cầu hoàn; chỉ đối soát thấy (`UNDERPAID`) thì lượt chờ người đối soát, đơn giữ nguyên, chưa có yêu cầu
-hoàn. **Hoàn tiền làm thủ công.**
+hoàn. **Hoàn tiền làm thủ công**, ghi sổ ở trang Thanh toán.
 
 ## Lấy code mới
 

@@ -34,13 +34,13 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 
 ## Công việc hiện tại (snapshot)
 
-**30/11/2026 — M7 phase A (M7b, TASKS 12.2) ĐANG LÀM, dừng sau A3 trên `feature/m7b-payments-refunds` (từ `main` = `a60afd4`), chưa merge, chưa push.**
-- Plan `docs/plans/2026-11-30-m7-admin-ops-refunds.md`: người dùng đã duyệt D1–D17 và quyền P1–P8 ngày 30/11 (quyền thuộc lượt duyệt đó; phiên mới xin lại).
-- A0–A3 xong (`RefundLedger`, `ManualReconciliation`, `GET /api/admin/payments` và `/detail`), Codex `APPROVED` tại `2ff5be8`, `625d6ca`, `2814be8`. Chưa có API ghi hay giao diện. Test, lệch (có việc A4–A5 phải làm theo) và finding không sửa: mục "Kết quả thực thi" của plan.
-- Trên nhánh có commit `db12b0e` (skill `find-skills`) của phiên khác; merge nhánh sẽ mang theo.
-- **Đã quyết (30/11):** review của lượt đã phát vé đóng tay được, mã `no_extra_funds` (đã làm ở A2).
-- **Tiếp:** A4 API ghi, rồi A5–A7; làm trong phiên mới, cùng nhánh. A6 và smoke chưa gọi payOS lần nào. Integration đầy đủ, jsdom và destructive chưa chạy ở phase này.
-- **Stack:** verify `cbcancelapiverify20261030a` đang chạy (UUID `ac980b57-d44b-11f1-bed6-eea7761b6d84`), số dòng 37 bảng không đổi; dev không đụng tới trong phiên này.
+**30/11/2026 — M7 phase A (M7b, TASKS 12.2) XONG ✅ trên `feature/m7b-payments-refunds` (từ `main` = `a60afd4`, mã đến `f34c195` + docs), đã fast-forward vào `main` theo duyệt của người dùng ngày 30/11, chưa push.**
+- Plan `docs/plans/2026-11-30-m7-admin-ops-refunds.md`: sổ hoàn tiền, đối soát tay, API đọc/ghi `/api/admin/{payments,payment-reviews,refunds}`, trang `/admin/payments`, scheduler hủy link payOS của đơn đã đóng. Không migration, không dependency mới. Cách dùng: README mục "Trang Thanh toán của quản trị".
+- Full suite tại `f34c195`: unit 677, feature 1001, integration 1776, jsdom 10/10, đều đạt; smoke dev đạt (gồm một lượt payOS thật tạo rồi hủy, không chuyển tiền), dữ liệu đã xóa.
+- Codex: A1–A3, A6 `APPROVED`; A4, A5 và toàn nhánh **chưa** `APPROVED` (người dùng cho dừng vòng). Giới hạn còn mở ở mục "Giới hạn dự kiến" của plan, đáng chú ý: chiều ngược của chứng từ thu trùng.
+- Merge mang theo commit `db12b0e` (skill `find-skills`) của phiên khác.
+- **Tiếp:** phase B (M7a, M7c, M7d: TASKS 5.1, 5.5, 12.1, 12.3, 12.4) trên `feature/m7-admin-ops` từ `main`; quyền P1–P7 người dùng đã duyệt ngày 30/11 cho lượt làm phase B.
+- **Stack:** verify `cbcancelapiverify20261030a` đang chạy (UUID `ac980b57-d44b-11f1-bed6-eea7761b6d84`), số dòng 37 bảng không đổi; dev đang chạy, đã trả về cấu hình không bật cổng thử.
 
 **30/11/2026 — M4a–M4b (payOS, TASKS 9.10–9.11) XONG ✅ trên `feature/m4-payos` (từ `main` = `99bbb56`, mã đến `a399506` + docs), đã fast-forward vào `main` theo yêu cầu người dùng ngày 30/11, chưa push.**
 - Mới: `PayosGateway`, `PayosSignature`, `PayosPaymentStatus`, contract `GeneratesMerchantRef`, `PayosWebhookController`, route `POST /api/payments/payos/webhook`, migration `2026_11_29_000004_payment_provider_payos`. Không dependency mới. `payos` mặc định tắt, trần 10.000đ mỗi lượt, không bật ở production; bật theo README mục "Thanh toán payOS VietQR".
