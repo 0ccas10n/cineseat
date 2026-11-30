@@ -50,6 +50,15 @@ final class ScheduleOutputTest extends TestCase
         $this->assertSame($line . "\n", ScheduleOutput::counters($output));
     }
 
+    public function test_keeps_cancel_failure_lines(): void
+    {
+        $line = '[reconcile-payments] cancel_failed provider=payos attempt=7 reason=http_400';
+        $output = $line . "\n" . $line . " secret=p10SECRET\n"
+            . "[reconcile-payments] other_failed provider=payos attempt=7 reason=http_400\n";
+
+        $this->assertSame($line . "\n", ScheduleOutput::counters($output));
+    }
+
     public function test_returns_empty_string_without_counter_lines(): void
     {
         $this->assertSame('', ScheduleOutput::counters(''));

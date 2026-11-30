@@ -7,9 +7,9 @@ namespace App\Console;
 /** Lọc output của job định kỳ trước khi đưa ra log của container. */
 final class ScheduleOutput
 {
-    /** Dòng bộ đếm, hoặc dòng lý do query lỗi của đối soát (mọi phần đều từ tập ký tự cố định). */
+    /** Dòng bộ đếm, hoặc dòng lý do query hay hủy link lỗi của đối soát (mọi phần đều từ tập ký tự cố định). */
     private const ALLOWED_LINE = '/\A(?:[a-z_]+=\d+(?: [a-z_]+=\d+)*'
-        . '|\[reconcile-payments\] query_failed provider=[a-z]+ attempt=\d+ reason=[a-z0-9_]{1,40})\z/';
+        . '|\[reconcile-payments\] (?:query|cancel)_failed provider=[a-z]+ attempt=\d+ reason=[a-z0-9_]{1,40})\z/';
 
     /**
      * Đoạn ghi ra stdout của `schedule:run`, nơi dòng "Running [...]" còn đang viết dở. Bắt đầu bằng dấu cách

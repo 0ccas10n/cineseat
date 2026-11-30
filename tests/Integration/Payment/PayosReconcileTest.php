@@ -260,6 +260,140 @@ final class PayosReconcileTest extends TestCase
         $this->assertSame(['pending', 'pending'], [$this->row($fx['id'])['status'], $this->row($fx['id'])['reconciliation_state']]);
     }
 
+    public function testClosedBookingPendingLinkIsCancelled(): void
+    {
+        $fx = $this->attempt();
+        $this->cancelBooking($fx);
+        $calls = [];
+
+        $run = $this->reconcileThenCancel($fx, 'PENDING', ['code' => '00'], $calls);
+
+        $this->assertSame(['GET', 'POST'], array_column($calls, 0));
+        $this->assertStringEndsWith('/v2/payment-requests/' . $fx['ref'] . '/cancel', $calls[1][1]);
+        $this->assertSame([1, 0], [$run['deferred'], $run['failed']]);
+        // Response hủy không đổi trạng thái: lượt vẫn chờ query xác nhận.
+        $this->assertSame('pending', $this->row($fx['id'])['reconciliation_state']);
+
+        $this->reconcile($fx, 'CANCELLED', 0);
+
+        $row = $this->row($fx['id']);
+        $this->assertSame([null, 'settled'], [$row['captured_amount_vnd'], $row['reconciliation_state']]);
+        $this->assertSame(0, $this->countWhere('payment_reviews', 'transaction_id', $fx['id']));
+    }
+
+    public function testOpenBookingLinkNotCancelled(): void
+    {
+        $fx = $this->attempt();
+        $calls = [];
+
+        $this->reconcileThenCancel($fx, 'PENDING', ['code' => '00'], $calls);
+
+        $this->assertSame(['GET'], array_column($calls, 0));
+    }
+
+    public function testNoCancelWhenBudgetShort(): void
+    {
+        $fx = $this->attempt();
+        $this->cancelBooking($fx);
+        $calls = [];
+
+        // Query tốn hơn phần dư của ngân sách 7 giây nên không còn đủ một lượt gọi cổng.
+        $this->reconcileThenCancel($fx, 'PENDING', ['code' => '00'], $calls, 7, 2_100_000);
+
+        $this->assertSame(['GET'], array_column($calls, 0));
+        $this->assertSame('pending', $this->row($fx['id'])['reconciliation_state']);
+        $this->assertNotNull($this->row($fx['id'])['next_reconcile_at']);
+    }
+
+    public function testCancelFailureKeepsAttemptScheduled(): void
+    {
+        $fx = $this->attempt();
+        $this->cancelBooking($fx);
+        $calls = [];
+        $log = (string) tempnam(sys_get_temp_dir(), 'reconcile-');
+        $previous = ini_set('error_log', $log);
+        try {
+            $run = $this->reconcileThenCancel($fx, 'PENDING', ['code' => '231', 'desc' => self::PAYER], $calls);
+            $written = (string) file_get_contents($log);
+        } finally {
+            ini_set('error_log', (string) $previous);
+            unlink($log);
+        }
+
+        $this->assertSame(0, $run['failed'], 'Query vẫn thành công.');
+        $this->assertStringContainsString(
+            '[reconcile-payments] cancel_failed provider=payos attempt=' . $fx['id'] . ' reason=api_231',
+            $written
+        );
+        foreach ([self::PAYER, self::KEY, 'reconcile-api-key', $fx['ref']] as $private) {
+            $this->assertStringNotContainsString($private, $written);
+        }
+        $row = $this->row($fx['id']);
+        $this->assertSame('pending', $row['reconciliation_state']);
+        $this->assertNotNull($row['next_reconcile_at']);
+        $this->assertNull($row['reconcile_locked_until']);
+    }
+
+    public function testPaidBeforeCancelBecomesLateCapture(): void
+    {
+        $fx = $this->attempt();
+        $this->cancelBooking($fx);
+        $calls = [];
+        // Khách trả giữa lượt query và lượt hủy: cổng không hủy được.
+        $this->reconcileThenCancel($fx, 'PENDING', ['code' => '231'], $calls);
+
+        $this->reconcile($fx, 'PAID', $fx['amount']);
+
+        $this->assertSame('cancelled', $this->bookingByCode($fx['bookingCode'])['status']);
+        $this->assertSame('succeeded', $this->row($fx['id'])['status']);
+        $this->assertSame(1, $this->countWhere('refunds', 'transaction_id', $fx['id']));
+        $this->assertSame(0, $this->countWhere('tickets', 'booking_id', $fx['booking_id']));
+    }
+
+    private function cancelBooking(array $fx): void
+    {
+        (new BookingService(LaravelConnection::on($this->pdo)))
+            ->cancelPending($fx['userId'], $fx['sessionId'], $fx['bookingCode']);
+    }
+
+    /**
+     * Một lượt đối soát: query trả `$status` chưa có tiền, yêu cầu hủy trả `$cancel`.
+     *
+     * @param array<string,mixed>            $cancel
+     * @param list<array{0:string,1:string}> $calls method và URL theo thứ tự gọi
+     * @return array<string,int>
+     */
+    private function reconcileThenCancel(
+        array $fx,
+        string $status,
+        array $cancel,
+        array &$calls,
+        int $budget = 20,
+        int $queryMicroseconds = 0
+    ): array {
+        $data = [
+            'amount' => $fx['amount'], 'amountPaid' => 0, 'orderCode' => (int) $fx['ref'], 'status' => $status,
+            'transactions' => [],
+        ];
+        $this->pdo->exec("UPDATE payment_transactions SET next_reconcile_at = NULL WHERE id = {$fx['id']}");
+        $registry = $this->registry(function (Request $request, Factory $http) use ($data, $cancel, &$calls, $queryMicroseconds) {
+            $this->assertFalse($this->pdo->inTransaction(), 'Gọi cổng ngoài transaction.');
+            $calls[] = [$request->method(), $request->url()];
+            if ($request->method() === 'POST') {
+                return $http->response($cancel);
+            }
+            usleep($queryMicroseconds);
+
+            return $http->response(['code' => '00', 'data' => $data, 'signature' => $this->sign($data)]);
+        });
+
+        return (new PaymentReconciler(
+            $this->database,
+            $registry,
+            new PaymentService($this->database, $registry, $this->vault)
+        ))->run(20, $budget);
+    }
+
     /** @return array{id:int,booking_id:int,bookingCode:string,showtimeId:int,sessionId:int,userId:int,ref:string,amount:int} */
     private function attempt(int $createStatus = 200): array
     {
