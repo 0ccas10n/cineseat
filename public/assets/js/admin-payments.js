@@ -469,6 +469,9 @@
             } else if (name === 'amount_vnd' && !/^[1-9]\d*$/.test(value)) {
                 problem = 'Số tiền chỉ gồm chữ số, không dấu chấm.';
             } else if (name === 'transferred_vnd' && body.outcome !== 'failed') {
+                if (value !== '' && value !== '0') {
+                    problem = 'Ô số đã chuyển chỉ dùng cho kết quả "Thất bại": chọn lại kết quả hoặc xóa ô này.';
+                }
                 value = '';
             } else if (name === 'transferred_vnd' && !/^(0|[1-9]\d*)$/.test(value)) {
                 problem = 'Nhập số đã chuyển được, chỉ gồm chữ số; gõ 0 nếu chưa chuyển.';
