@@ -316,7 +316,9 @@ final class PayosReconcileTest extends TestCase
 
         $this->assertSame(['GET'], array_column($calls, 0));
         $this->assertSame('pending', $this->row($fx['id'])['reconciliation_state']);
-        $this->assertNotNull($this->row($fx['id'])['next_reconcile_at']);
+        // Lượt kế của scheduler hỏi và hủy ngay, không chờ thêm nhịp giãn cách.
+        $this->assertSame(1, (int) $this->pdo->query("SELECT next_reconcile_at <= UTC_TIMESTAMP(6)
+            FROM payment_transactions WHERE id = {$fx['id']}")->fetchColumn());
     }
 
     public function testCancelFailureKeepsAttemptScheduled(): void
