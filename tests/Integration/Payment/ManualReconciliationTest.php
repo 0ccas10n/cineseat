@@ -202,6 +202,39 @@ final class ManualReconciliationTest extends TestCase
         $this->assertSame([], $this->refundsOf($other['id']));
     }
 
+    /** Chiều ngược: mã đã làm chứng từ thu tay cho lượt này, sau đó cổng báo đúng mã đó cho lượt khác. */
+    public function testGatewayIdUsedAsManualEvidenceElsewhereIsHeld(): void
+    {
+        $recorded = $this->attempt();
+        $this->cancel($recorded);
+        $reference = 'BANK-REV-' . $recorded['id'];
+        $this->manual()->recordCapture($recorded['id'], 75000, $reference, $this->past(), $this->actor);
+        $closed = $this->attempt();
+        $this->cancel($closed);
+        $pending = $this->attempt();
+        $byHand = $this->attempt();
+        $this->cancel($byHand);
+        $this->capture($byHand['id'], 75000);
+
+        foreach ([$closed, $pending, $byHand] as $other) {
+            $before = [$this->row($other['id'])['captured_amount_vnd'], $this->refundsOf($other['id'])];
+
+            // Khác hoa thường vẫn là một mã.
+            $this->assertSame('unknown_outcome', $this->transfer($other, strtolower($reference)));
+
+            $row = $this->row($other['id']);
+            $this->assertSame($before, [$row['captured_amount_vnd'], $this->refundsOf($other['id'])]);
+            $this->assertNull($row['gateway_transaction_id']);
+            $this->assertSame('manual_review', $row['reconciliation_state']);
+            $this->assertCount(1, $this->all("SELECT id FROM payment_reviews WHERE transaction_id = ?
+                AND reason = 'unknown_outcome' AND status = 'open'", $other['id']));
+            $this->assertSame('replayed', $this->transfer($other, strtolower($reference)));
+        }
+        $this->assertSame('pending_payment', $this->bookingByCode($pending['bookingCode'])['status']);
+        // Chính lượt đã ghi tay nhận mã đó là thông báo của cùng khoản tiền.
+        $this->assertSame('replayed', $this->transfer($recorded, $reference));
+    }
+
     public function testRecordCaptureIssuesNoTicketAndKeepsSeats(): void
     {
         $fx = $this->attempt();

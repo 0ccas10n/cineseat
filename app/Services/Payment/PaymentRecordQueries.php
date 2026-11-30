@@ -174,7 +174,13 @@ final class PaymentRecordQueries
         $gatewayId = $this->connection->table('payment_transactions')->where('id', '<>', $attemptId)
             ->whereRaw('LOWER(gateway_transaction_id) = LOWER(?)', [$reference])->exists();
 
-        return $gatewayId || $this->connection->table('audit_logs')
+        return $gatewayId || $this->manualCaptureUsedReference($reference, $attemptId);
+    }
+
+    /** Mã đã được người vận hành nhập làm chứng từ thu tay cho một lượt khác (nội dung chỉ nằm ở audit). */
+    public function manualCaptureUsedReference(string $reference, int $attemptId): bool
+    {
+        return $this->connection->table('audit_logs')
             ->where('entity_type', 'payment_transaction')
             ->where('action', 'payment_transaction.capture_recorded')
             ->where('entity_id', '<>', $attemptId)
