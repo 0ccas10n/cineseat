@@ -41,7 +41,7 @@
     </div>
 
     <ul class="list-group mb-2" id="audit-list"></ul>
-    <div class="d-flex gap-2">
+    <div class="d-flex justify-content-center gap-2 my-3">
         <button type="button" class="btn btn-outline-secondary btn-sm" id="audit-prev" disabled>Trang trước</button>
         <button type="button" class="btn btn-outline-secondary btn-sm" id="audit-next" disabled>Trang sau</button>
     </div>

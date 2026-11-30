@@ -31,7 +31,7 @@
     </div>
 
     <div class="table-responsive position-relative">
-        <table class="table table-sm align-middle" style="min-width: 56rem">
+        <table class="table table-sm table-hover align-middle cb-table-actions" style="min-width: 56rem">
             <thead>
             <tr>
                 <th scope="col">Loại ghế</th>
@@ -48,7 +48,7 @@
             <tbody id="price-list"></tbody>
         </table>
     </div>
-    <div class="d-flex gap-2 mb-3">
+    <div class="d-flex justify-content-center gap-2 my-3">
         <button type="button" class="btn btn-outline-secondary btn-sm" id="price-prev" disabled>Trang trước</button>
         <button type="button" class="btn btn-outline-secondary btn-sm" id="price-next" disabled>Trang sau</button>
     </div>
@@ -62,7 +62,7 @@
     </div>
 
     <h2 class="h5">Tạo giá mới cho rạp đang chọn</h2>
-    <form id="price-form" class="row g-3" novalidate>
+    <form id="price-form" class="row g-3 cb-form-card" novalidate>
         <div class="col-12 col-md-4">
             <label class="form-label" for="price-seat-type">Loại ghế</label>
             <select class="form-select" id="price-seat-type" name="seat_type_id"></select>

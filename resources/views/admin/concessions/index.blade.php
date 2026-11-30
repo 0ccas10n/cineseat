@@ -24,7 +24,7 @@
     </div>
 
     <div class="table-responsive position-relative">
-        <table class="table table-sm align-middle">
+        <table class="table table-sm table-hover align-middle cb-table-actions">
             <thead>
             <tr>
                 <th scope="col">SKU</th>
@@ -37,7 +37,7 @@
             <tbody id="concession-list"></tbody>
         </table>
     </div>
-    <div class="d-flex gap-2 mb-3">
+    <div class="d-flex justify-content-center gap-2 my-3">
         <button type="button" class="btn btn-outline-secondary btn-sm" id="concession-prev" disabled>Trang trước</button>
         <button type="button" class="btn btn-outline-secondary btn-sm" id="concession-next" disabled>Trang sau</button>
     </div>
@@ -45,7 +45,7 @@
     <div id="concession-message" role="status" aria-live="polite" tabindex="-1"></div>
 
     <h2 class="h5 text-break" id="concession-form-title" tabindex="-1">Thêm món mới</h2>
-    <form id="concession-form" class="row g-3" novalidate>
+    <form id="concession-form" class="row g-3 cb-form-card" novalidate>
         <div class="col-12 col-md-3">
             <label class="form-label" for="concession-sku">SKU (không đổi được)</label>
             <input class="form-control" id="concession-sku" name="sku" maxlength="64" autocomplete="off">
