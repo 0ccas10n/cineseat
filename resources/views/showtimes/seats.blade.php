@@ -57,12 +57,19 @@
         Chưa có dữ liệu ghế cho suất này
     </div>
 @else
+    <a class="visually-hidden-focusable" href="#hold-panel">Bỏ qua sơ đồ, tới phần giữ ghế</a>
     <div class="seat-screen"><span>Màn hình</span></div>
+    {{-- Nhãn hàng đứng ngoài khung cuộn để luôn thấy và không che ghế; tên hàng cho trình đọc nằm ở `role="group"`. --}}
+    <div class="seat-map-frame">
+        <div class="seat-row-labels" aria-hidden="true">
+            @foreach ($seat_groups as $group)
+                <span class="seat-row-label">{{ $group['row_label'] }}</span>
+            @endforeach
+        </div>
     <div class="seat-map">
         <div class="seat-map-inner">
             @foreach ($seat_groups as $group)
                 <div class="seat-row">
-                    <span class="seat-row-label">{{ $group['row_label'] }}</span>
                     <div class="seat-row-seats" role="group"
                          aria-label="Hàng ghế {{ $group['row_label'] }}">
                         @foreach ($group['seats'] as $seat)
@@ -97,8 +104,13 @@
                             </button>
                         @endforeach
                     </div>
-                    <span class="seat-row-label" aria-hidden="true">{{ $group['row_label'] }}</span>
                 </div>
+            @endforeach
+        </div>
+    </div>
+        <div class="seat-row-labels" aria-hidden="true">
+            @foreach ($seat_groups as $group)
+                <span class="seat-row-label">{{ $group['row_label'] }}</span>
             @endforeach
         </div>
     </div>
