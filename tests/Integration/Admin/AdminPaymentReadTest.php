@@ -5,12 +5,15 @@ declare(strict_types=1);
 namespace App\Tests\Integration\Admin;
 
 use App\Contracts\Payment\VerifiedNotification;
+use App\Services\Payment\PaymentAdminReadService;
 use App\Services\Payment\PaymentReconciler;
 use App\Tests\Integration\Payment\RefundFixtureTrait;
 use App\Tests\Support\DispatchesHttp;
+use App\Tests\Support\FaultInjectingPdo;
 use App\Tests\Support\LaravelConnection;
 use App\Tests\Support\TestRequest as Request;
 use App\Tests\Support\TestResponse as Response;
+use PDO;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -138,6 +141,30 @@ final class AdminPaymentReadTest extends TestCase
             [$won['booking']['winning'], $won['actions'], $won['reviews'][0]['resolution_codes']]);
     }
 
+    /** Webhook tới giữa chừng: chi tiết phải là một thời điểm, không ghép thông báo mới với trạng thái cũ. */
+    public function testDetailIsOneSnapshot(): void
+    {
+        $fx = $this->suspect();
+        $before = (int) $this->one('SELECT MAX(id) AS id FROM payment_notifications WHERE transaction_id = ?', $fx['id'])['id'];
+        $reader = $this->faultPdo();
+        $written = 0;
+        $reader->afterExecute('/from `payment_transactions`/i', function () use ($fx, &$written): void {
+            $written++;
+            $this->notify($fx, 'paid-meanwhile', 75000, VerifiedNotification::CAPTURED);
+        });
+
+        $detail = (new PaymentAdminReadService(LaravelConnection::on($reader), $this->fakeRegistry()))->detail($fx['id']);
+
+        $this->assertSame(1, $written);
+        $this->assertSame('succeeded', $this->row($fx['id'])['status']);
+        $this->assertSame(
+            ['pending', 'pending_payment', $before, ['confirmed_not_captured']],
+            [$detail['attempt']['status'], $detail['booking']['status'], $detail['latest_notification_id'],
+                $detail['reviews'][0]['resolution_codes']]
+        );
+        $this->assertFalse($reader->inTransaction());
+    }
+
     public function testDetailOmitsPaymentUrlAndPayload(): void
     {
         $fx = $this->attempt();
@@ -179,6 +206,21 @@ final class AdminPaymentReadTest extends TestCase
             'id chữ' => [self::DETAIL_PATH, ['attempt_id' => 'abc'], 400, 'invalid_request'],
             'id lạ' => [self::DETAIL_PATH, ['attempt_id' => '999999999'], 404, 'attempt_not_found'],
         ];
+    }
+
+    private function faultPdo(): FaultInjectingPdo
+    {
+        $config = require dirname(__DIR__, 3) . '/config/cinema/database.php';
+        $pdo = new FaultInjectingPdo(
+            sprintf('mysql:host=%s;port=%d;dbname=%s;charset=%s', $config['host'], $config['port'], $config['name'],
+                $config['charset']),
+            $config['user'],
+            $config['password']
+        );
+        $identity = $pdo->query('SELECT DATABASE(), @@server_uuid')->fetch(PDO::FETCH_NUM);
+        $this->assertSame(['cinema_booking_test', getenv('CINEMA_VERIFY_SERVER_UUID')], $identity);
+
+        return $pdo;
     }
 
     /** @return array<string,mixed> */
