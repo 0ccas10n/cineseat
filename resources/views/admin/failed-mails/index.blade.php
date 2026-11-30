@@ -31,7 +31,7 @@
         <button type="button" class="btn btn-outline-secondary" id="mail-confirm-no">Bỏ qua</button>
     </div>
 
-    <div class="table-responsive">
+    <div class="table-responsive position-relative">
         <table class="table table-sm align-middle">
             <thead>
             <tr>

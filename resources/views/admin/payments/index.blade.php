@@ -37,7 +37,7 @@
         <button type="button" class="btn btn-outline-primary btn-sm" id="payments-retry" hidden>Thử lại</button>
     </div>
 
-    <div class="table-responsive">
+    <div class="table-responsive position-relative">
         <table class="table table-sm align-middle">
             <thead>
             <tr>
