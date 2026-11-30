@@ -47,6 +47,30 @@ final class OwnedTransaction
         }
     }
 
+    /**
+     * Chạy các câu đọc của một trang trên cùng một ảnh chụp, để dữ liệu khớp nhau khi có ghi xen giữa. Không
+     * khóa hàng nào; lỗi truy vấn ra ngoài là lỗi driver như `driverError()`.
+     *
+     * @template T
+     * @param callable():T $query
+     * @return T
+     */
+    public static function snapshot(Connection $connection, callable $query): mixed
+    {
+        $pdo = self::begin($connection, true);
+        try {
+            $result = $query();
+        } catch (Throwable $e) {
+            $e = self::driverError($e);
+            self::rollBack($connection, $pdo);
+            throw $e;
+        }
+        // COMMIT lỗi thì `commit()` bỏ kết nối rồi ném: không để câu ghi sau rơi vào transaction đọc.
+        self::commit($connection, $pdo);
+
+        return $result;
+    }
+
     /** Caller đang có transaction, theo Laravel hoặc ngay trên PDO (BEGIN gọi thẳng PDO). */
     public static function callerHasTransaction(Connection $connection): bool
     {

@@ -51,6 +51,8 @@ final class AdminGateTest extends TestCase
         'POST /api/admin/refunds/mark-processing' => [400, 'invalid_request'],
         'POST /api/admin/refunds/record-result' => [400, 'invalid_request'],
         'POST /api/admin/refunds/record-external' => [400, 'invalid_request'],
+        'GET /api/admin/bookings' => [200, null],
+        'GET /api/admin/bookings/detail' => [400, 'invalid_request'],
         'GET /admin/rooms' => [200, null],
         'GET /admin/showtimes' => [200, null],
         'GET /admin/showtimes/detail' => [404, null],
@@ -111,7 +113,7 @@ final class AdminGateTest extends TestCase
         $moved = $this->movedRoutes();
         $this->assertNotSame([], $moved);
 
-        // Mọi route quản trị trong bảng quyền: catalog và (từ M7) thanh toán; staff không có quyền nào trong số đó.
+        // Mọi route quản trị trong bảng quyền: catalog và (từ M7) thanh toán, vận hành; staff không có quyền nào trong đó.
         $mapped = array_values(preg_grep(
             '#\A\S+ /(api/)?admin(/|\z)#',
             array_keys((array) $this->permissionConfig()['routes'])
@@ -119,7 +121,7 @@ final class AdminGateTest extends TestCase
         $covered = array_keys($moved);
         sort($mapped);
         sort($covered);
-        $this->assertCount(36, $mapped);
+        $this->assertCount(38, $mapped);
         $this->assertSame($mapped, $covered, 'Mọi route quản trị chạy trên Laravel, đúng tập map.');
 
         foreach ($moved as $key => $middleware) {
