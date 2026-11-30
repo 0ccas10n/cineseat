@@ -141,6 +141,7 @@ final class PaymentController
             ] + $this->times($row, ['created_at']), $detail['audit']),
             'latest_notification_id' => $detail['latest_notification_id'],
             'busy' => $detail['busy'],
+            'refund_remaining_vnd' => $detail['refund_remaining_vnd'],
             'actions' => $detail['actions'],
         ];
     }

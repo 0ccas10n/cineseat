@@ -388,17 +388,18 @@
             dismiss: `Kết luận cổng không thu ${vnd(attempt.amount_vnd)} của ${order} và thôi hỏi cổng.`,
             record_capture: `Ghi nhận đã thu ${amount} cho ${order} (cần trả ${vnd(attempt.amount_vnd)}). Hệ thống `
                 + 'tạo yêu cầu hoàn; không xác nhận đơn, không phát vé. Số tiền ghi rồi không sửa được.',
-            request_refund: `Tạo yêu cầu hoàn toàn bộ phần chưa hoàn của khoản đã thu `
-                + `${vnd(attempt.captured_amount_vnd)} (${order}).`,
+            request_refund: `Tạo yêu cầu hoàn ${vnd(detail.refund_remaining_vnd)} cho ${order} (toàn bộ phần chưa `
+                + `hoàn của khoản đã thu ${vnd(attempt.captured_amount_vnd)}).`,
             record_external: `Ghi khoản đã hoàn ngoài ${amount} cho ${order}; đã thu `
-                + `${vnd(attempt.captured_amount_vnd)}. Ghi rồi không sửa được.`,
+                + `${vnd(attempt.captured_amount_vnd)}, còn được hoàn ${vnd(detail.refund_remaining_vnd)}. `
+                + 'Ghi rồi không sửa được.',
             investigate: `Đánh dấu đang kiểm tra review #${item.id} của ${order}.`,
             resolve: `Đóng review #${item.id} (${label('reason', item.reason)}) của ${order}; đã thu `
                 + `${vnd(attempt.captured_amount_vnd)}.`,
             approve: `Duyệt hoàn ${vnd(item.amount_vnd)} cho ${order}. ${SHORT_TRANSFER}`,
             cancel: `Hủy yêu cầu hoàn ${vnd(item.amount_vnd)} của ${order}.`,
-            mark_processing: `Bấm xác nhận TRƯỚC khi chuyển ${vnd(item.amount_vnd)} cho khách của ${order}. `
-                + SHORT_TRANSFER,
+            mark_processing: `Chuẩn bị chuyển ${vnd(item.amount_vnd)} cho khách của ${order}. Chỉ chuyển tiền sau khi `
+                + `trang báo đã ghi; bị từ chối hoặc không rõ kết quả thì không chuyển. ${SHORT_TRANSFER}`,
             record_result: `Ghi kết quả chuyển ${vnd(item.amount_vnd)} của ${order}. "Đã hoàn" không sửa được. `
                 + SHORT_TRANSFER,
         };
@@ -493,6 +494,8 @@
             return;
         }
         const spec = ACTIONS[action.name];
+        const {name, item} = action;
+        const order = 'đơn ' + detail.booking.code;
         setPending(true);
         let result = null;
         try {
@@ -520,12 +523,17 @@
 
             return;
         }
+        // Thông báo luôn nêu đơn của thao tác vừa gửi.
+        const head = `${spec.title} (${order}): `;
+        const hold = name === 'mark_processing' ? ' Lần này không chuyển tiền.' : '';
         if (result !== null && result.status === 200) {
-            say(`Đã ghi: ${spec.title.toLowerCase()}.`, 'success');
+            const go = name === 'mark_processing'
+                ? ` Bây giờ mới chuyển ${vnd(item.amount_vnd)}, rồi ghi kết quả.` : '';
+            say(`${head}Đã ghi.${go}`, 'success');
         } else if (result !== null && [404, 409].includes(result.status)) {
-            say(ERRORS[result.body.error] ?? 'Thao tác bị từ chối; dữ liệu đã thay đổi.', 'warning');
+            say(head + (ERRORS[result.body.error] ?? 'Thao tác bị từ chối; dữ liệu đã thay đổi.') + hold, 'warning');
         } else {
-            say(UNKNOWN, 'danger');
+            say(head + UNKNOWN + hold, 'danger');
         }
         // Dữ liệu và version trong form đã cũ.
         closeForm();
@@ -550,6 +558,10 @@
             loadList();
         } else if (button.dataset.open) {
             attemptId = Number(button.dataset.open);
+            // Bỏ ngay chi tiết cũ: không còn nút nào của đơn trước bấm được khi đơn mới đang tải.
+            detail = null;
+            panel.hidden = true;
+            panelBody.replaceChildren();
             say('', '');
             loadDetail(true);
         } else if (button.dataset.action && detail !== null) {

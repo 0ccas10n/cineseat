@@ -105,6 +105,7 @@ final class PaymentAdminReadService
                 'audit' => $this->audit($attemptId, array_column($reviews, 'id'), array_column($refunds, 'id')),
                 'latest_notification_id' => $notifications === [] ? 0 : (int) end($notifications)['id'],
                 'busy' => $busy,
+                'refund_remaining_vnd' => RefundLedger::remaining($attempt, $refunds),
                 'actions' => array_merge($manual, RefundLedger::attemptActions($attempt, $booking, $refunds)),
             ];
         });

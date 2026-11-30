@@ -59,6 +59,7 @@ const detail = (extra = {}) => ({
     latest_notification_id: 51,
     busy: false,
     actions: ['record_external'],
+    refund_remaining_vnd: 60000,
     ...extra,
 });
 
@@ -291,6 +292,47 @@ const tests = {
         assert.deepEqual(Object.fromEntries(new URLSearchParams(posts()[0].init.body)), {
             review_id: '11', latest_notification_id: '51', resolution_code: 'no_extra_funds', reference: 'SK-1',
         });
+    }),
+    transferOnlyAfterRecorded: () => scenario(async ({$, click, submit, respond, open}) => {
+        await open(detail({refunds: [refund({status: 'approved', actions: ['mark_processing']})]}));
+        await click('[data-action="mark_processing"]');
+        assert.match($('#payment-action-summary').textContent, /Chỉ chuyển tiền sau khi/);
+        assert.doesNotMatch($('#payments-message').textContent, /Bây giờ mới chuyển/);
+        await submit();
+        await respond({ok: true});
+        const text = $('#payments-message').textContent;
+        for (const part of ['Bây giờ mới chuyển', '75.000', code]) {
+            assert.ok(text.includes(part), part);
+        }
+    }),
+    rejectedTransferStartSaysNotToTransfer: () => scenario(async ({$, click, submit, respond, open}) => {
+        await open(detail({refunds: [refund({status: 'approved', actions: ['mark_processing']})]}));
+        await click('[data-action="mark_processing"]');
+        await submit();
+        await respond({ok: false, error: 'stale_version'}, 409);
+        const text = $('#payments-message').textContent;
+        assert.ok(text.includes('không chuyển tiền') && text.includes(code), text);
+    }),
+    switchingAttemptHidesOldActions: () => scenario(async ({w, $, requests, posts, click, submit, respond}) => {
+        await respond(listing([listItem, {...listItem, attempt_id: 8, booking_code: 'BK-B'}]));
+        await click('[data-open="7"]');
+        await respond(detail());
+        await click('[data-action="approve"]');
+        await click('[data-open="8"]');
+        assert.equal($('#payment-detail').hidden, true);
+        assert.deepEqual(actionButtons(w), []);
+        assert.equal($('#payment-action').hidden, true);
+        await submit();
+        assert.equal(posts().length, 0);
+        assert.equal(requests.at(-1).url, '/api/admin/payments/detail?attempt_id=8');
+    }),
+    requestShowsAmountThatWillBeCreated: () => scenario(async ({$, click, open}) => {
+        await open(detail({actions: ['request_refund', 'record_external'], refunds: []}));
+        await click('[data-action="request_refund"]');
+        const summary = $('#payment-action-summary').textContent;
+        assert.ok(summary.includes('60.000') && summary.includes(code), summary);
+        await click('[data-action="record_external"]');
+        assert.ok($('#payment-action-summary').textContent.includes('còn được hoàn 60.000'));
     }),
     busyAttemptExplained: () => scenario(async ({w, $, open}) => {
         await open(detail({busy: true, actions: [], refunds: [], reviews: []}));
