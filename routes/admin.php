@@ -6,7 +6,9 @@ declare(strict_types=1);
 
 use App\Http\Controllers\Admin\MovieController;
 use App\Http\Controllers\Admin\MoviePageController;
+use App\Http\Controllers\Admin\PaymentActionController;
 use App\Http\Controllers\Admin\PaymentController;
+use App\Http\Controllers\Admin\RefundController;
 use App\Http\Controllers\Admin\RoomController;
 use App\Http\Controllers\Admin\RoomPageController;
 use App\Http\Controllers\Admin\ShowtimeController;
@@ -17,6 +19,17 @@ Route::get('/admin/movies', [MoviePageController::class, 'index']);
 
 Route::get('/api/admin/payments', [PaymentController::class, 'index']);
 Route::get('/api/admin/payments/detail', [PaymentController::class, 'detail']);
+Route::post('/api/admin/payments/requeue', [PaymentActionController::class, 'requeue']);
+Route::post('/api/admin/payments/dismiss', [PaymentActionController::class, 'dismiss']);
+Route::post('/api/admin/payments/record-capture', [PaymentActionController::class, 'recordCapture']);
+Route::post('/api/admin/payment-reviews/investigate', [PaymentActionController::class, 'investigate']);
+Route::post('/api/admin/payment-reviews/resolve', [PaymentActionController::class, 'resolve']);
+Route::post('/api/admin/refunds/request', [RefundController::class, 'request']);
+Route::post('/api/admin/refunds/approve', [RefundController::class, 'approve']);
+Route::post('/api/admin/refunds/cancel', [RefundController::class, 'cancel']);
+Route::post('/api/admin/refunds/mark-processing', [RefundController::class, 'markProcessing']);
+Route::post('/api/admin/refunds/record-result', [RefundController::class, 'recordResult']);
+Route::post('/api/admin/refunds/record-external', [RefundController::class, 'recordExternal']);
 
 Route::get('/api/admin/movies', [MovieController::class, 'index']);
 Route::post('/api/admin/movies', [MovieController::class, 'create']);

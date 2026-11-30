@@ -37,6 +37,17 @@ final class PermissionsTest extends TestCase
     private const PAYMENT_ROUTES = [
         'GET /api/admin/payments' => 'payments.review',
         'GET /api/admin/payments/detail' => 'payments.review',
+        'POST /api/admin/payments/requeue' => 'payments.review',
+        'POST /api/admin/payments/dismiss' => 'payments.review',
+        'POST /api/admin/payments/record-capture' => 'refunds.record',
+        'POST /api/admin/payment-reviews/investigate' => 'payments.review',
+        'POST /api/admin/payment-reviews/resolve' => 'payments.review',
+        'POST /api/admin/refunds/request' => 'refunds.request',
+        'POST /api/admin/refunds/approve' => 'refunds.approve',
+        'POST /api/admin/refunds/cancel' => 'refunds.approve',
+        'POST /api/admin/refunds/mark-processing' => 'refunds.record',
+        'POST /api/admin/refunds/record-result' => 'refunds.record',
+        'POST /api/admin/refunds/record-external' => 'refunds.record',
     ];
 
     private const STAFF_ROUTES = ['GET /staff/checkin', 'POST /api/staff/checkins'];
