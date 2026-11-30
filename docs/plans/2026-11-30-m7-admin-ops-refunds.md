@@ -2,7 +2,7 @@
 
 > **For agentic workers:** Claude Code là writer duy nhất, làm native, không sub-agent ghi code. Codex CLI review chỉ đọc theo commit, tắt fast; account một hết quota thì dùng account hai. Task ở phase A (tiền) phải `APPROVED` mới đi tiếp; phase B review cuối phase. TDD theo skill `tdd`. Bước dùng checkbox.
 >
-> **Trạng thái:** 30/11/2026 — người dùng duyệt D1–D17 và quyền P1–P8 ("Duyệt, làm ngay"). Phase A đã vào `main` (`18c6311`). Phase B đã fast-forward vào `main` theo duyệt ngày 30/11 (lúc đó Codex chưa `APPROVED`). Phần sửa sau đóng nằm ở `fix/m7-open-findings`, Codex `APPROVED`, chưa merge; xem "Kết quả thực thi".
+> **Trạng thái:** 30/11/2026 — người dùng duyệt D1–D17 và quyền P1–P8 ("Duyệt, làm ngay"). Phase A đã vào `main` (`18c6311`). Phase B đã fast-forward vào `main` theo duyệt ngày 30/11 (lúc đó Codex chưa `APPROVED`). Phần sửa sau đóng (`fix/m7-open-findings`, Codex `APPROVED`) đã fast-forward vào `main` theo duyệt ngày 01/12; xem "Kết quả thực thi".
 
 **Goal:** Admin đối soát tay được lượt thanh toán bị kẹt, đóng review có tiền bằng luồng hoàn tiền thủ công có duyệt và chứng từ, xem đơn và doanh thu, quản lý giá vé và bắp nước, xem audit và gửi lại mail lỗi.
 
