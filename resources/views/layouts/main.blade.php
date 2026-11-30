@@ -21,6 +21,7 @@
                 <li class="nav-item"><a class="nav-link" href="/admin/rooms">Quản lý phòng</a></li>
                 <li class="nav-item"><a class="nav-link" href="/admin/showtimes">Quản lý suất chiếu</a></li>
                 <li class="nav-item"><a class="nav-link" href="/admin/payments">Thanh toán</a></li>
+                <li class="nav-item"><a class="nav-link" href="/admin/bookings">Đơn đặt vé</a></li>
                 @endif
                 @if (!empty($admin_nav) || !empty($staff_nav))
                 <li class="nav-item"><a class="nav-link" href="/staff/checkin">Check-in</a></li>

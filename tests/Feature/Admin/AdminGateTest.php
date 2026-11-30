@@ -51,6 +51,7 @@ final class AdminGateTest extends TestCase
         'POST /api/admin/refunds/mark-processing' => [400, 'invalid_request'],
         'POST /api/admin/refunds/record-result' => [400, 'invalid_request'],
         'POST /api/admin/refunds/record-external' => [400, 'invalid_request'],
+        'GET /admin/bookings' => [200, null],
         'GET /api/admin/bookings' => [200, null],
         'GET /api/admin/bookings/detail' => [400, 'invalid_request'],
         'GET /admin/rooms' => [200, null],
@@ -121,7 +122,7 @@ final class AdminGateTest extends TestCase
         $covered = array_keys($moved);
         sort($mapped);
         sort($covered);
-        $this->assertCount(38, $mapped);
+        $this->assertCount(39, $mapped);
         $this->assertSame($mapped, $covered, 'Mọi route quản trị chạy trên Laravel, đúng tập map.');
 
         foreach ($moved as $key => $middleware) {

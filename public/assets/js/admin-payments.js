@@ -627,4 +627,10 @@
     });
 
     loadList();
+    // Trang "Đơn đặt vé" mở thẳng một lượt bằng `?attempt_id=`.
+    const linked = new URLSearchParams(window.location.search).get('attempt_id') ?? '';
+    if (/^[1-9]\d*$/.test(linked)) {
+        attemptId = Number(linked);
+        loadDetail(true);
+    }
 })();

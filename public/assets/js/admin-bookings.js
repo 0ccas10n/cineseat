@@ -1,0 +1,267 @@
+// Trang "Đơn đặt vé" của quản trị: chỉ đọc. Dữ liệu động chỉ ghi bằng textContent.
+(() => {
+    'use strict';
+
+    const root = document.getElementById('admin-bookings');
+    if (!root) {
+        return;
+    }
+    const $ = id => document.getElementById(id);
+    const status = $('bookings-status');
+    const retry = $('bookings-retry');
+    const list = $('bookings-list');
+    const prev = $('bookings-prev');
+    const next = $('bookings-next');
+    const message = $('bookings-message');
+    const form = $('bookings-filter');
+    const panel = $('booking-detail');
+    const panelBody = $('booking-detail-body');
+
+    const money = new Intl.NumberFormat('vi-VN');
+    const clock = new Intl.DateTimeFormat('vi-VN', {
+        timeZone: 'Asia/Ho_Chi_Minh', dateStyle: 'short', timeStyle: 'short',
+    });
+    const vnd = value => value === null || value === undefined ? '—' : money.format(value) + ' đ';
+    const time = value => value ? clock.format(new Date(value)) : '—';
+
+    const LABELS = {
+        booking: {pending_payment: 'Chờ thanh toán', confirmed: 'Đã phát vé', cancelled: 'Đã hủy', expired: 'Hết hạn'},
+        attempt: {
+            creating: 'Đang tạo', pending: 'Chờ cổng', unknown: 'Chưa rõ', succeeded: 'Đã thu',
+            failed: 'Thất bại', expired: 'Hết hạn',
+        },
+        state: {pending: 'Chờ đối soát', manual_review: 'Chờ người xử lý', settled: 'Đã chốt'},
+        ticket: {issued: 'Đã phát', checked_in: 'Đã vào rạp', void: 'Đã vô hiệu'},
+        reason: {
+            late_capture: 'Tiền tới sau khi đơn đóng', duplicate_capture: 'Thu trùng',
+            amount_mismatch: 'Lệch số tiền', unknown_outcome: 'Chưa rõ kết quả',
+        },
+        review: {open: 'Mở', investigating: 'Đang kiểm tra', refund_required: 'Cần hoàn tiền', resolved: 'Đã đóng'},
+        refund: {
+            requested: 'Chờ duyệt', approved: 'Đã duyệt', processing: 'Đang chuyển', unknown: 'Chưa rõ kết quả',
+            succeeded: 'Đã hoàn', failed: 'Thất bại', cancelled: 'Đã hủy',
+        },
+    };
+    const label = (kind, code) => LABELS[kind][code] ?? code ?? '—';
+    const DENIED = 'Phiên làm việc hết hạn hoặc không có quyền. Vui lòng tải lại trang.';
+
+    let filters = {};
+    let page = 1;
+    let listSeq = 0;
+    let detailSeq = 0;
+
+    function element(tag, text, className) {
+        const node = document.createElement(tag);
+        if (text !== undefined) {
+            node.textContent = text;
+        }
+        if (className) {
+            node.className = className;
+        }
+
+        return node;
+    }
+
+    function say(text) {
+        message.textContent = text;
+        message.className = text ? 'alert alert-warning text-break' : '';
+    }
+
+    async function getJson(url) {
+        try {
+            const response = await fetch(url, {credentials: 'same-origin', headers: {Accept: 'application/json'}});
+
+            return {status: response.status, body: await response.json()};
+        } catch {
+            // Lỗi mạng hoặc phản hồi không phải JSON.
+            return null;
+        }
+    }
+
+    async function loadList() {
+        const sequence = ++listSeq;
+        status.textContent = 'Đang tải danh sách…';
+        retry.hidden = true;
+        prev.disabled = true;
+        next.disabled = true;
+        const query = new URLSearchParams({...filters, page: String(page)});
+        const result = await getJson(`${root.dataset.listApi}?${query}`);
+        if (sequence !== listSeq) {
+            return;
+        }
+        if (result === null || result.status !== 200) {
+            list.replaceChildren();
+            status.textContent = result !== null && [401, 403].includes(result.status)
+                ? DENIED : 'Không tải được danh sách.';
+            retry.hidden = false;
+
+            return;
+        }
+        const {items, pagination} = result.body;
+        list.replaceChildren(...items.map(listRow));
+        status.textContent = items.length === 0 ? 'Không có đơn nào khớp.' : `Trang ${pagination.page}`;
+        prev.disabled = pagination.page <= 1;
+        next.disabled = !pagination.has_more;
+    }
+
+    function listRow(item) {
+        const row = element('tr');
+        const cells = [
+            [item.code, 'text-break'],
+            [label('booking', item.status), ''],
+            [`${item.customer_name} · ${item.customer_email}`, 'text-break'],
+            [`${item.showtime.movie_title} · ${time(item.showtime.starts_at)} · #${item.showtime.id}`, 'text-break'],
+            [String(item.seat_count), 'text-end'],
+            [vnd(item.total_vnd), 'text-end text-nowrap'],
+            [time(item.created_at), ''],
+        ].map(([text, className]) => element('td', text, className));
+        const open = element('button', 'Xem', 'btn btn-outline-primary btn-sm');
+        open.type = 'button';
+        open.dataset.open = item.code;
+        open.setAttribute('aria-label', 'Xem đơn ' + item.code);
+        const last = element('td');
+        last.append(open);
+        row.append(...cells, last);
+
+        return row;
+    }
+
+    function facts(pairs) {
+        const node = element('dl', undefined, 'row small mb-2');
+        pairs.forEach(([name, value]) => {
+            node.append(element('dt', name, 'col-sm-3'), element('dd', value, 'col-sm-9 text-break mb-1'));
+        });
+
+        return node;
+    }
+
+    function section(title, items, render) {
+        const nodes = [element('h3', title, 'h5 mt-3')];
+        if (items.length === 0) {
+            nodes.push(element('p', 'Không có.', 'text-muted small'));
+        } else {
+            const listNode = element('ul', undefined, 'list-group');
+            items.forEach(item => {
+                const node = element('li', undefined, 'list-group-item text-break small');
+                node.append(...[render(item)].flat());
+                listNode.append(node);
+            });
+            nodes.push(listNode);
+        }
+
+        return nodes;
+    }
+
+    function line(...parts) {
+        return element('div', parts.join(' · '));
+    }
+
+    function paymentLine(payment) {
+        // Trang Thanh toán cần quyền riêng; người không có quyền nhận 403 ở đó.
+        const link = element('a', 'Mở ở trang Thanh toán');
+        link.href = '/admin/payments?attempt_id=' + encodeURIComponent(String(payment.attempt_id));
+
+        return [
+            line(payment.payment_code, payment.provider,
+                `${label('attempt', payment.status)} · ${label('state', payment.reconciliation_state)}`,
+                `cần trả ${vnd(payment.amount_vnd)}`, `đã thu ${vnd(payment.captured_amount_vnd)}`,
+                `tạo ${time(payment.created_at)}`, ...(payment.winning ? ['vé phát bằng lượt này'] : [])),
+            link,
+        ];
+    }
+
+    function renderDetail(detail) {
+        const booking = detail.booking;
+        const show = booking.showtime;
+        $('booking-detail-title').textContent = 'Đơn ' + booking.code;
+        panelBody.replaceChildren(
+            facts([
+                ['Trạng thái', label('booking', booking.status)],
+                ['Khách', [booking.customer_name, booking.customer_email, booking.customer_phone]
+                    .filter(Boolean).join(' · ')],
+                ['Suất chiếu', `${show.movie_title} · ${time(show.starts_at)} · ${show.cinema_name} · `
+                    + `${show.room_name} · #${show.id}`],
+                ['Tạm tính / giảm / tổng',
+                    `${vnd(booking.subtotal_vnd)} / ${vnd(booking.discount_vnd)} / ${vnd(booking.total_vnd)}`],
+                ['Tạo / xác nhận', `${time(booking.created_at)} / ${time(booking.confirmed_at)}`],
+                ['Hạn thanh toán', time(booking.expires_at)],
+            ]),
+            ...section('Ghế', detail.items, item => line(item.seat_code, item.seat_type, item.ticket_type,
+                vnd(item.final_price_vnd))),
+            ...section('Bắp nước', detail.concessions, item => line(`${item.name} (${item.sku})`,
+                `${item.quantity} × ${vnd(item.unit_price_vnd)}`, vnd(item.line_total_vnd))),
+            ...section('Thanh toán', detail.payments, paymentLine),
+            ...section('Vé', detail.tickets, ticket => line(ticket.code, ticket.seat_code,
+                label('ticket', ticket.state), `phát ${time(ticket.issued_at)}`,
+                `vào rạp ${time(ticket.checked_in_at)}`)),
+            ...section('Review', detail.reviews, review => line(`#${review.id}`, label('reason', review.reason),
+                label('review', review.status), `mở ${time(review.created_at)}`,
+                `đóng ${time(review.resolved_at)}`)),
+            ...section('Hoàn tiền', detail.refunds, refund => line(refund.code, vnd(refund.amount_vnd),
+                label('refund', refund.status), `tạo ${time(refund.created_at)}`,
+                `hoàn ${time(refund.refunded_at)}`)),
+            ...section('Nhật ký', detail.audit, entry => line(time(entry.created_at), entry.action,
+                `${entry.entity_type} #${entry.entity_id}`,
+                entry.actor_user_id === null ? entry.actor_kind : `${entry.actor_kind} #${entry.actor_user_id}`)),
+        );
+    }
+
+    async function openDetail(code) {
+        const sequence = ++detailSeq;
+        // Bỏ ngay chi tiết cũ: không đọc nhầm đơn trước khi đơn mới đang tải.
+        panel.hidden = true;
+        panelBody.replaceChildren();
+        say('');
+        const result = await getJson(`${root.dataset.detailApi}?code=${encodeURIComponent(code)}`);
+        if (sequence !== detailSeq) {
+            return;
+        }
+        if (result === null || result.status !== 200) {
+            say(result !== null && [401, 403].includes(result.status) ? DENIED
+                : result?.status === 404 ? 'Không tìm thấy đơn này.' : 'Không tải được chi tiết; bấm Xem lại.');
+
+            return;
+        }
+        renderDetail(result.body);
+        panel.hidden = false;
+        $('booking-detail-title').focus();
+    }
+
+    form.addEventListener('submit', event => {
+        event.preventDefault();
+        const values = {};
+        ['q', 'status', 'showtime_id'].forEach(name => {
+            const value = form.elements[name].value.trim();
+            if (value !== '') {
+                values[name] = value;
+            }
+        });
+        if (values.showtime_id !== undefined && !/^[1-9]\d*$/.test(values.showtime_id)) {
+            say('Mã suất chỉ gồm chữ số.');
+            form.elements.showtime_id.focus();
+
+            return;
+        }
+        say('');
+        filters = values;
+        page = 1;
+        loadList();
+    });
+    list.addEventListener('click', event => {
+        const button = event.target.closest('button[data-open]');
+        if (button !== null) {
+            openDetail(button.dataset.open);
+        }
+    });
+    prev.addEventListener('click', () => {
+        page -= 1;
+        loadList();
+    });
+    next.addEventListener('click', () => {
+        page += 1;
+        loadList();
+    });
+    retry.addEventListener('click', loadList);
+
+    loadList();
+})();

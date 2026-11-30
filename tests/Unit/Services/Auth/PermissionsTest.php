@@ -53,6 +53,7 @@ final class PermissionsTest extends TestCase
 
     /** Vận hành (M7 phase B): đơn, doanh thu, giá, bắp nước, audit, mail lỗi. */
     private const OPERATION_ROUTES = [
+        'GET /admin/bookings' => 'bookings.view',
         'GET /api/admin/bookings' => 'bookings.view',
         'GET /api/admin/bookings/detail' => 'bookings.view',
     ];
