@@ -67,6 +67,7 @@ return [
         'GET /api/admin/rooms/seats' => 'catalog.manage',
         'POST /api/admin/rooms/update' => 'catalog.manage',
         'POST /api/admin/rooms/seats/update' => 'catalog.manage',
+        'GET /admin/payments' => 'payments.review',
         'GET /api/admin/payments' => 'payments.review',
         'GET /api/admin/payments/detail' => 'payments.review',
         'POST /api/admin/payments/requeue' => 'payments.review',

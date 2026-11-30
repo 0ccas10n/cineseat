@@ -35,6 +35,7 @@ final class PermissionsTest extends TestCase
     ];
 
     private const PAYMENT_ROUTES = [
+        'GET /admin/payments' => 'payments.review',
         'GET /api/admin/payments' => 'payments.review',
         'GET /api/admin/payments/detail' => 'payments.review',
         'POST /api/admin/payments/requeue' => 'payments.review',
