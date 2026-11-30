@@ -6,7 +6,7 @@
     - Rạp và kích thước chỉ nhập khi tạo (khối `admin-room-create-only` ẩn và bị khóa khi sửa).
     - Khối có `hidden` không mang utility `d-flex` (`!important` sẽ đè `[hidden]`).
 --}}
-@extends('layouts.main')
+@extends('layouts.admin')
 
 @section('title', $page_title)
 
@@ -18,8 +18,8 @@
     </ol>
 </nav>
 
-<div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
-    <h1 class="h3 mb-0">Phòng chiếu</h1>
+<div class="cb-admin-header">
+    <h1 class="h3">Phòng chiếu</h1>
     <button type="button" class="btn btn-primary btn-sm" id="admin-room-new"
             aria-controls="admin-room-form" aria-expanded="false" disabled>Thêm phòng</button>
 </div>
