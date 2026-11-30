@@ -139,7 +139,7 @@ final class RefundLedger
 
     /**
      * Ghi kết quả: `succeeded` cần mã giao dịch hoàn, chứng từ và giờ hoàn (UTC `Y-m-d H:i:s[.u]`, không ở tương
-     * lai); `failed` cần chứng từ; `unknown` vẫn giữ chỗ hạn mức. Gửi lại đúng kết quả đã ghi thì không đổi gì.
+     * lai, không trước giờ khách trả); `failed` cần chứng từ; `unknown` vẫn giữ chỗ hạn mức. Gửi lại đúng kết quả đã ghi thì không đổi gì.
      *
      * `failed` kèm `$transferredVnd` > 0 (chuyển thiếu hoặc khác số): cùng transaction ghi thêm một khoản đã hoàn
      * ngoài, để hạn mức không hở ra cho người khác giữa hai bước. Khi đó cần cả mã giao dịch và giờ hoàn.
@@ -186,7 +186,7 @@ final class RefundLedger
                 throw RefundException::of(RefundException::NOT_EXECUTOR);
             }
             if ($refundedAt !== null) {
-                $this->assertPast($refundedAt, $scope['now']);
+                $this->assertRefundTime($refundedAt, $scope);
             }
             if ($partial) {
                 $this->assertTransferable($scope, $refund, $transferredVnd, (string) $providerRefundId);
@@ -245,7 +245,7 @@ final class RefundLedger
                     throw RefundException::of(RefundException::DUPLICATE_REFUND_ID);
                 }
             }
-            $this->assertPast($refundedAt, $scope['now']);
+            $this->assertRefundTime($refundedAt, $scope);
             if ($amountVnd > self::remainingOf($scope['attempt'], $scope['refunds'])) {
                 throw RefundException::of(RefundException::OVER_LIMIT);
             }
@@ -555,9 +555,16 @@ final class RefundLedger
         return OperatorInput::utc($value) ?? throw RefundException::of(RefundException::EVIDENCE_REQUIRED);
     }
 
-    private function assertPast(string $timestamp, string $now): void
+    /**
+     * Giờ hoàn không ở tương lai và không trước giờ khách trả (khi biết); so tới giây vì form nhập tới giây.
+     *
+     * @param array<string,mixed> $scope
+     */
+    private function assertRefundTime(string $timestamp, array $scope): void
     {
-        if ($timestamp > $now) {
+        $paidAt = $scope['attempt']['provider_paid_at'];
+        if ($timestamp > $scope['now']
+            || ($paidAt !== null && substr($timestamp, 0, 19) < substr((string) $paidAt, 0, 19))) {
             throw RefundException::of(RefundException::EVIDENCE_REQUIRED);
         }
     }

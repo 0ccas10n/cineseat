@@ -343,6 +343,28 @@ final class RefundLedgerTest extends TestCase
         $this->assertSame('processing', $this->refund($fx['refund'])['status']);
     }
 
+    public function testRefundCannotPredateCustomerPayment(): void
+    {
+        $fx = $this->lateCapture();
+        $paid = time() - 600;
+        $this->pdo->prepare('UPDATE payment_transactions SET provider_paid_at = ? WHERE id = ?')
+            ->execute([gmdate('Y-m-d H:i:s', $paid) . '.500000', $fx['id']]);
+        $early = gmdate('Y-m-d H:i:s', $paid - 1);
+
+        $this->assertRefused('evidence_required', fn () => $this->ledger()
+            ->recordExternal($fx['id'], 75000, 'EXT-EARLY', 'sao kê', $early, $this->actor));
+        $this->processing($fx['refund']);
+        $this->assertRefused('evidence_required', fn () => $this->settle($fx['refund'], 'succeeded', 'R-EARLY', 'ticket', $early));
+        $this->assertRefused('evidence_required', fn () => $this->ledger()->recordResult($fx['refund'],
+            (int) $this->refund($fx['refund'])['version'], 'failed', 'P-EARLY', 'chuyển thiếu', $early, $this->actor, 40000));
+        $this->assertSame('processing', $this->refund($fx['refund'])['status']);
+        $this->assertCount(1, $this->refundsOf($fx['id']));
+
+        // Form chỉ nhập tới giây: cùng giây với giờ khách trả vẫn được nhận.
+        $this->settle($fx['refund'], 'succeeded', 'R-SAME', 'ticket', gmdate('Y-m-d H:i:s', $paid));
+        $this->assertSame('succeeded', $this->refund($fx['refund'])['status']);
+    }
+
     public function testReplaySameResultIsNoopAndOtherRowSameIdConflicts(): void
     {
         $fx = $this->lateCapture();

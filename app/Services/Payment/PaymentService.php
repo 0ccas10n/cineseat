@@ -595,6 +595,13 @@ final class PaymentService
             $this->records->markNotificationProcessed($notificationId, 'failed_by_gateway', $now);
             return new ApplyOutcome(ApplyOutcome::FAILED, (string) $booking['public_code'], $attemptId);
         }
+        // Mã này đã được ghi thu tay cho lượt khác: ghi tiếp ở đây thì một khoản tiền thành hai yêu cầu hoàn.
+        // shortcut: hai suất khóa riêng nên ghi tay và thông báo đến đúng cùng lúc vẫn lọt (cần unique index).
+        if ($notification->outcome === VerifiedNotification::CAPTURED && $notification->gatewayTransactionId !== null
+            && $this->records->manualCaptureUsedReference($notification->gatewayTransactionId, $attemptId)) {
+            return $this->holdForReview($notificationId, $booking, $attemptId, ApplyOutcome::UNKNOWN_OUTCOME,
+                'gateway_transaction_reused', $now);
+        }
         if (
             $notification->outcome === VerifiedNotification::CAPTURED && $attempt['status'] === 'succeeded'
             && $notification->amountVnd === (int) $attempt['captured_amount_vnd']
