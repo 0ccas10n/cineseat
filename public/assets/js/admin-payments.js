@@ -147,7 +147,7 @@
 
     function say(text, color) {
         message.textContent = text;
-        message.className = text ? 'alert alert-' + color : '';
+        message.className = text ? 'alert text-break alert-' + color : '';
     }
 
     async function getJson(url) {
