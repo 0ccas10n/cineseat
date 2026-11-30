@@ -26,6 +26,8 @@ final class PaymentException extends RuntimeException
     public const ATTEMPT_NOT_FOUND = 'ATTEMPT_NOT_FOUND';
     public const ACTION_NOT_ALLOWED = 'ACTION_NOT_ALLOWED';
     public const INVALID_INPUT = 'INVALID_INPUT';
+    /** Chứng từ thu đã dùng để ghi khoản thu cho một lượt khác. */
+    public const DUPLICATE_REFERENCE = 'DUPLICATE_REFERENCE';
     /** Lượt có thông báo mới sau lúc người vận hành xem: phải đọc lại rồi mới kết luận. */
     public const STALE_VIEW = 'STALE_VIEW';
     /** Review đã đóng, thuộc loại có tiền, hoặc lượt đã ghi nhận thu tiền. */

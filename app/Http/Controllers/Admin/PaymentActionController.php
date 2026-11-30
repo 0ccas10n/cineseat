@@ -27,6 +27,7 @@ final class PaymentActionController
         PaymentException::REVIEW_NOT_FOUND => [404, 'review_not_found'],
         PaymentException::ACTION_NOT_ALLOWED => [409, 'action_not_allowed'],
         PaymentException::STALE_VIEW => [409, 'stale_view'],
+        PaymentException::DUPLICATE_REFERENCE => [409, 'duplicate_reference'],
         PaymentException::REVIEW_BUSY => [409, 'busy'],
         PaymentException::REVIEW_NOT_RESOLVABLE => [409, 'review_not_resolvable'],
     ];
