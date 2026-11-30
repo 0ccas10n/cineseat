@@ -30,9 +30,9 @@
     var FORM_FIELDS = ['title', 'original_title', 'overview', 'duration_minutes',
         'release_date', 'age_rating', 'poster_path', 'status'];
     var STATUS_LABELS = {
-        draft: ['Nháp', 'text-bg-secondary'],
-        published: ['Đã công bố', 'text-bg-success'],
-        archived: ['Đã lưu trữ', 'text-bg-dark']
+        draft: ['Nháp', 'cb-status-badge-draft'],
+        published: ['Đã công bố', 'cb-status-badge-published'],
+        archived: ['Đã lưu trữ', 'cb-status-badge-archived']
     };
     var FIELD_LABELS = {
         title: 'Tên phim',
@@ -207,7 +207,7 @@
     function statusBadge(status) {
         var known = Object.prototype.hasOwnProperty.call(STATUS_LABELS, status) ? STATUS_LABELS[status] : null;
         var badge = document.createElement('span');
-        badge.className = 'badge ' + (known !== null ? known[1] : 'text-bg-light border');
+        badge.className = 'cb-status-badge' + (known !== null ? ' ' + known[1] : '');
         badge.textContent = known !== null ? known[0] : status;
         return badge;
     }

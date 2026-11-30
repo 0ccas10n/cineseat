@@ -31,7 +31,7 @@
             Cần ít nhất một phim đã công bố và một phòng đang hoạt động để tạo suất chiếu.
         </div>
     @else
-        <form id="admin-showtime-form" class="row g-3" novalidate>
+        <form id="admin-showtime-form" class="row g-3 cb-form-card" novalidate>
             <div class="col-md-6">
                 <label for="st-movie" class="form-label">Phim</label>
                 <select class="form-select" id="st-movie" name="movie_id" required>

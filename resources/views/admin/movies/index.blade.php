@@ -40,7 +40,7 @@
 
     <div id="admin-movies-message" class="mb-3" tabindex="-1"></div>
 
-    <form id="admin-movie-form" class="row g-3 border rounded p-3 mb-3" novalidate hidden>
+    <form id="admin-movie-form" class="row g-3 cb-form-card mb-3" novalidate hidden>
         <h2 class="h5 col-12 mb-0" id="admin-movie-form-title" tabindex="-1">Thêm phim</h2>
         <div class="col-md-8">
             <label for="mv-title" class="form-label">Tên phim <span class="text-danger">*</span></label>
@@ -115,8 +115,8 @@
     </section>
 
     <div id="admin-movies-results" hidden>
-        <div class="table-responsive">
-            <table class="table table-sm table-hover align-middle">
+        <div class="table-responsive position-relative">
+            <table class="table table-sm table-hover align-middle cb-table-actions">
                 <caption id="admin-movies-caption" tabindex="-1">Danh sách phim (mới tạo trước)</caption>
                 <thead>
                     <tr>
@@ -136,7 +136,7 @@
     </div>
 
     <nav aria-label="Phân trang phim" id="admin-movies-pager" hidden>
-        <ul class="pagination pagination-sm flex-wrap">
+        <ul class="pagination pagination-sm flex-wrap justify-content-center">
             <li class="page-item"><a class="page-link" id="admin-movies-prev" href="#" hidden>Trang trước</a></li>
             <li class="page-item active" aria-current="page"><span class="page-link" id="admin-movies-current"></span></li>
             <li class="page-item"><a class="page-link" id="admin-movies-next" href="#" hidden>Trang sau</a></li>
