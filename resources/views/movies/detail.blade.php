@@ -11,24 +11,25 @@
     </ol>
 </nav>
 
-<div class="row g-4 mb-4">
-    <div class="col-md-4">
-        @if ($movie['poster_url'] !== null)
-            <img src="{{ $movie['poster_url'] }}"
-                 class="img-fluid rounded"
-                 alt="Poster phim {{ $movie['title'] }}">
-        @else
-            <div class="d-flex align-items-center justify-content-center bg-light text-muted rounded"
-                 style="height: 400px;"
-                 role="img"
-                 aria-label="Chưa có poster cho phim {{ $movie['title'] }}">
-                Không có poster
-            </div>
-        @endif
+<div class="row g-4 mb-5">
+    <div class="col-8 col-sm-5 col-md-4 col-lg-3">
+        <div class="cb-poster cb-poster-detail">
+            @if ($movie['poster_url'] !== null)
+                <img src="{{ $movie['poster_url'] }}"
+                     alt="Poster phim {{ $movie['title'] }}">
+            @else
+                <div class="cb-poster-empty"
+                     role="img"
+                     aria-label="Chưa có poster cho phim {{ $movie['title'] }}">
+                    <span class="cb-poster-empty-title cb-display">{{ $movie['title'] }}</span>
+                    <small>Không có poster</small>
+                </div>
+            @endif
+        </div>
     </div>
 
-    <div class="col-md-8">
-        <h1 class="h2">{{ $movie['title'] }}</h1>
+    <div class="col-12 col-md-8 col-lg-9">
+        <h1>{{ $movie['title'] }}</h1>
 
         @if ($movie['original_title'] !== null)
             <p class="text-muted mb-2">
@@ -36,60 +37,64 @@
             </p>
         @endif
 
-        <ul class="list-unstyled mb-3">
-            <li>Thời lượng: {{ $movie['duration_minutes'] }} phút</li>
+        <ul class="cb-chips">
+            <li><i class="bi bi-clock" aria-hidden="true"></i> Thời lượng: {{ $movie['duration_minutes'] }} phút</li>
             @if ($movie['release_date'] !== null)
-                <li>Ngày phát hành: {{ $movie['release_date'] }}</li>
+                <li><i class="bi bi-calendar3" aria-hidden="true"></i> Ngày phát hành: {{ $movie['release_date'] }}</li>
             @endif
             @if ($movie['age_rating'] !== null)
                 <li>
                     Phân loại tuổi:
-                    <span class="badge text-bg-secondary">{{ $movie['age_rating'] }}</span>
+                    <span class="badge cb-age">{{ $movie['age_rating'] }}</span>
                 </li>
             @endif
         </ul>
 
         @if ($movie['overview'] !== null)
             <h2 class="h5">Nội dung</h2>
-            <p>{{ $movie['overview'] }}</p>
+            <p class="cb-reading">{{ $movie['overview'] }}</p>
         @endif
     </div>
 </div>
 
-<h2 class="h4 mb-3">Lịch chiếu</h2>
+<h2 class="h3 cb-display mb-3">Lịch chiếu</h2>
 
 @if ($showtime_days === [])
-    <div class="alert alert-info" role="status">
+    <div class="cb-empty" role="status">
+        <i class="bi bi-calendar-x" aria-hidden="true"></i>
         Hiện chưa có suất chiếu
     </div>
 @else
     @foreach ($showtime_days as $day)
-        <section class="mb-4" aria-label="Suất chiếu ngày {{ $day['date'] }}">
+        <section class="cb-day-group" aria-label="Suất chiếu ngày {{ $day['date'] }}">
             <h3 class="h6 text-muted">{{ $day['date'] }}</h3>
-            <ul class="list-group">
+            <ul class="cb-showtime-list">
                 @foreach ($day['showtimes'] as $showtime)
-                    <li class="list-group-item d-flex flex-wrap gap-3 align-items-center">
-                        <span class="fw-semibold">{{ $showtime['time'] }}</span>
-                        <span>{{ $showtime['cinema_name'] }}</span>
-                        <span class="text-muted">
-                            Phòng {{ $showtime['room_code'] }}
-                        </span>
-                        <span class="badge text-bg-light border">
-                            {{ $showtime['format'] }}
-                        </span>
-                        <span class="badge text-bg-light border">
-                            {{ $showtime['language'] }}
-                        </span>
+                    <li>
                         @if ($showtime['id'] > 0)
                             @php
                             // Link tới sơ đồ ghế (Task 4.3). Id là số nguyên từ
                             // DB nên không cần encode, vẫn escape như mọi khác.
                             $seatsHref = '/showtimes/seats?showtime_id=' . $showtime['id'];
                             @endphp
-                            <a class="btn btn-sm btn-outline-primary ms-auto"
-                               href="{{ $seatsHref }}">
-                                Chọn ghế
+                            <a class="cb-showtime-chip" href="{{ $seatsHref }}">
+                        @else
+                            <div class="cb-showtime-chip">
+                        @endif
+                                <span class="cb-showtime-time cb-display">{{ $showtime['time'] }}</span>
+                                <span class="cb-showtime-meta">
+                                    <span>{{ $showtime['format'] }}</span>
+                                    <span>{{ $showtime['language'] }}</span>
+                                </span>
+                                <span class="cb-showtime-venue">
+                                    <span>{{ $showtime['cinema_name'] }}</span>
+                                    <span>Phòng {{ $showtime['room_code'] }}</span>
+                                </span>
+                        @if ($showtime['id'] > 0)
+                                <span class="visually-hidden">Chọn ghế</span>
                             </a>
+                        @else
+                            </div>
                         @endif
                     </li>
                 @endforeach

@@ -26,7 +26,7 @@
     --cb-radius: 8px;
     --cb-radius-lg: 12px;
 
-    --cb-font-display: "Big Shoulders Display", "Barlow Condensed", "Arial Narrow", system-ui, sans-serif;
+    --cb-font-display: "Barlow Condensed", "Arial Narrow", system-ui, sans-serif;
     --cb-font-body: "Be Vietnam Pro", system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
 
     --bs-font-sans-serif: var(--cb-font-body);
@@ -65,7 +65,7 @@ body {
 .cb-display,
 main h1 {
     font-family: var(--cb-font-display);
-    font-weight: 800;
+    font-weight: 700;
     letter-spacing: 0.01em;
     line-height: 1.15;
     overflow-wrap: anywhere;
@@ -169,7 +169,7 @@ main h1 {
 
 .cb-navbar .navbar-brand {
     font-family: var(--cb-font-display);
-    font-weight: 800;
+    font-weight: 700;
     font-size: 1.5rem;
 }
 
@@ -222,6 +222,223 @@ main h1 {
     display: block;
     margin-bottom: 0.5rem;
     font-size: 2rem;
+}
+
+/* ---------- Poster và thẻ phim ---------- */
+
+.cb-poster {
+    position: relative;
+    overflow: hidden;
+    aspect-ratio: 2 / 3;
+    border-radius: var(--cb-radius-lg);
+    background: var(--cb-surface-2);
+}
+
+.cb-poster > img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.cb-poster-empty {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 0.5rem;
+    height: 100%;
+    padding: 1rem;
+    color: var(--cb-text-muted);
+}
+
+.cb-poster-empty-title {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 4;
+    color: var(--cb-text);
+    font-size: 1.35rem;
+}
+
+.cb-age {
+    background: var(--cb-velvet);
+    border: 1px solid var(--cb-velvet-edge);
+    color: var(--cb-text);
+}
+
+.cb-poster > .cb-age {
+    position: absolute;
+    top: 0.5rem;
+    left: 0.5rem;
+}
+
+.cb-movie-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    gap: 1.25rem 1rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+@media (min-width: 768px) {
+    .cb-movie-grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    .cb-movie-card-featured {
+        grid-column: span 2;
+        grid-row: span 2;
+    }
+
+    .cb-movie-card-featured .cb-movie-title {
+        font-size: 1.75rem;
+    }
+}
+
+@media (min-width: 992px) {
+    .cb-movie-grid {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+}
+
+@media (min-width: 1200px) {
+    .cb-movie-grid {
+        grid-template-columns: repeat(5, minmax(0, 1fr));
+    }
+}
+
+.cb-movie-card {
+    position: relative;
+    min-width: 0;
+}
+
+.cb-movie-card .cb-poster {
+    border: 2px solid var(--cb-border);
+}
+
+.cb-movie-card:hover .cb-poster,
+.cb-movie-card:focus-within .cb-poster {
+    border-color: var(--cb-light);
+}
+
+.cb-movie-card-body {
+    padding-top: 0.6rem;
+    font-size: 0.9rem;
+}
+
+.cb-movie-title {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    margin-bottom: 0.2rem;
+    font-size: 1.25rem;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+}
+
+.cb-movie-title a {
+    color: var(--cb-text);
+    text-decoration: none;
+}
+
+/* Viền focus bao cả thẻ vì cả thẻ là một link; overflow của tiêu đề không cắt mất nó. */
+.cb-movie-title a:focus-visible {
+    outline: none;
+}
+
+.cb-movie-title a:focus-visible::after {
+    border-radius: var(--cb-radius-lg);
+    outline: 3px solid var(--cb-light);
+    outline-offset: 2px;
+}
+
+/* ---------- Chi tiết phim và lịch chiếu ---------- */
+
+.cb-poster-detail {
+    border: 1px solid var(--cb-border);
+}
+
+.cb-reading {
+    max-width: 68ch;
+}
+
+.cb-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin: 0 0 1.25rem;
+    padding: 0;
+    list-style: none;
+}
+
+.cb-chips > li {
+    padding: 0.35rem 0.75rem;
+    border: 1px solid var(--bs-border-color);
+    border-radius: var(--cb-radius);
+    background: var(--bs-tertiary-bg);
+    font-size: 0.9rem;
+}
+
+.cb-day-group {
+    margin-bottom: 1.5rem;
+}
+
+.cb-showtime-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.cb-showtime-list > li {
+    display: flex;
+    flex: 0 1 15rem;
+}
+
+.cb-showtime-chip {
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+    width: 100%;
+    padding: 0.75rem 1rem;
+    border: 1px solid var(--cb-seat-sold-edge);
+    border-radius: var(--cb-radius);
+    background: var(--cb-surface);
+    color: var(--cb-text);
+    text-decoration: none;
+}
+
+a.cb-showtime-chip:hover {
+    border-color: var(--cb-light);
+    color: var(--cb-text);
+}
+
+.cb-showtime-time {
+    font-size: 1.75rem;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.1;
+}
+
+.cb-showtime-meta,
+.cb-showtime-venue {
+    display: flex;
+    flex-wrap: wrap;
+    column-gap: 0.75rem;
+}
+
+.cb-showtime-venue {
+    color: var(--cb-text-muted);
+    font-size: 0.85rem;
+}
+
+@media (max-width: 575.98px) {
+    .cb-showtime-list > li {
+        flex-basis: 100%;
+    }
 }
 
 /* Vùng chạm tối thiểu 44 × 44 px trên màn hẹp. */
