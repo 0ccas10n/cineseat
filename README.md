@@ -166,7 +166,9 @@ docker compose --profile dev ps
 docker compose logs --tail 40 scheduler worker
 ```
 
-Thư gửi lỗi nằm trong `failed_jobs`:
+Thư gửi lỗi nằm trong `failed_jobs`. Nên gửi lại từ trang **Mail lỗi** của quản trị (`/admin/failed-mails`): trang
+chỉ đưa lại job mail đọc được và cảnh báo khả năng khách nhận thư thứ hai. Dòng lệnh (`queue:retry all` đưa lại mọi
+job, không kiểm gì):
 
 ```powershell
 docker compose exec app php artisan queue:failed
@@ -175,6 +177,23 @@ docker compose exec app php artisan queue:failed
 ```powershell
 docker compose exec app php artisan queue:retry all
 ```
+
+## Trang quản trị
+
+Tài khoản quản trị bấm **Quản trị** trên thanh điều hướng để mở `/admin`: số liệu của một rạp trong một ngày (giờ
+rạp) và menu tới các trang. Tiền thu tính theo lúc hệ thống ghi nhận, tiền hoàn theo giờ đã hoàn, yêu cầu chưa hoàn
+không trừ; cổng `fake` và sandbox vẫn tính. Review mở, lượt cần xử lý và mail lỗi là số hiện tại của toàn hệ thống.
+
+| Trang | Việc làm được |
+|---|---|
+| `/admin/bookings` | Lọc theo trạng thái, suất; tra đúng mã đơn hoặc email; xem chi tiết và sang trang Thanh toán. Không hiện token, QR, link thanh toán |
+| `/admin/price-rules` | Tạo và ngừng giá vé; không sửa. Rule chồng lấn cùng priority bị từ chối. Chỉ ảnh hưởng suất publish sau đó |
+| `/admin/concessions` | Thêm bắp nước, sửa tên và giá, bật/tắt bán; SKU không đổi được; không xóa |
+| `/admin/audit-logs` | Xem nhật ký thao tác, lọc theo loại và id đối tượng |
+| `/admin/failed-mails` | Xem mail xác nhận gửi lỗi và gửi lại đúng job cũ |
+| `/admin/payments` | Đối soát và ghi sổ hoàn tiền, xem mục [Trang "Thanh toán" của quản trị](#trang-thanh-toán-của-quản-trị) |
+
+Phim, phòng và suất chiếu cũng mở từ menu này.
 
 ## Thanh toán VNPay sandbox (tùy chọn)
 

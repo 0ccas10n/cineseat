@@ -182,6 +182,7 @@ Thêm D3/D4/D5 tức là mở rộng câu "không thêm framework CSS/JS khác" 
 - Modify: `resources/views/admin/**/*.blade.php` (5 view), `resources/views/staff/checkin.blade.php`
 
 **Interfaces:**
+- **Bổ sung 30/11 (M7 D2):** M7 đã thêm trang quản trị trên `layouts.main` với class Bootstrap thuần: dashboard `/admin` (mang menu `#admin-menu`), `bookings`, `payments`, `price-rules`, `concessions`, `audit-logs`, `failed-mails`. Task 6 chuyển cả các trang này sang `layouts.admin`, sidebar đủ mục; navbar hiện chỉ còn một link "Quản trị". Số view và số jsdom ghi bên dưới là số cũ (30/11: 16 file jsdom).
 - Consumes: biến `$admin_nav`, `$staff_nav` mà controller đang truyền; token Task 1.
 - Produces: layout `layouts.admin` với `@yield('title')`, `@yield('content')`; class `.cb-admin-header` (tiêu đề + nút hành động), `.cb-status-badge` + biến thể `-draft`, `-published`, `-archived`, `-active`, `-inactive`.
 
@@ -197,6 +198,7 @@ Thêm D3/D4/D5 tức là mở rộng câu "không thêm framework CSS/JS khác" 
 **Files:**
 - Modify: `public/assets/js/{admin-movies,admin-rooms,admin-showtimes,staff-checkin}.js` (chỉ `className`), `public/assets/css/admin.css`, view admin nếu cần khung bọc
 
+- [ ] **Bổ sung 30/11 (M7 D2):** gồm cả `admin-{dashboard,bookings,payments,price-rules,concessions,audit-logs,failed-mails}.js` và view tương ứng. Giữ `position-relative` trên `table-responsive` (thiếu thì trang tràn ngang ở 375 px).
 - [ ] Bảng: bọc `table-responsive`, `table table-hover align-middle`, header dính khi cuộn, cột hành động căn phải với nút `btn-sm` có chữ.
 - [ ] Badge trạng thái dùng `.cb-status-badge-*` thay `text-bg-light border` (ví dụ `admin-movies.js:210`); ánh xạ trạng thái giữ trong hằng của từng file.
 - [ ] Form thêm/sửa trong thẻ có tiêu đề, nhóm trường hai cột ≥ 768 px; nút Lưu chính, Đóng phụ; thông báo lỗi/thành công là alert có icon (TASKS 7.3 phần giao diện).
@@ -219,7 +221,7 @@ Thêm D3/D4/D5 tức là mở rộng câu "không thêm framework CSS/JS khác" 
 
 ## Ngoài phạm vi (ghi một dòng mỗi mục)
 
-- Dashboard số liệu admin, trang đơn/refund/review: M7a–M7b, dùng layout Task 6 khi làm.
+- Dashboard số liệu admin, trang đơn/refund/review: đã làm ở M7 (30/11); chỉ đổi giao diện theo Task 6–7.
 - Trang `/about` + logo TMDB: M6b.
 - Email xác nhận: giữ nguyên HTML email (client mail không đọc CSS ngoài), làm riêng nếu cần.
 - Chế độ chuyển sáng/tối cho khách: không làm.
