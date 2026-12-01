@@ -55,52 +55,68 @@
             <h2 class="h5">Nội dung</h2>
             <p class="cb-reading">{{ $movie['overview'] }}</p>
         @endif
+
+        <h2 class="h3 cb-display mt-4 mb-3">Lịch chiếu</h2>
+
+        @if ($showtime_days === [])
+            <div class="cb-empty" role="status">
+                <i class="bi bi-calendar-x" aria-hidden="true"></i>
+                Hiện chưa có suất chiếu
+            </div>
+        @else
+            @if (count($showtime_days) > 1)
+                {{-- Liên kết neo, không lọc: mọi ngày vẫn hiện đủ bên dưới. --}}
+                <nav class="cb-day-nav" aria-label="Chọn ngày chiếu">
+                    <ul>
+                        @foreach ($showtime_days as $day)
+                            <li>
+                                <a href="#ngay-{{ $day['key'] }}">
+                                    <span>{{ $day['weekday'] }}</span>
+                                    <span class="cb-day-nav-date cb-display">{{ substr($day['date'], 0, 5) }}</span>
+                                </a>
+                            </li>
+                        @endforeach
+                    </ul>
+                </nav>
+            @endif
+
+            @foreach ($showtime_days as $day)
+                <section class="cb-day-group" id="ngay-{{ $day['key'] }}" aria-label="Suất chiếu ngày {{ $day['date'] }}">
+                    <h3 class="h6 text-muted">{{ $day['weekday'] }}, {{ $day['date'] }}</h3>
+                    <ul class="cb-showtime-list">
+                        @foreach ($day['showtimes'] as $showtime)
+                            <li>
+                                @if ($showtime['id'] > 0)
+                                    @php
+                                    // Link tới sơ đồ ghế (Task 4.3). Id là số nguyên từ
+                                    // DB nên không cần encode, vẫn escape như mọi khác.
+                                    $seatsHref = '/showtimes/seats?showtime_id=' . $showtime['id'];
+                                    @endphp
+                                    <a class="cb-showtime-chip" href="{{ $seatsHref }}">
+                                @else
+                                    <div class="cb-showtime-chip">
+                                @endif
+                                        <span class="cb-showtime-time cb-display">{{ $showtime['time'] }}</span>
+                                        <span class="cb-showtime-meta">
+                                            <span>{{ $showtime['format'] }}</span>
+                                            <span>{{ $showtime['language'] }}</span>
+                                        </span>
+                                        <span class="cb-showtime-venue">
+                                            <span>{{ $showtime['cinema_name'] }}</span>
+                                            <span>Phòng {{ $showtime['room_code'] }}</span>
+                                        </span>
+                                @if ($showtime['id'] > 0)
+                                        <span class="visually-hidden">Chọn ghế</span>
+                                    </a>
+                                @else
+                                    </div>
+                                @endif
+                            </li>
+                        @endforeach
+                    </ul>
+                </section>
+            @endforeach
+        @endif
     </div>
 </div>
-
-<h2 class="h3 cb-display mb-3">Lịch chiếu</h2>
-
-@if ($showtime_days === [])
-    <div class="cb-empty" role="status">
-        <i class="bi bi-calendar-x" aria-hidden="true"></i>
-        Hiện chưa có suất chiếu
-    </div>
-@else
-    @foreach ($showtime_days as $day)
-        <section class="cb-day-group" aria-label="Suất chiếu ngày {{ $day['date'] }}">
-            <h3 class="h6 text-muted">{{ $day['date'] }}</h3>
-            <ul class="cb-showtime-list">
-                @foreach ($day['showtimes'] as $showtime)
-                    <li>
-                        @if ($showtime['id'] > 0)
-                            @php
-                            // Link tới sơ đồ ghế (Task 4.3). Id là số nguyên từ
-                            // DB nên không cần encode, vẫn escape như mọi khác.
-                            $seatsHref = '/showtimes/seats?showtime_id=' . $showtime['id'];
-                            @endphp
-                            <a class="cb-showtime-chip" href="{{ $seatsHref }}">
-                        @else
-                            <div class="cb-showtime-chip">
-                        @endif
-                                <span class="cb-showtime-time cb-display">{{ $showtime['time'] }}</span>
-                                <span class="cb-showtime-meta">
-                                    <span>{{ $showtime['format'] }}</span>
-                                    <span>{{ $showtime['language'] }}</span>
-                                </span>
-                                <span class="cb-showtime-venue">
-                                    <span>{{ $showtime['cinema_name'] }}</span>
-                                    <span>Phòng {{ $showtime['room_code'] }}</span>
-                                </span>
-                        @if ($showtime['id'] > 0)
-                                <span class="visually-hidden">Chọn ghế</span>
-                            </a>
-                        @else
-                            </div>
-                        @endif
-                    </li>
-                @endforeach
-            </ul>
-        </section>
-    @endforeach
-@endif
 @endsection

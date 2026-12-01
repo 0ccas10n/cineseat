@@ -256,6 +256,28 @@ final class HomePageTest extends ModelTestCase
         $this->assertStringContainsString('Phòng A1', $body);
     }
 
+    public function testDetailShowsDayNavOnlyForSeveralDays(): void
+    {
+        $movieId = $this->insertMovie('Phim Nhiều Ngày', 'published', 100, null);
+        $this->insertShowtime($movieId, 'open', -3600, 7200, 7200);
+
+        $oneDay = $this->page('/movies', ['slug' => $this->slugOf($movieId)])->getBody();
+
+        $this->assertStringNotContainsString('cb-day-nav', $oneDay);
+
+        // Cách suất đầu hơn một ngày nên chắc chắn thuộc nhóm ngày khác.
+        $this->insertShowtime($movieId, 'open', -3600, 7200, 172800);
+
+        $twoDays = $this->page('/movies', ['slug' => $this->slugOf($movieId)])->getBody();
+
+        $this->assertStringContainsString('cb-day-nav', $twoDays);
+        preg_match_all('/href="#(ngay-\d{4}-\d{2}-\d{2})"/', $twoDays, $links);
+        $this->assertCount(2, $links[1]);
+        foreach ($links[1] as $target) {
+            $this->assertStringContainsString('id="' . $target . '"', $twoDays);
+        }
+    }
+
     public function testDetailShowsEmptyScheduleMessageWhenMovieHasNoBookableShowtime(): void
     {
         $movieId = $this->insertMovie('Phim Chưa Có Suất', 'published', 90, null);

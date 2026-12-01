@@ -141,6 +141,8 @@ final class MoviePresenterTest extends TestCase
         ]);
 
         $this->assertSame(['01/06/2026', '02/06/2026'], array_column($days, 'date'));
+        $this->assertSame(['2026-06-01', '2026-06-02'], array_column($days, 'key'));
+        $this->assertSame(['Thứ Hai', 'Thứ Ba'], array_column($days, 'weekday'));
         $this->assertSame([
             'id' => 7, 'time' => '23:30', 'cinema_name' => 'Rạp', 'room_code' => 'R1', 'format' => '2D', 'language' => 'vi',
         ], $days[0]['showtimes'][0]);
