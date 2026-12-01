@@ -5,13 +5,17 @@
  * (hành lang) để lỗ hổng đúng chỗ, KHÔNG dồn ghế sát nhau.
  */
 
-/* Dưới 1200 px cột phải tan vào khung ngoài để thanh dính đáy vẫn tính theo cả sơ đồ. */
-.seat-layout-map {
-    min-width: 0;
-}
-
+/*
+ * Dưới 1200 px hai khung bọc tan vào trang: thanh dính đáy tính theo cả nội dung trang nên hiện đủ
+ * ở đáy màn hình ngay cả khi sơ đồ chưa cuộn tới.
+ */
+.seat-layout,
 .seat-aside {
     display: contents;
+}
+
+.seat-layout-map {
+    min-width: 0;
 }
 
 .seat-map-frame {
