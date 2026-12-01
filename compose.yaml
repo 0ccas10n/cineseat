@@ -14,6 +14,9 @@
 # - App dùng user riêng (CINEMA_DB_USER) — không dùng root.
 # - Source code liên kết qua bind mount: thư mục dự án -> /var/www/html.
 #   Sửa file trên Windows thấy ngay trong container, không cần build lại.
+# - Riêng `vendor/` của ba service PHP nằm trong named volume cinema_booking_vendor (đọc qua bind
+#   mount Windows rất chậm). `composer install` trong `app` chỉ ghi vào volume, nên sau khi đổi
+#   composer.lock phải cài cả ở stack verify (README) để `vendor/` trên Windows không lệch.
 
 services:
   app:
@@ -32,6 +35,7 @@ services:
       # Bind mount: thư mục dự án vào /var/www/html.
       # Apache DocumentRoot bên trong container là /var/www/html/public.
       - ./:/var/www/html
+      - cinema_booking_vendor:/var/www/html/vendor
     environment:
       APP_KEY: ${APP_KEY:-}
       CINEMA_APP_ENV: ${CINEMA_APP_ENV:-development}
@@ -100,6 +104,7 @@ services:
         condition: service_healthy
     volumes:
       - ./:/var/www/html
+      - cinema_booking_vendor:/var/www/html/vendor
     environment:
       APP_KEY: ${APP_KEY:-}
       CINEMA_APP_ENV: ${CINEMA_APP_ENV:-development}
@@ -153,6 +158,7 @@ services:
         condition: service_started
     volumes:
       - ./:/var/www/html
+      - cinema_booking_vendor:/var/www/html/vendor
     environment:
       APP_KEY: ${APP_KEY:-}
       CINEMA_APP_ENV: ${CINEMA_APP_ENV:-development}
@@ -182,6 +188,8 @@ services:
 volumes:
   cinema_booking_mysql_data:
     name: cinema_booking_mysql_data
+  cinema_booking_vendor:
+    name: cinema_booking_vendor
 
 networks:
   cinema_net:
