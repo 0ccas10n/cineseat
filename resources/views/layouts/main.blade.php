@@ -19,7 +19,7 @@
 </head>
 <body class="d-flex flex-column min-vh-100">
     <nav class="navbar {{ $local_scripts_only ? 'navbar-expand cb-navbar-static' : 'navbar-expand-lg' }} cb-navbar" aria-label="Menu chính">
-        <div class="container">
+        <div class="@yield('container_class', 'container')">
             <a class="navbar-brand" href="/"><i class="bi bi-film" aria-hidden="true"></i>Cinema Booking</a>
             @unless ($local_scripts_only)
             <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#main-nav"
@@ -47,11 +47,11 @@
             </div>
         </div>
     </nav>
-    <main class="container py-4 flex-grow-1">
+    <main class="@yield('container_class', 'container') py-4 flex-grow-1">
         @yield('content')
     </main>
     <footer class="cb-footer py-3">
-        <div class="container d-flex flex-wrap justify-content-between align-items-center column-gap-4">
+        <div class="@yield('container_class', 'container') d-flex flex-wrap justify-content-between align-items-center column-gap-4">
             <small>&copy; {{ date('Y') }} Cinema Booking</small>
             <ul class="list-unstyled d-flex gap-3 mb-0 small">
                 <li><a href="/">Trang chủ</a></li>

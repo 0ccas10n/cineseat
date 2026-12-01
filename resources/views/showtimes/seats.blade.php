@@ -4,6 +4,9 @@
 
 @section('title', $page_title)
 
+{{-- Khung rộng hơn để sơ đồ 22 cột và cột tóm tắt cùng vừa từ 1366 px. --}}
+@section('container_class', 'container-xxl')
+
 @section('content')
 <nav aria-label="breadcrumb">
     <ol class="breadcrumb">
@@ -34,10 +37,10 @@
     @endif
 </ul>
 
-<div class="alert alert-info" role="note">
+<p class="text-muted" role="note">
     Chọn ghế rồi bấm <strong>Giữ ghế</strong>. Ghế chỉ thuộc về bạn sau khi trang báo
     <strong>đang giữ</strong>; mỗi lần giữ tối đa 8 ghế trong 5 phút, đổi ghế không kéo dài thời gian.
-</div>
+</p>
 
 <div class="d-flex flex-wrap align-items-center gap-3 mb-3">
     <button type="button"
@@ -58,6 +61,8 @@
     </div>
 @else
     <a class="visually-hidden-focusable" href="#hold-panel">Bỏ qua sơ đồ, tới phần giữ ghế</a>
+    <div class="seat-layout">
+    <div class="seat-layout-map">
     <div class="seat-screen"><span>Màn hình</span></div>
     {{-- Nhãn hàng đứng ngoài khung cuộn để luôn thấy và không che ghế; tên hàng cho trình đọc nằm ở `role="group"`. --}}
     <div class="seat-map-frame">
@@ -129,19 +134,24 @@
         rồi bấm giữ lại.
     </p>
 
-    <ul class="list-unstyled mb-3" id="seat-selection"></ul>
+    </div>
 
-    <section id="hold-panel" class="seat-hold-panel" aria-labelledby="hold-heading"
-             data-showtime-id="{{ $showtime['id'] }}"
-             data-hold-api="/api/holds">
-        <h2 class="h6" id="hold-heading">Giữ ghế</h2>
-        <p class="mb-2" id="hold-state">Bạn chưa giữ ghế nào.</p>
-        <p class="mb-2 fw-semibold" id="hold-countdown" hidden></p>
-        <div class="d-flex flex-wrap gap-2">
-            <button type="button" class="btn btn-primary" id="hold-submit">Giữ ghế đã chọn</button>
-            <button type="button" class="btn btn-outline-danger" id="hold-release" hidden>Bỏ giữ</button>
-        </div>
-    </section>
+    <div class="seat-aside">
+        <ul class="list-unstyled mb-3" id="seat-selection"></ul>
+
+        <section id="hold-panel" class="seat-hold-panel" aria-labelledby="hold-heading"
+                 data-showtime-id="{{ $showtime['id'] }}"
+                 data-hold-api="/api/holds">
+            <h2 class="h6" id="hold-heading">Giữ ghế</h2>
+            <p class="mb-2" id="hold-state">Bạn chưa giữ ghế nào.</p>
+            <p class="mb-2 fw-semibold" id="hold-countdown" hidden></p>
+            <div class="d-flex flex-wrap gap-2">
+                <button type="button" class="btn btn-primary" id="hold-submit">Giữ ghế đã chọn</button>
+                <button type="button" class="btn btn-outline-danger" id="hold-release" hidden>Bỏ giữ</button>
+            </div>
+        </section>
+    </div>
+    </div>
 @endif
 
 <link href="/assets/css/seat-map.css" rel="stylesheet">
