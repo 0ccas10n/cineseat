@@ -1,0 +1,177 @@
+# compose.verify.yaml — MySQL server CÔ LẬP cho một lần kiểm chứng.
+#
+# Mục đích: chạy PHPUnit + migration/seed/worker trên một MySQL MỚI, không
+# chạm stack dev (`compose.yaml`) và không phụ thuộc dữ liệu dev/test cũ.
+#
+# Quy tắc cô lập (giữ đúng khi review):
+#   - KHÔNG `container_name`, KHÔNG `volumes.name`, KHÔNG `networks.name`
+#     ⇒ mọi tài nguyên nhận tiền tố project của lần chạy. Teardown chỉ cần
+#     `docker compose -f compose.verify.yaml -p <project> down -v`.
+#   - KHÔNG publish cổng nào ra host (kể cả app) ⇒ không có đường tới server
+#     verify từ ngoài compose network.
+#   - Network riêng, KHÔNG `external`, KHÔNG dùng chung với stack dev.
+#   - Mailpit chỉ chạy với profile `mail` trong network verify. Stack này
+#     không có service worker nền để tránh đua với test worker hàng đợi.
+#   - KHÔNG merge với `compose.yaml`; file này đứng riêng, chạy bằng
+#     `docker compose -f compose.verify.yaml -p <project> …`.
+#   - Service tên `db` + alias `db` trên network verify: test hiện có fallback
+#     hostname `db`, giữ được đường kết nối cũ mà không sửa test.
+#   - KHÔNG ghi secret vào file. Mật khẩu lấy từ `.env` qua `${…}` y hệt
+#     `compose.yaml`.
+#
+# Tên DB `cinema_booking_test` là tên cố định mà test/guardrail đã chốt; trên
+# server MỚI nên nó sạch hoàn toàn. `CINEMA_DB_NAME` CỐ Ý không đọc từ `.env`
+# (`.env` đang là `cinema_booking`) để không thể trỏ nhầm DB dev.
+#
+# CHU TRÌNH ĐẦY ĐỦ, THEO ĐÚNG THỨ TỰ (chạy từ thư mục repo trên host):
+#
+#   # 1. Dựng stack verify. `depends_on: service_healthy` chỉ áp dụng KHI khởi
+#   #    động `app`; nó KHÔNG canh giữ cho các lệnh `exec` ở dưới. Phải `up -d`
+#   #    trước, rồi đợi db healthy (bước 2), rồi mới `exec`.
+#   docker compose -f compose.verify.yaml -p <project> up -d --build
+#
+#   # 2. ĐỢI db healthy — KHÔNG có bước này thì `exec … db mysql` sẽ kết nối
+#   #    vào MySQL chưa sẵn sàng và fail. Không phụ thuộc stack có sẵn từ lần
+#   #    chạy trước.
+#   docker compose -f compose.verify.yaml -p <project> ps
+#   #    (lặp lại cho tới khi cột STATUS của `db` là `healthy`; hoặc dùng
+#   #     `docker compose -f compose.verify.yaml -p <project> up -d --wait db`)
+#
+#   # 3. MỘT LẦN CHO MỖI SERVER MỚI — tạo database RỖNG `cinema_booking`.
+#   #    Bỏ qua nếu lệnh ở bước 4 vẫn xanh trên server này.
+#   Get-Content scripts/verify_guard_db.sql | docker compose -f compose.verify.yaml -p <project> exec -T db sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot'
+#   (POSIX: docker compose -f compose.verify.yaml -p <project> exec -T db sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot' < scripts/verify_guard_db.sql)
+#   Vì sao cần: xem `scripts/verify_guard_db.sql`.
+#
+#   # 4. Chu trình prepare → migrate → seed → test (mọi lần chạy lại).
+#   docker compose -f compose.verify.yaml -p <project> exec -T app sh scripts/verify_run.sh
+#   docker compose -f compose.verify.yaml -p <project> exec -T app sh scripts/verify_run.sh --filter Pricing
+#
+#   # 5. Teardown (KHÔNG `docker prune`, KHÔNG `down` stack khác).
+#   docker compose -f compose.verify.yaml -p <project> down -v
+#
+# `scripts/verify_run.sh` là điểm mấu chốt: `.env` trong repo khai
+# `CINEMA_DB_NAME=cinema_booking` + `CINEMA_APP_ENV=development`, nên `source .env`
+# để lấy mật khẩu sẽ GHI ĐÈ env verify và làm seed exit 4 (`CINEMA_APP_ENV must
+# be one of dev|test`) hoặc exit 3 (`Refusing to seed against forbidden database`).
+# Script chỉ lấy MẬT KHẨU từ `.env` rồi export lại `CINEMA_DB_*`/`CINEMA_APP_ENV`
+# theo giá trị verify ⇒ không còn phụ thuộc export thủ công chưa được ghi lại.
+
+services:
+  app:
+    image: cinema_booking_app:dev
+    build:
+      context: .
+      dockerfile: docker/php/Dockerfile
+    depends_on:
+      db:
+        condition: service_healthy
+    # F1c: bật khối <IfDefine CINEMA_LOG_CAPTURE> để Apache ghi thêm access/error log ra file
+    # trong container (image gốc symlink log sang stdout/stderr) — chỉ verify stack dùng, cho LogLeakTest.
+    command: ["apache2-foreground", "-DCINEMA_LOG_CAPTURE"]
+    volumes:
+      # Bind mount source để sửa file trên host thấy ngay, không cần build lại.
+      - ./:/var/www/html
+      # F1c: dùng vhost conf hiện tại của repo thay bản COPY lúc build image (không build lại image dùng chung).
+      - ./docker/apache/000-default.conf:/etc/apache2/sites-available/000-default.conf:ro
+    environment:
+      # Khóa test cố định (trùng phpunit.xml): Apache của stack verify phải đọc được cookie test tạo.
+      APP_KEY: "base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+      CINEMA_APP_ENV: test
+      CINEMA_DB_HOST: db
+      CINEMA_DB_PORT: "3306"
+      CINEMA_DB_NAME: cinema_booking_test
+      CINEMA_DB_USER: ${CINEMA_DB_USER:-cinema_app}
+      CINEMA_DB_PASSWORD: ${CINEMA_DB_PASSWORD:?CINEMA_DB_PASSWORD is required}
+      # Dấu nhận diện verify. `scripts/verify_run.sh` TỪ CHỐI chạy nếu thiếu
+      # biến này: hostname `db` KHÔNG đủ để kết luận là server cô lập, vì
+      # stack dev (`compose.yaml`) cũng đặt tên service là `db` và cũng nhận
+      # `CINEMA_DB_PASSWORD` từ `.env`. Chỉ compose này mới đặt cờ này.
+      CINEMA_VERIFY_STACK: "1"
+    networks:
+      - verify_net
+
+  db:
+    image: mysql:8.4.11
+    # Cho phép tạo trigger/function khi binary log BẬT. Mặc định mysqld đặt
+    # FALSE và image này bật `log_bin=1`, nên fixture trigger của
+    # `ShowtimePublisherTest` fail với `SQLSTATE[HY000] 1419`.
+    #
+    # Vì sao ở đây chứ không phải `SET GLOBAL` thủ công: `SET GLOBAL` là biến
+    # runtime, KHÔNG ghi vào `mysqld-auto.cnf` ⇒ mất sau mỗi lần Docker
+    # restart và verify trở lại 5 error y hệt. Truyền bằng `command` ⇒ mọi
+    # lần `up -d` đều có, kể cả sau restart. Đặt ở đây (chứ không
+    # `compose.yaml`) vì đây là nhu cầu riêng của server verify.
+    command:
+      - --log-bin-trust-function-creators=1
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?MYSQL_ROOT_PASSWORD is required}
+      # MYSQL_DATABASE tạo sẵn `cinema_booking_test` + grant cho MYSQL_USER —
+      # tương đương `scripts/db_test_prepare.php`, KHÔNG cần root trong app.
+      MYSQL_DATABASE: cinema_booking_test
+      MYSQL_USER: ${CINEMA_DB_USER:-cinema_app}
+      MYSQL_PASSWORD: ${CINEMA_DB_PASSWORD:?CINEMA_DB_PASSWORD is required}
+    volumes:
+      # KHÔNG đặt `name:` ⇒ volume mang tiền tố project của lần chạy.
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-u", "$$MYSQL_USER", "-p$$MYSQL_PASSWORD"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+    networks:
+      verify_net:
+        aliases:
+          - db
+
+  # F1d D8: scheduler nằm sau profile `scheduler` ⇒ KHÔNG chạy khi `up` không kèm
+  # `--profile scheduler`. Verify stack dùng chung KHÔNG bật service này (tránh đua với
+  # ExpireHoldsCliTest/SchedulerCliTest và không thu hồi hold của DB dùng chung); chỉ bật
+  # trong disposable verify stack để nghiệm thu. Không container_name, không ports.
+  scheduler:
+    profiles: ["scheduler"]
+    image: cinema_booking_app:dev
+    command: ["php", "artisan", "schedule:work"]
+    working_dir: /var/www/html
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - ./:/var/www/html
+    environment:
+      CINEMA_APP_ENV: test
+      CINEMA_DB_HOST: db
+      CINEMA_DB_PORT: "3306"
+      CINEMA_DB_NAME: cinema_booking_test
+      CINEMA_DB_USER: ${CINEMA_DB_USER:-cinema_app}
+      CINEMA_DB_PASSWORD: ${CINEMA_DB_PASSWORD:?CINEMA_DB_PASSWORD is required}
+      CINEMA_VERIFY_STACK: "1"
+      CINEMA_SCHEDULER_HEARTBEAT: /tmp/cinema-scheduler.heartbeat
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - 'f=/tmp/cinema-scheduler.heartbeat; test -f "$$f" && test $$(( $$(date +%s) - $$(stat -c %Y "$$f") )) -le 150'
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      # `schedule:work` chạy lượt đầu ở đầu phút kế tiếp, cộng thời gian boot.
+      start_period: 90s
+    networks:
+      - verify_net
+
+  mailpit:
+    profiles: ["mail"]
+    image: axllent/mailpit:v1.33.0@sha256:9b3a463be15354c0f0eba91697d80e3e0d8a5623ef0e627cacc836bc17fd5231
+    environment:
+      # Chỉ nhận địa chỉ ngẫu nhiên của fixture adapter và fixture guest.
+      MP_SMTP_ALLOWED_RECIPIENTS: '^(m5a2|guest)-[0-9a-f]+@example\.com$'
+    networks:
+      - verify_net
+
+volumes:
+  mysql_data:
+
+networks:
+  verify_net:
+    driver: bridge

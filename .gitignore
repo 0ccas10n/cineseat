@@ -1,0 +1,91 @@
+# .gitignore cho cinema_booking
+
+# ===== Hệ điều hành =====
+.DS_Store
+Thumbs.db
+desktop.ini
+ehthumbs.db
+ehthumbs_vista.db
+$RECYCLE.BIN/
+
+# ===== IDE =====
+.idea/
+.vscode/
+*.swp
+*.swo
+*.swn
+.project
+.settings/
+nbproject/
+
+# ===== Docker / runtime =====
+# Tạm thời không ignore docker-compose, Dockerfile — chúng là code dự án.
+# Nhưng ignore các file log, dữ liệu runtime.
+docker-data/
+*.log
+
+# ===== Vendor / dependency =====
+# Sẽ có vendor/ khi dùng Composer — chạy trong container, không commit.
+vendor/
+node_modules/
+package-lock.json
+
+# ===== Test =====
+# File cache PHPUnit tự sinh, không commit.
+.phpunit.result.cache
+.phpunit.cache/
+
+# ===== Môi trường =====
+.env
+.env.local
+.env.*.local
+
+# ===== Dữ liệu cá nhân / tạm =====
+# Thư mục nghiên cứu repo tham khảo — chứa code người khác, không commit.
+research/
+repo_clone/
+
+# Thư mục lưu log runtime
+storage/logs/*
+!storage/logs/.gitkeep
+
+# Cache
+storage/cache/*
+!storage/cache/.gitkeep
+/bootstrap/cache/*.php
+/storage/framework/**
+!/storage/framework/**/
+!/storage/framework/**/.gitignore
+
+# Bản sao lưu cấu trúc/dữ liệu bảng (script repair schema tạo ra)
+storage/backup/*
+
+# Upload tạm
+public/uploads/*
+!public/uploads/.gitkeep
+
+# ===== Database dump cục bộ =====
+*.sql.bak
+*.dump
+
+# graphify (knowledge graph sinh tự động, không commit)
+graphify-out/
+
+# ===== Công cụ AI (chỉ dùng trên máy, không đưa lên GitHub) =====
+# File vẫn nằm trên máy để agent dùng; chỉ không commit/push.
+.agents/
+.claude/
+.cursor/
+.codex/
+.gemini/
+.windsurf/
+.cursorrules
+.aider*
+AGENTS.md
+CLAUDE.md
+GEMINI.md
+HANDOFF.md
+docs/ai-tooling.md
+RATE_LIMIT_BATCH_REPORT.md
+TASKS.md
+docs/plans/

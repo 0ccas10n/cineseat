@@ -1,0 +1,894 @@
+/*
+ * Giao diện chung của Cinema Booking: token màu, font, base và thành phần dùng chung.
+ * Hướng "Rạp nhung lúc đèn tắt": trang khách tối (data-bs-theme="dark"), trang quản trị sáng.
+ * Mã màu chỉ khai báo ở khối token; các file CSS khác dùng biến --cb-*.
+ */
+:root {
+    --cb-bg: #17122b;
+    --cb-surface: #221a3d;
+    --cb-surface-2: #2e2550;
+    --cb-border: #4a3f73;
+    --cb-text: #f4effa;
+    --cb-text-muted: #b8adcf;
+    --cb-link: #cdb8ff;
+    --cb-light: #f4b740;
+    --cb-light-hover: #ffca62;
+    --cb-velvet: #8e2c55;
+    --cb-velvet-edge: #c65f8c;
+    --cb-seat-sold: #3b3456;
+    --cb-seat-sold-edge: #7d7399;
+    --cb-seat-sold-text: #b6adcb;
+    --cb-mine: #4fd1a5;
+    --cb-danger: #ff7a8a;
+    --cb-paper: #ffffff;
+    --cb-admin-link: #0a58ca;
+
+    --cb-radius-sm: 6px;
+    --cb-radius: 8px;
+    --cb-radius-lg: 12px;
+
+    --cb-font-display: "Barlow Condensed", "Arial Narrow", system-ui, sans-serif;
+    --cb-font-body: "Be Vietnam Pro", system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+
+    --bs-font-sans-serif: var(--cb-font-body);
+    --bs-body-font-family: var(--cb-font-body);
+    --bs-border-radius: var(--cb-radius);
+    --bs-border-radius-sm: var(--cb-radius-sm);
+    --bs-border-radius-lg: var(--cb-radius-lg);
+}
+
+[data-bs-theme="dark"] {
+    color-scheme: dark;
+    --bs-body-bg: var(--cb-bg);
+    --bs-body-bg-rgb: 23, 18, 43;
+    --bs-body-color: var(--cb-text);
+    --bs-body-color-rgb: 244, 239, 250;
+    --bs-emphasis-color: var(--cb-text);
+    --bs-emphasis-color-rgb: 244, 239, 250;
+    --bs-secondary-color: var(--cb-text-muted);
+    --bs-secondary-bg: var(--cb-surface-2);
+    --bs-tertiary-color: var(--cb-text-muted);
+    --bs-tertiary-bg: var(--cb-surface);
+    --bs-border-color: var(--cb-border);
+    --bs-primary: var(--cb-light);
+    --bs-primary-rgb: 244, 183, 64;
+    --bs-link-color: var(--cb-link);
+    --bs-link-color-rgb: 205, 184, 255;
+    --bs-link-hover-color: var(--cb-text);
+    --bs-link-hover-color-rgb: 244, 239, 250;
+    --bs-code-color: var(--cb-link);
+}
+
+body {
+    font-family: var(--cb-font-body);
+}
+
+.cb-display,
+main h1 {
+    font-family: var(--cb-font-display);
+    font-weight: 700;
+    letter-spacing: 0.01em;
+    line-height: 1.15;
+    overflow-wrap: anywhere;
+}
+
+main :is(h1, h2, h3, p, dd, li) {
+    overflow-wrap: anywhere;
+}
+
+/* ---------- Thành phần Bootstrap trên nền tối ---------- */
+
+[data-bs-theme="dark"] .card {
+    --bs-card-bg: var(--cb-surface);
+    --bs-card-border-radius: var(--cb-radius-lg);
+    --bs-card-inner-border-radius: calc(var(--cb-radius-lg) - 1px);
+}
+
+[data-bs-theme="dark"] .list-group {
+    --bs-list-group-bg: var(--cb-surface);
+}
+
+[data-bs-theme="dark"] .table {
+    --bs-table-bg: transparent;
+}
+
+[data-bs-theme="dark"] .form-control,
+[data-bs-theme="dark"] .form-select {
+    background-color: var(--cb-surface-2);
+    border-color: var(--cb-seat-sold-edge);
+}
+
+[data-bs-theme="dark"] .form-control:focus,
+[data-bs-theme="dark"] .form-select:focus {
+    border-color: var(--cb-light);
+    box-shadow: 0 0 0 0.2rem rgba(244, 183, 64, 0.35);
+}
+
+[data-bs-theme="dark"] .form-control.is-invalid {
+    border-color: var(--cb-danger);
+}
+
+[data-bs-theme="dark"] .invalid-feedback {
+    color: var(--cb-danger);
+}
+
+[data-bs-theme="dark"] .form-check-input:checked {
+    background-color: var(--cb-light);
+    border-color: var(--cb-light);
+}
+
+/* Dấu chọn mặc định màu trắng chìm trên nền hổ phách: dùng màu nền tối (data URI không đọc được biến CSS). */
+[data-bs-theme="dark"] .form-check-input:checked[type="radio"] {
+    --bs-form-check-bg-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='-4 -4 8 8'%3e%3ccircle r='2' fill='%2317122b'/%3e%3c/svg%3e");
+}
+
+[data-bs-theme="dark"] .form-check-input:checked[type="checkbox"] {
+    --bs-form-check-bg-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3e%3cpath fill='none' stroke='%2317122b' stroke-linecap='round' stroke-linejoin='round' stroke-width='3' d='m6 10 3 3 6-6'/%3e%3c/svg%3e");
+}
+
+[data-bs-theme="dark"] .btn:disabled {
+    --bs-btn-disabled-opacity: 1;
+}
+
+[data-bs-theme="dark"] .btn-primary {
+    --bs-btn-color: var(--cb-bg);
+    --bs-btn-bg: var(--cb-light);
+    --bs-btn-border-color: var(--cb-light);
+    --bs-btn-hover-color: var(--cb-bg);
+    --bs-btn-hover-bg: var(--cb-light-hover);
+    --bs-btn-hover-border-color: var(--cb-light-hover);
+    --bs-btn-active-color: var(--cb-bg);
+    --bs-btn-active-bg: var(--cb-light-hover);
+    --bs-btn-active-border-color: var(--cb-light-hover);
+    --bs-btn-disabled-color: var(--cb-seat-sold-text);
+    --bs-btn-disabled-bg: var(--cb-seat-sold);
+    --bs-btn-disabled-border-color: var(--cb-seat-sold-edge);
+    --bs-btn-disabled-opacity: 1;
+    font-weight: 600;
+}
+
+/* Hành động phụ: viền, không dùng màu hổ phách. */
+[data-bs-theme="dark"] .btn-outline-primary,
+[data-bs-theme="dark"] .btn-outline-secondary {
+    --bs-btn-color: var(--cb-text);
+    --bs-btn-border-color: var(--cb-seat-sold-edge);
+    --bs-btn-hover-color: var(--cb-text);
+    --bs-btn-hover-bg: var(--cb-surface-2);
+    --bs-btn-hover-border-color: var(--cb-text-muted);
+    --bs-btn-active-color: var(--cb-text);
+    --bs-btn-active-bg: var(--cb-surface-2);
+    --bs-btn-active-border-color: var(--cb-text-muted);
+    --bs-btn-disabled-color: var(--cb-seat-sold-text);
+    --bs-btn-disabled-border-color: var(--cb-seat-sold);
+}
+
+[data-bs-theme="dark"] .btn-outline-danger {
+    --bs-btn-color: var(--cb-danger);
+    --bs-btn-border-color: var(--cb-danger);
+    --bs-btn-hover-color: var(--cb-bg);
+    --bs-btn-hover-bg: var(--cb-danger);
+    --bs-btn-hover-border-color: var(--cb-danger);
+    --bs-btn-active-color: var(--cb-bg);
+    --bs-btn-active-bg: var(--cb-danger);
+    --bs-btn-active-border-color: var(--cb-danger);
+    --bs-btn-disabled-color: var(--cb-seat-sold-text);
+    --bs-btn-disabled-border-color: var(--cb-seat-sold-edge);
+}
+
+[data-bs-theme="dark"] .text-danger {
+    color: var(--cb-danger) !important;
+}
+
+[data-bs-theme="dark"] :focus-visible {
+    outline: 3px solid var(--cb-light);
+    outline-offset: 2px;
+}
+
+[data-bs-theme="dark"] .btn:focus-visible {
+    box-shadow: none;
+}
+
+/* ---------- Khung trang khách ---------- */
+
+.cb-navbar {
+    border-bottom: 1px solid var(--cb-border);
+    background: var(--cb-surface);
+}
+
+.cb-navbar .navbar-brand {
+    font-family: var(--cb-font-display);
+    font-weight: 700;
+    font-size: 1.5rem;
+}
+
+.cb-navbar .navbar-brand .bi {
+    margin-right: 0.4rem;
+}
+
+.cb-navbar .nav-link.active {
+    font-weight: 600;
+    text-decoration: underline;
+    text-decoration-thickness: 2px;
+    text-underline-offset: 0.45em;
+}
+
+/* Menu của trang không nạp Bootstrap JS: xuống dòng thay vì thu gọn. */
+.cb-navbar-static > .container,
+.cb-navbar-static .navbar-nav {
+    flex-wrap: wrap;
+}
+
+.cb-navbar-static .navbar-nav {
+    column-gap: 1rem;
+}
+
+.cb-footer {
+    border-top: 1px solid var(--cb-border);
+    background: var(--cb-surface);
+    color: var(--cb-text-muted);
+}
+
+.cb-footer a {
+    display: inline-block;
+    padding: 0.35rem 0;
+}
+
+/* Logo ghi công TMDB: giữ tỉ lệ gốc, nhỏ hơn tên ứng dụng. */
+.cb-tmdb-logo {
+    width: auto;
+    height: 1rem;
+}
+
+/* ---------- Dùng chung ---------- */
+
+.cb-page-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 0.75rem;
+    margin-bottom: 1.25rem;
+}
+
+.cb-page-header h1 {
+    margin-bottom: 0;
+}
+
+.cb-empty {
+    padding: 2.5rem 1rem;
+    border: 1px dashed var(--bs-border-color);
+    border-radius: var(--cb-radius-lg);
+    color: var(--bs-secondary-color);
+    text-align: center;
+}
+
+.cb-empty .bi {
+    display: block;
+    margin-bottom: 0.5rem;
+    font-size: 2rem;
+}
+
+/* ---------- Banner phim nổi bật ---------- */
+
+/* Màn hẹp: ảnh trên, chữ dưới. Từ 768 px: chữ cột trái, ảnh cột phải. */
+.cb-hero {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    overflow: hidden;
+    margin-bottom: 1.5rem;
+    border: 1px solid var(--cb-border);
+    border-radius: var(--cb-radius-lg);
+    background: var(--cb-surface);
+}
+
+.cb-hero-image {
+    order: -1;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    object-fit: cover;
+}
+
+.cb-hero-body {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 0.75rem;
+    min-width: 0;
+    padding: 1.25rem;
+}
+
+.cb-hero-body > * {
+    max-width: 100%;
+    margin: 0;
+}
+
+.cb-hero-title,
+.cb-hero-overview {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+}
+
+.cb-hero-title {
+    -webkit-line-clamp: 3;
+    font-size: 1.75rem;
+}
+
+.cb-hero-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem;
+}
+
+.cb-hero-overview {
+    -webkit-line-clamp: 4;
+}
+
+@media (min-width: 768px) {
+    .cb-hero {
+        grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+        align-items: center;
+    }
+
+    .cb-hero-image {
+        order: 0;
+        height: 22rem;
+        aspect-ratio: auto;
+    }
+
+    .cb-hero-title {
+        font-size: 2.25rem;
+    }
+}
+
+/* ---------- Poster và thẻ phim ---------- */
+
+.cb-poster {
+    position: relative;
+    overflow: hidden;
+    aspect-ratio: 2 / 3;
+    border-radius: var(--cb-radius-lg);
+    background: var(--cb-surface-2);
+}
+
+.cb-poster > img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.cb-poster-empty {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 0.5rem;
+    height: 100%;
+    padding: 1rem;
+    color: var(--cb-text-muted);
+}
+
+.cb-poster-empty-title {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 4;
+    color: var(--cb-text);
+    font-size: 1.35rem;
+}
+
+.cb-age {
+    background: var(--cb-velvet);
+    border: 1px solid var(--cb-velvet-edge);
+    color: var(--cb-text);
+}
+
+.cb-poster > .cb-age {
+    position: absolute;
+    top: 0.5rem;
+    left: 0.5rem;
+}
+
+.cb-movie-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    gap: 1.25rem 1rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+@media (min-width: 768px) {
+    .cb-movie-grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+}
+
+@media (min-width: 992px) {
+    .cb-movie-grid {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+}
+
+@media (min-width: 1200px) {
+    .cb-movie-grid {
+        grid-template-columns: repeat(5, minmax(0, 1fr));
+    }
+}
+
+.cb-movie-card {
+    position: relative;
+    min-width: 0;
+}
+
+.cb-movie-card .cb-poster {
+    border: 2px solid var(--cb-border);
+}
+
+.cb-movie-card:hover .cb-poster,
+.cb-movie-card:focus-within .cb-poster {
+    border-color: var(--cb-light);
+}
+
+.cb-movie-card-body {
+    padding-top: 0.6rem;
+    font-size: 0.9rem;
+}
+
+.cb-movie-title {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    margin-bottom: 0.2rem;
+    font-size: 1.25rem;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+}
+
+.cb-movie-title a {
+    color: var(--cb-text);
+    text-decoration: none;
+}
+
+/* Viền focus bao cả thẻ vì cả thẻ là một link; overflow của tiêu đề không cắt mất nó. */
+.cb-movie-title a:focus-visible {
+    outline: none;
+}
+
+.cb-movie-title a:focus-visible::after {
+    border-radius: var(--cb-radius-lg);
+    outline: 3px solid var(--cb-light);
+    outline-offset: 2px;
+}
+
+/* ---------- Chi tiết phim và lịch chiếu ---------- */
+
+.cb-poster-detail {
+    border: 1px solid var(--cb-border);
+}
+
+.cb-reading {
+    max-width: 68ch;
+}
+
+.cb-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin: 0 0 1.25rem;
+    padding: 0;
+    list-style: none;
+}
+
+.cb-chips > li {
+    padding: 0.35rem 0.75rem;
+    border: 1px solid var(--bs-border-color);
+    border-radius: var(--cb-radius);
+    background: var(--bs-tertiary-bg);
+    font-size: 0.9rem;
+}
+
+.cb-day-nav ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin: 0 0 1.25rem;
+    padding: 0;
+    list-style: none;
+}
+
+.cb-day-nav a {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-width: 6rem;
+    min-height: 44px;
+    padding: 0.35rem 0.75rem;
+    border: 1px solid var(--cb-seat-sold-edge);
+    border-radius: var(--cb-radius);
+    background: var(--cb-surface);
+    color: var(--cb-text);
+    font-size: 0.85rem;
+    text-decoration: none;
+}
+
+.cb-day-nav a:hover {
+    border-color: var(--cb-light);
+    color: var(--cb-text);
+}
+
+.cb-day-nav-date {
+    font-size: 1.35rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.cb-day-group {
+    margin-bottom: 1.5rem;
+    scroll-margin-top: 1rem;
+}
+
+.cb-showtime-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.cb-showtime-list > li {
+    display: flex;
+    flex: 0 1 15rem;
+}
+
+.cb-showtime-chip {
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+    width: 100%;
+    padding: 0.75rem 1rem;
+    border: 1px solid var(--cb-seat-sold-edge);
+    border-radius: var(--cb-radius);
+    background: var(--cb-surface);
+    color: var(--cb-text);
+    text-decoration: none;
+}
+
+a.cb-showtime-chip:hover {
+    border-color: var(--cb-light);
+    color: var(--cb-text);
+}
+
+.cb-showtime-time {
+    font-size: 1.75rem;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.1;
+}
+
+.cb-showtime-meta,
+.cb-showtime-venue {
+    display: flex;
+    flex-wrap: wrap;
+    column-gap: 0.75rem;
+}
+
+.cb-showtime-venue {
+    color: var(--cb-text-muted);
+    font-size: 0.85rem;
+}
+
+@media (max-width: 575.98px) {
+    .cb-showtime-list > li {
+        flex-basis: 100%;
+    }
+}
+
+/* ---------- Các bước đặt vé ---------- */
+
+.cb-steps {
+    display: flex;
+    gap: 0.5rem;
+    margin: 0 0 1.25rem;
+    padding: 0;
+    list-style: none;
+    counter-reset: cb-step;
+}
+
+.cb-steps > li {
+    display: flex;
+    flex: 1 1 0;
+    align-items: center;
+    gap: 0.5rem;
+    max-width: 14rem;
+    padding-bottom: 0.5rem;
+    border-bottom: 3px solid var(--bs-border-color);
+    color: var(--bs-secondary-color);
+    font-size: 0.875rem;
+    counter-increment: cb-step;
+}
+
+.cb-steps > li::before {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: center;
+    width: 1.5rem;
+    height: 1.5rem;
+    border: 1px solid currentColor;
+    border-radius: 50%;
+    content: counter(cb-step);
+    font-size: 0.75rem;
+}
+
+.cb-steps > li[aria-current="step"] {
+    border-bottom-color: var(--cb-light);
+    color: var(--bs-body-color);
+    font-weight: 600;
+}
+
+/* ---------- Thanh toán ---------- */
+
+.cb-summary {
+    border: 1px solid var(--bs-border-color);
+    border-radius: var(--cb-radius-lg);
+    background: var(--bs-tertiary-bg);
+    padding: 1.25rem;
+}
+
+@media (min-width: 992px) {
+    .cb-summary {
+        position: sticky;
+        top: 1rem;
+    }
+}
+
+#checkout-countdown,
+#payment-countdown {
+    font-size: 1.4rem;
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+}
+
+#checkout-summary {
+    font-variant-numeric: tabular-nums;
+}
+
+/* Mã đơn dài 48 ký tự phải xuống dòng được. */
+#checkout-status,
+#checkout-message,
+#payment-state {
+    overflow-wrap: anywhere;
+}
+
+/* Cả thẻ là label của radio nên bấm đâu cũng chọn. */
+.cb-choice {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    min-height: 3.5rem;
+    margin-bottom: 0.5rem;
+    padding: 0.75rem 1rem;
+    border: 1px solid var(--cb-seat-sold-edge);
+    border-radius: var(--cb-radius);
+    cursor: pointer;
+}
+
+.cb-choice > .form-check-input {
+    flex: 0 0 auto;
+    margin: 0;
+}
+
+.cb-choice:has(> :checked) {
+    border-color: var(--cb-light);
+    background: var(--bs-secondary-bg);
+}
+
+/* ---------- Trạng thái đơn ---------- */
+
+.cb-status {
+    display: inline-block;
+    padding: 0.2rem 0.6rem;
+    border: 1px solid currentColor;
+    border-radius: var(--cb-radius-sm);
+    font-size: 0.85rem;
+    font-weight: 600;
+}
+
+.cb-status-confirmed {
+    color: var(--cb-mine);
+}
+
+.cb-status-pending_payment {
+    color: var(--cb-light);
+}
+
+.cb-status-expired,
+.cb-status-cancelled {
+    color: var(--cb-text-muted);
+}
+
+/* ---------- Vé và danh sách đơn ---------- */
+
+.cb-code {
+    font-family: var(--bs-font-monospace);
+    letter-spacing: 0.02em;
+}
+
+.cb-ticket {
+    border: 1px solid var(--bs-border-color);
+    border-radius: var(--cb-radius-lg);
+    background: var(--bs-tertiary-bg);
+}
+
+.cb-ticket-info {
+    padding: 1rem;
+}
+
+/* Đường răng cưa giữa phần thông tin và mã QR. */
+.cb-ticket-stub {
+    position: relative;
+    padding: 1rem;
+    border-top: 2px dashed var(--cb-seat-sold-edge);
+    text-align: center;
+}
+
+.cb-ticket-stub::before,
+.cb-ticket-stub::after {
+    position: absolute;
+    top: -0.6rem;
+    width: 1.1rem;
+    height: 1.1rem;
+    border-radius: 50%;
+    background: var(--bs-body-bg);
+    content: "";
+}
+
+.cb-ticket-stub::before {
+    left: -0.6rem;
+}
+
+.cb-ticket-stub::after {
+    right: -0.6rem;
+}
+
+/* QR cần nền trắng để máy quét đọc được trên theme tối. */
+.cb-qr {
+    background: var(--cb-paper);
+    padding: 0.75rem;
+    border-radius: var(--cb-radius-sm);
+}
+
+.cb-booking-list {
+    display: grid;
+    gap: 0.75rem;
+    margin: 0 0 1.25rem;
+    padding: 0;
+    list-style: none;
+}
+
+.cb-booking-card {
+    position: relative;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0.5rem 1rem;
+    padding: 1rem;
+    border: 1px solid var(--bs-border-color);
+    border-radius: var(--cb-radius-lg);
+    background: var(--bs-tertiary-bg);
+}
+
+.cb-booking-card:hover,
+.cb-booking-card:focus-within {
+    border-color: var(--cb-light);
+}
+
+.cb-booking-card h2 {
+    margin-bottom: 0.25rem;
+    font-size: 1.1rem;
+    overflow-wrap: anywhere;
+}
+
+.cb-booking-total {
+    margin-left: auto;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
+/* Vé trên trang xem đơn của khách: JS chỉ đặt class nên đường răng cưa nằm dưới dòng trạng thái. */
+.cb-ticket-tear {
+    position: relative;
+    margin: 0 -1rem 1rem;
+    padding: 0 1rem 1rem;
+    border-bottom: 2px dashed var(--cb-seat-sold-edge);
+}
+
+.cb-ticket-tear::before,
+.cb-ticket-tear::after {
+    position: absolute;
+    bottom: -0.6rem;
+    width: 1.1rem;
+    height: 1.1rem;
+    border-radius: 50%;
+    background: var(--bs-body-bg);
+    content: "";
+}
+
+.cb-ticket-tear::before {
+    left: -0.6rem;
+}
+
+.cb-ticket-tear::after {
+    right: -0.6rem;
+}
+
+/* ---------- Đăng nhập, đăng ký, trang lỗi ---------- */
+
+.cb-auth {
+    max-width: 420px;
+    margin: 0 auto;
+}
+
+/* Trang lỗi giữ nguyên markup đang được test ghim; chỉ đổi kiểu chữ và nhịp khoảng cách. */
+main .text-center > .display-1 {
+    margin-bottom: 0.25rem;
+}
+
+main .text-center > .display-1 + h2 {
+    margin-bottom: 0.75rem;
+    font-size: 1.5rem;
+}
+
+/* Vùng chạm tối thiểu 44 × 44 px trên màn hẹp. */
+@media (max-width: 767.98px) {
+    .btn,
+    .form-control,
+    .form-select,
+    .nav-link,
+    .page-link,
+    .navbar-toggler {
+        min-height: 44px;
+    }
+
+    .btn {
+        min-width: 44px;
+    }
+
+    .btn,
+    .nav-link,
+    .page-link {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+    }
+
+    .nav-link {
+        justify-content: flex-start;
+    }
+
+    textarea.form-control {
+        min-height: 88px;
+    }
+}
+
+/* Tương phản cao của Windows: dùng ô chọn gốc của hệ điều hành thay dấu chọn vẽ bằng SVG. */
+@media (forced-colors: active) {
+    .form-check-input {
+        appearance: auto;
+        background-image: none !important;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+        animation: none !important;
+        transition: none !important;
+        scroll-behavior: auto !important;
+    }
+}

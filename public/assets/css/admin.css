@@ -1,0 +1,372 @@
+/*
+ * Khung quản trị và staff (theme sáng): sidebar, topbar, bảng, badge trạng thái, form.
+ * Dùng token --cb-* khai báo trong app.css; nút chính giữ màu primary của Bootstrap.
+ */
+.cb-admin {
+    --cb-sidebar-width: 15rem;
+    /* Xanh đậm hơn mặc định để đạt 4,5:1 trên nền xám nhạt. */
+    --bs-link-color: var(--cb-admin-link);
+    --bs-link-color-rgb: 10, 88, 202;
+    background: var(--bs-tertiary-bg);
+}
+
+.cb-admin .btn-outline-primary {
+    --bs-btn-color: var(--cb-admin-link);
+    --bs-btn-border-color: var(--cb-admin-link);
+}
+
+.cb-admin .form-control:not(:focus),
+.cb-admin .form-select:not(:focus),
+.cb-admin .form-check-input:not(:checked):not(:focus) {
+    border-color: var(--bs-gray-600);
+}
+
+/* Viền focus rõ cho mọi điều khiển; sidebar và sơ đồ ghế có màu riêng ở dưới. */
+.cb-admin :focus-visible {
+    outline: 3px solid var(--cb-admin-link);
+    outline-offset: 1px;
+}
+
+.cb-admin .form-control.is-invalid:not(:focus),
+.cb-admin .form-select.is-invalid:not(:focus) {
+    border-color: var(--bs-form-invalid-border-color);
+}
+
+.cb-sidebar {
+    /* Không trượt: đổi bề rộng cửa sổ giữa chừng hiệu ứng làm Bootstrap bật lại khóa focus sau khi đã đóng. */
+    transition: none;
+    --bs-offcanvas-width: var(--cb-sidebar-width);
+    --bs-offcanvas-bg: var(--cb-bg);
+    --bs-offcanvas-color: var(--cb-text);
+}
+
+.cb-sidebar .offcanvas-body {
+    display: flex;
+    flex-direction: column;
+    padding: 0.75rem;
+}
+
+.cb-sidebar .offcanvas-header .btn-close {
+    box-sizing: border-box;
+    width: 2.75rem;
+    height: 2.75rem;
+    margin: 0 -0.5rem 0 auto;
+    padding: 0;
+}
+
+.cb-sidebar-brand {
+    margin: 0;
+    padding: 0.25rem 0.75rem 0.75rem;
+    font-family: var(--cb-font-display);
+    font-size: 1.5rem;
+    font-weight: 800;
+}
+
+.cb-sidebar .offcanvas-header .cb-sidebar-brand {
+    padding: 0;
+}
+
+.cb-sidebar-group {
+    margin: 1rem 0 0.25rem;
+    padding: 0 0.75rem;
+    color: var(--cb-text-muted);
+    font-size: 0.8rem;
+}
+
+.cb-sidebar .nav-link {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    border-radius: var(--cb-radius);
+    color: var(--cb-text);
+}
+
+.cb-sidebar .nav-link:hover {
+    background: var(--cb-surface);
+}
+
+.cb-sidebar .nav-link.active {
+    background: var(--cb-surface-2);
+    font-weight: 600;
+    box-shadow: inset 3px 0 0 var(--cb-text);
+}
+
+.cb-sidebar :focus-visible {
+    outline: 3px solid var(--cb-link);
+    outline-offset: -3px;
+}
+
+@media (min-width: 992px) {
+    .cb-sidebar-column {
+        position: fixed;
+        inset: 0 auto 0 0;
+        width: var(--cb-sidebar-width);
+        overflow-y: auto;
+        background: var(--cb-bg);
+    }
+
+    .cb-sidebar {
+        color: var(--cb-text);
+    }
+
+    .cb-sidebar .offcanvas-body {
+        flex-direction: column;
+        padding: 0.75rem;
+    }
+
+    .cb-admin-main {
+        margin-left: var(--cb-sidebar-width);
+    }
+}
+
+.cb-topbar {
+    border-bottom: 1px solid var(--bs-border-color);
+    background: var(--bs-body-bg);
+}
+
+.cb-admin-content {
+    max-width: 90rem;
+    padding: 1.25rem 0.75rem 2rem;
+}
+
+@media (min-width: 992px) {
+    .cb-admin-content {
+        padding: 1.5rem 1.5rem 3rem;
+    }
+}
+
+.cb-admin-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    margin-bottom: 0.75rem;
+}
+
+.cb-admin-header h1 {
+    margin-bottom: 0;
+}
+
+/* Tiêu đề trang dài không đẩy nút ra khỏi màn hẹp. */
+.cb-topbar-title {
+    overflow: hidden;
+    max-width: 100%;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* ---------- Check-in: kết quả đọc được từ xa (màu, ký hiệu, chữ) ---------- */
+
+#checkin-result.alert {
+    display: flex;
+    gap: 0.75rem;
+    align-items: flex-start;
+    border-width: 3px;
+    padding: 1.25rem;
+    font-size: 1.5rem;
+    font-weight: 600;
+    line-height: 1.35;
+}
+
+#checkin-result.alert::before {
+    font-size: 2.25rem;
+    line-height: 1;
+}
+
+#checkin-history {
+    overflow-wrap: anywhere;
+}
+
+/* ---------- Bảng ---------- */
+
+/* Khung cuộn riêng để hàng tiêu đề dính khi danh sách dài. */
+.cb-admin .table-responsive {
+    max-height: 75vh;
+    overflow-y: auto;
+    border: 1px solid var(--bs-border-color);
+    border-radius: var(--cb-radius);
+    background: var(--bs-body-bg);
+}
+
+.cb-admin .table-responsive > .table {
+    min-width: 44rem;
+    margin-bottom: 0;
+}
+
+.cb-admin .table-responsive thead th {
+    position: sticky;
+    z-index: 1;
+    top: 0;
+    background: var(--bs-body-bg);
+    box-shadow: inset 0 -1px 0 var(--bs-border-color);
+    white-space: nowrap;
+}
+
+.cb-admin .table-responsive caption {
+    padding-inline: 0.5rem;
+}
+
+.cb-table-actions tbody td:last-child {
+    text-align: right;
+    white-space: nowrap;
+}
+
+.cb-table-actions tbody td:last-child .btn + .btn {
+    margin-left: 0.35rem;
+}
+
+/* ---------- Badge trạng thái ---------- */
+
+.cb-status-badge {
+    display: inline-block;
+    padding: 0.2rem 0.55rem;
+    border-radius: var(--cb-radius-sm);
+    background: var(--bs-secondary-bg);
+    color: var(--bs-emphasis-color);
+    font-size: 0.8rem;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.cb-status-badge-published,
+.cb-status-badge-active,
+.cb-status-badge-open {
+    background: var(--bs-success-bg-subtle);
+    color: var(--bs-success-text-emphasis);
+}
+
+.cb-status-badge-closed {
+    background: var(--bs-warning-bg-subtle);
+    color: var(--bs-warning-text-emphasis);
+}
+
+.cb-status-badge-cancelled {
+    background: var(--bs-danger-bg-subtle);
+    color: var(--bs-danger-text-emphasis);
+}
+
+.cb-status-badge-archived,
+.cb-status-badge-completed {
+    background: var(--bs-dark);
+    color: var(--bs-white);
+}
+
+/* ---------- Form và thông báo ---------- */
+
+.cb-form-card {
+    /* `.row` của Bootstrap kéo lề âm; trong thẻ thì không. */
+    margin-inline: 0;
+    margin-top: 0;
+    padding: 0.25rem 0.25rem 1rem;
+    border: 1px solid var(--bs-border-color);
+    border-radius: var(--cb-radius-lg);
+    background: var(--bs-body-bg);
+}
+
+/* Ký hiệu là chữ Unicode nên vẫn hiện khi không tải được font icon. */
+.cb-admin .alert-success:not([role="alertdialog"])::before,
+.cb-admin .alert-danger:not([role="alertdialog"])::before,
+.cb-admin .alert-warning:not([role="alertdialog"])::before,
+.cb-admin .alert-info:not([role="alertdialog"])::before {
+    margin-right: 0.5rem;
+    font-weight: 700;
+}
+
+.cb-admin .alert-success:not([role="alertdialog"])::before {
+    content: "✓";
+    content: "✓" / "";
+}
+
+.cb-admin .alert-danger:not([role="alertdialog"])::before {
+    content: "✕";
+    content: "✕" / "";
+}
+
+.cb-admin .alert-warning:not([role="alertdialog"])::before {
+    content: "⚠";
+    content: "⚠" / "";
+}
+
+.cb-admin .alert-info:not([role="alertdialog"])::before {
+    content: "ℹ";
+    content: "ℹ" / "";
+}
+
+/* ---------- Sơ đồ ghế trong trang phòng: cùng màu với trang khách ---------- */
+
+#admin-room-seat-grid {
+    overflow-x: auto;
+    padding: 0.75rem;
+    border-radius: var(--cb-radius);
+    background: var(--cb-bg);
+    color: var(--cb-text-muted);
+}
+
+#admin-room-seat-grid:empty {
+    display: none;
+}
+
+#admin-room-seat-grid .text-muted {
+    color: var(--cb-text-muted) !important;
+}
+
+#admin-room-seat-grid [role="group"] {
+    width: max-content;
+}
+
+/* Nhãn hàng và ô lối đi có bề rộng cố định. */
+#admin-room-seat-grid [role="group"] > span:first-child {
+    flex: 0 0 1.5rem;
+}
+
+#admin-room-seat-grid [role="group"] > span[aria-hidden="true"] {
+    flex: 0 0 3.25rem;
+    padding: 0 !important;
+    text-align: center;
+}
+
+.cb-admin nav[aria-label^="Phân trang"] {
+    margin-top: 0.75rem;
+}
+
+/* Mọi ô cùng bề rộng để cột thẳng; nhãn "· khóa", "· VIP" xuống dòng trong ô. */
+.cb-seat-edit {
+    flex: 0 0 3.25rem;
+    min-height: 3.25rem;
+    padding: 0 0.15rem;
+    border: 2px solid var(--cb-velvet-edge);
+    border-radius: var(--cb-radius-sm);
+    background: var(--cb-velvet);
+    color: var(--cb-text);
+    font-size: 0.75rem;
+    line-height: 1.1;
+}
+
+.cb-seat-edit-vip {
+    border-style: double;
+    border-width: 4px;
+}
+
+.cb-seat-edit-off {
+    border-color: var(--cb-seat-sold-edge);
+    background: var(--cb-seat-sold);
+    color: var(--cb-seat-sold-text);
+}
+
+.cb-seat-edit[aria-pressed="true"] {
+    border-color: var(--cb-light);
+    background: var(--cb-light);
+    color: var(--cb-bg);
+    font-weight: 600;
+}
+
+.cb-seat-edit:focus-visible {
+    outline: 3px solid var(--cb-light);
+    outline-offset: 2px;
+}
+
+.cb-seat-edit:disabled {
+    opacity: 0.65;
+}

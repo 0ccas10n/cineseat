@@ -1,0 +1,160 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services;
+
+use App\Models\Role;
+use App\Models\User;
+use App\Services\Auth\AccountLockedException;
+use App\Services\Auth\AlreadyAuthenticatedException;
+use App\Services\Auth\EmailTakenException;
+use App\Services\Auth\InvalidCredentialsException;
+use App\Services\Auth\ServiceUnavailableException;
+use App\Services\Auth\ValidationException;
+use Carbon\CarbonImmutable;
+use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
+use PDOException;
+
+final class AuthService
+{
+    // Hash bcrypt cost 12 để lượt thử với email chưa đăng ký vẫn kiểm tra mật khẩu.
+    private const DUMMY_PASSWORD_HASH = '$2y$12$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2uheWG/igi.';
+
+    public function __construct(private readonly VisitorService $visitors)
+    {
+    }
+
+    public function login(string $email, #[\SensitiveParameter] string $password): User
+    {
+        if (Auth::check()) {
+            throw new AlreadyAuthenticatedException();
+        }
+        self::validateLogin($email, $password);
+
+        try {
+            $user = User::query()->where('email', strtolower(trim($email)))->first();
+            if ($user === null) {
+                Hash::check($password, self::DUMMY_PASSWORD_HASH);
+                throw new InvalidCredentialsException();
+            }
+            if ($user->status !== 'active') {
+                throw new AccountLockedException();
+            }
+            if (!Hash::check($password, $user->password_hash)) {
+                throw new InvalidCredentialsException();
+            }
+
+            // Ghi DB trước khi đổi trạng thái auth trong bộ nhớ, để lỗi storage giữ nguyên phiên guest.
+            $visitor = $this->visitors->ensure();
+            $previousUserId = $visitor->user_id;
+            $this->visitors->attachUser($visitor, $user->id);
+
+            try {
+                // Auth::login() xoay ID phiên và xóa hàng session cũ nên vẫn có thể lỗi storage.
+                Auth::login($user);
+                session()->regenerate();
+                session()->put(
+                    VisitorService::AUTH_STARTED_AT,
+                    CarbonImmutable::now('UTC')->format('Y-m-d H:i:s.u'),
+                );
+            } catch (PDOException $error) {
+                // Chỉ bù cho lỗi storage; lỗi lập trình để nguyên, visitor còn user_id thì middleware tự bỏ khỏi phiên guest.
+                Auth::logout();
+                if ($previousUserId === null) {
+                    try {
+                        $this->visitors->detachUser($visitor, $user->id);
+                    } catch (PDOException) {
+                        // Giữ lỗi gốc; visitor kẹt user_id sẽ bị ValidateVisitorSession bỏ khỏi phiên guest, hold/booking cũ vẫn gắn visitor đó.
+                    }
+                }
+                throw $error;
+            }
+
+            return $user;
+        } catch (PDOException $e) {
+            throw new ServiceUnavailableException(previous: $e);
+        }
+    }
+
+    public function register(
+        string $email,
+        #[\SensitiveParameter] string $password,
+        string $fullName,
+        ?string $phone
+    ): User {
+        self::validateRegistration($email, $password, $fullName, $phone);
+        $email = strtolower(trim($email));
+
+        try {
+            if (User::query()->where('email', $email)->exists()) {
+                throw new EmailTakenException();
+            }
+            $passwordHash = Hash::driver('bcrypt')->make($password, ['rounds' => 12]);
+
+            return DB::transaction(static function () use ($email, $passwordHash, $fullName, $phone): User {
+                $user = User::query()->create([
+                    'email' => $email,
+                    'password_hash' => $passwordHash,
+                    'full_name' => trim($fullName),
+                    'phone' => $phone,
+                ]);
+                $role = Role::query()->where('code', 'customer')->first();
+                if ($role === null) {
+                    throw new ServiceUnavailableException();
+                }
+
+                $user->roles()->attach($role->id, ['created_at' => CarbonImmutable::now('UTC')]);
+
+                return $user;
+            });
+        } catch (UniqueConstraintViolationException $exception) {
+            if (str_contains((string) ($exception->errorInfo[2] ?? ''), 'uq_users_email')) {
+                throw new EmailTakenException();
+            }
+            throw new ServiceUnavailableException(previous: $exception);
+        } catch (PDOException $e) {
+            throw new ServiceUnavailableException(previous: $e);
+        }
+    }
+
+    public function logout(): void
+    {
+        // Thu hồi trước: lỗi storage khi đó trả 503 mà phiên đăng nhập vẫn nguyên vẹn.
+        $this->visitors->revoke();
+        Auth::logout();
+        session()->invalidate();
+        session()->regenerateToken();
+    }
+
+    public static function validateLogin(string $email, #[\SensitiveParameter] string $password): void
+    {
+        if (trim($email) === '' || $password === '') {
+            throw new ValidationException('email', 'Email và password là bắt buộc');
+        }
+    }
+
+    public static function validateRegistration(
+        string $email,
+        #[\SensitiveParameter] string $password,
+        string $fullName,
+        ?string $phone
+    ): void {
+        if (filter_var(trim($email), FILTER_VALIDATE_EMAIL) === false) {
+            throw new ValidationException('email', 'Email không hợp lệ');
+        }
+        if (strlen($password) < 8) {
+            throw new ValidationException('password', 'Password tối thiểu 8 ký tự');
+        }
+        $nameLength = mb_strlen(trim($fullName));
+        if ($nameLength < 1 || $nameLength > 150) {
+            throw new ValidationException('full_name', 'Họ tên phải 1-150 ký tự');
+        }
+        if ($phone !== null && strlen($phone) > 20) {
+            throw new ValidationException('phone', 'Số điện thoại tối đa 20 ký tự');
+        }
+    }
+}

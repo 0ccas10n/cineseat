@@ -1,0 +1,189 @@
+# Docker Compose cho dự án cinema_booking (môi trường phát triển).
+#
+# Chuẩn Compose V2, dùng `docker compose` (không có dấu gạch ngang).
+# Các service mặc định:
+#   - app:       PHP 8.4 + Apache, build từ docker/php/Dockerfile.
+#   - db:        MySQL 8.4, có healthcheck và named volume.
+#   - scheduler: cùng image app, chạy `artisan schedule:work` (job mỗi 30 s trong
+#                routes/console.php); healthcheck theo heartbeat.
+# Profile dev thêm Mailpit để nhận thư và worker chạy hàng đợi email (`queue:work`).
+#
+# Quy tắc:
+# - Web chỉ bind localhost:8080 trên host (127.0.0.1:8080:80).
+# - MySQL KHÔNG publish cổng ra host (chỉ truy cập nội bộ compose network).
+# - App dùng user riêng (CINEMA_DB_USER) — không dùng root.
+# - Source code liên kết qua bind mount: thư mục dự án -> /var/www/html.
+#   Sửa file trên Windows thấy ngay trong container, không cần build lại.
+
+services:
+  app:
+    build:
+      context: .
+      dockerfile: docker/php/Dockerfile
+    image: cinema_booking_app:dev
+    container_name: cinema_booking_app
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8080:80"
+    volumes:
+      # Bind mount: thư mục dự án vào /var/www/html.
+      # Apache DocumentRoot bên trong container là /var/www/html/public.
+      - ./:/var/www/html
+    environment:
+      APP_KEY: ${APP_KEY:-}
+      CINEMA_APP_ENV: ${CINEMA_APP_ENV:-development}
+      CINEMA_DB_HOST: db
+      CINEMA_DB_PORT: 3306
+      CINEMA_DB_NAME: ${CINEMA_DB_NAME:-cinema_booking}
+      CINEMA_DB_USER: ${CINEMA_DB_USER:-cinema_app}
+      CINEMA_DB_PASSWORD: ${CINEMA_DB_PASSWORD:?CINEMA_DB_PASSWORD is required}
+      # Khóa TokenVault (F1c). Trống ⇒ dev chỉ cảnh báo [boot]; production bắt buộc có.
+      CINEMA_APP_KEYS: ${CINEMA_APP_KEYS:-}
+      # Cổng thanh toán: `app` và `scheduler` phải nhận cùng giá trị (đối soát cần đúng cổng đã tạo lượt).
+      # Không ghi giá trị: chỉ truyền khi `.env` hoặc shell có đặt; chưa đặt thì ứng dụng chọn theo môi trường.
+      CINEMA_PAYMENT_PROVIDERS:
+      CINEMA_VNPAY_TMN_CODE: ${CINEMA_VNPAY_TMN_CODE:-}
+      CINEMA_VNPAY_HASH_SECRET: ${CINEMA_VNPAY_HASH_SECRET:-}
+      # payOS không có sandbox: khóa thật, tiền thật; trần mỗi lượt chặn bấm nhầm.
+      CINEMA_PAYOS_CLIENT_ID: ${CINEMA_PAYOS_CLIENT_ID:-}
+      CINEMA_PAYOS_API_KEY: ${CINEMA_PAYOS_API_KEY:-}
+      CINEMA_PAYOS_CHECKSUM_KEY: ${CINEMA_PAYOS_CHECKSUM_KEY:-}
+      CINEMA_PAYOS_MAX_AMOUNT_VND: ${CINEMA_PAYOS_MAX_AMOUNT_VND:-10000}
+      CINEMA_APP_URL: ${CINEMA_APP_URL:-}
+      # Chỉ web admin gọi TMDB nên chỉ `app` nhận token.
+      CINEMA_TMDB_READ_TOKEN: ${CINEMA_TMDB_READ_TOKEN:-}
+      # Cache cấu hình riêng của container: bind mount chung không mang env của service này sang service khác.
+      APP_CONFIG_CACHE: /tmp/cinema-config.php
+    networks:
+      - cinema_net
+
+  db:
+    image: mysql:8.4.11
+    container_name: cinema_booking_db
+    restart: unless-stopped
+    # KHÔNG publish cổng 3306 ra host. Chỉ truy cập từ compose network.
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?MYSQL_ROOT_PASSWORD is required}
+      MYSQL_DATABASE: ${CINEMA_DB_NAME:-cinema_booking}
+      MYSQL_USER: ${CINEMA_DB_USER:-cinema_app}
+      MYSQL_PASSWORD: ${CINEMA_DB_PASSWORD:?CINEMA_DB_PASSWORD is required}
+    volumes:
+      # Named volume cho dữ liệu MySQL — KHÔNG mất khi container restart.
+      # Tên: cinema_booking_mysql_data
+      - cinema_booking_mysql_data:/var/lib/mysql
+      # Bind mount script khởi tạo (chỉ chạy lần đầu khi volume còn rỗng).
+      # File hiện là placeholder rỗng cho giai đoạn 3 (Database).
+      # Đặt tên 01-init.sql để chạy trước các script init khác nếu có thêm.
+      - ./docker/mysql/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    healthcheck:
+      # Kiểm tra MySQL sẵn sàng nhận connection từ app user.
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-u", "$$MYSQL_USER", "-p$$MYSQL_PASSWORD"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+    networks:
+      - cinema_net
+
+  # Tiến trình nền, cùng image app (không build riêng, không publish cổng). Image không có pcntl nên
+  # `docker stop` chờ hết hạn rồi kill; job đang giữ mutex được chạy lại sau tối đa 2 phút.
+  scheduler:
+    image: cinema_booking_app:dev
+    command: ["php", "artisan", "schedule:work"]
+    working_dir: /var/www/html
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - ./:/var/www/html
+    environment:
+      APP_KEY: ${APP_KEY:-}
+      CINEMA_APP_ENV: ${CINEMA_APP_ENV:-development}
+      CINEMA_DB_HOST: db
+      CINEMA_DB_PORT: 3306
+      CINEMA_DB_NAME: ${CINEMA_DB_NAME:-cinema_booking}
+      CINEMA_DB_USER: ${CINEMA_DB_USER:-cinema_app}
+      CINEMA_DB_PASSWORD: ${CINEMA_DB_PASSWORD:?CINEMA_DB_PASSWORD is required}
+      CINEMA_APP_KEYS: ${CINEMA_APP_KEYS:-}
+      CINEMA_PAYMENT_PROVIDERS:
+      CINEMA_VNPAY_TMN_CODE: ${CINEMA_VNPAY_TMN_CODE:-}
+      CINEMA_VNPAY_HASH_SECRET: ${CINEMA_VNPAY_HASH_SECRET:-}
+      CINEMA_PAYOS_CLIENT_ID: ${CINEMA_PAYOS_CLIENT_ID:-}
+      CINEMA_PAYOS_API_KEY: ${CINEMA_PAYOS_API_KEY:-}
+      CINEMA_PAYOS_CHECKSUM_KEY: ${CINEMA_PAYOS_CHECKSUM_KEY:-}
+      CINEMA_PAYOS_MAX_AMOUNT_VND: ${CINEMA_PAYOS_MAX_AMOUNT_VND:-10000}
+      CINEMA_APP_URL: ${CINEMA_APP_URL:-}
+      APP_CONFIG_CACHE: /tmp/cinema-config.php
+      # `schedule:run` chạm file này mỗi lượt; healthcheck chỉ đọc tuổi của nó.
+      CINEMA_SCHEDULER_HEARTBEAT: /tmp/cinema-scheduler.heartbeat
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - 'f=/tmp/cinema-scheduler.heartbeat; test -f "$$f" && test $$(( $$(date +%s) - $$(stat -c %Y "$$f") )) -le 150'
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      # `schedule:work` chạy lượt đầu ở đầu phút kế tiếp, cộng thời gian boot.
+      start_period: 90s
+    networks:
+      - cinema_net
+
+  mailpit:
+    profiles: ["dev"]
+    image: axllent/mailpit:v1.33.0@sha256:9b3a463be15354c0f0eba91697d80e3e0d8a5623ef0e627cacc836bc17fd5231
+    ports:
+      - "127.0.0.1:8025:8025"
+    networks:
+      - cinema_net
+
+  worker:
+    profiles: ["dev"]
+    image: cinema_booking_app:dev
+    command: ["php", "artisan", "queue:work", "database", "--sleep=5", "--timeout=60"]
+    working_dir: /var/www/html
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      mailpit:
+        condition: service_started
+    volumes:
+      - ./:/var/www/html
+    environment:
+      APP_KEY: ${APP_KEY:-}
+      CINEMA_APP_ENV: ${CINEMA_APP_ENV:-development}
+      CINEMA_DB_HOST: db
+      CINEMA_DB_PORT: 3306
+      CINEMA_DB_NAME: ${CINEMA_DB_NAME:-cinema_booking}
+      CINEMA_DB_USER: ${CINEMA_DB_USER:-cinema_app}
+      CINEMA_DB_PASSWORD: ${CINEMA_DB_PASSWORD:?CINEMA_DB_PASSWORD is required}
+      CINEMA_APP_KEYS: ${CINEMA_APP_KEYS:-}
+      CINEMA_APP_URL: ${CINEMA_APP_URL:-}
+      CINEMA_MAIL_DSN: ${CINEMA_MAIL_DSN:-}
+      CINEMA_MAIL_FROM: ${CINEMA_MAIL_FROM:-}
+      APP_CONFIG_CACHE: /tmp/cinema-config.php
+      # Worker chạm file này mỗi vòng lặp; healthcheck chỉ đọc tuổi của nó.
+      CINEMA_WORKER_HEARTBEAT: /tmp/cinema-worker.heartbeat
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - 'f=/tmp/cinema-worker.heartbeat; test -f "$$f" && test $$(( $$(date +%s) - $$(stat -c %Y "$$f") )) -le 150'
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 45s
+    networks:
+      - cinema_net
+
+volumes:
+  cinema_booking_mysql_data:
+    name: cinema_booking_mysql_data
+
+networks:
+  cinema_net:
+    name: cinema_booking_net
+    driver: bridge
