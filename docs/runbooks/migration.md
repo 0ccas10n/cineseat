@@ -112,6 +112,10 @@ SELECT COUNT(*) FROM schema_migrations;
 
 Xem README, mục "Database cũ thiếu migration hoặc lệch checksum".
 
-## Giới hạn
+## Khôi phục và những gì đã diễn tập
 
-Khôi phục từ bản sao lưu chưa được diễn tập; việc đó thuộc M8b (TASKS 13.6).
+Khôi phục từ bản sao lưu: [backup-restore.md](backup-restore.md).
+
+M8b (01/12/2026) đã chạy trên stack diễn tập: `stop`, `ps -a`, dump, `cp`, kiểm dòng cuối, `migrate:status`, `migrate`,
+và một migration `000002` dở xử lý theo bảng trên. Chưa diễn tập: các migration khác dở, baseline nạp dở, database cũ.
+Lỗi từ `artisan migrate` được ghi log với tiền tố `[http] storage failure`; phần lỗi SQL in ngay sau đó.
