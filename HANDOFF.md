@@ -34,13 +34,13 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 
 ## Công việc hiện tại (snapshot)
 
-**02/12/2026 — M8b vận hành (TASKS 13.6 🟡) trên `feature/m8b-ops` (từ `main` = `29c935c`, mã đến `e25d51d` + docs). Chưa merge, chưa push.**
-- Mới: stack diễn tập `compose.drill.yaml` + `scripts/drill/` (kiểm cô lập, seed, kiểm khôi phục, đo tải), `scripts/security_scan.sh`, `WebExposureTest`, `.dockerignore` danh sách cho phép, runbook `docs/runbooks/backup-restore.md`. Không đổi mã nghiệp vụ, không dependency.
-- O01 đạt trên stack diễn tập; O02 đạt; O04 có số đo (không 5xx, không deadlock). `Unit` 742 và `WebExposureTest` 52 đạt tại bản cuối; số dòng DB test khớp mốc. Không chạy full suite.
-- **O03 còn mở:** 5 advisory ở `symfony/mailer`, `routing`, `http-kernel` (sửa ở 7.4.24 / 8.1.12); image app có PHP 8.4.13 với 2 lỗ hổng đang bị khai thác (sửa từ 8.4.27) và `libbrotli1` (Debian đã sửa). Chưa nâng, chờ người dùng duyệt; `Dockerfile` đang sửa dở.
-- Codex một lượt `CHANGES REQUESTED` (15 finding) đã sửa, **chưa review lại**.
-- **Cẩn thận:** thư mục chính đang ở `feature/m8b-ops`, dev chạy thẳng thư mục này. Không đụng 6 file sửa dở của phiên "Đẩy project lên GitHub" và 3 script untracked.
-- **Tiếp:** quyết nâng cấp (D5), merge M8b, M9.
+**02/12/2026 — M8b vận hành (TASKS 13.6 ✅) trên `feature/m8b-ops`, đã nâng image/gói và stack dev; merge vào `main` cục bộ, chưa push.**
+- Mới: stack diễn tập `compose.drill.yaml` + `scripts/drill/`, `scripts/security_scan.sh`, `WebExposureTest`, `.dockerignore` danh sách cho phép, runbook `docs/runbooks/backup-restore.md`.
+- Nâng: PHP 8.4.28, Composer 2.10.3, MySQL 8.4.13, Mailpit v1.34.1, 4 gói Symfony. Full suite đạt (jsdom 17, Unit 742, Feature 1035, Integration 2062, số dòng DB không đổi). Dev nâng tại chỗ: checksum lệch 0, mọi service healthy. Hoàn tác: image `cinema_booking_app:pre-upgrade` + dump `../cinema_booking_backups/dev-before-upgrade-20261202-033454.sql`.
+- Chấp nhận: lỗ hổng nền chưa có bản sửa upstream (không còn KEV); quét lại bằng `scripts/security_scan.sh`.
+- Codex đã review một lượt (15 finding, đã sửa); bản sửa chưa review lại.
+- **Cẩn thận:** không đụng file sửa dở của phiên "Đẩy project lên GitHub" (`.gitignore`, `README.md`, `THIRD-PARTY-NOTICES.md`, `docs/architecture.md`, `docs/requirements.md`, hunk comment trong `docker/php/Dockerfile`) và 3 script untracked. `THIRD-PARTY-NOTICES.md` còn ghi Mailpit v1.33.0.
+- **Tiếp:** M9 theo `docs/plans/2026-12-02-m9-acceptance.md` (đã duyệt) trên `feature/m9-acceptance`.
 - **Stack:** verify `cbcancelapiverify20261030a` và dev đang chạy; stack diễn tập đã xóa. Image Gitleaks, Grype và volume `cbm8b_grype_db` còn lại.
 
 **01/12/2026 — M8a hardening (TASKS 13.5 ✅) XONG trên `feature/m8a-hardening` (từ `main` = `d40302b`, mã đến `44a5f21` + docs). Người dùng duyệt merge: `main` trên máy fast-forward `d40302b` → `d5d8f43` + commit docs này. Chưa push.**
