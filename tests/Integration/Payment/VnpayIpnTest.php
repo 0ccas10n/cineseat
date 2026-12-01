@@ -466,6 +466,12 @@ final class VnpayIpnTest extends TestCase
         $this->assertSame(429, $blocked->getStatus(), $blocked->getBody());
         $this->assertNotSame('', (string) ($blocked->getHeaders()['Retry-After'] ?? ''));
         $this->assertAck($from($forged, '192.0.2.62'), '97', 'IP khác có bucket riêng.');
+        // Cùng IP, cổng khác: bucket riêng theo cổng.
+        $fakeForged = ['merchant_ref' => 'x', 'amount_vnd' => '1', 'result' => 'success', 'sig' => 'bad'];
+        $otherGateway = $this->dispatch(new Request('POST', '/api/payments/fake/ipn', postParams: $fakeForged,
+            serverParams: ['REMOTE_ADDR' => '192.0.2.61'],
+            attributes: ['__rawBody' => http_build_query($fakeForged), '__contentType' => 'application/x-www-form-urlencoded']), config: $config);
+        $this->assertSame(400, $otherGateway->getStatus(), $otherGateway->getBody());
 
         $this->assertAck($from($good, '192.0.2.61'), '00');
         $this->assertSame('confirmed', $this->bookingByCode($booking['code'])['status']);

@@ -487,6 +487,13 @@ final class PaymentHttpContractTest extends TestCase
         $this->assertSame('{"error":"too_many_requests","retry_after":' . $retryAfter . '}', $blocked->getContent());
         $this->assertStringContainsString('no-store', (string) $blocked->headers->get('Cache-Control'));
         $this->assertSame(400, $ipn($forged, '192.0.2.52')->getStatusCode(), 'IP khác có bucket riêng.');
+        // Đã ký nhưng không có giao dịch: không bị tính, không bị chặn.
+        $unknownRef = bin2hex(random_bytes(24));
+        $unknown = (new FakeGateway(self::SECRET))->notificationFields($unknownRef, 1000, 'success');
+        $this->assertSame(404, $ipn($unknown, '192.0.2.51')->getStatusCode());
+        // Thông báo không khớp giao dịch nào được lưu làm audit mồ côi: dọn đúng dòng đó.
+        $this->pdo->prepare('DELETE FROM payment_notifications WHERE merchant_ref = ? AND transaction_id IS NULL')
+            ->execute([$unknownRef]);
 
         $signed = (new FakeGateway(self::SECRET))
             ->notificationFields($attempt['merchant_ref'], (int) $attempt['amount_vnd'], 'success');
