@@ -8,6 +8,8 @@ use App\Tests\Support\TestResponse as Response;
 use App\Tests\Feature\Models\ModelTestCase;
 use DateTimeImmutable;
 use DateTimeZone;
+use DOMDocument;
+use DOMXPath;
 use Illuminate\Database\QueryException;
 use PDO;
 use PDOException;
@@ -722,6 +724,21 @@ final class SeatMapTest extends ModelTestCase
             $last = $position;
         }
         $this->assertStringContainsString('container-xxl', $body);
+
+        // Thứ tự chuỗi chưa đủ: sơ đồ và hai khối tóm tắt phải nằm trong đúng cột.
+        $document = new DOMDocument();
+        $previous = libxml_use_internal_errors(true);
+        $document->loadHTML('<?xml encoding="UTF-8">' . $body);
+        libxml_clear_errors();
+        libxml_use_internal_errors($previous);
+        $xpath = new DOMXPath($document);
+        foreach ([
+            '//div[@class="seat-layout"]/div[@class="seat-layout-map"]//div[@class="seat-map"]',
+            '//div[@class="seat-layout"]/div[@class="seat-aside"]/ul[@id="seat-selection"]',
+            '//div[@class="seat-layout"]/div[@class="seat-aside"]/section[@id="hold-panel"]',
+        ] as $query) {
+            $this->assertSame(1, $xpath->query($query)->length, $query);
+        }
     }
 
     // ==============================================================

@@ -272,10 +272,10 @@ final class HomePageTest extends ModelTestCase
 
         $this->assertStringContainsString('cb-day-nav', $twoDays);
         preg_match_all('/href="#(ngay-\d{4}-\d{2}-\d{2})"/', $twoDays, $links);
-        $this->assertCount(2, $links[1]);
-        foreach ($links[1] as $target) {
-            $this->assertStringContainsString('id="' . $target . '"', $twoDays);
-        }
+        preg_match_all('/<section class="cb-day-group" id="(ngay-\d{4}-\d{2}-\d{2})"/', $twoDays, $groups);
+        $this->assertCount(2, array_unique($groups[1]));
+        // Mỗi nút trỏ đúng một nhóm ngày, cùng thứ tự.
+        $this->assertSame($groups[1], $links[1]);
     }
 
     public function testDetailShowsEmptyScheduleMessageWhenMovieHasNoBookableShowtime(): void
