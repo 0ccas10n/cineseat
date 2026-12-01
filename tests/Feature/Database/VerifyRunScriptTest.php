@@ -145,9 +145,9 @@ final class VerifyRunScriptTest extends TestCase
     /** @return iterable<string, array{string}> dòng danh tính client trả về, `{uuid}` là UUID đã kiểm */
     public static function otherClientTargets(): iterable
     {
-        yield 'server khác' => ['cinema_booking_test|cinema_app@%|8.4.11|' . self::OTHER_UUID];
-        yield 'schema khác trên cùng server' => ['cinema_booking|cinema_app@%|8.4.11|{uuid}'];
-        yield 'tài khoản khác' => ['cinema_booking_test|root@%|8.4.11|{uuid}'];
+        yield 'server khác' => ['cinema_booking_test|cinema_app@%|8.4.13|' . self::OTHER_UUID];
+        yield 'schema khác trên cùng server' => ['cinema_booking|cinema_app@%|8.4.13|{uuid}'];
+        yield 'tài khoản khác' => ['cinema_booking_test|root@%|8.4.13|{uuid}'];
     }
 
     /** `artisan migrate` nạp dump bằng client `mysql`: client tới đích khác thì phải dừng. */

@@ -204,7 +204,7 @@ final class TicketCheckinServiceTest extends TestCase
                 [$token, $userId, $requestId] = json_decode(stream_get_contents(STDIN), true, flags: JSON_THROW_ON_ERROR);
                 $pdo = \App\Tests\Support\TestDatabase::fromConfig(require 'config/cinema/database.php')->pdo();
                 $identity = $pdo->query('SELECT DATABASE(), CURRENT_USER(), VERSION(), @@server_uuid')->fetch(\PDO::FETCH_NUM);
-                if ($identity !== ['cinema_booking_test', 'cinema_app@%', '8.4.11', getenv('CINEMA_VERIFY_SERVER_UUID')]) {
+                if ($identity !== ['cinema_booking_test', 'cinema_app@%', '8.4.13', getenv('CINEMA_VERIFY_SERVER_UUID')]) {
                     exit(2);
                 }
                 $pdo->exec('SET SESSION innodb_lock_wait_timeout = 15');
@@ -657,7 +657,7 @@ final class TicketCheckinServiceTest extends TestCase
         );
         $identity = $pdo->query('SELECT DATABASE(), CURRENT_USER(), VERSION(), @@server_uuid')->fetch(PDO::FETCH_NUM);
         $this->assertSame(
-            ['cinema_booking_test', 'cinema_app@%', '8.4.11', getenv('CINEMA_VERIFY_SERVER_UUID')],
+            ['cinema_booking_test', 'cinema_app@%', '8.4.13', getenv('CINEMA_VERIFY_SERVER_UUID')],
             $identity
         );
 

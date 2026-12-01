@@ -20,7 +20,7 @@ try {
     [$token, $userId, $requestId] = json_decode((string) stream_get_contents(STDIN), true, flags: JSON_THROW_ON_ERROR);
     $pdo = Database::fromConfig(require dirname(__DIR__, 2) . '/config/cinema/database.php')->pdo();
     $identity = $pdo->query('SELECT DATABASE(), CURRENT_USER(), VERSION(), @@server_uuid')->fetch(PDO::FETCH_NUM);
-    if ($identity !== ['cinema_booking_test', 'cinema_app@%', '8.4.11', getenv('CINEMA_VERIFY_SERVER_UUID')]) {
+    if ($identity !== ['cinema_booking_test', 'cinema_app@%', '8.4.13', getenv('CINEMA_VERIFY_SERVER_UUID')]) {
         fwrite(STDOUT, "worker_error: identity\n");
         exit(2);
     }

@@ -90,7 +90,7 @@ trait AuthFixtureTrait
         $this->assertIsArray($identity);
         $this->assertSame('cinema_booking_test', $identity['database_name']);
         $this->assertSame('cinema_app@%', $identity['current_user']);
-        $this->assertSame('8.4.11', $identity['version']);
+        $this->assertSame('8.4.13', $identity['version']);
         $this->assertSame($expectedServerUuid, $identity['server_uuid']);
     }
 

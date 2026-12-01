@@ -65,7 +65,7 @@ services:
       - cinema_net
 
   db:
-    image: mysql:8.4.11
+    image: mysql:8.4.13
     container_name: cinema_booking_db
     restart: unless-stopped
     # KHÔNG publish cổng 3306 ra host. Chỉ truy cập từ compose network.
@@ -139,7 +139,7 @@ services:
 
   mailpit:
     profiles: ["dev"]
-    image: axllent/mailpit:v1.33.0@sha256:9b3a463be15354c0f0eba91697d80e3e0d8a5623ef0e627cacc836bc17fd5231
+    image: axllent/mailpit:v1.34.1@sha256:1c0beb8db617aa61841cfcbb166529a6c246f606059038e3b0bf08d609fbfb3d
     ports:
       - "127.0.0.1:8025:8025"
     networks:

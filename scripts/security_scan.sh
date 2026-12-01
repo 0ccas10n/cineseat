@@ -17,7 +17,7 @@ set -u
 GITLEAKS_IMAGE=${GITLEAKS_IMAGE:-ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f}
 GRYPE_IMAGE=${GRYPE_IMAGE:-anchore/grype@sha256:661583704a253c0448ed63998b5ea2cd9d5a76ee71eedc4aed439b8ce3e93a1c}
 GRYPE_DB_VOLUME=${GRYPE_DB_VOLUME:-cbm8b_grype_db}
-SCAN_IMAGES=${SCAN_IMAGES:-"cinema_booking_app:dev mysql:8.4.11 axllent/mailpit@sha256:9b3a463be15354c0f0eba91697d80e3e0d8a5623ef0e627cacc836bc17fd5231"}
+SCAN_IMAGES=${SCAN_IMAGES:-"cinema_booking_app:dev mysql:8.4.13 axllent/mailpit@sha256:1c0beb8db617aa61841cfcbb166529a6c246f606059038e3b0bf08d609fbfb3d"}
 export MSYS_NO_PATHCONV=1
 
 die() {
