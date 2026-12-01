@@ -182,7 +182,7 @@ Trang gồm: ô tìm và kết quả có phân trang; khung xem trước (cột 
 
 ## Kết quả thực thi (01/12/2026)
 
-Task 1–6 xong trên `feature/m6-tmdb-importer` (từ `main` = `fa8cf7e`, mã đến `d07d56b`). Task 7 xong trừ **smoke với TMDB thật**.
+Task 1–7 xong trên `feature/m6-tmdb-importer` (từ `main` = `fa8cf7e`). Smoke với TMDB thật đạt sau khi người dùng ghi lại token; xem "Smoke dev lần hai".
 
 ### Bằng chứng
 
@@ -198,6 +198,15 @@ Task 1–6 xong trên `feature/m6-tmdb-importer` (từ `main` = `fa8cf7e`, mã �
 - `/about` hiển thị đúng ở desktop và 375 px, không tràn ngang. Log container `app` không chứa token (0 dòng).
 - Đã xóa tài khoản admin thử, phiên và key cache do smoke tạo; số dòng mọi bảng DB dev trở về như trước smoke.
 
+### Smoke dev lần hai (token mới, đạt)
+
+- Sao lưu trước smoke: `Downloads/cinema_booking_backups/dev-before-m6-smoke3-20261201.sql` (`…smoke2…` là bản chụp ở lần thử token chưa được lưu, chưa ghi gì).
+- Tìm "Inception" ra 12 kết quả, tên và mô tả tiếng Việt, poster tải được. Xem trước đủ trường; nhập thành phim `draft`, 3 thể loại; đồng bộ lại báo không đổi và cập nhật `metadata_synced_at`.
+- Sửa phim ở trang Phim giữ nguyên URL poster TMDB, công bố được; trang phim khách hiện poster (rộng 500 px).
+- Phim "Mai" (2024) xem trước đúng tiếng Việt. Phân loại độ tuổi trống ở cả hai phim: đối chiếu dữ liệu thô, `certification` mục `VN` của TMDB để trống.
+- Log container `app` không chứa token (0 dòng). Đã xóa phim, thể loại, tài khoản thử, phiên và key cache của smoke; số dòng mọi bảng DB dev như trước smoke.
+- Lỗi giao diện thấy khi smoke: khung xem trước bị cuộn lồng cuộn do kiểu `table-responsive` của quản trị; đã đổi sang `overflow-x-auto`, kiểm lại trên trình duyệt (desktop không cuộn trong khung; 375 px cuộn ngang trong khung, trang không tràn).
+
 ### Review (Codex, chỉ đọc, tắt fast)
 
 | Lượt | Phạm vi | Kết quả |
@@ -207,7 +216,7 @@ Task 1–6 xong trên `feature/m6-tmdb-importer` (từ `main` = `fa8cf7e`, mã �
 | 3 | `d4409e8` | `CHANGES REQUESTED`; sửa ở `7b5730a` |
 | 4 | `7b5730a` | `APPROVED` |
 
-`d07d56b` (bỏ caption ẩn gây thanh cuộn 1 px, thấy khi smoke) chưa review.
+`d07d56b` (bỏ caption ẩn gây thanh cuộn 1 px) và commit sửa khung cuộn xem trước chưa review; cả hai chỉ đổi view trang nhập.
 
 Không sửa: (a) token nằm trong config Laravel — cùng cách với mọi secret khác của dự án, đổi riêng TMDB không đóng rủi ro chung; (b) chấp nhận mọi host ảnh `https` — Q15 cấm viết sẵn host, server không tải ảnh; (c) cache của bản chưa sửa thiếu cờ `adult` — khóa sống 10 phút, mã đó chưa từng chạy với TMDB thật. Lượt 2–4 không nêu lại (a), (b).
 
@@ -219,8 +228,10 @@ Không sửa: (a) token nằm trong config Laravel — cùng cách với mọi s
 - Trang nhập có vùng thông báo riêng cho tìm kiếm.
 - File ngoài danh sách: `tests/Support/TmdbFake.php`, `tests/Unit/Services/Auth/PermissionsTest.php`, `tests/Feature/Auth/PermissionMatrixTest.php` (hai test liệt kê cứng route).
 - Quyền P2 và P5 dùng thêm `docker compose exec` chỉ đọc để đếm dòng DB và đọc log.
+- P5 ghi kiểm token "có/không"; khi token bị từ chối đã đo thêm độ dài chuỗi trong container (không in giá trị) và gọi thử `/configuration`, đọc thêm `release_dates` thô của hai phim.
+- Sau commit sửa khung cuộn chỉ chạy lại test trang (jsdom và ca trang trong `AdminTmdbApiTest`), không chạy lại full suite.
 
 ### Việc còn lại
 
-- Người dùng ghi lại đúng "API Read Access Token" vào `.env`, chạy `docker compose up -d --no-deps app`, rồi smoke tìm, xem trước, nhập, đồng bộ lại, trang phim khách.
+- Người dùng duyệt merge `main`.
 - M8 (13.5): CSP `img-src` phải cho phép host ảnh TMDB.
