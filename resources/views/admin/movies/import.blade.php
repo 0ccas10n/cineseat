@@ -6,6 +6,7 @@
     - Nhập hoặc đồng bộ lại luôn qua bản xem trước; server mới là nơi quyết định.
     - Khối có `hidden` không mang utility `d-flex` (`!important` sẽ đè `[hidden]`).
     - Bảng lấy tên từ tiêu đề (`aria-labelledby`): `caption` ẩn làm khung cuộn tràn 1 px.
+    - Bảng xem trước không dùng `table-responsive`: kiểu của quản trị giới hạn chiều cao, thành cuộn lồng cuộn.
 --}}
 @extends('layouts.admin')
 
@@ -53,7 +54,7 @@
     <section id="tmdb-preview" class="border rounded p-3 mb-3 bg-body" aria-labelledby="tmdb-preview-title" hidden>
         <h2 class="h5 text-break" id="tmdb-preview-title" tabindex="-1">Xem trước</h2>
         <p class="alert alert-warning" id="tmdb-preview-warning" hidden></p>
-        <div class="table-responsive">
+        <div class="overflow-x-auto">
             <table class="table table-sm align-top" aria-labelledby="tmdb-preview-title">
                 <thead>
                     <tr>
