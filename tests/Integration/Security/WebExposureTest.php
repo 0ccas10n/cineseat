@@ -7,11 +7,17 @@ declare(strict_types=1);
 
 namespace App\Tests\Integration\Security;
 
+use App\Tests\Support\DispatchesHttp;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use RecursiveDirectoryIterator;
+use RecursiveIteratorIterator;
 
 final class WebExposureTest extends TestCase
 {
+    // Đường dẫn rơi vào route fallback tạo một hàng `sessions`; trait ghi nhận theo cookie và dọn sau mỗi ca.
+    use DispatchesHttp;
+
     /** Chuỗi chỉ có trong file nguồn, cấu hình, dump hay metadata Git, không có trong trang lỗi của ứng dụng. */
     private const CONTENT_MARKERS = [
         '<?php',
@@ -29,8 +35,17 @@ final class WebExposureTest extends TestCase
         'FROM php:',
     ];
 
+    /** Thư mục ngoài `public/` phải được bảo vệ; rỗng là gốc repo. */
+    private const PROTECTED_DIRECTORIES = [
+        '', 'app', 'bootstrap', 'config', 'database', 'docs', 'references', 'research', 'scripts', 'tests',
+        'storage/logs', 'storage/backup', 'storage/framework/cache',
+    ];
+
     /** @var list<string> */
     private array $decoys = [];
+
+    /** @var list<string> */
+    private array $createdDirectories = [];
 
     /** @return array<string, array{0: string}> */
     public static function forbiddenPaths(): array
@@ -42,7 +57,7 @@ final class WebExposureTest extends TestCase
             '/TASKS.md', '/app/', '/app/Http/Controllers/UnmatchedController.php', '/bootstrap/app.php',
             '/config/cinema/app.php', '/database/schema/mysql-schema.sql',
             '/database/migrations/2026_10_17_001_init_identity_catalog.up.sql', '/docker/apache/000-default.conf',
-            '/docs/runbooks/migration.md', '/routes/web.php', '/scripts/verify_run.sh', '/tests/Integration/',
+            '/docs/runbooks/migration.md', '/routes/public.php', '/scripts/verify_run.sh', '/tests/Integration/',
             '/vendor/autoload.php', '/vendor/composer/installed.json', '/references/', '/research/',
             '/storage/logs/laravel.log', '/public/index.php', '/public/.htaccess', '/backup.sql', '/dump.sql',
             '/cinema_booking_backups/dev.sql',
@@ -65,13 +80,17 @@ final class WebExposureTest extends TestCase
         $this->assertNoContent($path, $response['body'], ['root:x:0:0']);
     }
 
-    public function testFilesPlacedInStorageAreNotServed(): void
+    /** File có thật với tên ngẫu nhiên: 404 của một đường dẫn không tồn tại chưa chứng minh gì. */
+    public function testExistingFilesOutsidePublicAreNotServed(): void
     {
         $root = dirname(__DIR__, 3);
         $sentinel = 'o02-' . bin2hex(random_bytes(12));
-        foreach (['storage/logs', 'storage/backup', 'storage/framework/cache'] as $directory) {
-            $this->assertTrue(is_dir("{$root}/{$directory}") || mkdir("{$root}/{$directory}", 0775, true));
-            $relative = "{$directory}/{$sentinel}.sql";
+        foreach (self::PROTECTED_DIRECTORIES as $directory) {
+            if ($directory !== '' && !is_dir("{$root}/{$directory}")) {
+                $this->assertTrue(mkdir("{$root}/{$directory}", 0775));
+                $this->createdDirectories[] = "{$root}/{$directory}";
+            }
+            $relative = ltrim("{$directory}/{$sentinel}.sql", '/');
             $this->decoys[] = "{$root}/{$relative}";
             $this->assertNotFalse(file_put_contents("{$root}/{$relative}", $sentinel . "\n"));
 
@@ -82,6 +101,23 @@ final class WebExposureTest extends TestCase
                 $this->assertNoContent($path, $response['body'], [$sentinel . "\n"]);
             }
         }
+    }
+
+    /** Apache phục vụ thẳng mọi file trong `public/`, nên dump, log, khóa hay file env không được nằm ở đó. */
+    public function testPublicHoldsNoDumpLogKeyOrEnvFile(): void
+    {
+        $public = dirname(__DIR__, 3) . '/public';
+        $files = new RecursiveIteratorIterator(
+            new RecursiveDirectoryIterator($public, RecursiveDirectoryIterator::SKIP_DOTS)
+        );
+        $forbidden = [];
+        foreach ($files as $file) {
+            if (preg_match('/(\.(sql|sqlite|dump|log|bak|old|zip|tar|gz|tgz|7z|pem|key)|^\.env.*|~)$/i', $file->getFilename()) === 1) {
+                $forbidden[] = substr($file->getPathname(), strlen($public) + 1);
+            }
+        }
+
+        $this->assertSame([], $forbidden);
     }
 
     /** Đối chứng: nếu Apache hỏng thì mọi ca cấm ở trên cũng "đạt". */
@@ -113,6 +149,10 @@ final class WebExposureTest extends TestCase
             }
         }
         $this->decoys = [];
+        foreach ($this->createdDirectories as $directory) {
+            rmdir($directory);
+        }
+        $this->createdDirectories = [];
     }
 
     /** @param list<string> $markers */
@@ -131,11 +171,14 @@ final class WebExposureTest extends TestCase
         curl_setopt_array($curl, [
             CURLOPT_PATH_AS_IS => true,
             CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_HEADER => true,
             CURLOPT_TIMEOUT => 30,
         ]);
-        $body = curl_exec($curl);
-        $this->assertIsString($body, "{$path}: curl lỗi " . curl_error($curl));
+        $response = curl_exec($curl);
+        $this->assertIsString($response, "{$path}: curl lỗi " . curl_error($curl));
+        $headerSize = (int) curl_getinfo($curl, CURLINFO_HEADER_SIZE);
+        $this->rememberSessionsFromHeaders(substr($response, 0, $headerSize));
 
-        return ['status' => (int) curl_getinfo($curl, CURLINFO_RESPONSE_CODE), 'body' => $body];
+        return ['status' => (int) curl_getinfo($curl, CURLINFO_RESPONSE_CODE), 'body' => substr($response, $headerSize)];
     }
 }

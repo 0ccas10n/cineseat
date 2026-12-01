@@ -22,6 +22,14 @@ function percentile(array $values, int $percent): float
     return (float) $values[(int) ceil($percent * count($values) / 100) - 1];
 }
 
+/** Mọi request của pha trả đúng phân bố mã trạng thái mong đợi (không thiếu, không thừa mã nào). */
+function hasStatuses(array $result, array $expected): bool
+{
+    ksort($expected);
+
+    return $result['statuses'] === $expected;
+}
+
 if (($argv[1] ?? '') === '--self-check') {
     $checks = [
         percentile(range(1, 100), 95) === 95.0,
@@ -29,6 +37,9 @@ if (($argv[1] ?? '') === '--self-check') {
         percentile([7], 95) === 7.0,
         percentile([1, 2, 3, 4], 95) === 4.0,
         percentile([], 95) === 0.0,
+        hasStatuses(['statuses' => [201 => 1, 409 => 99]], [409 => 99, 201 => 1]),
+        !hasStatuses(['statuses' => [201 => 1, 500 => 99]], [201 => 1, 409 => 99]),
+        !hasStatuses(['statuses' => [500 => 80]], [201 => 80]),
     ];
     echo count(array_filter($checks)), '/', count($checks), " checks passed\n";
     exit(in_array(false, $checks, true) ? 1 : 0);
@@ -106,7 +117,7 @@ function lockCounters(PDO $pdo): array
     foreach ($pdo->query("SHOW GLOBAL STATUS LIKE 'Innodb_row_lock%'")->fetchAll(PDO::FETCH_NUM) as [$name, $value]) {
         $counters[$name] = (int) $value;
     }
-    // Cần quyền PROCESS cho user diễn tập (runbook, bước đo).
+    // Cần quyền PROCESS cho user diễn tập (docs/runbooks/backup-restore.md, mục "Đo tải").
     $counters['deadlocks'] = (int) $pdo->query(
         "SELECT count FROM information_schema.innodb_metrics WHERE name = 'lock_deadlocks'"
     )->fetchColumn();
@@ -175,6 +186,7 @@ if ($scenario === 'read') {
         'movie' => '/movies?slug=fixture-loc-phuong-2026',
         'seat_map' => "/api/showtime-seats?showtime_id={$showtimeId}",
     ];
+    $allOk = true;
     foreach ($pages as $name => $path) {
         foreach ([1, 10, 50] as $concurrency) {
             // Mỗi slot là một khách giữ cookie, như người duyệt lại trang.
@@ -183,9 +195,11 @@ if ($scenario === 'read') {
                 $clients[$slot] = new DrillClient(BASE_URL);
                 $clients[$slot]->expect(200, $path);
             }
-            report($pdo, "read_{$name}", 500, $concurrency, static fn (int $i, int $slot) => $clients[$slot]->prepare($path));
+            $result = report($pdo, "read_{$name}", 500, $concurrency, static fn (int $i, int $slot) => $clients[$slot]->prepare($path));
+            $allOk = $allOk && hasStatuses($result, [200 => 500]);
         }
     }
+    exit($allOk ? 0 : 1);
 } elseif ($scenario === 'hold_distinct' || $scenario === 'hold_contended' || $scenario === 'hold_spread') {
     $showtimes = emptyShowtimes($pdo, $scenario === 'hold_spread' ? 10 : 1);
     // Phòng R1 có 80 ghế: mỗi khách một ghế riêng thì tối đa 80 khách.
@@ -201,13 +215,16 @@ if ($scenario === 'read') {
 
         return $clients[$i]->prepare('/api/holds', ['showtime_id' => $showtimeOf($i), 'seat_ids' => $chosen]);
     });
-    $held = (int) $pdo->query(
-        "SELECT COUNT(*) FROM showtime_seats WHERE status = 'held' AND showtime_id IN (" . implode(',', $showtimes) . ')'
-    )->fetchColumn();
-    $expected = $scenario === 'hold_contended' ? 2 : ($result['statuses']['201'] ?? 0);
-    $winnersOk = $scenario !== 'hold_contended' || ($result['statuses']['201'] ?? 0) === 1;
-    echo json_encode(['scenario' => $scenario, 'held_seats' => $held, 'consistent' => $held === $expected && $winnersOk]), PHP_EOL;
-    exit($held === $expected && $winnersOk ? 0 : 1);
+    [$held, $holds] = array_map('intval', $pdo->query(
+        "SELECT COUNT(*), COUNT(DISTINCT hold_id) FROM showtime_seats
+         WHERE status = 'held' AND showtime_id IN (" . implode(',', $showtimes) . ')'
+    )->fetch(PDO::FETCH_NUM));
+    // Tranh ghế: đúng một khách thắng cả hai ghế. Còn lại: mỗi khách thành công giữ đúng một ghế của mình.
+    $consistent = $scenario === 'hold_contended'
+        ? hasStatuses($result, [201 => 1, 409 => $count - 1]) && $held === 2 && $holds === 1
+        : hasStatuses($result, [201 => $count]) && $held === $count && $holds === $count;
+    echo json_encode(['scenario' => $scenario, 'held_seats' => $held, 'holds' => $holds, 'consistent' => $consistent]), PHP_EOL;
+    exit($consistent ? 0 : 1);
 } elseif ($scenario === 'book_pay') {
     $showtime = emptyShowtimes($pdo, 1)[0];
     $seats = seatIds($pdo, $showtime);
@@ -217,7 +234,7 @@ if ($scenario === 'read') {
         $holds[$i] = (string) $client->expect(201, '/api/holds', ['showtime_id' => $showtime, 'seat_ids' => [$seats[$i]]])['json']['hold']['code'];
     }
     $handles = [];
-    report($pdo, 'booking_create', 50, 25, static function (int $i) use ($clients, $holds, &$handles) {
+    $created = report($pdo, 'booking_create', 50, 25, static function (int $i) use ($clients, $holds, &$handles) {
         return $handles[$i] = $clients[$i]->prepare('/api/bookings', [
             'hold_code' => $holds[$i],
             'contact' => ['name' => 'Khách đo tải', 'email' => 'drill@example.com'],
@@ -228,18 +245,27 @@ if ($scenario === 'read') {
         $json = json_decode((string) curl_multi_getcontent($handle), true);
         $codes[$i] = (string) ($json['booking']['code'] ?? '');
     }
-    report($pdo, 'payment_start', 50, 25, static function (int $i) use ($clients, $codes) {
+    $started = report($pdo, 'payment_start', 50, 25, static function (int $i) use ($clients, $codes) {
         return $clients[$i]->prepare(
             '/api/bookings/pay',
             ['booking_code' => $codes[$i], 'provider' => 'fake'],
             ['Idempotency-Key: ' . bin2hex(random_bytes(16))]
         );
     });
-    $pending = (int) $pdo->query(
-        "SELECT COUNT(*) FROM showtime_seats WHERE status = 'pending_payment' AND showtime_id = {$showtime}"
-    )->fetchColumn();
-    echo json_encode(['scenario' => $scenario, 'pending_seats' => $pending, 'consistent' => $pending === count(array_filter($codes))]), PHP_EOL;
-    exit($pending === count(array_filter($codes)) ? 0 : 1);
+    // Mỗi đơn: ghế chờ trả tiền đúng ghế khách đó đã giữ, và đúng một lượt thanh toán đang chờ.
+    $owned = $pdo->prepare(
+        "SELECT (SELECT COUNT(*) FROM showtime_seats s WHERE s.booking_id = b.id AND s.seat_id = ? AND s.status = 'pending_payment'),
+                (SELECT COUNT(*) FROM payment_transactions p WHERE p.booking_id = b.id AND p.status = 'pending')
+         FROM bookings b WHERE b.public_code = ?"
+    );
+    $matched = 0;
+    foreach ($codes as $i => $code) {
+        $owned->execute([$seats[$i], $code]);
+        $matched += (int) ($owned->fetch(PDO::FETCH_NUM) === [1, 1]);
+    }
+    $consistent = hasStatuses($created, [201 => 50]) && hasStatuses($started, [201 => 50]) && $matched === 50;
+    echo json_encode(['scenario' => $scenario, 'bookings_with_seat_and_attempt' => $matched, 'consistent' => $consistent]), PHP_EOL;
+    exit($consistent ? 0 : 1);
 } else {
     fwrite(STDERR, "Kịch bản: read | hold_distinct | hold_contended | hold_spread | book_pay\n");
     exit(2);

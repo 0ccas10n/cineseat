@@ -60,12 +60,24 @@ $invariants = [
     'sold_seat_without_confirmed_booking' => "SELECT COUNT(*) FROM showtime_seats s
         LEFT JOIN bookings b ON b.id = s.booking_id AND b.showtime_id = s.showtime_id AND b.status = 'confirmed'
         WHERE s.status = 'sold' AND b.id IS NULL",
-    'confirmed_booking_with_wrong_ticket_or_seat_count' => "SELECT COUNT(*) FROM bookings b
-        WHERE b.status = 'confirmed' AND (
-            (SELECT COUNT(*) FROM booking_items i WHERE i.booking_id = b.id)
-                <> (SELECT COUNT(*) FROM tickets t WHERE t.booking_id = b.id)
-            OR (SELECT COUNT(*) FROM booking_items i WHERE i.booking_id = b.id)
-                <> (SELECT COUNT(*) FROM showtime_seats s WHERE s.booking_id = b.id AND s.status = 'sold'))",
+    // Đối chiếu từng bộ (đơn, suất, ghế): tổng số khớp vẫn có thể che hai ghế bị đổi chủ cho nhau.
+    'sold_or_pending_seat_not_in_its_booking_items' => "SELECT COUNT(*) FROM showtime_seats s
+        LEFT JOIN booking_items i
+            ON i.booking_id = s.booking_id AND i.showtime_id = s.showtime_id AND i.seat_id = s.seat_id
+        WHERE s.status IN ('sold', 'pending_payment') AND i.id IS NULL",
+    'live_booking_item_without_its_seat' => "SELECT COUNT(*) FROM booking_items i
+        JOIN bookings b ON b.id = i.booking_id AND b.status IN ('pending_payment', 'confirmed')
+        LEFT JOIN showtime_seats s
+            ON s.booking_id = i.booking_id AND s.showtime_id = i.showtime_id AND s.seat_id = i.seat_id
+            AND s.status = IF(b.status = 'confirmed', 'sold', 'pending_payment')
+        WHERE s.seat_id IS NULL",
+    'confirmed_booking_item_without_ticket' => "SELECT COUNT(*) FROM booking_items i
+        JOIN bookings b ON b.id = i.booking_id AND b.status = 'confirmed'
+        LEFT JOIN tickets t ON t.booking_item_id = i.id
+        WHERE t.id IS NULL",
+    'ticket_not_matching_its_booking_item' => "SELECT COUNT(*) FROM tickets t
+        JOIN booking_items i ON i.id = t.booking_item_id
+        WHERE t.booking_id <> i.booking_id OR t.showtime_id <> i.showtime_id OR t.seat_id <> i.seat_id",
     'ticket_without_confirmed_booking' => "SELECT COUNT(*) FROM tickets t
         JOIN bookings b ON b.id = t.booking_id WHERE b.status <> 'confirmed'",
     'seat_in_two_live_bookings' => "SELECT COUNT(*) FROM (
