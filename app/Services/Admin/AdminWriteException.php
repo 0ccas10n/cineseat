@@ -7,7 +7,7 @@ namespace App\Services\Admin;
 use RuntimeException;
 
 /**
- * Lý do một thao tác ghi của quản trị (giá vé, bắp nước, mail lỗi) bị từ chối. `reason()` là mã trả thẳng cho
+ * Lý do một thao tác ghi của quản trị (giá vé, bắp nước, mail lỗi, nhập phim TMDB) bị từ chối. `reason()` là mã trả thẳng cho
  * API; message chỉ gồm mã đó để không mang dữ liệu nhập vào log.
  */
 final class AdminWriteException extends RuntimeException
@@ -29,6 +29,12 @@ final class AdminWriteException extends RuntimeException
     public const STALE = 'stale';
     public const FAILED_MAIL_NOT_FOUND = 'failed_mail_not_found';
     public const FAILED_MAIL_UNREADABLE = 'failed_mail_unreadable';
+    public const ALREADY_IMPORTED = 'already_imported';
+    public const PREVIEW_CHANGED = 'preview_changed';
+    public const MOVIE_ARCHIVED = 'movie_archived';
+    public const ADULT_MOVIE = 'adult_movie';
+    public const DURATION_REQUIRED = 'duration_required';
+    public const INVALID_DURATION = 'invalid_duration';
     /** COMMIT không xác nhận được: chưa biết đã lưu hay chưa, không gửi lại. */
     public const COMMIT_UNKNOWN = 'commit_unknown';
 
@@ -52,7 +58,8 @@ final class AdminWriteException extends RuntimeException
         return match ($this->reason) {
             self::CINEMA_NOT_FOUND, self::SEAT_TYPE_NOT_FOUND, self::PRICE_RULE_NOT_FOUND,
             self::CONCESSION_NOT_FOUND, self::FAILED_MAIL_NOT_FOUND => 404,
-            self::PRICE_RULE_OVERLAP, self::DUPLICATE_SKU, self::STALE, self::FAILED_MAIL_UNREADABLE => 409,
+            self::PRICE_RULE_OVERLAP, self::DUPLICATE_SKU, self::STALE, self::FAILED_MAIL_UNREADABLE,
+            self::ALREADY_IMPORTED, self::PREVIEW_CHANGED, self::MOVIE_ARCHIVED, self::ADULT_MOVIE => 409,
             self::COMMIT_UNKNOWN => 503,
             default => 400,
         };
