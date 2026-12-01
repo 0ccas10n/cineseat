@@ -194,7 +194,7 @@ không trừ; cổng `fake` và sandbox vẫn tính. Review mở, lượt cần 
 | `/admin/failed-mails` | Xem mail xác nhận gửi lỗi và gửi lại đúng job cũ |
 | `/admin/payments` | Đối soát và ghi sổ hoàn tiền, xem mục [Trang "Thanh toán" của quản trị](#trang-thanh-toán-của-quản-trị) |
 
-Phim, phòng và suất chiếu cũng mở từ menu này.
+Phim, phòng và suất chiếu cũng mở từ menu này. Nhập phim từ TMDB mở từ trang Phim, xem mục dưới.
 
 ## Thanh toán VNPay sandbox (tùy chọn)
 
@@ -315,6 +315,28 @@ rồi ghi ở trang Thanh toán); link bị hủy trễ tối đa một nhịp �
 muộn cần hoàn. Khách chuyển lệch số tiền: webhook báo về thì đơn bị
 hủy và tạo yêu cầu hoàn; chỉ đối soát thấy (`UNDERPAID`) thì lượt chờ người đối soát, đơn giữ nguyên, chưa có yêu cầu
 hoàn. **Hoàn tiền làm thủ công**, ghi sổ ở trang Thanh toán.
+
+## Nhập phim từ TMDB (tùy chọn)
+
+Chỉ dùng cho mục đích **phi thương mại**. Bán vé thật cho khách thì phải xin phép TMDB hoặc bỏ dữ liệu TMDB.
+
+1. Tạo tài khoản TMDB, mở trang cài đặt API, lấy **API Read Access Token** (không phải "API Key").
+2. Ghi vào `.env`: `CINEMA_TMDB_READ_TOKEN=<token>`. Không commit, không gửi qua chat.
+3. Nạp biến vào container web (chỉ tạo lại `app`):
+
+   ```powershell
+   docker compose up -d --no-deps app
+   ```
+
+4. Đăng nhập admin, mở **Phim → Nhập từ TMDB** (`/admin/movies/import`): tìm, **Xem trước**, rồi **Xác nhận nhập**.
+
+- Phim mới ở trạng thái nháp; công bố ở trang Phim. TMDB thiếu thời lượng thì phải nhập số phút.
+- **Đồng bộ lại** ghi đè các trường TMDB có giá trị, kể cả chỗ đã sửa tay (bản xem trước hiện cũ và mới); trường
+  TMDB để trống thì giữ nguyên. Trạng thái, đường dẫn phim, suất chiếu, giá và đơn không đổi.
+- Điều khoản TMDB không cho giữ dữ liệu quá 6 tháng. Hệ thống **không tự làm mới hay xóa**: trang nhập đánh dấu
+  "Cần đồng bộ" sau 150 ngày, admin đồng bộ lại bằng tay.
+- Poster hiển thị thẳng từ máy chủ ảnh TMDB (không tải về). Trang `/about` (link ở chân trang) ghi công TMDB.
+- Không cấu hình token thì chỉ trang nhập báo lỗi; phần còn lại của ứng dụng chạy bình thường.
 
 ## Lấy code mới
 

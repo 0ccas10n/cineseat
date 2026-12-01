@@ -34,6 +34,14 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 
 ## Công việc hiện tại (snapshot)
 
+**01/12/2026 — M6 TMDB importer (TASKS 11.1, 11.2 còn 🟡) trên `feature/m6-tmdb-importer` (từ `main` = `fa8cf7e`, mã đến `d07d56b` + docs). Chưa vào `main`.**
+- Mới: trang `/admin/movies/import` (tìm, xem trước, nhập, đồng bộ lại), trang `/about` ghi công TMDB, link chân trang. Không migration, không dependency mới. Cách dùng: README mục "Nhập phim từ TMDB".
+- Full suite 01/12: unit 736, feature 1006, integration 1982, 17 file jsdom, đều đạt; số dòng 37 bảng DB test không đổi. Codex lượt 4 `APPROVED`; `d07d56b` (view) chưa review.
+- **Chưa đạt:** smoke với TMDB thật. Token trong `.env` bị TMDB từ chối (401). Người dùng ghi đúng "API Read Access Token", chạy `docker compose up -d --no-deps app`, rồi smoke tiếp. Chi tiết, lệch và finding không sửa: mục "Kết quả thực thi" của plan `docs/plans/2026-12-01-m6-tmdb-importer.md`.
+- **Dev:** thư mục chính đang ở nhánh này nên dev chạy mã M6; container `app` đã tạo lại để nhận biến mới. Số dòng DB dev như trước smoke; sao lưu `Downloads/cinema_booking_backups/dev-before-m6-smoke-20261201.sql`.
+- **Tiếp:** smoke TMDB, người dùng duyệt merge, rồi M8, M9. Plan bố cục UI `docs/plans/2026-12-01-ui-layout-home-seats.md` do phiên khác lập (chưa commit) chờ M6 vào `main`.
+- **Stack:** verify `cbcancelapiverify20261030a` và dev đang chạy.
+
 **01/12/2026 — Làm đẹp web khách và quản trị (TASKS 7.7) XONG trên `feature/ui-refresh` (từ `main` = `c301e6c`, mã đến `592f423` + docs). Người dùng duyệt merge: `main` fast-forward `c301e6c` → `3da7856` + commit docs này. Chưa push (không có remote).**
 - Mới: theme tối cho khách (`app.css`, `seat-map.css`), layout `layouts/admin` + `admin.css` cho 13 trang quản trị và staff, Bootstrap JS, Bootstrap Icons và Google Fonts qua CDN. Không đổi route, API, migration, dependency PHP.
 - Codex `APPROVED` sơ đồ ghế và toàn nhánh. jsdom 16/16, unit 677, feature `OK (1002 tests, 15987 assertions)`, integration `OK (1935 tests, 39881 assertions)`. Số dòng 37 bảng DB test không đổi so với trước phase.

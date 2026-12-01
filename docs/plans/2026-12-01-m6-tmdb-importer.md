@@ -177,3 +177,50 @@ Trang gồm: ô tìm và kết quả có phân trang; khung xem trước (cột 
 - Phim TMDB đổi dữ liệu giữa xem trước và xác nhận sau hơn 10 phút ⇒ phải xem lại.
 - Poster giữ URL lúc nhập; TMDB đổi host ảnh thì phải đồng bộ lại.
 - Ảnh hotlink: trình duyệt khách gọi thẳng máy chủ ảnh của TMDB.
+
+---
+
+## Kết quả thực thi (01/12/2026)
+
+Task 1–6 xong trên `feature/m6-tmdb-importer` (từ `main` = `fa8cf7e`, mã đến `d07d56b`). Task 7 xong trừ **smoke với TMDB thật**.
+
+### Bằng chứng
+
+- Full suite chạy 01/12 trên stack verify (UUID `ac980b57-…`): unit `OK (736 tests, 2201 assertions)`, feature `OK (1006 tests, 16129 assertions)`, integration `OK (1982 tests, 40944 assertions)`; 17 file test jsdom đạt. Commit `d07d56b` (chỉ view trang nhập) vào giữa lượt chạy, sau lúc nhóm unit bắt đầu; test trang trong nhóm integration và jsdom chạy sau commit đó.
+- Số dòng 37 bảng DB test trước và sau phase không đổi.
+- `grep` mã trong `app`, `config`, `public/assets`, `resources` không thấy host ảnh hay size viết sẵn.
+- Logo trong commit đúng SHA-256 của file tải về.
+
+### Smoke dev
+
+- Sao lưu trước smoke: `Downloads/cinema_booking_backups/dev-before-m6-smoke-20261201.sql`. Chỉ tạo lại container `app`; biến môi trường khác không đổi, `db` không khởi động lại.
+- Container `app` đã nhận token (kiểm "có/không"). **TMDB trả 401 khi tìm phim**: trang hiện đúng thông báo `tmdb_unauthorized`. Chưa tìm, xem trước, nhập hay đồng bộ được phim thật nào, chưa thấy poster thật ở trang khách.
+- `/about` hiển thị đúng ở desktop và 375 px, không tràn ngang. Log container `app` không chứa token (0 dòng).
+- Đã xóa tài khoản admin thử, phiên và key cache do smoke tạo; số dòng mọi bảng DB dev trở về như trước smoke.
+
+### Review (Codex, chỉ đọc, tắt fast)
+
+| Lượt | Phạm vi | Kết quả |
+|---|---|---|
+| 1 | cả nhánh đến `afdcb0a` | `CHANGES REQUESTED`; sửa 6 ở `e45df70`, không sửa 2 |
+| 2 | `e45df70` | `CHANGES REQUESTED`; sửa 2 ở `d4409e8`, không sửa 1 |
+| 3 | `d4409e8` | `CHANGES REQUESTED`; sửa ở `7b5730a` |
+| 4 | `7b5730a` | `APPROVED` |
+
+`d07d56b` (bỏ caption ẩn gây thanh cuộn 1 px, thấy khi smoke) chưa review.
+
+Không sửa: (a) token nằm trong config Laravel — cùng cách với mọi secret khác của dự án, đổi riêng TMDB không đóng rủi ro chung; (b) chấp nhận mọi host ảnh `https` — Q15 cấm viết sẵn host, server không tải ảnh; (c) cache của bản chưa sửa thiếu cờ `adult` — khóa sống 10 phút, mã đó chưa từng chạy với TMDB thật. Lượt 2–4 không nêu lại (a), (b).
+
+### Lệch so với plan
+
+- Thời lượng trống cũng kích hoạt lần đọc `en-US`; đã đọc thì bù cả backdrop (sau review).
+- Phim thiếu cờ `adult` kiểu boolean bị coi là dữ liệu hỏng (`tmdb_unavailable`); kết quả tìm thiếu cờ bị bỏ.
+- Thể loại chỉ đổi tên cũng tính là `updated`.
+- Trang nhập có vùng thông báo riêng cho tìm kiếm.
+- File ngoài danh sách: `tests/Support/TmdbFake.php`, `tests/Unit/Services/Auth/PermissionsTest.php`, `tests/Feature/Auth/PermissionMatrixTest.php` (hai test liệt kê cứng route).
+- Quyền P2 và P5 dùng thêm `docker compose exec` chỉ đọc để đếm dòng DB và đọc log.
+
+### Việc còn lại
+
+- Người dùng ghi lại đúng "API Read Access Token" vào `.env`, chạy `docker compose up -d --no-deps app`, rồi smoke tìm, xem trước, nhập, đồng bộ lại, trang phim khách.
+- M8 (13.5): CSP `img-src` phải cho phép host ảnh TMDB.
