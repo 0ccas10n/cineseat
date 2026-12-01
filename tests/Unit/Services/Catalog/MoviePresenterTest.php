@@ -102,6 +102,33 @@ final class MoviePresenterTest extends TestCase
         $this->assertSame(' T13 ', $this->presenter->detail(['age_rating' => ' T13 '])['age_rating']);
     }
 
+    public function testHeroPicksFirstRowWithSafeBackdropAndSlug(): void
+    {
+        $hero = $this->presenter->hero([
+            ['title' => 'Không ảnh', 'slug' => 'khong-anh', 'backdrop_path' => null],
+            ['title' => 'Ảnh xấu', 'slug' => 'anh-xau', 'backdrop_path' => '//evil.test/a.jpg'],
+            ['title' => 'Slug xấu', 'slug' => 'Sai Slug', 'backdrop_path' => '/b.jpg'],
+            ['title' => 'Phim B', 'slug' => 'phim-b', 'backdrop_path' => 'https://cdn.example.com/b.jpg',
+                'overview' => ' ', 'duration_minutes' => '100', 'age_rating' => null],
+        ]);
+
+        $this->assertSame([
+            'title' => 'Phim B', 'slug' => 'phim-b', 'overview' => null, 'duration_minutes' => 100,
+            'age_rating' => null, 'backdrop_url' => 'https://cdn.example.com/b.jpg',
+        ], $hero);
+        $this->assertNull($this->presenter->hero([]));
+    }
+
+    public function testHeroShortensLongOverview(): void
+    {
+        $hero = $this->presenter->hero([
+            ['slug' => 'phim-c', 'backdrop_path' => '/c.jpg', 'overview' => str_repeat('ạ', 300), 'age_rating' => ' T13 '],
+        ]);
+
+        $this->assertSame(str_repeat('ạ', 219) . '…', $hero['overview']);
+        $this->assertSame('T13', $hero['age_rating']);
+    }
+
     public function testShowtimeDaysUseDisplayTimezoneForBothDateAndTime(): void
     {
         $days = $this->presenter->showtimeDays([

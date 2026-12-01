@@ -44,6 +44,38 @@ final class MoviePresenter
     }
 
     /**
+     * Phim lên banner trang chủ: dòng đầu tiên có cả backdrop an toàn và slug hợp lệ.
+     * Thiếu một trong hai thì banner không có ảnh hoặc không có nút đặt vé, nên bỏ qua dòng đó.
+     *
+     * @param list<array<string,mixed>> $rows
+     * @return array<string,mixed>|null
+     */
+    public function hero(array $rows): ?array
+    {
+        foreach ($rows as $row) {
+            $slug = $this->safeSlug($row['slug'] ?? null);
+            $backdropUrl = $this->safePosterUrl($row['backdrop_path'] ?? null);
+            if ($slug === null || $backdropUrl === null) {
+                continue;
+            }
+
+            $overview = trim((string) ($row['overview'] ?? ''));
+            $card = $this->card($row);
+
+            return [
+                'title' => $card['title'],
+                'slug' => $slug,
+                'overview' => ($overview === '') ? null : mb_strimwidth($overview, 0, 220, '…'),
+                'duration_minutes' => $card['duration_minutes'],
+                'age_rating' => $card['age_rating'],
+                'backdrop_url' => $backdropUrl,
+            ];
+        }
+
+        return null;
+    }
+
+    /**
      * Chuẩn hoá dòng phim cho trang chi tiết.
      *
      * `release_date` đã là chuỗi ngày của DB nên hiển thị thẳng được; mọi

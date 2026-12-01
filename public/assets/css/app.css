@@ -268,6 +268,81 @@ main :is(h1, h2, h3, p, dd, li) {
     font-size: 2rem;
 }
 
+/* ---------- Banner phim nổi bật ---------- */
+
+/* Màn hẹp: ảnh trên, chữ dưới. Từ 768 px: chữ cột trái, ảnh cột phải. */
+.cb-hero {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    overflow: hidden;
+    margin-bottom: 1.5rem;
+    border: 1px solid var(--cb-border);
+    border-radius: var(--cb-radius-lg);
+    background: var(--cb-surface);
+}
+
+.cb-hero-image {
+    order: -1;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    object-fit: cover;
+}
+
+.cb-hero-body {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 0.75rem;
+    min-width: 0;
+    padding: 1.25rem;
+}
+
+.cb-hero-body > * {
+    max-width: 100%;
+    margin: 0;
+}
+
+.cb-hero-title,
+.cb-hero-overview {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+}
+
+.cb-hero-title {
+    -webkit-line-clamp: 3;
+    font-size: 1.75rem;
+}
+
+.cb-hero-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem;
+}
+
+.cb-hero-overview {
+    -webkit-line-clamp: 4;
+}
+
+@media (min-width: 768px) {
+    .cb-hero {
+        grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+        align-items: center;
+    }
+
+    .cb-hero-image {
+        order: 0;
+        height: 22rem;
+        aspect-ratio: auto;
+    }
+
+    .cb-hero-title {
+        font-size: 2.25rem;
+    }
+}
+
 /* ---------- Poster và thẻ phim ---------- */
 
 .cb-poster {
@@ -328,15 +403,6 @@ main :is(h1, h2, h3, p, dd, li) {
 @media (min-width: 768px) {
     .cb-movie-grid {
         grid-template-columns: repeat(3, minmax(0, 1fr));
-    }
-
-    .cb-movie-card-featured {
-        grid-column: span 2;
-        grid-row: span 2;
-    }
-
-    .cb-movie-card-featured .cb-movie-title {
-        font-size: 1.75rem;
     }
 }
 

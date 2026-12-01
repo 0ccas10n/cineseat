@@ -179,6 +179,36 @@ final class HomePageTest extends ModelTestCase
     }
 
     // ==============================================================
+    // Banner phim nổi bật
+    // ==============================================================
+
+    public function testIndexShowsHeroWithBackdrop(): void
+    {
+        $movieId = $this->insertMovie('Phim Nổi Bật', 'published', 100, null);
+        $this->setBackdrop($movieId, 'https://cdn.example.com/b.jpg');
+        $this->insertOpenShowtime($movieId);
+
+        $body = $this->indexBody();
+
+        $this->assertStringContainsString('class="cb-hero"', $body);
+        $this->assertStringContainsString('src="https://cdn.example.com/b.jpg"', $body);
+        $this->assertStringContainsString('Đặt vé', $body);
+    }
+
+    public function testIndexHasNoHeroWithUnsafeBackdrop(): void
+    {
+        $movieId = $this->insertMovie('Phim Backdrop Nguy Hiểm', 'published', 100, null);
+        $this->setBackdrop($movieId, 'javascript:alert(1)');
+        $this->insertOpenShowtime($movieId);
+
+        $body = $this->indexBody();
+
+        $this->assertStringNotContainsString('cb-hero', $body);
+        $this->assertStringNotContainsString('<img', $body);
+        $this->assertStringNotContainsString('javascript:', $body);
+    }
+
+    // ==============================================================
     // Lỗi DB
     // ==============================================================
 
@@ -526,6 +556,11 @@ final class HomePageTest extends ModelTestCase
             $overview,
         ]);
         return (int) $this->pdo->lastInsertId();
+    }
+
+    private function setBackdrop(int $movieId, string $path): void
+    {
+        $this->pdo->prepare('UPDATE movies SET backdrop_path = ? WHERE id = ?')->execute([$path, $movieId]);
     }
 
     /** Slug đã sinh của fixture — cần cho test gọi `?slug=`. */
