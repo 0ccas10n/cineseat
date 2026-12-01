@@ -43,6 +43,12 @@ try {
     }
     // Không để dọn phiên theo xác suất xóa hàng ngoài fixture.
     $app['config']->set('session.lottery', [0, 100]);
+    // Bucket rate limit ghi vào `cache`: dùng prefix của ca để test dọn được (M8a review).
+    $cachePrefix = getenv('CINEMA_TEST_CACHE_PREFIX');
+    if (!is_string($cachePrefix) || $cachePrefix === '') {
+        throw new RuntimeException('thiếu CINEMA_TEST_CACHE_PREFIX');
+    }
+    $app['config']->set('cache.prefix', $cachePrefix);
     // Cấu hình Laravel có thể trỏ nơi khác env (cache cấu hình): kiểm trên đúng PDO sẽ ghi.
     VerifyDatabaseIdentity::assert($app['db']->connection()->getPdo());
     $connectionId = (int) $app['db']->connection()->selectOne('SELECT CONNECTION_ID() AS id')->id;

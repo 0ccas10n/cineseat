@@ -82,8 +82,9 @@ $app = Application::configure(basePath: dirname(__DIR__))
     )
     ->withMiddleware(static function (Middleware $middleware): void {
         $middleware->alias(['visitor' => EnsureVisitor::class, 'auth.throttle' => AuthRateLimit::class]);
-        // Toàn cục để trang lỗi, IPN và route ngoài nhóm `web` cũng có header.
-        $middleware->append(SecurityHeaders::class);
+        // Toàn cục, ngoài cùng: trang lỗi, 413/503 của middleware toàn cục khác, IPN và route ngoài nhóm `web`
+        // cũng có header.
+        $middleware->prepend(SecurityHeaders::class);
         $middleware->appendToGroup('web', [EnforceAuthAbsoluteLifetime::class, ValidateVisitorSession::class]);
         // Đứng đầu nhóm: tham số cổng bị bỏ trước khi mở phiên hay middleware khác có thể ném lỗi.
         $middleware->prependToGroup('web', HideGatewayReturnQuery::class);

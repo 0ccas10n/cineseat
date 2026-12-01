@@ -77,6 +77,15 @@ final class SecurityHeadersTest extends TestCase
         $this->assertSecurityHeaders($response, SecurityHeaders::contentSecurityPolicy(), $referrer);
     }
 
+    public function test_middleware_is_outermost_global_middleware(): void
+    {
+        $app = require dirname(__DIR__, 3) . '/bootstrap/app.php';
+        $kernel = $app->make(\Illuminate\Contracts\Http\Kernel::class);
+
+        $this->assertSame(SecurityHeaders::class, $kernel->getGlobalMiddleware()[0] ?? null);
+        $app->flush();
+    }
+
     public function test_guest_view_page_blocks_remote_scripts(): void
     {
         $response = $this->send('GET', '/bookings/view', 'anon');
