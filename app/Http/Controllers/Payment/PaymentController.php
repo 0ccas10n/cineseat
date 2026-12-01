@@ -6,7 +6,9 @@ namespace App\Http\Controllers\Payment;
 
 use App\Support\ExceptionSummary;
 use App\Http\Controllers\UnmatchedController;
+use App\Http\Middleware\VisitorApiGate;
 use App\Http\Requests\Admin\FormBody;
+use App\Services\AttemptLimiter;
 use App\Services\IdempotencyClaim;
 use App\Services\IdempotencyService;
 use App\Services\Payment\PaymentException;
@@ -22,8 +24,8 @@ use UnexpectedValueException;
 /**
  * Tạo attempt thanh toán, đọc trạng thái và trang chờ kết quả; quyền sở hữu và dữ liệu nằm trong service.
  *
- * `pay` giữ thứ tự kiểm cũ: phiên → CSRF → field → cổng → mã đơn → key → khóa mã hóa → gia hạn phiên →
- * claim. CSRF của framework không dùng vì nó cho qua request `same-origin` không có token.
+ * `pay` giữ thứ tự kiểm cũ: phiên → CSRF → field → cổng → mã đơn → key → khóa mã hóa → rate limit (M8a) →
+ * gia hạn phiên → claim. CSRF của framework không dùng vì nó cho qua request `same-origin` không có token.
  */
 final class PaymentController
 {
@@ -33,8 +35,12 @@ final class PaymentController
 
     private const FIELDS = ['booking_code', 'provider', '_token'];
 
-    public function pay(Request $request, VisitorService $visitors, IdempotencyService $idempotency): Response
-    {
+    public function pay(
+        Request $request,
+        VisitorService $visitors,
+        IdempotencyService $idempotency,
+        AttemptLimiter $limiter
+    ): Response {
         $claim = null;
         try {
             [$userId, $sessionId] = $this->owner();
@@ -63,6 +69,10 @@ final class PaymentController
             $visitor = $visitors->current();
             if ($visitor === null || !$visitors->isActive($visitor)) {
                 return $this->error(401, 'no_session');
+            }
+            $limited = VisitorApiGate::limit($limiter, $request, (int) $visitor->id, 'payment_start');
+            if ($limited !== null) {
+                return $limited;
             }
             $visitors->touch($visitor);
             if ($key !== null) {
