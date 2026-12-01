@@ -2,7 +2,7 @@
 
 > **For agentic workers:** Claude Code là writer duy nhất, làm native, không sub-agent ghi code. TDD theo skill `tdd`. Codex CLI review chỉ đọc một lần cuối phase, tắt fast (account một hết quota thì dùng account hai). Bước dùng checkbox.
 >
-> **Trạng thái:** 01/12/2026 — người dùng duyệt D1–D12 và quyền P1–P5 ("Duyệt, làm ngay").
+> **Trạng thái:** 01/12/2026 — người dùng duyệt D1–D12 và quyền P1–P5 ("Duyệt, làm ngay"). Làm xong và đã fast-forward vào `main` theo duyệt cùng ngày ("Merge vào main"); xem "Kết quả thực thi".
 
 **Goal:** Admin tìm phim trên TMDB, xem trước, xác nhận nhập hoặc đồng bộ lại; trang `/about` ghi công TMDB.
 
@@ -233,5 +233,5 @@ Không sửa: (a) token nằm trong config Laravel — cùng cách với mọi s
 
 ### Việc còn lại
 
-- Người dùng duyệt merge `main`.
+- Không còn việc của M6. Đã vào `main` ngày 01/12; chưa push (không có remote).
 - M8 (13.5): CSP `img-src` phải cho phép host ảnh TMDB.
