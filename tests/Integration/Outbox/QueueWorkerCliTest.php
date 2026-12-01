@@ -242,6 +242,36 @@ final class QueueWorkerCliTest extends TestCase
         $this->assertSame(['delivery'], file($deliveries, FILE_IGNORE_NEW_LINES));
     }
 
+    /** H07 (M8a): worker bị SIGKILL khi SMTP đang giữ thư; hết `retry_after` thì worker mới gửi và xóa job. */
+    public function testKilledWorkerLeavesTheJobForTheNextWorkerAfterRetryAfter(): void
+    {
+        $fixture = $this->confirmedBooking();
+        $bookingId = (int) $fixture['booking']['id'];
+        $recipient = $this->recipient($fixture);
+        $deliveries = $this->directory . '/deliveries';
+        $dsn = 'smtp://' . $this->startHoldingSmtp($this->directory . '/release', $deliveries);
+        $first = $this->start(['--stop-when-empty'], $dsn);
+        $this->awaitCondition('worker gửi tới SMTP', static fn (): bool => is_file($deliveries));
+
+        $this->assertTrue(proc_terminate($this->workers[$first]['proc'], 9));
+        $this->awaitCondition('worker đã chết', fn (): bool => !proc_get_status($this->workers[$first]['proc'])['running']);
+
+        $held = BookingMailJobs::of($this->pdo, $bookingId);
+        $this->assertCount(1, $held);
+        $this->assertSame(1, (int) $held[0]['row']['attempts']);
+        $this->assertNotNull($held[0]['row']['reserved_at'], 'Job của worker chết vẫn đang bị giữ.');
+        $this->assertSame($fixture['booking'], $this->bookingByCode($fixture['booking']['public_code']));
+        $this->pdo->prepare('UPDATE jobs SET reserved_at = ? WHERE id = ?')
+            ->execute([time() - BookingMailQueue::RETRY_AFTER_SECONDS - 1, $held[0]['row']['id']]);
+
+        $run = $this->finish($this->start(['--stop-when-empty'], self::MAILPIT_DSN));
+
+        $this->assertSame(0, $run['exit'], $run['output']);
+        $this->assertCount(1, (new MailpitClient())->search($recipient));
+        $this->assertSame([], BookingMailJobs::of($this->pdo, $bookingId));
+        $this->assertSame([], BookingMailJobs::of($this->pdo, $bookingId, 'failed_jobs'));
+    }
+
     /**
      * Lệch đã ghi so với outbox cũ (plan r2 A12/B9): hàng đợi `database` không có fence. Worker giữ job quá
      * `retry_after` mà trả lại muộn sẽ xóa hàng worker mới đang giữ và chèn hàng mới, nên mail có thể gửi lại.

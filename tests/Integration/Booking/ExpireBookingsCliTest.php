@@ -5,8 +5,12 @@ declare(strict_types=1);
 namespace App\Tests\Integration\Booking;
 
 use App\Services\BookingService;
+use App\Services\Crypto\TokenVault;
+use App\Services\Payment\PaymentGatewayRegistry;
+use App\Services\Payment\PaymentService;
 use App\Tests\Support\ArtisanProcessTrait;
 use App\Tests\Support\ForeignCandidateGuard;
+use App\Tests\Support\KilledArtisanTrait;
 use App\Tests\Support\LaravelConnection;
 use PHPUnit\Framework\TestCase;
 
@@ -21,6 +25,7 @@ final class ExpireBookingsCliTest extends TestCase
     use BookingFixtureTrait;
     use ArtisanProcessTrait;
     use ForeignCandidateGuard;
+    use KilledArtisanTrait;
 
     private BookingService $service;
 
@@ -67,6 +72,56 @@ final class ExpireBookingsCliTest extends TestCase
         $this->assertSame(1, (int) $rowB['version']);
         $seatB = $this->seat($fx['showtimeId'], $fx['seats'][1]);
         $this->assertSame('pending_payment', $seatB['status']);
+    }
+
+    /**
+     * H07 (M8a): lệnh bị SIGKILL sau khi đã đóng attempt và thả ghế, trước khi đổi đơn. Transaction chưa
+     * commit nên đơn, ghế, attempt giữ nguyên; chạy lại thu hồi đúng một lần.
+     */
+    public function testKilledMidTransactionLeavesBookingIntactAndRestartExpiresOnce(): void
+    {
+        $fx = $this->makeFixture();
+        $customer = $this->makeCustomer();
+        $hold = $this->holdFor($customer['sessionId'], $fx['showtimeId'], [$fx['seats'][0]]);
+        $booking = $this->service->createFromHold($customer['sessionId'], $customer['userId'], $hold);
+        (new PaymentService(
+            LaravelConnection::on($this->pdo),
+            PaymentGatewayRegistry::fromConfig(['enabled_providers' => ['fake'], 'fake' => ['secret' => 'h07']], 'test'),
+            TokenVault::fromKeySpec('k1:' . base64_encode(random_bytes(32)))
+        ))->startAttempt($booking['code'], 'fake', $customer['userId'], $customer['sessionId']);
+        $this->forceBookingExpired($booking['code']);
+        $bookingId = (int) $this->bookingByCode($booking['code'])['id'];
+        $this->assertSame(['pending'], $this->attemptStatuses($bookingId));
+        $before = $this->databaseState();
+
+        try {
+            $this->createSleepTrigger('bookings', $bookingId, 'expired');
+            $this->assertNoForeignCandidate();
+            $this->killArtisanInsideTransaction(['cinema:expire-bookings']);
+        } finally {
+            $this->dropSleepTrigger();
+        }
+
+        $this->assertSame($before, $this->databaseState(), 'Transaction bị giết không được để lại ghi nào.');
+
+        $restart = $this->runCli();
+
+        $this->assertSame(0, $restart['exit'], $restart['stderr']);
+        $this->assertStringContainsString('expired_bookings=1 showtimes=1', $restart['stdout']);
+        $this->assertSame('expired', $this->bookingByCode($booking['code'])['status']);
+        $this->assertSame('available', $this->seat($fx['showtimeId'], $fx['seats'][0])['status']);
+        $this->assertSame(['expired'], $this->attemptStatuses($bookingId));
+        $again = $this->runCli();
+        $this->assertStringContainsString('expired_bookings=0 showtimes=0', $again['stdout']);
+    }
+
+    /** @return list<string> */
+    private function attemptStatuses(int $bookingId): array
+    {
+        $statement = $this->pdo->prepare('SELECT status FROM payment_transactions WHERE booking_id = ? ORDER BY id');
+        $statement->execute([$bookingId]);
+
+        return $statement->fetchAll(\PDO::FETCH_COLUMN);
     }
 
     public function testRejectsUnknownOption(): void

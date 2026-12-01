@@ -7,6 +7,7 @@ namespace App\Tests\Integration\Hold;
 use App\Services\HoldService;
 use App\Tests\Support\ArtisanProcessTrait;
 use App\Tests\Support\ForeignCandidateGuard;
+use App\Tests\Support\KilledArtisanTrait;
 use App\Tests\Support\LaravelConnection;
 use PHPUnit\Framework\TestCase;
 
@@ -21,6 +22,7 @@ final class ExpireHoldsCliTest extends TestCase
     use HoldFixtureTrait;
     use ArtisanProcessTrait;
     use ForeignCandidateGuard;
+    use KilledArtisanTrait;
 
     private HoldService $service;
 
@@ -65,6 +67,41 @@ final class ExpireHoldsCliTest extends TestCase
         $this->assertSame(0, $second['exit'], $second['stderr']);
         $this->assertStringContainsString('expired_holds=0 showtimes=0', $second['stdout']);
         $this->assertSame($before, $this->databaseState(), 'Lần chạy lại không ghi gì.');
+    }
+
+    /**
+     * H07 (M8a): lệnh bị SIGKILL sau khi đã thả ghế, trước khi đổi hold. Transaction chưa commit nên hold và
+     * ghế giữ nguyên; chạy lại (như sau restart) thu hồi đúng một lần.
+     */
+    public function testKilledMidTransactionLeavesHoldIntactAndRestartExpiresOnce(): void
+    {
+        $fx = $this->makeFixture();
+        $due = $this->service->create($this->makeSession(), $fx['showtimeId'], [$fx['seats'][0], $fx['seats'][1]]);
+        $this->forceExpired($due['publicCode']);
+        $hold = $this->holdByCode($due['publicCode']);
+        $before = $this->databaseState();
+
+        try {
+            $this->createSleepTrigger('seat_holds', (int) $hold['id'], 'expired');
+            $this->assertNoForeignCandidate();
+            $this->killArtisanInsideTransaction(['cinema:expire-holds']);
+        } finally {
+            $this->dropSleepTrigger();
+        }
+
+        $this->assertSame($before, $this->databaseState(), 'Transaction bị giết không được để lại ghi nào.');
+        $this->assertSame('held', $this->seat($fx['showtimeId'], $fx['seats'][0])['status']);
+
+        $restart = $this->runCli();
+
+        $this->assertSame(0, $restart['exit'], $restart['stderr']);
+        $this->assertStringContainsString('expired_holds=1 showtimes=1', $restart['stdout']);
+        $this->assertSame('expired', $this->holdByCode($due['publicCode'])['status']);
+        foreach ([0, 1] as $index) {
+            $this->assertSame('available', $this->seat($fx['showtimeId'], $fx['seats'][$index])['status']);
+        }
+        $again = $this->runCli();
+        $this->assertStringContainsString('expired_holds=0 showtimes=0', $again['stdout']);
     }
 
     /** H06: request của B đã thu hồi và giữ lại ghế của hold A quá hạn; lần dọn sau không được thả ghế của B. */
