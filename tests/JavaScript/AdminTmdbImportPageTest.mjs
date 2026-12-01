@@ -252,6 +252,40 @@ const tests = {
         }
     }),
 
+    lateSearchKeepsImportResult: () => scenario(async ({$, requests, respond, search, click}) => {
+        await respond(imported());
+        await search('ma');
+        await respond(found([result()], 1, 2));
+        await click('[data-preview="603"]');
+        await respond(preview());
+        await click('#tmdb-results-next');
+        const slow = requests.at(-1);
+        await click('#tmdb-confirm');
+        await respond({ok: true, outcome: 'created', movie_id: 40}, 201);
+        await respond(found([result()], 2, 2), 200, slow);
+        assert.match($('#tmdb-message').textContent, /Đã nhập phim #40/);
+        assert.ok($('#tmdb-results-list').textContent.includes('Đã nhập (phim #40)'));
+    }),
+
+    failedSearchKeepsShownQueryAndPages: () => scenario(async ({$, requests, respond, search, click}) => {
+        await respond(imported());
+        await search('cũ');
+        await respond(found([result()], 1, 3));
+        await search('mới');
+        await respond({ok: false, error: 'tmdb_unavailable'}, 502);
+        assert.equal($('#tmdb-results-next').disabled, false);
+        assert.equal($('#tmdb-results-page').textContent, 'Trang 1/3');
+        await click('#tmdb-results-next');
+        assert.equal(requests.at(-1).url, '/api/admin/tmdb/search?q=c%C5%A9&page=2');
+    }),
+
+    renamedGenreIsMarked: () => scenario(async ({w, open}) => {
+        await open(preview({existing: existing({genres: [{tmdb_id: 28, name: 'Tên cũ'}]})}));
+        const row = [...w.document.querySelectorAll('#tmdb-preview-rows tr')]
+            .find(node => node.querySelector('th').textContent.startsWith('Thể loại'));
+        assert.ok(row.textContent.includes('Sẽ đổi'));
+    }),
+
     unknownOutcomeIsNotResent: () => scenario(async ({$, requests, posts, open, click, respond}) => {
         await open();
         await click('#tmdb-confirm');

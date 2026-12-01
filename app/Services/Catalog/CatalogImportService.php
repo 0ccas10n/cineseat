@@ -209,13 +209,14 @@ final class CatalogImportService
      * `tmdb_id`; thể loại tạo tay giữ nguyên. TMDB không trả thể loại nào thì giữ liên kết đang có.
      *
      * @param list<array{tmdb_id:int,name:string}> $genres
-     * @return bool danh sách liên kết có đổi
+     * @return bool danh sách thể loại TMDB của phim (kể cả tên) có đổi
      */
     private function syncGenres(int $movieId, array $genres): bool
     {
         if ($genres === []) {
             return false;
         }
+        $before = $this->linkedGenres($movieId);
         $now = $this->connection->raw('UTC_TIMESTAMP(6)');
         $wanted = [];
         foreach ($genres as $genre) {
@@ -230,16 +231,15 @@ final class CatalogImportService
             ->where('mg.movie_id', $movieId)->whereNotNull('g.tmdb_id')->pluck('mg.genre_id')
             ->map(static fn (mixed $id): int => (int) $id)->all();
         $removed = array_values(array_diff($current, $wanted));
-        $added = array_values(array_diff($wanted, $current));
         if ($removed !== []) {
             $this->connection->table('movie_genres')->where('movie_id', $movieId)->whereIn('genre_id', $removed)->delete();
         }
-        foreach ($added as $genreId) {
+        foreach (array_diff($wanted, $current) as $genreId) {
             $this->connection->table('movie_genres')
                 ->insert(['movie_id' => $movieId, 'genre_id' => $genreId, 'created_at' => $now]);
         }
 
-        return $removed !== [] || $added !== [];
+        return $before !== $genres;
     }
 
     /** @return list<array{tmdb_id:int,name:string}> thể loại TMDB đang gắn với phim */
