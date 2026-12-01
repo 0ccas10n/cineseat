@@ -89,6 +89,44 @@ final class TmdbMovieReaderTest extends TestCase
         $this->assertSame(['vi-VN', []], [$movie['metadata_locale'], $movie['genres']]);
     }
 
+    public function test_fills_runtime_and_backdrop_from_fallback_language(): void
+    {
+        $this->tmdb->movie(14, ['runtime' => 0, 'backdrop_path' => null] + TmdbFake::fullMovie(14));
+        $this->tmdb->movie(14, ['runtime' => 101, 'title' => 'English'] + TmdbFake::fullMovie(14), 'en-US');
+
+        $movie = $this->reader()->read(14);
+
+        $this->assertSame(
+            [101, TmdbFake::IMAGE_BASE . 'w1280/backdrop14.jpg', 'Ma Trận', 'vi-VN'],
+            [$movie['duration_minutes'], $movie['backdrop_path'], $movie['title'], $movie['metadata_locale']]
+        );
+    }
+
+    /** @return array<string,array{0:array<string,mixed>}> */
+    public static function unclearAdultFlags(): array
+    {
+        return ['null' => [['adult' => null]], 'số' => [['adult' => 0]], 'chuỗi' => [['adult' => 'false']],
+            'thiếu' => [[]]];
+    }
+
+    /** @param array<string,mixed> $flag */
+    #[DataProvider('unclearAdultFlags')]
+    public function test_requires_a_boolean_adult_flag_and_does_not_cache_the_failure(array $flag): void
+    {
+        $document = TmdbFake::fullMovie(15);
+        unset($document['adult']);
+        $this->tmdb->movie(15, $flag + $document);
+        try {
+            $this->reader()->read(15);
+            $this->fail('Phải ném TmdbException.');
+        } catch (TmdbException $e) {
+            $this->assertSame('tmdb_unavailable', $e->reason());
+        }
+
+        $this->tmdb->movie(15, TmdbFake::fullMovie(15));
+        $this->assertFalse($this->reader()->read(15)['adult']);
+    }
+
     public function test_original_title_is_last_resort_and_empty_titles_fail(): void
     {
         $this->tmdb->movie(9, ['title' => '', 'original_title' => 'Gốc'] + TmdbFake::fullMovie(9));
@@ -129,8 +167,8 @@ final class TmdbMovieReaderTest extends TestCase
                 ['site' => 'YouTube', 'type' => 'Trailer', 'key' => '"><x'],
                 ['site' => 'YouTube', 'type' => 'Trailer', 'official' => false, 'key' => 'fan'], 'rác']],
         ] + TmdbFake::fullMovie(12));
-        // Poster bị loại nên đọc thêm bản dự phòng.
-        $this->tmdb->movie(12, ['poster_path' => null] + TmdbFake::fullMovie(12), 'en-US');
+        // Poster và thời lượng bị loại nên đọc thêm bản dự phòng.
+        $this->tmdb->movie(12, ['poster_path' => null, 'runtime' => '90'] + TmdbFake::fullMovie(12), 'en-US');
 
         $movie = $this->reader()->read(12);
 
@@ -178,8 +216,10 @@ final class TmdbMovieReaderTest extends TestCase
         $this->tmdb->search(['total_pages' => 900, 'results' => [
             ['id' => 1, 'title' => 'Một', 'original_title' => 'One', 'release_date' => '2020-01-02',
                 'overview' => str_repeat('m', 400), 'poster_path' => '/one.jpg', 'adult' => false],
+            ['id' => 4, 'title' => 'Thiếu cờ'],
             ['id' => 2, 'title' => 'Hai', 'adult' => true],
-            ['id' => 3, 'title' => '', 'original_title' => 'Three', 'release_date' => '', 'poster_path' => null],
+            ['id' => 3, 'title' => '', 'original_title' => 'Three', 'release_date' => '', 'poster_path' => null,
+                'adult' => false],
             ['id' => 'x', 'title' => 'rác'],
             'rác',
         ]]);

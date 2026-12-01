@@ -30,6 +30,8 @@ final class AdminTmdbApiTest extends TestCase
     private Factory $http;
     private TmdbFake $tmdb;
     private int $tmdbId;
+    /** Chỉ dọn theo `tmdb_id` sau khi đã thấy khóa đó trống dưới lock fixture. */
+    private bool $ownsTmdbKey = false;
 
     protected function setUp(): void
     {
@@ -37,6 +39,10 @@ final class AdminTmdbApiTest extends TestCase
         $this->http = new Factory();
         $this->tmdb = TmdbFake::attach($this->http);
         $this->tmdbId = random_int(1_000_000_000, 1_400_000_000);
+        $taken = $this->authPdo()->prepare('SELECT COUNT(*) FROM movies WHERE tmdb_id = ?');
+        $taken->execute([$this->tmdbId]);
+        $this->assertSame(0, (int) $taken->fetchColumn(), 'Khóa TMDB của ca phải trống.');
+        $this->ownsTmdbKey = true;
         $document = ['title' => 'API TMDB ' . $this->tmdbId, 'genres' => []] + TmdbFake::fullMovie($this->tmdbId);
         $this->tmdb->movie($this->tmdbId, $document);
         $this->tmdb->search(['total_pages' => 3, 'results' => [
@@ -47,7 +53,7 @@ final class AdminTmdbApiTest extends TestCase
     protected function tearDown(): void
     {
         Sleep::fake(false);
-        if ($this->lockHeld) {
+        if ($this->lockHeld && $this->ownsTmdbKey) {
             $statement = $this->authPdo()->prepare('SELECT id FROM movies WHERE tmdb_id = ?');
             $statement->execute([$this->tmdbId]);
             $id = $statement->fetchColumn();

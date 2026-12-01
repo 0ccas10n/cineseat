@@ -54,6 +54,7 @@
         invalid_csrf: 'Phiên làm việc đã đổi. Tải lại trang rồi thử lại.',
     };
     const FAILED = 'Yêu cầu thất bại. Thử lại sau.';
+    const SEARCHING = 'Đang tìm…';
     const UNKNOWN = 'Chưa rõ phim đã được lưu hay chưa. Xem danh sách phim đã nhập trước khi làm lại.';
     // Bản xem trước đang giữ không còn đúng: tải lại rồi mới cho xác nhận.
     const RELOAD = ['already_imported', 'stale', 'preview_changed'];
@@ -72,6 +73,8 @@
     let searchPage = 1;
     let totalPages = 0;
     let found = [];
+    // Phim vừa nhập ở trang này: kết quả tìm đọc trước lúc lưu vẫn phải hiện "Đã nhập".
+    const importedNow = new Map();
     let preview = null;
     let pending = false;
     let importedPage = 1;
@@ -168,7 +171,8 @@
     }
 
     function renderResults() {
-        resultsList.replaceChildren(...found.map(resultItem));
+        resultsList.replaceChildren(...found.map(item => resultItem(
+            {...item, movie_id: item.movie_id ?? importedNow.get(item.tmdb_id) ?? null})));
         results.hidden = false;
         resultsEmpty.hidden = found.length > 0;
         resultsPage.textContent = totalPages > 0 ? 'Trang ' + searchPage + '/' + totalPages : '';
@@ -176,13 +180,14 @@
         resultsNext.disabled = searchPage >= totalPages;
     }
 
-    async function search(page) {
+    /** Từ khóa và số trang chỉ đổi khi có kết quả, để phân trang luôn khớp danh sách đang hiện. */
+    async function search(text, page) {
         const mine = ++searchSequence;
-        say('Đang tìm…', 'info');
+        say(SEARCHING, 'info');
         searchButton.disabled = true;
         resultsPrev.disabled = true;
         resultsNext.disabled = true;
-        const reply = await call(root.dataset.searchApi + '?q=' + encodeURIComponent(searchText) + '&page=' + page);
+        const reply = await call(root.dataset.searchApi + '?q=' + encodeURIComponent(text) + '&page=' + page);
         if (mine !== searchSequence) {
             return;
         }
@@ -193,7 +198,11 @@
             resultsNext.disabled = searchPage >= totalPages;
             return;
         }
-        say('', '');
+        // Không xóa thông báo mới hơn, ví dụ kết quả nhập vừa về.
+        if (message.textContent === SEARCHING) {
+            say('', '');
+        }
+        searchText = text;
         found = reply.data.items;
         searchPage = reply.data.pagination.page;
         totalPages = reply.data.pagination.total_pages;
@@ -227,9 +236,9 @@
     /** TMDB trống thì giữ giá trị đang có nên không tính là đổi. */
     function changes(current, next, key, kind) {
         if (kind === 'genres') {
-            const ids = list => list.map(genre => genre.tmdb_id).join(',');
+            const shape = list => JSON.stringify(list.map(genre => [genre.tmdb_id, genre.name]));
 
-            return next[key].length > 0 && ids(next[key]) !== ids(current[key]);
+            return next[key].length > 0 && shape(next[key]) !== shape(current[key]);
         }
 
         return next[key] !== null && next[key] !== current[key];
@@ -351,7 +360,7 @@
                 updated: 'Đã đồng bộ phim #' + movieId + '.',
                 unchanged: 'Phim #' + movieId + ' không có thay đổi; đã ghi giờ đồng bộ.',
             }[outcome], 'success');
-            found = found.map(item => item.tmdb_id === tmdb.tmdb_id ? {...item, movie_id: movieId} : item);
+            importedNow.set(tmdb.tmdb_id, movieId);
             if (!results.hidden) {
                 renderResults();
             }
@@ -433,13 +442,10 @@
         if (pending) {
             return;
         }
-        searchText = text;
-        searchPage = 1;
-        totalPages = 0;
-        search(1);
+        search(text, 1);
     });
-    resultsPrev.addEventListener('click', () => search(searchPage - 1));
-    resultsNext.addEventListener('click', () => search(searchPage + 1));
+    resultsPrev.addEventListener('click', () => search(searchText, searchPage - 1));
+    resultsNext.addEventListener('click', () => search(searchText, searchPage + 1));
     confirmButton.addEventListener('click', confirmImport);
     cancelButton.addEventListener('click', () => {
         closePreview();

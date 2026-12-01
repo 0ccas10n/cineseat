@@ -64,7 +64,7 @@ final class TmdbMovieReader
             $id = $row['id'] ?? null;
             $original = $this->line($row['original_title'] ?? null, self::MAX_ORIGINAL_TITLE_LENGTH);
             $title = $this->line($row['title'] ?? null, self::MAX_TITLE_LENGTH) ?? $original;
-            if (!$this->isId($id) || $title === null || ($row['adult'] ?? false) !== false) {
+            if (!$this->isId($id) || $title === null || ($row['adult'] ?? null) !== false) {
                 continue;
             }
             $overview = $this->overview($row['overview'] ?? null);
@@ -86,15 +86,22 @@ final class TmdbMovieReader
     private function fetch(int $tmdbId): array
     {
         $document = $this->document($tmdbId, $this->language, ['release_dates', 'videos']);
+        // Cờ thiếu hay sai kiểu thì không biết có phải phim người lớn: coi là dữ liệu hỏng.
+        $adult = $document['adult'] ?? null;
+        if (!is_bool($adult)) {
+            throw TmdbException::of(TmdbException::UNAVAILABLE);
+        }
         $title = $this->line($document['title'] ?? null, self::MAX_TITLE_LENGTH);
         $original = $this->line($document['original_title'] ?? null, self::MAX_ORIGINAL_TITLE_LENGTH);
         $overview = $this->overview($document['overview'] ?? null);
         $poster = $this->images->posterUrl($document['poster_path'] ?? null);
         $trailer = $this->trailerKey($document['videos'] ?? null);
+        $duration = $this->duration($document['runtime'] ?? null);
+        $backdrop = $this->images->backdropUrl($document['backdrop_path'] ?? null);
         $locale = $this->language;
 
         // Tài liệu TMDB không nói thiếu bản dịch thì trả gì, nên bù từng trường còn trống.
-        if ($title === null || $overview === null || $poster === null || $trailer === null) {
+        if (in_array(null, [$title, $overview, $poster, $trailer, $duration, $backdrop], true)) {
             $fallback = $this->document($tmdbId, $this->fallbackLanguage, ['videos']);
             $title ??= $this->line($fallback['title'] ?? null, self::MAX_TITLE_LENGTH);
             if ($overview === null) {
@@ -103,28 +110,27 @@ final class TmdbMovieReader
             }
             $poster ??= $this->images->posterUrl($fallback['poster_path'] ?? null);
             $trailer ??= $this->trailerKey($fallback['videos'] ?? null);
+            $duration ??= $this->duration($fallback['runtime'] ?? null);
+            $backdrop ??= $this->images->backdropUrl($fallback['backdrop_path'] ?? null);
         }
         $title ??= $original === null ? null : mb_substr($original, 0, self::MAX_TITLE_LENGTH);
         if ($title === null) {
             throw TmdbException::of(TmdbException::UNAVAILABLE);
         }
-        $runtime = $document['runtime'] ?? null;
-
         $movie = [
             'tmdb_id' => $tmdbId,
             'title' => $title,
             'original_title' => $original,
             'overview' => $overview,
-            'duration_minutes' => is_int($runtime) && $runtime >= 1 && $runtime <= self::MAX_DURATION_MINUTES
-                ? $runtime : null,
+            'duration_minutes' => $duration,
             'release_date' => $this->date($document['release_date'] ?? null),
             'age_rating' => $this->ageRating($document['release_dates'] ?? null),
             'poster_path' => $poster,
-            'backdrop_path' => $this->images->backdropUrl($document['backdrop_path'] ?? null),
+            'backdrop_path' => $backdrop,
             'trailer_key' => $trailer,
             'metadata_locale' => $locale,
             'genres' => $this->genres($document['genres'] ?? null),
-            'adult' => ($document['adult'] ?? false) !== false,
+            'adult' => $adult,
         ];
 
         return $movie + ['fingerprint' => hash('sha256', json_encode($movie, JSON_THROW_ON_ERROR))];
@@ -178,6 +184,11 @@ final class TmdbMovieReader
         $clean = trim(mb_strcut($clean, 0, self::MAX_OVERVIEW_BYTES, 'UTF-8'));
 
         return $clean === '' ? null : $clean;
+    }
+
+    private function duration(mixed $runtime): ?int
+    {
+        return is_int($runtime) && $runtime >= 1 && $runtime <= self::MAX_DURATION_MINUTES ? $runtime : null;
     }
 
     private function date(mixed $value): ?string

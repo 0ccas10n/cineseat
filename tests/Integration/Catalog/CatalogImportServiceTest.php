@@ -36,6 +36,12 @@ final class CatalogImportServiceTest extends TestCase
     private string $title;
     /** @var list<int> thể loại tạo tay trong ca */
     private array $manualGenres = [];
+    /** @var list<int> đơn tạo trong ca */
+    private array $bookings = [];
+    /** @var array<string,list<array<string,mixed>>> */
+    private array $genreBaseline = [];
+    /** Chỉ dọn theo `tmdb_id` sau khi đã thấy khóa đó trống dưới lock fixture. */
+    private bool $ownsTmdbKeys = false;
 
     protected function setUp(): void
     {
@@ -52,32 +58,57 @@ final class CatalogImportServiceTest extends TestCase
         $this->tmdbId = random_int(1_000_000_000, 1_400_000_000);
         $this->genre = random_int(1_500_000_000, 1_600_000_000);
         $this->title = 'Phim TMDB ' . bin2hex(random_bytes(6));
+        $this->genreBaseline = $this->rowsOf(['genres' => 'id', 'movie_genres' => 'movie_id, genre_id']);
+        $taken = $this->authPdo()->prepare(
+            'SELECT (SELECT COUNT(*) FROM movies WHERE tmdb_id = ?)
+                  + (SELECT COUNT(*) FROM genres WHERE tmdb_id BETWEEN ? AND ?)'
+        );
+        $taken->execute([$this->tmdbId, $this->genre, $this->genre + 2]);
+        $this->assertSame(0, (int) $taken->fetchColumn(), 'Khóa TMDB của ca phải trống.');
+        $this->ownsTmdbKeys = true;
     }
 
     protected function tearDown(): void
     {
-        if ($this->lockHeld) {
-            $pdo = $this->authPdo();
-            if ($pdo->inTransaction()) {
-                $pdo->rollBack();
+        try {
+            if ($this->lockHeld && $this->ownsTmdbKeys) {
+                $this->cleanupImported();
+                $this->assertSame($this->genreBaseline,
+                    $this->rowsOf(['genres' => 'id', 'movie_genres' => 'movie_id, genre_id']),
+                    'Cleanup phải giữ nguyên thể loại có sẵn.');
             }
-            // Phim do service tạo: tìm theo tmdb_id của ca.
-            $created = $pdo->prepare('SELECT id FROM movies WHERE tmdb_id = ?');
-            $created->execute([$this->tmdbId]);
-            foreach ($created->fetchAll(PDO::FETCH_COLUMN) as $id) {
+        } finally {
+            $this->movieFixtureTearDown('CatalogImportServiceTest');
+        }
+    }
+
+    private function cleanupImported(): void
+    {
+        $pdo = $this->authPdo();
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        foreach ($this->bookings as $id) {
+            $pdo->prepare('DELETE FROM booking_items WHERE booking_id = ?')->execute([$id]);
+            $pdo->prepare('DELETE FROM bookings WHERE id = ?')->execute([$id]);
+        }
+        // Phim do service tạo: tìm theo tmdb_id của ca.
+        $created = $pdo->prepare('SELECT id FROM movies WHERE tmdb_id = ?');
+        $created->execute([$this->tmdbId]);
+        foreach ($created->fetchAll(PDO::FETCH_COLUMN) as $id) {
+            if (!in_array((int) $id, $this->ids['movies'] ?? [], true)) {
                 $this->ids['movies'][] = (int) $id;
             }
-            $genres = [$this->genre, $this->genre + 1, $this->genre + 2];
-            $marks = '?,?,?';
-            $pdo->prepare("DELETE mg FROM movie_genres mg JOIN genres g ON g.id = mg.genre_id WHERE g.tmdb_id IN ($marks)")
-                ->execute($genres);
-            $pdo->prepare("DELETE FROM genres WHERE tmdb_id IN ($marks)")->execute($genres);
-            foreach ($this->manualGenres as $id) {
-                $pdo->prepare('DELETE FROM movie_genres WHERE genre_id = ?')->execute([$id]);
-                $pdo->prepare('DELETE FROM genres WHERE id = ?')->execute([$id]);
-            }
         }
-        $this->movieFixtureTearDown('CatalogImportServiceTest');
+        $genres = [$this->genre, $this->genre + 1, $this->genre + 2];
+        $marks = '?,?,?';
+        $pdo->prepare("DELETE mg FROM movie_genres mg JOIN genres g ON g.id = mg.genre_id WHERE g.tmdb_id IN ($marks)")
+            ->execute($genres);
+        $pdo->prepare("DELETE FROM genres WHERE tmdb_id IN ($marks)")->execute($genres);
+        foreach ($this->manualGenres as $id) {
+            $pdo->prepare('DELETE FROM movie_genres WHERE genre_id = ?')->execute([$id]);
+            $pdo->prepare('DELETE FROM genres WHERE id = ?')->execute([$id]);
+        }
     }
 
     public function testCreatesDraftWithGenres(): void
@@ -147,6 +178,7 @@ final class CatalogImportServiceTest extends TestCase
         $room = $this->insertCinemaRoom();
         $showtimeId = $this->insertShowtime($room['roomId'], $movieId, 'open');
         $this->insertInventory($showtimeId, $room['roomId']);
+        $this->insertBooking($showtimeId);
         $before = $this->movieRow($movieId);
         $others = array_diff_key($this->businessRows(), ['movies' => true]);
         $this->publish();
@@ -199,6 +231,18 @@ final class CatalogImportServiceTest extends TestCase
         $links = $pdo->prepare('SELECT COUNT(*) FROM movie_genres WHERE movie_id = ? AND genre_id = ?');
         $links->execute([$movieId, $manual]);
         $this->assertSame(1, (int) $links->fetchColumn());
+    }
+
+    public function testRenamedGenreAloneCountsAsChange(): void
+    {
+        $this->publish();
+        $movieId = $this->import()['movie_id'];
+        $this->publish(['genres' => [['id' => $this->genre, 'name' => 'Hành Động'],
+            ['id' => $this->genre + 1, 'name' => 'Kịch']]]);
+
+        $this->assertSame('updated', $this->import()['outcome']);
+        $this->assertSame([[$this->genre, 'Hành Động'], [$this->genre + 1, 'Kịch']], $this->tmdbGenres($movieId));
+        $this->assertSame('unchanged', $this->import()['outcome']);
     }
 
     public function testUnchangedReimportStillRefreshesSyncTime(): void
@@ -397,6 +441,28 @@ final class CatalogImportServiceTest extends TestCase
             }
             rmdir($dir);
         }
+    }
+
+    /** Đơn chờ trả một ghế của suất, giữ giá lúc đặt. */
+    private function insertBooking(int $showtimeId): void
+    {
+        $pdo = $this->authPdo();
+        $pdo->prepare(
+            "INSERT INTO bookings (public_code, showtime_id, customer_name, customer_email, subtotal_vnd, total_vnd,
+                    status, expires_at, created_at, updated_at)
+             VALUES (?, ?, 'Khách thử', 'tmdb-fixture@example.com', 75000, 75000, 'pending_payment',
+                    UTC_TIMESTAMP(6) + INTERVAL 1 HOUR, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))"
+        )->execute(['TMDB-' . bin2hex(random_bytes(8)), $showtimeId]);
+        $bookingId = $this->bookings[] = (int) $pdo->lastInsertId();
+        $items = $pdo->prepare(
+            "INSERT INTO booking_items (booking_id, showtime_id, seat_id, seat_code_snapshot, seat_type_snapshot,
+                    unit_price_vnd, final_price_vnd, created_at, updated_at)
+             SELECT ?, showtime_id, seat_id, seat_code_snapshot, seat_type_snapshot, price_vnd, price_vnd,
+                    UTC_TIMESTAMP(6), UTC_TIMESTAMP(6)
+             FROM showtime_seats WHERE showtime_id = ?"
+        );
+        $items->execute([$bookingId, $showtimeId]);
+        $this->assertSame(1, $items->rowCount());
     }
 
     /** @param array<string,mixed> $override phim TMDB hiện tại của ca, cả hai ngôn ngữ */
