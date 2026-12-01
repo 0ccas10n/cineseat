@@ -183,7 +183,7 @@ M8b (TASKS 13.6): backup/restore (O01), O02 lặp lại, `composer audit`, secre
 
 ## Kết quả thực thi (01/12/2026)
 
-Nhánh `feature/m8a-hardening` từ `main` = `d40302b`. Xong Task 0–6; chưa merge, chưa push.
+Nhánh `feature/m8a-hardening` từ `main` = `d40302b`. Xong Task 0–6. Người dùng duyệt merge: `main` trên máy fast-forward `d40302b` → `d5d8f43` + commit docs ghi merge; chưa push.
 
 | Commit | Nội dung |
 |---|---|
@@ -230,4 +230,4 @@ Nhánh `feature/m8a-hardening` từ `main` = `d40302b`. Xong Task 0–6; chưa m
 
 - Các lệnh `docker compose stop`, `run --rm --no-deps … artisan`, `start` trong runbook chưa chạy thử (lifecycle chưa được duyệt); chỉ chạy lệnh sao lưu và `cp` trên stack verify. Khôi phục từ bản sao lưu thuộc M8b.
 - CSP: chưa chuyển hướng cổng VNPay/payOS thật, chưa xem preview tìm TMDB và poster trang chi tiết phim quản trị.
-- Merge `main`, push; M8b (TASKS 13.6).
+- Push; M8b (TASKS 13.6).

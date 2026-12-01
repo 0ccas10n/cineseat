@@ -34,12 +34,12 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 
 ## Công việc hiện tại (snapshot)
 
-**01/12/2026 — M8a hardening (TASKS 13.5 ✅) XONG trên `feature/m8a-hardening` (từ `main` = `d40302b`, mã đến `44a5f21` + docs). Chưa merge, chưa push; chờ người dùng duyệt.**
+**01/12/2026 — M8a hardening (TASKS 13.5 ✅) XONG trên `feature/m8a-hardening` (từ `main` = `d40302b`, mã đến `44a5f21` + docs). Người dùng duyệt merge: `main` trên máy fast-forward `d40302b` → `d5d8f43` + commit docs này. Chưa push.**
 - Mới: CSP và header bảo mật mọi response; rate limit tạo đơn (10/phiên, 100/IP), bắt đầu thanh toán (20/200), IPN bị từ chối (30/60 s theo IP và cổng); `LogLeakTest` phủ route M2–M7; race suất chiếu và H07; runbook `docs/runbooks/migration.md` (3.1.5 = ❌ chấp nhận giới hạn). Không migration, không dependency.
 - Full suite tại `44a5f21`: jsdom 17 file, unit 742, feature 1035, integration 2010, đều đạt; số dòng DB test khớp mốc, không còn trigger. CSP đã kiểm trên dev bằng Edge headless, dữ liệu thử đã xóa.
 - Codex ba lượt `CHANGES REQUESTED`; lượt toàn nhánh 7 finding đã sửa, **chưa review lại**. Lệch và phần chưa kiểm: mục "Kết quả thực thi" của plan `docs/plans/2026-12-01-m8a-hardening.md`.
-- **Cẩn thận:** dev chạy thẳng thư mục làm việc (đang ở nhánh này) nên đã nhận mã M8a; trang lỗi debug của Laravel có thể mất định dạng. Không đụng 6 file sửa dở của phiên "Đẩy project lên GitHub" và 3 script untracked; `.gitignore` đang sửa dở bỏ qua `HANDOFF.md`, `TASKS.md`, `docs/plans/`.
-- **Tiếp:** người dùng quyết merge; M8b (13.6, cần duyệt tải image scan), M9.
+- **Cẩn thận:** dev chạy thẳng thư mục làm việc (đang ở `feature/m8a-hardening`, cùng commit với `main`) nên đã nhận mã M8a; trang lỗi debug của Laravel có thể mất định dạng. Không đụng 6 file sửa dở của phiên "Đẩy project lên GitHub" và 3 script untracked; `.gitignore` đang sửa dở bỏ qua `HANDOFF.md`, `TASKS.md`, `docs/plans/`.
+- **Tiếp:** M8b (13.6, cần duyệt tải image scan), M9.
 - **Stack:** verify `cbcancelapiverify20261030a` và dev đang chạy.
 
 **01/12/2026 — Bố cục mới trang chủ, chi tiết phim, chọn ghế (TASKS 7.8) XONG trên `feature/ui-layout-v2` (từ `main` = `4a31981`, mã đến `faf2929` + docs). Người dùng duyệt merge: `main` trên máy fast-forward `4a31981` → `ac2b609` + commit docs này. Chưa push.**
