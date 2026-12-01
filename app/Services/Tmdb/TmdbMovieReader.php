@@ -1,0 +1,247 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services\Tmdb;
+
+use Illuminate\Contracts\Cache\Repository;
+
+/**
+ * Đọc phim TMDB và chuẩn hóa về đúng giới hạn cột của `movies`, `genres` (M6 D9). Dữ liệu TMDB là dữ liệu ngoài:
+ * mọi trường được kiểm kiểu; giá trị không dùng được thành null.
+ */
+final class TmdbMovieReader
+{
+    public const MAX_TMDB_ID = 2147483647;
+    public const MAX_DURATION_MINUTES = 65535;
+
+    /** Bản xem trước được giữ để bước xác nhận ghi đúng dữ liệu đã xem. */
+    private const CACHE_SECONDS = 600;
+    private const MAX_SEARCH_PAGES = 500;
+    private const MAX_SEARCH_OVERVIEW = 300;
+    private const MAX_TITLE_LENGTH = 200;
+    private const MAX_ORIGINAL_TITLE_LENGTH = 255;
+    private const MAX_OVERVIEW_BYTES = 65535;
+    private const MAX_AGE_RATING_LENGTH = 16;
+    private const MAX_GENRE_NAME_LENGTH = 80;
+    private const AGE_RATING_COUNTRY = 'VN';
+    /** Loại phát hành của TMDB, ưu tiên bản chiếu rạp: 3, 2, 1, rồi 4, 5, 6. */
+    private const RELEASE_TYPE_ORDER = [3, 2, 1, 4, 5, 6];
+    private const TRAILER_KEY_PATTERN = '/\A[A-Za-z0-9_-]{1,100}\z/D';
+
+    public function __construct(
+        private readonly TmdbClient $client,
+        private readonly TmdbImageConfig $images,
+        private readonly Repository $cache,
+        private readonly string $language,
+        private readonly string $fallbackLanguage
+    ) {
+    }
+
+    /**
+     * `fingerprint` đại diện cho toàn bộ dữ liệu còn lại, để bước xác nhận biết dữ liệu có đổi so với bản đã xem.
+     *
+     * @return array{tmdb_id:int,title:string,original_title:?string,overview:?string,duration_minutes:?int,
+     *               release_date:?string,age_rating:?string,poster_path:?string,backdrop_path:?string,
+     *               trailer_key:?string,metadata_locale:string,genres:list<array{tmdb_id:int,name:string}>,
+     *               adult:bool,fingerprint:string}
+     * @throws TmdbException
+     */
+    public function read(int $tmdbId): array
+    {
+        return $this->cache->remember('tmdb.movie.' . $tmdbId, self::CACHE_SECONDS, fn (): array => $this->fetch($tmdbId));
+    }
+
+    /**
+     * @return array{items:list<array<string,mixed>>,total_pages:int} bỏ phim người lớn
+     * @throws TmdbException
+     */
+    public function search(string $text, int $page): array
+    {
+        $response = $this->client->search($text, $page, $this->language);
+        $items = [];
+        foreach ($this->rows($response['results'] ?? null) as $row) {
+            $id = $row['id'] ?? null;
+            $original = $this->line($row['original_title'] ?? null, self::MAX_ORIGINAL_TITLE_LENGTH);
+            $title = $this->line($row['title'] ?? null, self::MAX_TITLE_LENGTH) ?? $original;
+            if (!$this->isId($id) || $title === null || ($row['adult'] ?? false) !== false) {
+                continue;
+            }
+            $overview = $this->overview($row['overview'] ?? null);
+            $items[] = [
+                'tmdb_id' => $id,
+                'title' => $title,
+                'original_title' => $original,
+                'release_date' => $this->date($row['release_date'] ?? null),
+                'overview' => $overview === null ? null : mb_substr($overview, 0, self::MAX_SEARCH_OVERVIEW),
+                'poster_url' => $this->images->posterUrl($row['poster_path'] ?? null),
+            ];
+        }
+        $pages = $response['total_pages'] ?? 0;
+
+        return ['items' => $items, 'total_pages' => is_int($pages) ? max(0, min($pages, self::MAX_SEARCH_PAGES)) : 0];
+    }
+
+    /** @return array<string,mixed> */
+    private function fetch(int $tmdbId): array
+    {
+        $document = $this->document($tmdbId, $this->language, ['release_dates', 'videos']);
+        $title = $this->line($document['title'] ?? null, self::MAX_TITLE_LENGTH);
+        $original = $this->line($document['original_title'] ?? null, self::MAX_ORIGINAL_TITLE_LENGTH);
+        $overview = $this->overview($document['overview'] ?? null);
+        $poster = $this->images->posterUrl($document['poster_path'] ?? null);
+        $trailer = $this->trailerKey($document['videos'] ?? null);
+        $locale = $this->language;
+
+        // Tài liệu TMDB không nói thiếu bản dịch thì trả gì, nên bù từng trường còn trống.
+        if ($title === null || $overview === null || $poster === null || $trailer === null) {
+            $fallback = $this->document($tmdbId, $this->fallbackLanguage, ['videos']);
+            $title ??= $this->line($fallback['title'] ?? null, self::MAX_TITLE_LENGTH);
+            if ($overview === null) {
+                $overview = $this->overview($fallback['overview'] ?? null);
+                $locale = $overview === null ? $locale : $this->fallbackLanguage;
+            }
+            $poster ??= $this->images->posterUrl($fallback['poster_path'] ?? null);
+            $trailer ??= $this->trailerKey($fallback['videos'] ?? null);
+        }
+        $title ??= $original === null ? null : mb_substr($original, 0, self::MAX_TITLE_LENGTH);
+        if ($title === null) {
+            throw TmdbException::of(TmdbException::UNAVAILABLE);
+        }
+        $runtime = $document['runtime'] ?? null;
+
+        $movie = [
+            'tmdb_id' => $tmdbId,
+            'title' => $title,
+            'original_title' => $original,
+            'overview' => $overview,
+            'duration_minutes' => is_int($runtime) && $runtime >= 1 && $runtime <= self::MAX_DURATION_MINUTES
+                ? $runtime : null,
+            'release_date' => $this->date($document['release_date'] ?? null),
+            'age_rating' => $this->ageRating($document['release_dates'] ?? null),
+            'poster_path' => $poster,
+            'backdrop_path' => $this->images->backdropUrl($document['backdrop_path'] ?? null),
+            'trailer_key' => $trailer,
+            'metadata_locale' => $locale,
+            'genres' => $this->genres($document['genres'] ?? null),
+            'adult' => ($document['adult'] ?? false) !== false,
+        ];
+
+        return $movie + ['fingerprint' => hash('sha256', json_encode($movie, JSON_THROW_ON_ERROR))];
+    }
+
+    /**
+     * @param list<string> $append
+     * @return array<array-key,mixed>
+     */
+    private function document(int $tmdbId, string $language, array $append): array
+    {
+        $document = $this->client->movie($tmdbId, $language, $append);
+        if (($document['id'] ?? null) !== $tmdbId) {
+            throw TmdbException::of(TmdbException::UNAVAILABLE);
+        }
+
+        return $document;
+    }
+
+    /** @return list<array<array-key,mixed>> chỉ phần tử là mảng */
+    private function rows(mixed $value): array
+    {
+        return is_array($value) ? array_values(array_filter($value, 'is_array')) : [];
+    }
+
+    private function isId(mixed $value): bool
+    {
+        return is_int($value) && $value >= 1 && $value <= self::MAX_TMDB_ID;
+    }
+
+    /** Chuỗi một dòng: ký tự điều khiển thành khoảng trắng, cắt theo ký tự; rỗng ⇒ null. */
+    private function line(mixed $value, int $maxLength): ?string
+    {
+        if (!is_string($value) || !mb_check_encoding($value, 'UTF-8')) {
+            return null;
+        }
+        $clean = trim((string) preg_replace('/[\p{Cc}\p{Zl}\p{Zp}]+/u', ' ', $value));
+        $clean = trim(mb_substr($clean, 0, $maxLength));
+
+        return $clean === '' ? null : $clean;
+    }
+
+    /** Như `line()` nhưng giữ xuống dòng và tab; giới hạn theo byte của cột TEXT. */
+    private function overview(mixed $value): ?string
+    {
+        if (!is_string($value) || !mb_check_encoding($value, 'UTF-8')) {
+            return null;
+        }
+        $clean = str_replace("\r\n", "\n", $value);
+        $clean = trim((string) preg_replace('/(?![\n\t])\p{Cc}/u', '', $clean));
+        $clean = trim(mb_strcut($clean, 0, self::MAX_OVERVIEW_BYTES, 'UTF-8'));
+
+        return $clean === '' ? null : $clean;
+    }
+
+    private function date(mixed $value): ?string
+    {
+        $parts = [];
+
+        return is_string($value) && preg_match('/\A([0-9]{4})-([0-9]{2})-([0-9]{2})\z/D', $value, $parts) === 1
+            && (int) $parts[1] >= 1000 && checkdate((int) $parts[2], (int) $parts[3], (int) $parts[1]) ? $value : null;
+    }
+
+    private function ageRating(mixed $releaseDates): ?string
+    {
+        $found = [];
+        foreach ($this->rows(is_array($releaseDates) ? ($releaseDates['results'] ?? null) : null) as $country) {
+            if (($country['iso_3166_1'] ?? null) !== self::AGE_RATING_COUNTRY) {
+                continue;
+            }
+            foreach ($this->rows($country['release_dates'] ?? null) as $release) {
+                $rating = $this->line($release['certification'] ?? null, self::MAX_AGE_RATING_LENGTH + 1);
+                if ($rating === null || mb_strlen($rating) > self::MAX_AGE_RATING_LENGTH) {
+                    continue;
+                }
+                $rank = array_search($release['type'] ?? null, self::RELEASE_TYPE_ORDER, true);
+                $found[$rank === false ? count(self::RELEASE_TYPE_ORDER) : $rank] ??= $rating;
+            }
+        }
+        ksort($found);
+
+        return $found === [] ? null : reset($found);
+    }
+
+    /** Trailer YouTube, bản chính thức trước. */
+    private function trailerKey(mixed $videos): ?string
+    {
+        $unofficial = null;
+        foreach ($this->rows(is_array($videos) ? ($videos['results'] ?? null) : null) as $video) {
+            $key = $video['key'] ?? null;
+            if (($video['site'] ?? null) !== 'YouTube' || ($video['type'] ?? null) !== 'Trailer'
+                || !is_string($key) || preg_match(self::TRAILER_KEY_PATTERN, $key) !== 1) {
+                continue;
+            }
+            if (($video['official'] ?? false) === true) {
+                return $key;
+            }
+            $unofficial ??= $key;
+        }
+
+        return $unofficial;
+    }
+
+    /** @return list<array{tmdb_id:int,name:string}> theo `tmdb_id` tăng dần */
+    private function genres(mixed $value): array
+    {
+        $genres = [];
+        foreach ($this->rows($value) as $row) {
+            $id = $row['id'] ?? null;
+            $name = $this->line($row['name'] ?? null, self::MAX_GENRE_NAME_LENGTH + 1);
+            if (!$this->isId($id) || $name === null || mb_strlen($name) > self::MAX_GENRE_NAME_LENGTH) {
+                continue;
+            }
+            $genres[$id] ??= ['tmdb_id' => $id, 'name' => $name];
+        }
+        ksort($genres);
+
+        return array_values($genres);
+    }
+}

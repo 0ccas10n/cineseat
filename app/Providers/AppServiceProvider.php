@@ -15,6 +15,8 @@ use App\Services\Mail\MailWorker;
 use App\Services\Outbox\BookingConfirmedEmail;
 use App\Services\Payment\PaymentGatewayRegistry;
 use App\Services\Tmdb\TmdbClient;
+use App\Services\Tmdb\TmdbImageConfig;
+use App\Services\Tmdb\TmdbMovieReader;
 use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\Database\Connection;
 use Illuminate\Database\Console\DumpCommand;
@@ -53,6 +55,19 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(TmdbClient::class, static fn ($app) => new TmdbClient(
             (string) config('cinema.tmdb.read_token'),
             $app->make(HttpFactory::class)
+        ));
+        $this->app->bind(TmdbImageConfig::class, static fn ($app) => new TmdbImageConfig(
+            $app->make(TmdbClient::class),
+            $app['cache']->store(),
+            (int) config('cinema.tmdb.poster_min_width'),
+            (int) config('cinema.tmdb.backdrop_min_width')
+        ));
+        $this->app->bind(TmdbMovieReader::class, static fn ($app) => new TmdbMovieReader(
+            $app->make(TmdbClient::class),
+            $app->make(TmdbImageConfig::class),
+            $app['cache']->store(),
+            (string) config('cinema.tmdb.language'),
+            (string) config('cinema.tmdb.fallback_language')
         ));
 
         // Đọc khóa lúc dựng, để cấu hình sai chỉ làm hỏng chỗ thật sự cần giải mã.
