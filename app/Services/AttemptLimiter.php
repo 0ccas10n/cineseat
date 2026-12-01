@@ -11,14 +11,20 @@ use PDOException;
 
 final class AttemptLimiter
 {
-    public function hit(string $action, string $ip, ?int $visitorId, ?string $email): void
+    /** @param string $scope tách bucket của cùng action (vd. cổng thanh toán); rỗng ⇒ không tách */
+    public function hit(string $action, string $ip, ?int $visitorId, ?string $email, string $scope = ''): void
     {
         $limits = config("cinema.app.rate_limit.$action");
-        $sessionId = $visitorId ?? session()->getId();
-        $buckets = ['per_session' => "$action:session:$sessionId"];
+        $prefix = $scope === '' ? $action : "$action:$scope";
+        $buckets = [];
+        // Action không khai `per_session` (IPN) không đọc phiên.
+        if (isset($limits['per_session'])) {
+            $sessionId = $visitorId ?? session()->getId();
+            $buckets['per_session'] = "$prefix:session:$sessionId";
+        }
 
         if ($ip !== '') {
-            $buckets['per_ip'] = "$action:ip:$ip";
+            $buckets['per_ip'] = "$prefix:ip:$ip";
             $normalizedEmail = strtolower(trim($email ?? ''));
             if ($normalizedEmail !== '' && isset($limits['per_email_ip'])) {
                 $emailHash = hash('sha256', $normalizedEmail);

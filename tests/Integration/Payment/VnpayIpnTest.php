@@ -450,6 +450,27 @@ final class VnpayIpnTest extends TestCase
         $this->assertSame('confirmed', $this->bookingByCode($booking['code'])['status']);
     }
 
+    /** M8a D7: thông báo bị từ chối đếm theo IP và cổng; thông báo đúng chữ ký vẫn được xử lý. */
+    public function testRejectedIpnIsLimitedPerIpButSignedIpnStillConfirms(): void
+    {
+        [, $booking, $row] = $this->attempt();
+        $good = $this->signed($row);
+        $forged = ['vnp_SecureHash' => str_repeat('0', 128)] + $good;
+        $config = ['cinema.app.rate_limit.ipn_rejected.per_ip' => 2];
+        $from = fn (array $query, string $ip): Response
+            => $this->dispatch(Request::forTest('GET', self::PATH, query: $query, server: ['REMOTE_ADDR' => $ip]), config: $config);
+
+        $this->assertAck($from($forged, '192.0.2.61'), '97');
+        $this->assertAck($from($good + ['filler' => str_repeat('x', 8192)], '192.0.2.61'), '97');
+        $blocked = $from($forged, '192.0.2.61');
+        $this->assertSame(429, $blocked->getStatus(), $blocked->getBody());
+        $this->assertNotSame('', (string) ($blocked->getHeaders()['Retry-After'] ?? ''));
+        $this->assertAck($from($forged, '192.0.2.62'), '97', 'IP khác có bucket riêng.');
+
+        $this->assertAck($from($good, '192.0.2.61'), '00');
+        $this->assertSame('confirmed', $this->bookingByCode($booking['code'])['status']);
+    }
+
     public function testStorageFailureReturns99AndKeepsState(): void
     {
         [, , $row] = $this->attempt();
@@ -729,8 +750,15 @@ final class VnpayIpnTest extends TestCase
         return Request::forTest('GET', self::PATH, query: $query);
     }
 
-    private function dispatch(Request $request, ?PDO $pdo = null): Response
+    /** @param array<string,mixed> $config ghi đè cấu hình Laravel sau khi app boot */
+    private function dispatch(Request $request, ?PDO $pdo = null, array $config = []): Response
     {
+        $configure = static function (Application $app) use ($config): void {
+            foreach ($config as $key => $value) {
+                $app['config']->set($key, $value);
+            }
+        };
+
         return $this->withLegacyEnv([
             'CINEMA_APP_ENV' => (string) $this->config['app_env'],
             'CINEMA_APP_KEYS' => (string) $this->config['app_keys'],
@@ -738,7 +766,7 @@ final class VnpayIpnTest extends TestCase
             'CINEMA_PAYMENT_FAKE_SECRET' => $this->config['payment']['fake']['secret'],
             'CINEMA_VNPAY_TMN_CODE' => $this->config['payment']['vnpay']['tmn_code'],
             'CINEMA_VNPAY_HASH_SECRET' => self::SECRET,
-        ], fn (): Response => $this->dispatchLegacy($request, $pdo ?? $this->pdo));
+        ], fn (): Response => $this->dispatchLegacy($request, $pdo ?? $this->pdo, $configure));
     }
 
     private function bootLegacyApp(?PDO $pdo): Application

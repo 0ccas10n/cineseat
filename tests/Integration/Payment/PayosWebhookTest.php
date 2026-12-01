@@ -203,6 +203,33 @@ final class PayosWebhookTest extends TestCase
         $this->assertSame($before, $this->databaseState());
     }
 
+    /** M8a D7: thông báo bị từ chối đếm theo IP và cổng; thông báo đúng chữ ký vẫn được xử lý. */
+    public function testRejectedWebhookIsLimitedPerIpButSignedWebhookStillConfirms(): void
+    {
+        [, $booking, $row] = $this->attempt();
+        $good = $this->signed($row);
+        $config = ['cinema.app.rate_limit.ipn_rejected.per_ip' => 2];
+        $from = function (string $body, string $ip) use ($config): Response {
+            $request = new Request('POST', self::PATH, serverParams: ['REMOTE_ADDR' => $ip],
+                attributes: ['__rawBody' => $body, '__contentType' => 'application/json']);
+
+            return $this->dispatch($request, config: $config);
+        };
+        $forged = json_encode(['signature' => str_repeat('0', 64)] + $good, JSON_THROW_ON_ERROR);
+
+        $this->assertAck($from($forged, '192.0.2.71'), 400, false);
+        $this->assertAck($from('{không phải json', '192.0.2.71'), 400, false);
+        $blocked = $from($forged, '192.0.2.71');
+        $this->assertSame(429, $blocked->getStatus(), $blocked->getBody());
+        foreach (self::PAYER as $private) {
+            $this->assertStringNotContainsString($private, $blocked->getBody());
+        }
+        $this->assertAck($from($forged, '192.0.2.72'), 400, false, 'IP khác có bucket riêng.');
+
+        $this->assertAck($from(json_encode($good, JSON_THROW_ON_ERROR), '192.0.2.71'), 200, true);
+        $this->assertSame('confirmed', $this->bookingByCode($booking['code'])['status']);
+    }
+
     public function testOversizedBodyRejected(): void
     {
         [, , $row] = $this->attempt();
@@ -445,9 +472,15 @@ final class PayosWebhookTest extends TestCase
         return new Request('POST', self::PATH, attributes: ['__rawBody' => $body, '__contentType' => 'application/json']);
     }
 
-    private function dispatch(Request $request, ?PDO $pdo = null): Response
+    /** @param array<string,mixed> $config ghi đè cấu hình Laravel sau khi app boot */
+    private function dispatch(Request $request, ?PDO $pdo = null, array $config = []): Response
     {
         $payos = $this->config['payment']['payos'];
+        $configure = static function (Application $app) use ($config): void {
+            foreach ($config as $key => $value) {
+                $app['config']->set($key, $value);
+            }
+        };
 
         return $this->withLegacyEnv([
             'CINEMA_APP_ENV' => (string) $this->config['app_env'],
@@ -458,7 +491,7 @@ final class PayosWebhookTest extends TestCase
             'CINEMA_PAYOS_API_KEY' => $payos['api_key'],
             'CINEMA_PAYOS_CHECKSUM_KEY' => $payos['checksum_key'],
             'CINEMA_PAYOS_MAX_AMOUNT_VND' => $payos['max_amount_vnd'],
-        ], fn (): Response => $this->dispatchLegacy($request, $pdo ?? $this->pdo));
+        ], fn (): Response => $this->dispatchLegacy($request, $pdo ?? $this->pdo, $configure));
     }
 
     private function bootLegacyApp(?PDO $pdo): Application

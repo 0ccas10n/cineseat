@@ -6,7 +6,11 @@ namespace App\Http\Controllers\Payment;
 
 use App\Contracts\Payment\InvalidSignature;
 use App\Contracts\Payment\UnsupportedProvider;
+use App\Services\AttemptLimiter;
+use App\Services\Auth\ServiceUnavailableException;
+use App\Services\Auth\TooManyRequestsException;
 use App\Support\ExceptionSummary;
+use Illuminate\Http\Request;
 use App\Services\Crypto\TokenVault;
 use App\Services\Payment\PaymentException;
 use App\Services\Payment\PaymentGatewayRegistry;
@@ -115,6 +119,40 @@ trait PaymentResponses
             'Content-Type' => 'text/html; charset=utf-8',
             'Cache-Control' => 'no-store',
         ]);
+    }
+
+    /**
+     * Thông báo bị từ chối trước khi xác thực được (sai chữ ký, body hỏng) được đếm theo IP và cổng (M8a D7):
+     * vượt hạn mức thì trả 429 thay cho phản hồi thường của cổng. Lỗi bảng cache không chặn thông báo.
+     *
+     * @param callable():Response $respond phản hồi thường của cổng cho thông báo bị từ chối
+     */
+    private function rejectedNotification(Request $request, string $provider, callable $respond): Response
+    {
+        $ip = $request->server('REMOTE_ADDR');
+        try {
+            app(AttemptLimiter::class)->hit(
+                'ipn_rejected',
+                AttemptLimiter::canonicalizeIp(is_string($ip) ? $ip : null) ?? '',
+                null,
+                null,
+                $provider
+            );
+        } catch (TooManyRequestsException $e) {
+            return new Response(
+                json_encode(['error' => 'too_many_requests', 'retry_after' => $e->retryAfter], JSON_THROW_ON_ERROR),
+                429,
+                [
+                    'Content-Type' => 'application/json; charset=utf-8',
+                    'Cache-Control' => 'no-store',
+                    'Retry-After' => (string) $e->retryAfter,
+                ]
+            );
+        } catch (ServiceUnavailableException $e) {
+            error_log('[rate_limit] storage failure: ' . ExceptionSummary::of($e));
+        }
+
+        return $respond();
     }
 
     private function unavailable(Throwable $e): Response

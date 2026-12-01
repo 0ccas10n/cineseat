@@ -51,6 +51,12 @@ return [
             'per_session'   => 10,
             'per_ip'        => 100,
         ],
+        // Thông báo IPN/webhook bị từ chối (sai chữ ký, body hỏng), theo IP và cổng (M8a D7). Thông báo đúng chữ ký
+        // không bao giờ bị tính hay chặn. Không có bucket phiên: route IPN không mở phiên.
+        'ipn_rejected' => [
+            'window_seconds' => 60,
+            'per_ip'        => 30,
+        ],
         // POST /api/bookings/pay sau phiên, CSRF và kiểm input, trước claim key (M8a D6).
         'payment_start' => [
             'window_seconds' => 900,
