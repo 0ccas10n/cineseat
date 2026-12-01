@@ -167,6 +167,14 @@ Composer cài các thư viện dưới đây vào `vendor/`. Workspace không ph
 - **Bản quyền:** Copyright (c) Taylor Otwell.
 - **Giấy phép:** MIT. Văn bản đầy đủ nằm ở `vendor/laravel/framework/LICENSE.md`; điều khoản giống văn bản MIT ở mục `mattpocock/skills`, chỉ khác dòng bản quyền.
 
+## TMDB — logo và dữ liệu phim
+
+- **Nội dung sao chép:** một file logo "Primary short (blue)", không sửa, tại `public/assets/img/tmdb/tmdb-primary-short-blue.svg`.
+- **Nguồn:** https://www.themoviedb.org/about/logos-attribution, file `https://www.themoviedb.org/assets/v4/logos/v2/blue_square_1-5bdc75aaebeb75dc7ae79426ddd9be3b2be1e342510f8202baf6bffa71d7f5c4.svg`.
+- **Tải ngày:** 01/12/2026; 2232 byte; SHA-256 `5bdc75aaebeb75dc7ae79426ddd9be3b2be1e342510f8202baf6bffa71d7f5c4`.
+- **Quyền sở hữu:** logo và nhãn hiệu thuộc TMDB; không phải mã nguồn mở. Dùng theo [Điều khoản API](https://www.themoviedb.org/api-terms-of-use) và [FAQ](https://developer.themoviedb.org/docs/faq): chỉ để ghi nguồn, không đổi màu, tỉ lệ hay hướng, kém nổi bật hơn nhãn của ứng dụng.
+- **Dữ liệu và ảnh phim** nhập qua API TMDB (ảnh hotlink, không tải về) cũng theo Điều khoản trên: chỉ phi thương mại, không giữ quá 6 tháng, ghi công ở trang `/about`.
+
 ## Docker image
 
 - [`axllent/mailpit:v1.33.0`](https://github.com/axllent/mailpit/releases/tag/v1.33.0), [MIT](https://github.com/axllent/mailpit/blob/v1.33.0/LICENSE).
@@ -174,6 +182,8 @@ Composer cài các thư viện dưới đây vào `vendor/`. Workspace không ph
 ---
 
 ## Lịch sử cập nhật
+
+- **01/12/2026 (M6):** thêm logo TMDB và điều kiện dùng dữ liệu TMDB.
 
 - **30/11/2026:** thêm `vercel-labs/skills` (skill `find-skills`), MIT.
 

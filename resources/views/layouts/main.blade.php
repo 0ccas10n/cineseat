@@ -58,6 +58,7 @@
                 @if ($signed_in)
                 <li><a href="/account/bookings">Vé của tôi</a></li>
                 @endif
+                <li><a href="/about">Giới thiệu</a></li>
             </ul>
         </div>
     </footer>
