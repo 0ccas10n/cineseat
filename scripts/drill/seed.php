@@ -107,7 +107,7 @@ $canceller = $client();
 $codes['cancelled'] = $canceller->book($number, [$seats[7], $seats[8]]);
 $canceller->expect(200, '/api/bookings/cancel', ['code' => $codes['cancelled']]);
 
-$db->table('failed_jobs')->insert([
+$db->table('failed_jobs')->insertOrIgnore([
     'uuid' => '00000000-0000-4000-8000-000000000001',
     'connection' => 'database',
     'queue' => 'default',
