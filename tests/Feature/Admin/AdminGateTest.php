@@ -73,6 +73,10 @@ final class AdminGateTest extends TestCase
         'GET /admin/showtimes' => [200, null],
         'GET /admin/showtimes/detail' => [404, null],
         'GET /admin/showtimes/create' => [200, null],
+        'GET /api/admin/tmdb/search' => [400, 'invalid_request'],
+        'GET /api/admin/tmdb/preview' => [400, 'invalid_request'],
+        'GET /api/admin/tmdb/imported' => [200, null],
+        'POST /api/admin/tmdb/import' => [400, 'invalid_request'],
         'GET /api/admin/movies' => [200, null],
         'POST /api/admin/movies' => [400, 'invalid_request'],
         'GET /api/admin/movies/detail' => [400, 'invalid_request'],
@@ -137,7 +141,7 @@ final class AdminGateTest extends TestCase
         $covered = array_keys($moved);
         sort($mapped);
         sort($covered);
-        $this->assertCount(54, $mapped);
+        $this->assertCount(58, $mapped);
         $this->assertSame($mapped, $covered, 'Mọi route quản trị chạy trên Laravel, đúng tập map.');
 
         foreach ($moved as $key => $middleware) {

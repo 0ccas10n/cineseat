@@ -17,9 +17,9 @@ use Symfony\Component\HttpFoundation\Response;
 final class AdminGate
 {
     private const CHECKIN_API = '/api/staff/checkins';
-    /** API tiền và vận hành của quản trị thêm ở M7. */
+    /** API tiền và vận hành của quản trị thêm ở M7, nhập phim TMDB ở M6. */
     private const STRICT_API = '#\A/api/admin/(payments|payment-reviews|refunds|bookings|dashboard|price-rules'
-        . '|concessions|audit-logs|failed-mails)(/|\z)#';
+        . '|concessions|audit-logs|failed-mails|tmdb)(/|\z)#';
 
     /** Các route này luôn trả JSON `no-store`, kể cả khi bị chặn hay lỗi trước và sau controller. */
     public static function isStrictApi(string $rawPath): bool
