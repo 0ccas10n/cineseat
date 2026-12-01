@@ -108,7 +108,7 @@ const tests = {
         await respond(imported());
         await search('   ');
         assert.equal(requests.length, 1);
-        assert.match($('#tmdb-message').textContent, /Nhập tên phim/);
+        assert.match($('#tmdb-search-status').textContent, /Nhập tên phim/);
     }),
 
     searchPagesAndIgnoresLateResult: () => scenario(async ({w, $, requests, respond, search, click}) => {
@@ -247,7 +247,7 @@ const tests = {
         ]) {
             await search('a');
             await respond({ok: false, error}, status);
-            assert.match($('#tmdb-message').textContent, text, error);
+            assert.match($('#tmdb-search-status').textContent, text, error);
             assert.equal($('#tmdb-search-submit').disabled, false);
         }
     }),
@@ -279,7 +279,21 @@ const tests = {
         await respond({ok: false, error: 'commit_unknown'}, 503);
         await respond({ok: false, error: 'tmdb_unavailable'}, 502, slow);
         assert.match($('#tmdb-message').textContent, /Chưa rõ/);
+        assert.match($('#tmdb-search-status').textContent, /Không lấy được dữ liệu/);
         assert.equal($('#tmdb-results-next').disabled, false);
+    }),
+
+    openedPreviewDoesNotHideSearchFailure: () => scenario(async ({$, requests, respond, search, click}) => {
+        await respond(imported());
+        await search('ma');
+        await respond(found([result()], 1, 2));
+        await click('#tmdb-results-next');
+        const slow = requests.at(-1);
+        await click('[data-preview="603"]');
+        await respond(preview());
+        await respond({ok: false, error: 'tmdb_unavailable'}, 502, slow);
+        assert.match($('#tmdb-search-status').textContent, /Không lấy được dữ liệu/);
+        assert.equal($('#tmdb-preview').hidden, false);
     }),
 
     failedSearchKeepsShownQueryAndPages: () => scenario(async ({$, requests, respond, search, click}) => {

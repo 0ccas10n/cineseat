@@ -45,6 +45,8 @@
         </div>
     </form>
 
+    <div id="tmdb-search-status" class="mb-3" role="status" aria-live="polite"></div>
+
     <div id="tmdb-message" class="mb-3" role="status" aria-live="polite" tabindex="-1"></div>
 
     <section id="tmdb-preview" class="border rounded p-3 mb-3 bg-body" aria-labelledby="tmdb-preview-title" hidden>

@@ -12,6 +12,8 @@
     const query = $('tmdb-query');
     const searchButton = $('tmdb-search-submit');
     const message = $('tmdb-message');
+    // Thông báo tìm kiếm tách khỏi thông báo xem trước và nhập, để request về muộn không che nhau.
+    const searchStatus = $('tmdb-search-status');
     const previewBox = $('tmdb-preview');
     const previewTitle = $('tmdb-preview-title');
     const warning = $('tmdb-preview-warning');
@@ -54,7 +56,6 @@
         invalid_csrf: 'Phiên làm việc đã đổi. Tải lại trang rồi thử lại.',
     };
     const FAILED = 'Yêu cầu thất bại. Thử lại sau.';
-    const SEARCHING = 'Đang tìm…';
     const UNKNOWN = 'Chưa rõ phim đã được lưu hay chưa. Xem danh sách phim đã nhập trước khi làm lại.';
     // Bản xem trước đang giữ không còn đúng: tải lại rồi mới cho xác nhận.
     const RELOAD = ['already_imported', 'stale', 'preview_changed'];
@@ -91,10 +92,13 @@
         return node;
     }
 
-    function say(text, color) {
-        message.textContent = text;
-        message.className = 'mb-3' + (text ? ' alert text-break alert-' + color : '');
+    function show(node, text, color) {
+        node.textContent = text;
+        node.className = 'mb-3' + (text ? ' alert text-break alert-' + color : '');
     }
+
+    const say = (text, color) => show(message, text, color);
+    const saySearch = (text, color) => show(searchStatus, text, color);
 
     /** Chỉ `https` tuyệt đối; `local` cho thêm đường dẫn của chính site (không `//`) ở dữ liệu đang có. */
     function safeImage(value, local) {
@@ -183,7 +187,7 @@
     /** Từ khóa và số trang chỉ đổi khi có kết quả, để phân trang luôn khớp danh sách đang hiện. */
     async function search(text, page) {
         const mine = ++searchSequence;
-        say(SEARCHING, 'info');
+        saySearch('Đang tìm…', 'info');
         searchButton.disabled = true;
         resultsPrev.disabled = true;
         resultsNext.disabled = true;
@@ -192,19 +196,13 @@
             return;
         }
         searchButton.disabled = false;
-        // Không xóa thông báo mới hơn, ví dụ kết quả nhập vừa về.
-        const current = message.textContent === SEARCHING;
         if (!reply.ok) {
-            if (current) {
-                say(errorText(reply), 'danger');
-            }
+            saySearch(errorText(reply), 'danger');
             resultsPrev.disabled = searchPage <= 1;
             resultsNext.disabled = searchPage >= totalPages;
             return;
         }
-        if (current) {
-            say('', '');
-        }
+        saySearch('', '');
         searchText = text;
         found = reply.data.items;
         searchPage = reply.data.pagination.page;
@@ -438,7 +436,7 @@
         event.preventDefault();
         const text = query.value.trim();
         if (text === '') {
-            say('Nhập tên phim cần tìm.', 'danger');
+            saySearch('Nhập tên phim cần tìm.', 'danger');
             query.focus();
             return;
         }
