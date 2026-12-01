@@ -180,3 +180,42 @@ H07 (SIGKILL tiến trình thật; trigger tạm `SLEEP` để dừng giữa tra
 ## Không làm trong M8a
 
 M8b (TASKS 13.6): backup/restore (O01), O02 lặp lại, `composer audit`, secret và image scan (O03), đo p95 (O04). Cũng không: rate limit `POST /api/bookings/view`, check-in, đổi/bỏ giữ ghế; HSTS; trusted proxy; MoMo.
+
+## Kết quả thực thi (đang làm, 01/12/2026)
+
+Nhánh `feature/m8a-hardening` từ `main` = `d40302b`. Xong Task 0–4; còn Task 5, Task 6.
+
+| Commit | Nội dung |
+|---|---|
+| `1af5e1d` | Plan |
+| `d80a8dd` | Task 1: `SecurityHeaders` (CSP, `nosniff`, `X-Frame-Options`, Referrer mặc định), `nosniff` cho file tĩnh, CSP `script-src 'self'` ở trang xem đơn khách và chi tiết vé |
+| `bedf516` | Task 2: hạn mức `booking_create`, `payment_start`; thông báo 429 trên `checkout.js` |
+| `beaf886` | Sửa theo Codex lượt 1: middleware ngoài cùng, preview poster admin chỉ hiện https, worker race dùng cache prefix của ca |
+| `cf9455b` | Task 3: `ipn_rejected` 30/60 s theo IP và cổng, chỉ đếm thông báo bị từ chối |
+| `45c2ae0` | Thêm ca theo Codex lượt 2: bucket tách theo cổng, IPN đã ký nhưng không tìm thấy giao dịch không bị tính |
+| `0ded7bc` | Task 4: `LogLeakTest` thêm 14 route có tham số (khách, tài khoản, quản trị, staff), body webhook payOS, IPN bị 429 |
+
+### Bằng chứng (verify `cbcancelapiverify20261030a`, UUID `ac980b57-…`)
+
+- Task 0: jsdom 17/17; `Feature/Http` 145, `Feature/Booking` 86, `Feature/Payment` 74, `Integration/Security` 26, `Integration/Showtime` 172, đều OK. Số dòng 37 bảng DB test ghi làm mốc.
+- Sau Task 1: Unit `OK (742 tests, 2402 assertions)`; Feature 1025 ca có 1 đỏ (kỳ vọng cũ "không có `Referrer-Policy`", đã sửa theo D5).
+- Sau sửa: `Feature/Ticket` 105, `Feature/Http` 160, `Feature/Booking` 89, `Feature/Payment` 80, `Integration/Payment` 424, `Integration/Hold` 138, `Feature/Auth` 161, `Unit/Services` 265, `Integration/Security` 44, đều OK. jsdom Checkout 150/150, AdminMovies 182/182.
+- Test mới của Task 1, 2, 3 đỏ trước khi có mã (Task 2 chứng minh bằng cách tạm trả 2 file về `HEAD` rồi khôi phục).
+- Số dòng 37 bảng DB test khớp mốc sau Task 4. Đã xóa dòng do chính phase này để sót: 8 khóa `cache` của worker race (trước bản sửa), 2 dòng `payment_notifications` mồ côi của hai lần chạy đỏ.
+
+### Review Codex (chỉ đọc, tắt fast)
+
+- Lượt 1 (`d80a8dd`, `bedf516`): CHANGES REQUESTED, 5 finding. Sửa 4 (`beaf886`, `cf9455b`). Không sửa: "429 vẫn gia hạn phiên".
+- Lượt 2 (`beaf886`, `cf9455b`): CHANGES REQUESTED, 3 finding. Sửa phần test (`45c2ae0`). Không sửa hai finding dưới.
+
+### Lệch so với plan
+
+- `ValidateVisitorSession` (nhóm `web`) gia hạn visitor trước khi limiter chạy, nên request bị 429 vẫn có thể đẩy `user_sessions.expires_at`. Có từ trước, áp cho mọi request nhóm web kể cả bị từ chối CSRF; giới hạn tần suất không nhằm việc này. Request bị chặn không claim key, không đổi hold, đơn hay attempt (có test).
+- Thông báo đã khớp chữ ký nhưng dữ liệu sai (sai mã merchant, thiếu field) vẫn được đếm vào `ipn_rejected` vì gateway ném cùng `InvalidSignature`. Thông báo đó vốn bị từ chối, nên 429 thay cho 97/400 không đổi kết quả; thông báo hợp lệ không đi qua limiter.
+- Preview poster trong trang quản trị không hiện ảnh `http://` (CSP D3), thay bằng lời nhắc dùng https. API vẫn nhận URL http như trước.
+- Apache của verify stack mất 2–7 giây mỗi request, nên ca 429 của `LogLeakTest` ghi sẵn bộ đếm ở đúng hạn mức thay vì gửi 30 request.
+- `per_session = 0` không chặn được (Laravel chỉ chặn khi đã có timer); test dùng hạn mức 1 và tiêu trước một lượt.
+
+### Còn lại
+
+Task 5 (race Update–Publish/Cancel/Update, H07 kill giữa transaction và khi gửi mail), Task 6 (runbook 3.1.5, kiểm CSP trên dev, review toàn nhánh, full suite, TASKS/HANDOFF).

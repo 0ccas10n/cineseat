@@ -34,6 +34,13 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 
 ## Công việc hiện tại (snapshot)
 
+**01/12/2026 — M8a hardening (TASKS 13.5) ĐANG LÀM trên `feature/m8a-hardening` (từ `main` = `d40302b`). Xong Task 0–4, còn Task 5 (race suất chiếu, H07) và Task 6 (runbook 3.1.5, kiểm CSP trên dev, review toàn nhánh, full suite).**
+- Plan đã duyệt (D1–D9, quyền P1–P5; D9 = không diễn tập trên dev): `docs/plans/2026-12-01-m8a-hardening.md`, mục "Kết quả thực thi" có commit, bằng chứng, review và lệch.
+- Mới: CSP và header bảo mật mọi response; rate limit tạo đơn (10/phiên, 100/IP), bắt đầu thanh toán (20/200), IPN bị từ chối (30/60 s theo IP và cổng); `LogLeakTest` phủ route M2–M7. Không migration, không dependency.
+- Codex hai lượt CHANGES REQUESTED, đã sửa phần có thật; hai finding không sửa có lý do trong plan. Chưa review toàn nhánh, chưa full suite, chưa kiểm CSP trên trình duyệt.
+- **Cẩn thận:** dev chạy thẳng thư mục làm việc nên đã nhận CSP ngay; trang lỗi debug của Laravel có thể mất định dạng. Không đụng 6 file sửa dở của phiên "Đẩy project lên GitHub" và 3 script untracked; `.gitignore` đang sửa dở bỏ qua `docs/plans/`, commit plan cần `git add -f`.
+- **Stack:** verify `cbcancelapiverify20261030a` và dev đang chạy; số dòng 37 bảng DB test khớp mốc.
+
 **01/12/2026 — Bố cục mới trang chủ, chi tiết phim, chọn ghế (TASKS 7.8) XONG trên `feature/ui-layout-v2` (từ `main` = `4a31981`, mã đến `faf2929` + docs). Người dùng duyệt merge: `main` trên máy fast-forward `4a31981` → `ac2b609` + commit docs này. Chưa push.**
 - Mới: banner phim nổi bật và lưới poster đều; lịch chiếu cạnh poster có nút chọn ngày; trang ghế hai cột từ 1200 px, ghế trống chỉ còn viền. Không đổi route, API, truy vấn, schema, JS.
 - Test tại `faf2929`: unit 738, feature 1010, `tests/Integration/Showtime` 172, 17 file jsdom, đều đạt; số dòng 37 bảng DB test không đổi. Không chạy full integration (D9).
