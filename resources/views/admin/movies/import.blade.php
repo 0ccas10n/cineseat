@@ -5,6 +5,7 @@
       `textContent`/`createElement`.
     - Nhập hoặc đồng bộ lại luôn qua bản xem trước; server mới là nơi quyết định.
     - Khối có `hidden` không mang utility `d-flex` (`!important` sẽ đè `[hidden]`).
+    - Bảng lấy tên từ tiêu đề (`aria-labelledby`): `caption` ẩn làm khung cuộn tràn 1 px.
 --}}
 @extends('layouts.admin')
 
@@ -53,8 +54,7 @@
         <h2 class="h5 text-break" id="tmdb-preview-title" tabindex="-1">Xem trước</h2>
         <p class="alert alert-warning" id="tmdb-preview-warning" hidden></p>
         <div class="table-responsive">
-            <table class="table table-sm align-top">
-                <caption class="visually-hidden">So sánh dữ liệu đang có và dữ liệu TMDB</caption>
+            <table class="table table-sm align-top" aria-labelledby="tmdb-preview-title">
                 <thead>
                     <tr>
                         <th scope="col">Trường</th>
@@ -91,8 +91,7 @@
         <p class="small text-muted" id="tmdb-imported-status" role="status" aria-live="polite">Đang tải danh sách…</p>
         <button type="button" class="btn btn-outline-primary btn-sm mb-2" id="tmdb-imported-retry" hidden>Thử lại</button>
         <div class="table-responsive position-relative">
-            <table class="table table-sm table-hover align-middle cb-table-actions">
-                <caption class="visually-hidden">Phim đã nhập, đồng bộ cũ nhất trước</caption>
+            <table class="table table-sm table-hover align-middle cb-table-actions" aria-labelledby="tmdb-imported-title">
                 <thead>
                     <tr>
                         <th scope="col">ID</th>
