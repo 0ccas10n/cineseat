@@ -33,7 +33,7 @@ final class PermissionsTest extends TestCase
         'GET /api/admin/rooms', 'POST /api/admin/rooms', 'GET /api/admin/rooms/detail',
         'GET /api/admin/rooms/seats', 'POST /api/admin/rooms/update', 'POST /api/admin/rooms/seats/update',
         'GET /api/admin/tmdb/search', 'GET /api/admin/tmdb/preview', 'GET /api/admin/tmdb/imported',
-        'POST /api/admin/tmdb/import',
+        'POST /api/admin/tmdb/import', 'GET /admin/movies/import',
     ];
 
     private const PAYMENT_ROUTES = [

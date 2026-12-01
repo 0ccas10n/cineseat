@@ -71,6 +71,7 @@ return [
         'GET /api/admin/tmdb/preview' => 'catalog.manage',
         'GET /api/admin/tmdb/imported' => 'catalog.manage',
         'POST /api/admin/tmdb/import' => 'catalog.manage',
+        'GET /admin/movies/import' => 'catalog.manage',
         'GET /admin/payments' => 'payments.review',
         'GET /api/admin/payments' => 'payments.review',
         'GET /api/admin/payments/detail' => 'payments.review',

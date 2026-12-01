@@ -30,6 +30,7 @@ use App\Http\Controllers\Admin\TmdbController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/admin/movies', [MoviePageController::class, 'index']);
+Route::get('/admin/movies/import', [MoviePageController::class, 'import']);
 
 Route::get('/admin/payments', [PaymentPageController::class, 'index']);
 

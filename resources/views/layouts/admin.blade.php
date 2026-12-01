@@ -3,8 +3,12 @@
 @php
     $signed_in = empty($nav_guest) && \Illuminate\Support\Facades\Auth::user() !== null;
     $current_path = '/' . ltrim(request()->path(), '/');
-    // Trang con (tạo, chi tiết suất) vẫn đánh dấu mục cha.
-    $current_section = str_starts_with($current_path, '/admin/showtimes') ? '/admin/showtimes' : $current_path;
+    // Trang con (tạo, chi tiết suất, nhập phim) vẫn đánh dấu mục cha.
+    $current_section = match (true) {
+        str_starts_with($current_path, '/admin/showtimes') => '/admin/showtimes',
+        $current_path === '/admin/movies/import' => '/admin/movies',
+        default => $current_path,
+    };
     $menu = [];
     if (!empty($admin_nav)) {
         $menu = [

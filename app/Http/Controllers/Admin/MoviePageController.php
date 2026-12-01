@@ -35,6 +35,15 @@ final class MoviePageController
         ], '[admin.movies.page] csrf token unavailable');
     }
 
+    /** Khung trang `GET /admin/movies/import`: `admin-tmdb-import.js` làm việc qua `/api/admin/tmdb/*`. */
+    public function import(Request $request): Response
+    {
+        return AdminResponses::writablePage($request, 'admin.movies.import', [
+            'page_title' => 'Nhập phim từ TMDB',
+            'admin_nav' => true,
+        ], '[admin.movies.import] csrf token unavailable');
+    }
+
     private function canonicalPage(mixed $value): ?string
     {
         if (!is_string($value) || preg_match(self::CANONICAL_POSITIVE_INTEGER, $value) !== 1) {

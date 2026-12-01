@@ -37,6 +37,7 @@ final class AdminGateTest extends TestCase
     /** Phản hồi của handler khi admin gọi không kèm input: [status, mã lỗi JSON hoặc null]. */
     private const ADMIN_EMPTY_INPUT = [
         'GET /admin/movies' => [200, null],
+        'GET /admin/movies/import' => [200, null],
         'GET /admin/payments' => [200, null],
         'GET /api/admin/payments' => [200, null],
         'GET /api/admin/payments/detail' => [400, 'invalid_request'],
@@ -141,7 +142,7 @@ final class AdminGateTest extends TestCase
         $covered = array_keys($moved);
         sort($mapped);
         sort($covered);
-        $this->assertCount(58, $mapped);
+        $this->assertCount(59, $mapped);
         $this->assertSame($mapped, $covered, 'Mọi route quản trị chạy trên Laravel, đúng tập map.');
 
         foreach ($moved as $key => $middleware) {

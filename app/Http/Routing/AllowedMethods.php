@@ -20,6 +20,7 @@ final class AllowedMethods
         '/api/showtime-seats' => ['GET'],
         '/api/concessions' => ['GET'],
         '/admin/movies' => ['GET'],
+        '/admin/movies/import' => ['GET'],
         '/admin/payments' => ['GET'],
         '/api/admin/payments' => ['GET'],
         '/api/admin/payments/detail' => ['GET'],
