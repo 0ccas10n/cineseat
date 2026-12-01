@@ -40,7 +40,7 @@ final class PayosWebhookController
             $raw = (string) $request->getContent();
             $body = strlen($raw) > self::MAX_BODY_BYTES ? null : json_decode($raw, true, 8);
             if (!is_array($body)) {
-                return $this->acknowledge($gateway, false, 'invalid');
+                return $this->rejectedNotification($request, 'payos', fn (): Response => $this->acknowledge($gateway, false, 'invalid'));
             }
             $verified = $gateway->verifyNotification([], $body, $raw);
             $result = $this->payments()->applyVerified('payos', $verified, $raw, 'ipn');
@@ -48,7 +48,7 @@ final class PayosWebhookController
             // applyVerified chỉ trả về sau commit.
             return $this->acknowledge($gateway, true, $result->outcome);
         } catch (InvalidSignature) {
-            return $this->acknowledge($gateway, false, 'invalid');
+            return $this->rejectedNotification($request, 'payos', fn (): Response => $this->acknowledge($gateway, false, 'invalid'));
         } catch (PaymentException $e) {
             if ($e->reason() === PaymentException::NOTIFICATION_TRANSACTION_NOT_FOUND) {
                 return $this->acknowledge($gateway, false, 'not_found');

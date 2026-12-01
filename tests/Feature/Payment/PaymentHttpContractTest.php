@@ -326,6 +326,64 @@ final class PaymentHttpContractTest extends TestCase
         $this->assertNotSame(429, $status->getStatusCode());
     }
 
+    /** Request bị chặn với hold, đơn và key thật không đổi gì; hết chặn thì cùng request thành công. */
+    public function test_blocked_create_and_pay_leave_real_rows_untouched(): void
+    {
+        [$guest, $hold] = $this->heldSeat();
+        $headers = ['HTTP_X_CSRF_TOKEN' => $guest['token'], 'HTTP_IDEMPOTENCY_KEY' => 'm8a-' . bin2hex(random_bytes(8))];
+        $create = ['hold_code' => $hold, 'contact' => ['name' => 'Khách 429', 'email' => 'm8a429@example.com']];
+        $limit = ['cinema.app.rate_limit.booking_create.per_session' => 1];
+        // Tiêu hết hạn mức bằng request qua được limiter nhưng không ghi gì (thiếu hold_code ⇒ 422).
+        $this->assertSame(422, $this->send('POST', '/api/bookings', [], ['HTTP_X_CSRF_TOKEN' => $guest['token']], $guest['cookie'], config: $limit)->getStatusCode());
+        $before = $this->databaseState();
+
+        $blocked = $this->send('POST', '/api/bookings', $create, $headers, $guest['cookie'], config: $limit);
+
+        $this->assertSame(429, $blocked->getStatusCode(), (string) $blocked->getContent());
+        $this->assertSame($before, $this->databaseState(), 'Hold, đơn, key idempotency không đổi.');
+        $code = $this->jsonBody($this->send('POST', '/api/bookings', $create, $headers, $guest['cookie']), 201)['booking']['code'];
+
+        $pay = ['booking_code' => $code, 'provider' => 'fake'];
+        $payHeaders = ['HTTP_X_CSRF_TOKEN' => $guest['token'], 'HTTP_IDEMPOTENCY_KEY' => 'm8a-' . bin2hex(random_bytes(8))];
+        $limit = ['cinema.app.rate_limit.payment_start.per_session' => 1];
+        // Mã đơn không tồn tại: qua limiter, trả 404, không ghi gì.
+        $missing = ['booking_code' => str_repeat('c', 48), 'provider' => 'fake'];
+        $this->assertSame(404, $this->send('POST', '/api/bookings/pay', $missing, ['HTTP_X_CSRF_TOKEN' => $guest['token']], $guest['cookie'], config: $limit)->getStatusCode());
+        $before = $this->databaseState();
+        $blocked = $this->send('POST', '/api/bookings/pay', $pay, $payHeaders, $guest['cookie'], config: $limit);
+
+        $this->assertSame(429, $blocked->getStatusCode(), (string) $blocked->getContent());
+        $this->assertSame($before, $this->databaseState(), 'Đơn, attempt, key idempotency không đổi.');
+        $this->jsonBody($this->send('POST', '/api/bookings/pay', $pay, $payHeaders, $guest['cookie']), 201);
+    }
+
+    public function test_pay_rate_limit_storage_failure_is_json_503(): void
+    {
+        [$guest, $code] = $this->pendingBooking();
+        $before = $this->databaseState();
+        $log = (string) tempnam(sys_get_temp_dir(), 'm8a-pay-');
+        $previous = ini_set('error_log', $log);
+        try {
+            $response = $this->send(
+                'POST',
+                '/api/bookings/pay',
+                ['booking_code' => $code, 'provider' => 'fake'],
+                ['HTTP_X_CSRF_TOKEN' => $guest['token']],
+                $guest['cookie'],
+                config: self::unreachableCache()
+            );
+            $logged = (string) file_get_contents($log);
+        } finally {
+            ini_set('error_log', (string) $previous);
+            @unlink($log);
+        }
+
+        $this->assertSame(503, $response->getStatusCode(), (string) $response->getContent());
+        $this->assertSame('{"error":"service_unavailable","message":"Rate limit service unavailable"}', $response->getContent());
+        $this->assertStringContainsString('[rate_limit] storage failure', $logged);
+        $this->assertSame($before, $this->databaseState());
+    }
+
     public function test_pay_is_limited_per_ip_across_sessions(): void
     {
         $config = [
@@ -403,6 +461,70 @@ final class PaymentHttpContractTest extends TestCase
         $this->assertSame('confirmed', $this->bookingByCode($code)['status']);
     }
 
+    /** M8a D7: thông báo bị từ chối đếm theo IP và cổng; thông báo đúng chữ ký vẫn được xử lý. */
+    public function test_rejected_ipn_is_limited_per_ip_but_signed_ipn_still_confirms(): void
+    {
+        $config = ['cinema.app.rate_limit.ipn_rejected.per_ip' => 2];
+        $code = $this->pendingBookingWithFakeAttempt();
+        $attempt = $this->fakeAttempt($code);
+        $forged = ['merchant_ref' => $attempt['merchant_ref'], 'amount_vnd' => '1', 'result' => 'success', 'sig' => 'bad'];
+        $ipn = fn (array $fields, string $ip, string $type = 'application/x-www-form-urlencoded'): Response => $this->send(
+            'POST',
+            '/api/payments/fake/ipn',
+            $fields,
+            ['CONTENT_TYPE' => $type, 'REMOTE_ADDR' => $ip],
+            content: http_build_query($fields),
+            config: $config
+        );
+        $sessions = $this->laravelSessionCount();
+
+        $this->assertSame(400, $ipn($forged, '192.0.2.51')->getStatusCode());
+        $this->assertSame(415, $ipn($forged, '192.0.2.51', 'text/plain')->getStatusCode(), 'Body hỏng cũng được tính.');
+        $blocked = $ipn($forged, '192.0.2.51');
+        $this->assertSame(429, $blocked->getStatusCode());
+        $retryAfter = (int) $blocked->headers->get('Retry-After');
+        $this->assertGreaterThan(0, $retryAfter);
+        $this->assertSame('{"error":"too_many_requests","retry_after":' . $retryAfter . '}', $blocked->getContent());
+        $this->assertStringContainsString('no-store', (string) $blocked->headers->get('Cache-Control'));
+        $this->assertSame(400, $ipn($forged, '192.0.2.52')->getStatusCode(), 'IP khác có bucket riêng.');
+
+        $signed = (new FakeGateway(self::SECRET))
+            ->notificationFields($attempt['merchant_ref'], (int) $attempt['amount_vnd'], 'success');
+        $accepted = $ipn($signed, '192.0.2.51');
+
+        $this->assertSame([200, '{"ok":true}'], [$accepted->getStatusCode(), $accepted->getContent()]);
+        $this->assertSame('confirmed', $this->bookingByCode($code)['status']);
+        $this->assertSame($sessions, $this->laravelSessionCount(), 'IPN không được ghi phiên.');
+    }
+
+    public function test_rejected_ipn_is_acknowledged_when_rate_limit_storage_fails(): void
+    {
+        $config = ['cinema.app.rate_limit.ipn_rejected.per_ip' => 1];
+        $forged = ['merchant_ref' => 'x', 'amount_vnd' => '1', 'result' => 'success', 'sig' => 'bad'];
+        $server = ['CONTENT_TYPE' => 'application/x-www-form-urlencoded', 'REMOTE_ADDR' => '192.0.2.53'];
+        $this->assertSame(400, $this->send('POST', '/api/payments/fake/ipn', $forged, $server, content: http_build_query($forged), config: $config)->getStatusCode());
+        $log = (string) tempnam(sys_get_temp_dir(), 'm8a-ipn-');
+        $previous = ini_set('error_log', $log);
+        try {
+            $response = $this->send(
+                'POST',
+                '/api/payments/fake/ipn',
+                $forged,
+                $server,
+                content: http_build_query($forged),
+                // Bảng cache nằm trên connection không tới được: mọi lệnh rate limit ném PDOException.
+                config: $config + self::unreachableCache()
+            );
+            $logged = (string) file_get_contents($log);
+        } finally {
+            ini_set('error_log', (string) $previous);
+            @unlink($log);
+        }
+
+        $this->assertSame(400, $response->getStatusCode(), 'Lỗi bảng cache không chặn thông báo.');
+        $this->assertStringContainsString('[rate_limit] storage failure', $logged);
+    }
+
     public function test_fake_routes_absent_in_production(): void
     {
         $production = ['CINEMA_APP_ENV' => 'production', 'CINEMA_PAYMENT_PROVIDERS' => ''];
@@ -470,6 +592,79 @@ final class PaymentHttpContractTest extends TestCase
     // ==============================================================
     // Helpers
     // ==============================================================
+
+    /**
+     * Khách đang giữ một ghế, qua route thật.
+     *
+     * @return array{0:array{cookie:string,token:string,visitorId:int},1:string} phiên, mã hold
+     */
+    private function heldSeat(): array
+    {
+        $fx = $this->makeFixture();
+        $guest = $this->guest();
+        $held = $this->jsonBody($this->send(
+            'POST',
+            '/api/holds',
+            ['showtime_id' => (string) $fx['showtimeId'], 'seat_ids' => [(string) $fx['seats'][0]]],
+            ['HTTP_X_CSRF_TOKEN' => $guest['token']],
+            $guest['cookie']
+        ), 201);
+
+        return [$guest, $held['hold']['code']];
+    }
+
+    /** @return array{0:array{cookie:string,token:string,visitorId:int},1:string} phiên, mã đơn chờ thanh toán */
+    private function pendingBooking(): array
+    {
+        [$guest, $hold] = $this->heldSeat();
+        $code = $this->jsonBody($this->send(
+            'POST',
+            '/api/bookings',
+            ['hold_code' => $hold, 'contact' => ['name' => 'Khách IPN', 'email' => 'ipn@example.com']],
+            ['HTTP_X_CSRF_TOKEN' => $guest['token']],
+            $guest['cookie']
+        ), 201)['booking']['code'];
+
+        return [$guest, $code];
+    }
+
+    /** Đơn chờ thanh toán có một attempt `fake`, tạo qua route thật; trả mã đơn. */
+    private function pendingBookingWithFakeAttempt(): string
+    {
+        [$guest, $code] = $this->pendingBooking();
+        $this->jsonBody($this->send(
+            'POST',
+            '/api/bookings/pay',
+            ['booking_code' => $code, 'provider' => 'fake'],
+            ['HTTP_X_CSRF_TOKEN' => $guest['token']],
+            $guest['cookie']
+        ), 201);
+
+        return $code;
+    }
+
+    /** @return array<string,mixed> cấu hình đưa bảng cache sang connection không tới được */
+    private static function unreachableCache(): array
+    {
+        return [
+            'database.connections.m8a-unreachable' => [
+                'driver' => 'mysql', 'host' => 'invalid.invalid', 'port' => '3306',
+                'database' => 'cinema_booking_test', 'username' => 'x', 'password' => 'x',
+            ],
+            'cache.stores.database.connection' => 'm8a-unreachable',
+            'cache.stores.database.lock_connection' => 'm8a-unreachable',
+        ];
+    }
+
+    /** @return array{merchant_ref:string,amount_vnd:int|string} */
+    private function fakeAttempt(string $code): array
+    {
+        $query = $this->pdo->prepare('SELECT p.merchant_ref, p.amount_vnd FROM payment_transactions p'
+            . ' JOIN bookings b ON b.id = p.booking_id WHERE b.public_code = ?');
+        $query->execute([$code]);
+
+        return $query->fetch();
+    }
 
     /** @return array{cookie:string,token:string,visitorId:int} */
     private function guest(): array

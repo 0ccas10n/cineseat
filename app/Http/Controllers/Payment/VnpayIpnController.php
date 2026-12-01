@@ -40,7 +40,7 @@ final class VnpayIpnController
         try {
             $raw = (string) $request->server('QUERY_STRING', '');
             if (strlen($raw) > self::MAX_QUERY_BYTES) {
-                return $this->acknowledge($gateway, false, 'invalid');
+                return $this->rejectedNotification($request, 'vnpay', fn (): Response => $this->acknowledge($gateway, false, 'invalid'));
             }
             $verified = $gateway->verifyNotification($request->query->all(), [], $raw);
             $result = $this->payments()->applyVerified('vnpay', $verified, $raw, 'ipn');
@@ -48,7 +48,7 @@ final class VnpayIpnController
             // applyVerified chỉ trả về sau commit.
             return $this->acknowledge($gateway, true, $result->outcome);
         } catch (InvalidSignature) {
-            return $this->acknowledge($gateway, false, 'invalid');
+            return $this->rejectedNotification($request, 'vnpay', fn (): Response => $this->acknowledge($gateway, false, 'invalid'));
         } catch (PaymentException $e) {
             if ($e->reason() === PaymentException::NOTIFICATION_TRANSACTION_NOT_FOUND) {
                 return $this->acknowledge($gateway, false, 'not_found');

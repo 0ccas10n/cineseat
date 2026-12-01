@@ -55,16 +55,16 @@ final class FakePaymentController
         try {
             $contentType = (string) $request->server('CONTENT_TYPE', '');
             if (strtolower(trim(explode(';', $contentType, 2)[0])) !== 'application/x-www-form-urlencoded') {
-                return $this->error(415, 'unsupported_media_type');
+                return $this->rejectedNotification($request, 'fake', fn (): Response => $this->error(415, 'unsupported_media_type'));
             }
             $raw = (string) $request->getContent();
             if (strlen($raw) > self::MAX_IPN_BYTES) {
-                return $this->error(413, 'payload_too_large');
+                return $this->rejectedNotification($request, 'fake', fn (): Response => $this->error(413, 'payload_too_large'));
             }
             $body = $request->request->all();
             foreach ($body as $value) {
                 if (!is_string($value)) {
-                    return $this->error(400, 'invalid_request');
+                    return $this->rejectedNotification($request, 'fake', fn (): Response => $this->error(400, 'invalid_request'));
                 }
             }
             $gateway = $this->registry()->forProvider('fake');
@@ -75,7 +75,7 @@ final class FakePaymentController
 
             return new Response($ack->body, $ack->statusCode, $ack->headers + ['Cache-Control' => 'no-store']);
         } catch (InvalidSignature) {
-            return $this->error(400, 'invalid_signature');
+            return $this->rejectedNotification($request, 'fake', fn (): Response => $this->error(400, 'invalid_signature'));
         } catch (UnsupportedProvider) {
             return $this->error(404, 'booking_not_found');
         } catch (PaymentException $e) {
