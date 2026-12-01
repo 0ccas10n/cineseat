@@ -445,6 +445,8 @@ main :is(h1, h2, h3, p, dd, li) {
     overflow: hidden;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
+    /* Chừa đủ hai dòng để mọi thẻ cao bằng nhau. */
+    min-height: 2.5em;
     margin-bottom: 0.2rem;
     font-size: 1.25rem;
     line-height: 1.25;
