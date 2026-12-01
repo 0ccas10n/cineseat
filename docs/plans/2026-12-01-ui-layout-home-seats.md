@@ -2,7 +2,7 @@
 
 > **For agentic workers:** Claude Code là writer duy nhất, làm native, không sub-agent ghi code. TDD theo skill `tdd`. Codex CLI review chỉ đọc một lần cuối phase, tắt fast (account một hết quota thì dùng account hai). Bước dùng checkbox.
 >
-> **Trạng thái:** 01/12/2026 — người dùng duyệt plan gồm D1–D9 và quyền P1–P5 ("Duyệt plan"), rồi xác nhận lại P1–P5 trong phiên thực hiện. Task 0–4 xong trên `feature/ui-layout-v2`, **chưa merge `main`**; xem "Kết quả thực thi".
+> **Trạng thái:** 01/12/2026 — người dùng duyệt plan gồm D1–D9 và quyền P1–P5 ("Duyệt plan"), rồi xác nhận lại P1–P5 trong phiên thực hiện. Task 0–4 xong trên `feature/ui-layout-v2`; người dùng duyệt merge, `main` trên máy đã fast-forward, chưa push; xem "Kết quả thực thi".
 
 **Goal:** Trang chủ có banner phim nổi bật và lưới poster đều, trang chi tiết đặt lịch chiếu cạnh poster, trang chọn ghế hai cột trên màn rộng.
 
@@ -175,7 +175,7 @@ public function test_summary_sits_in_the_side_column_after_the_map(): void
 
 ## Kết quả thực thi (01/12/2026)
 
-Task 0–4 xong trên `feature/ui-layout-v2` (từ `main` = `4a31981`, mã đến `faf2929`). Chưa merge.
+Task 0–4 xong trên `feature/ui-layout-v2` (từ `main` = `4a31981`, mã đến `faf2929`). Sau khi người dùng duyệt, `main` trên máy fast-forward tới `ac2b609` + commit ghi merge; chưa push.
 
 | Commit | Nội dung |
 |---|---|
