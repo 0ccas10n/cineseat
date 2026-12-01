@@ -622,7 +622,13 @@
         detailTitle.textContent = movie.title;
 
         var poster = safePosterUrl(movie.poster_path);
-        if (poster !== null) {
+        // CSP (M8a D3) chỉ cho ảnh https hoặc cùng origin; trang khách cũng không hiện ảnh http.
+        if (poster !== null && /^http:/i.test(poster)) {
+            var insecure = document.createElement('p');
+            insecure.className = 'text-muted small';
+            insecure.textContent = 'Ảnh http không hiển thị được; hãy dùng URL https.';
+            posterBox.appendChild(insecure);
+        } else if (poster !== null) {
             var img = document.createElement('img');
             img.className = 'img-fluid rounded border';
             img.alt = 'Poster ' + movie.title;

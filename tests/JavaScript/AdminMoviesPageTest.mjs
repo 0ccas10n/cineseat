@@ -176,6 +176,7 @@ async function main() {
     for (const [label, poster, expectImg] of [
         ['relative', '/assets/img/p7.jpg', '/assets/img/p7.jpg'],
         ['https', 'https://cdn.example.com/p.jpg', 'https://cdn.example.com/p.jpg'],
+        ['http bị CSP chặn', 'http://cdn.example.com/p.jpg', null],
         ['javascript', 'javascript:alert(1)', null],
         ['data uri', 'data:image/svg+xml,<svg onload=alert(1)>', null],
         ['protocol relative', '//evil.example/p.jpg', null],
@@ -380,7 +381,12 @@ async function main() {
                 t.viewButton(7).click();
                 await t.settle();
                 const img = t.$('admin-movie-poster').querySelector('img');
-                check(`poster contract ${group} ${poster}`, img ? img.getAttribute('src') : null, expectImg ? poster : null);
+                // URL http hợp lệ khi lưu nhưng không hiện preview (CSP chỉ cho ảnh https, M8a D3).
+                const shown = expectImg && !/^http:/i.test(poster);
+                check(`poster contract ${group} ${poster}`, img ? img.getAttribute('src') : null, shown ? poster : null);
+                if (expectImg && !shown) {
+                    check(`poster contract http note ${poster}`, t.$('admin-movie-poster').textContent.includes('https'), true);
+                }
 
                 // Phía form: giá trị sai bị chặn trước khi POST, giá trị đúng được gửi nguyên văn.
                 const f = await boot(defaultRoutes({ post: () => ({ status: 503, payload: { ok: false, error: 'service_unavailable' } }) }));

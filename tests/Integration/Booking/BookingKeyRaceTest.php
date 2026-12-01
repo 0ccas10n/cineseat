@@ -48,6 +48,7 @@ final class BookingKeyRaceTest extends TestCase
             proc_close($worker['proc']);
         }
         $this->workers = [];
+        putenv('CINEMA_TEST_CACHE_PREFIX');
         if ($this->tmpDir !== '' && $this->cleanupBlocked === null) {
             array_map('unlink', glob($this->tmpDir . '/*') ?: []);
             rmdir($this->tmpDir);
@@ -105,6 +106,9 @@ final class BookingKeyRaceTest extends TestCase
     {
         $ready = "{$this->tmpDir}/ready_{$role}.json";
         $pipes = [];
+        // Worker kế thừa env: dùng cache prefix của ca, `cleanupLegacyHttpRows()` dọn sau khi worker đã thoát.
+        $this->assertNotNull($this->legacyCachePrefix);
+        putenv('CINEMA_TEST_CACHE_PREFIX=' . $this->legacyCachePrefix);
         $proc = proc_open(
             [PHP_BINARY, dirname(__DIR__, 2) . '/Support/booking_http_worker.php', $cookie, $token, $key, $hold,
                 $ready, "{$this->tmpDir}/result_{$role}.json"],
