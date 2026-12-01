@@ -778,6 +778,12 @@ final class ShowtimeUpdaterTest extends TestCase
         $fixture = $this->makeFixture('draft', true);
         $args = $this->args($fixture);
         $before = $this->showtimeRow($fixture['showtimeId']);
+        // Giá ưu tiên hơn chỉ hiệu lực quanh giờ chiếu mới: ghế phải mang giá của đúng lịch được publish.
+        $this->pdo->prepare(
+            'INSERT INTO price_rules (cinema_id, seat_type_id, format, valid_from, price_vnd, priority, is_active)
+             VALUES (?, ?, ?, ?, 90000, 1, 1)'
+        )->execute([$fixture['cinemaId'], $fixture['seatTypeId'], '2D', $this->at($args['startsAt']->modify('-12 hours'))]);
+        $this->track('price_rules');
 
         $byRole = $this->byRole($this->runRoomLockRace(
             $fixture,
@@ -785,6 +791,13 @@ final class ShowtimeUpdaterTest extends TestCase
         ));
 
         $row = $this->showtimeRow($fixture['showtimeId']);
+        $price = $this->pdo->prepare('SELECT price_vnd FROM showtime_seats WHERE showtime_id = ?');
+        $price->execute([$fixture['showtimeId']]);
+        $this->assertSame(
+            ($byRole['update']['outcome'] ?? null) === ShowtimeUpdater::UPDATED ? 90000 : 75000,
+            (int) $price->fetchColumn(),
+            'Giá ghế phải theo lịch đã publish.'
+        );
         $this->assertSame(ShowtimePublisher::CREATED, $byRole['publish']['outcome'] ?? null);
         $this->assertSame('open', $row['status']);
         $this->assertSame(1, $this->inventoryCount($fixture['showtimeId']), 'Publish thắng hay thua lượt vẫn phải đủ ghế.');

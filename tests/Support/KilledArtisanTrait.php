@@ -25,21 +25,25 @@ trait KilledArtisanTrait
     {
         $this->assertNull($this->sleepTrigger, 'Mỗi ca chỉ một trigger ngủ.');
         $name = 'trg_m8a_h07_' . bin2hex(random_bytes(6));
+        // Ghi tên trước CREATE: mất câu trả lời sau khi server đã tạo thì vẫn gỡ được.
+        $this->sleepTrigger = $name;
+        // Tên trigger nằm trong câu SLEEP để PROCESSLIST chỉ ra đúng connection đang đứng trong trigger này.
         $this->pdo->exec(
             "CREATE TRIGGER `{$name}` BEFORE UPDATE ON `{$table}` FOR EACH ROW
              BEGIN
                  IF NEW.id = {$id} AND NEW.status = " . $this->pdo->quote($status) . ' THEN
-                     DO SLEEP(' . self::KILL_SLEEP_SECONDS . ');
+                     DO SLEEP(' . self::KILL_SLEEP_SECONDS . " + 0 * LENGTH('{$name}'));
                  END IF;
-             END'
+             END"
         );
-        $this->sleepTrigger = $name;
     }
 
     /** Chờ metadata lock của transaction bị giết được nhả nên có thể chậm tối đa KILL_SLEEP_SECONDS. */
     private function dropSleepTrigger(): void
     {
         if ($this->sleepTrigger !== null) {
+            // Mặc định chờ metadata lock một năm: transaction còn treo thì báo lỗi thay vì treo suite.
+            $this->pdo->exec('SET SESSION lock_wait_timeout = 30');
             $this->pdo->exec("DROP TRIGGER IF EXISTS `{$this->sleepTrigger}`");
             $this->sleepTrigger = null;
         }
@@ -66,12 +70,12 @@ trait KilledArtisanTrait
         try {
             $sleeping = $this->pdo->prepare(
                 "SELECT ID FROM information_schema.PROCESSLIST
-                 WHERE ID <> CONNECTION_ID() AND DB = DATABASE() AND STATE = 'User sleep'"
+                 WHERE ID <> CONNECTION_ID() AND DB = DATABASE() AND STATE = 'User sleep' AND LOCATE(?, INFO) > 0"
             );
             $connectionId = null;
             $deadline = microtime(true) + 60.0;
             while ($connectionId === null) {
-                $sleeping->execute();
+                $sleeping->execute([$this->sleepTrigger]);
                 $found = $sleeping->fetchColumn();
                 if ($found !== false) {
                     $connectionId = (int) $found;
@@ -84,6 +88,11 @@ trait KilledArtisanTrait
             }
 
             $this->assertTrue(proc_terminate($proc, 9));
+            $deadline = microtime(true) + 10.0;
+            while (($status = proc_get_status($proc))['running'] && microtime(true) < $deadline) {
+                usleep(20000);
+            }
+            $this->assertSame([true, 9], [$status['signaled'], $status['termsig']], 'Tiến trình phải chết vì SIGKILL.');
             $gone = $this->pdo->prepare('SELECT COUNT(*) FROM information_schema.PROCESSLIST WHERE ID = ?');
             $deadline = microtime(true) + 30.0;
             do {

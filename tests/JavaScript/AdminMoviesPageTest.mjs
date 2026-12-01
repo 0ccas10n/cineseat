@@ -177,6 +177,7 @@ async function main() {
         ['relative', '/assets/img/p7.jpg', '/assets/img/p7.jpg'],
         ['https', 'https://cdn.example.com/p.jpg', 'https://cdn.example.com/p.jpg'],
         ['http bị CSP chặn', 'http://cdn.example.com/p.jpg', null],
+        ['http cùng origin', 'http://localhost/assets/img/p8.jpg', 'http://localhost/assets/img/p8.jpg'],
         ['javascript', 'javascript:alert(1)', null],
         ['data uri', 'data:image/svg+xml,<svg onload=alert(1)>', null],
         ['protocol relative', '//evil.example/p.jpg', null],
