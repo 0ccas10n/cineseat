@@ -19,6 +19,9 @@ final class MoviePresenter
      */
     public const SLUG_PATTERN = '/^[a-z0-9][a-z0-9-]{0,199}$/';
 
+    /** Theo thứ tự `DateTimeImmutable::format('w')`: 0 là Chủ nhật. */
+    private const WEEKDAYS = ['Chủ nhật', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy'];
+
     /**
      * Chuẩn hoá 1 dòng phim thành dữ liệu để view hiển thị.
      *
@@ -121,7 +124,7 @@ final class MoviePresenter
      * vẫn bị nếu ta chỉ đổi khoá ngày mà quên giờ (và ngược lại).
      *
      * @param list<array<string,mixed>> $showtimes
-     * @return list<array{date:string,showtimes:list<array<string,mixed>>}>
+     * @return list<array{key:string,date:string,weekday:string,showtimes:list<array<string,mixed>>}>
      */
     public function showtimeDays(array $showtimes): array
     {
@@ -139,7 +142,9 @@ final class MoviePresenter
             $local = $startsAt->setTimezone($displayZone);
             $key = $local->format('Y-m-d');
 
+            $days[$key]['key'] = $key;
             $days[$key]['date'] = $local->format('d/m/Y');
+            $days[$key]['weekday'] = self::WEEKDAYS[(int) $local->format('w')];
             $days[$key]['showtimes'][] = [
                 'id' => (int) ($showtime['id'] ?? 0),
                 'time' => $local->format('H:i'),
