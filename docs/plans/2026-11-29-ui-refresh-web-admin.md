@@ -229,7 +229,7 @@ Thêm D3/D4/D5 tức là mở rộng câu "không thêm framework CSS/JS khác" 
 
 ## Kết quả thực thi (01/12/2026)
 
-Nhánh `feature/ui-refresh` từ `main` = `c301e6c`, mã đến `592f423` + docs. Chưa merge, chưa push. Người dùng duyệt quyền P1–P7 (đã đối chiếu với hiện trạng) trong phiên làm: P1 git trên nhánh; P2 sửa file theo task và docs; P3 test jsdom, stack verify, full suite; P4 dữ liệu thử trên dev rồi xóa; P5 kiểm trình duyệt `localhost:8080`; P6 tải hai file Bootstrap để tính SRI; P7 Codex chỉ đọc.
+Nhánh `feature/ui-refresh` từ `main` = `c301e6c`, mã đến `592f423` + docs. Người dùng duyệt merge: `main` fast-forward `c301e6c` → `3da7856` + commit docs ghi nhận. Chưa push. Người dùng duyệt quyền P1–P7 (đã đối chiếu với hiện trạng) trong phiên làm: P1 git trên nhánh; P2 sửa file theo task và docs; P3 test jsdom, stack verify, full suite; P4 dữ liệu thử trên dev rồi xóa; P5 kiểm trình duyệt `localhost:8080`; P6 tải hai file Bootstrap để tính SRI; P7 Codex chỉ đọc.
 
 | Task | Commit |
 |---|---|

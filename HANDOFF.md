@@ -34,13 +34,13 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 
 ## Công việc hiện tại (snapshot)
 
-**01/12/2026 — Làm đẹp web khách và quản trị (TASKS 7.7) XONG trên `feature/ui-refresh` (từ `main` = `c301e6c`, mã đến `592f423` + docs). Chưa merge `main`, chưa push: chờ người dùng duyệt.**
+**01/12/2026 — Làm đẹp web khách và quản trị (TASKS 7.7) XONG trên `feature/ui-refresh` (từ `main` = `c301e6c`, mã đến `592f423` + docs). Người dùng duyệt merge: `main` fast-forward `c301e6c` → `3da7856` + commit docs này. Chưa push (không có remote).**
 - Mới: theme tối cho khách (`app.css`, `seat-map.css`), layout `layouts/admin` + `admin.css` cho 13 trang quản trị và staff, Bootstrap JS, Bootstrap Icons và Google Fonts qua CDN. Không đổi route, API, migration, dependency PHP.
 - Codex `APPROVED` sơ đồ ghế và toàn nhánh. jsdom 16/16, unit 677, feature `OK (1002 tests, 15987 assertions)`, integration `OK (1935 tests, 39881 assertions)`. Số dòng 37 bảng DB test không đổi so với trước phase.
 - Kiểm trình duyệt bằng Edge headless; **chưa RUN** Lighthouse, thiết bị thật, trình đọc màn hình, forced colors. Chi tiết, lệch và giới hạn: mục "Kết quả thực thi" của plan `docs/plans/2026-11-29-ui-refresh-web-admin.md`.
 - **Tránh:** trang xem đơn của khách và chi tiết vé không được tải script từ xa (khai báo `local_scripts_only`); navbar, link menu và trang lỗi có chuỗi HTML bị test ghim.
-- **Dev:** Số dòng DB dev trở về như trước phase, trừ `cache` 20 thành 66 (bộ đếm giới hạn tần suất, tự hết hạn) và `sessions` 3 thành 0 (3 phiên cũ hết hạn đã được Laravel tự dọn trong phase; phiên sinh khi thử đã xóa); thư thử còn trong Mailpit. Bản sao lưu ngay trước khi dọn: `dev-before-ui-refresh-cleanup-20261201.sql`. Sao lưu trước phase: `Downloads/cinema_booking_backups/dev-before-ui-refresh-20261201.sql`. Thư mục chính đang ở nhánh `feature/ui-refresh`.
-- **Tiếp:** merge khi người dùng duyệt; sau đó M6 (cần token TMDB), M8, M9.
+- **Dev:** Số dòng DB dev trở về như trước phase, trừ `cache` 20 thành 66 (bộ đếm giới hạn tần suất, tự hết hạn) và `sessions` 3 thành 0 (3 phiên cũ hết hạn đã được Laravel tự dọn trong phase; phiên sinh khi thử đã xóa); thư thử còn trong Mailpit. Bản sao lưu ngay trước khi dọn: `dev-before-ui-refresh-cleanup-20261201.sql`. Sao lưu trước phase: `Downloads/cinema_booking_backups/dev-before-ui-refresh-20261201.sql`. Thư mục chính đang ở nhánh `feature/ui-refresh`, cùng commit với `main`.
+- **Tiếp:** M6 (cần token TMDB), M8, M9.
 
 **01/12/2026 — Sửa các ý còn mở của M7 trên `fix/m7-open-findings` (từ `main` = `f1b073c`, mã đến `7310c67` + docs), đã fast-forward vào `main` theo duyệt của người dùng ngày 01/12, chưa push.**
 - Sửa: cổng báo mã đã ghi tay cho lượt khác cùng tài khoản cổng ⇒ giữ đối soát; giờ hoàn trước giờ khách trả bị từ chối; mail lỗi chỉ gửi lại khi trùng đúng job hệ thống tạo.

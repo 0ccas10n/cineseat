@@ -200,7 +200,7 @@ Giai đoạn này **không được làm và không được tính là hoàn th�
 | 7.4 | Phân trang | ⬜ | 01/12 (7.7): phần giao diện đã căn giữa; logic không đổi. |
 | 7.5 | Test thủ công toàn bộ luồng | ⬜ | 04/11/2026: thực hiện qua **13.8** (browser checklist) + **13.9** (E2E). |
 | 7.6 | Viết README hướng dẫn chạy | ⬜ | 04/11/2026: thực hiện qua **13.7** (README đầy đủ, M9a). |
-| 7.7 | Làm đẹp web khách và quản trị (plan `docs/plans/2026-11-29-ui-refresh-web-admin.md`) | ✅ | Xong 01/12 trên `feature/ui-refresh` (mã đến `592f423`), Codex `APPROVED`, chưa merge, chưa push. Test, lệch và giới hạn: mục "Kết quả thực thi" của plan. |
+| 7.7 | Làm đẹp web khách và quản trị (plan `docs/plans/2026-11-29-ui-refresh-web-admin.md`) | ✅ | Xong 01/12 trên `feature/ui-refresh` (mã đến `592f423`), Codex `APPROVED`, đã merge vào `main`, chưa push. Test, lệch và giới hạn: mục "Kết quả thực thi" của plan. |
 
 *7.1, 7.3, 7.4 được xử lý dần trong từng màn hình mới của giai đoạn 8–12; rà và đóng/hủy có lý do ở 13.9 (M9c dọn `TASKS.md`).*
 
