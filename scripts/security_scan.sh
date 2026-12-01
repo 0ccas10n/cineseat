@@ -43,11 +43,11 @@ done
 
 findings=0
 broken=0
-# $1 = tên bước, $2 = mã thoát; quy ước chung của composer audit và gitleaks: 1 = có finding.
+# $1 = tên bước, $2 = mã thoát, $3 = mã mang nghĩa "có finding"; mọi mã khác 0 còn lại là bước không chạy được.
 record() {
     case "$2" in
         0) echo "[scan] $1: sạch" ;;
-        1) echo "[scan] $1: CÓ FINDING"; findings=1 ;;
+        "$3") echo "[scan] $1: CÓ FINDING"; findings=1 ;;
         *) echo "[scan] $1: KHÔNG CHẠY ĐƯỢC (exit $2)"; broken=1 ;;
     esac
 }
@@ -59,37 +59,75 @@ docker run --rm --pull never \
     -w /work cinema_booking_app:dev composer audit --locked --no-interaction --format=plain \
     >"$OUT/composer-audit.txt" 2>&1
 status=$?
-# Mã của `composer audit` là cờ bit: 1 có advisory, 2 có package bị bỏ.
-case "$status" in 2 | 3) status=1 ;; esac
-record "composer audit" "$status"
+# Mã của `composer audit` là cờ bit (1 advisory, 2 package bị bỏ), nhưng lỗi mạng hay lỗi chạy cũng có thể trả 1:
+# chỉ coi là finding khi output thật sự liệt kê.
+if [ "$status" -ne 0 ]; then
+    if grep -qE 'Found [0-9]+ (security vulnerability|abandoned)' "$OUT/composer-audit.txt"; then
+        status=1
+    else
+        status=2
+    fi
+fi
+record "composer audit" "$status" 1
 
 echo "[scan] 2/3 gitleaks"
-rm -rf "$OUT/tree"
-mkdir -p "$OUT/tree" || die "Không tạo được bản xuất mã nguồn."
-# File đang theo dõi và file mới chưa bị ignore; file bị ignore như `.env` không được chép ra.
-git ls-files -co --exclude-standard -z \
-    | tar --null --ignore-failed-read -T - -cf - \
-    | tar -xf - -C "$OUT/tree" || die "Xuất mã nguồn lỗi."
-[ ! -e "$OUT/tree/.env" ] || die ".env lọt vào bản xuất: kiểm lại .gitignore."
-# `.gitleaksignore` ghi fingerprint các finding đã kiểm là không phải secret.
-ignore="$OUT/gitleaksignore"
-cp .gitleaksignore "$ignore" 2>/dev/null || : >"$ignore"
+work=$(mktemp -d "$OUT/work.XXXXXX") || die "Không tạo được thư mục tạm."
+# Bản xuất mã nguồn không được nằm lại, kể cả khi lỗi hoặc bị ngắt.
+trap 'rm -rf "$work"' EXIT
+trap 'exit 2' INT TERM
+mkdir "$work/tree" || die "Không tạo được bản xuất mã nguồn."
+
+# File đang theo dõi và file mới chưa bị ignore, trừ file đã xóa và mọi file env (không đọc, không chép).
+git ls-files -z -co --exclude-standard >"$work/all" || die "git ls-files lỗi."
+git ls-files -z -d >"$work/deleted" || die "git ls-files -d lỗi."
+env_files=$(tr '\0' '\n' <"$work/all" | grep -E '(^|/)\.env(\.|$)' | grep -vE '(^|/)\.env\.example$')
+if [ -n "$env_files" ]; then
+    echo "[scan] Git thấy file env chưa bị ignore (không chép): $env_files"
+    findings=1
+fi
+awk 'BEGIN { RS = "\0"; ORS = "\0" }
+     FILENAME == ARGV[1] { gone[$0] = 1; next }
+     $0 in gone { next }
+     /(^|\/)\.env(\.|$)/ && !/(^|\/)\.env\.example$/ { next }
+     { print }' "$work/deleted" "$work/all" >"$work/list" || die "Lọc danh sách file lỗi."
+[ -s "$work/list" ] || die "Danh sách file rỗng."
+tar --null -T "$work/list" -cf "$work/source.tar" || die "Đóng gói mã nguồn lỗi (file không đọc được?)."
+tar -xf "$work/source.tar" -C "$work/tree" || die "Giải mã nguồn lỗi."
+
+# Golden vector chứa khóa mẫu đã kiểm là không phải secret. Chỉ bỏ khỏi bản quét khi nội dung đúng y bản đã kiểm;
+# sửa một byte là file được quét lại.
+while read -r digest path; do
+    if [ -f "$work/tree/$path" ] && [ "$(sha256sum "$work/tree/$path" | cut -d' ' -f1)" = "$digest" ]; then
+        rm -f "$work/tree/$path"
+    fi
+done <<'VERIFIED'
+f8abedb4363f5591b939fbbc301a0dded1a248fa2efd5a5d01c70ffa6f07f5d5 tests/Support/Fixtures/payos/golden-vectors.json
+be3f64dc58d6b964ae2ce73abaa006f86682f4d7768a736dbc475f19780fbdeb tests/Support/Fixtures/vnpay/golden-vectors.json
+VERIFIED
+
+# `.gitleaksignore` chỉ có fingerprint gắn commit, nên chỉ tác dụng khi quét lịch sử.
+cp .gitleaksignore "$work/gitleaksignore" 2>/dev/null || : >"$work/gitleaksignore"
+# $1 = thư mục làm việc, $2 = tên bước. Exit 42 = có finding; mã khác 0 hoặc dòng ERR trong log = không chạy được.
 gitleaks() {
     workdir=$1
-    shift
+    name=$2
+    shift 2
     docker run --rm --pull never --network none \
         -v "$(host_path "$REPO/.git"):/repo/.git:ro" \
+        -v "$(host_path "$work"):/work:ro" \
         -v "$(host_path "$OUT"):/out" \
         -w "$workdir" \
-        "$GITLEAKS_IMAGE" "$@" --gitleaks-ignore-path /out/gitleaksignore \
-        --redact --no-banner --report-format json --exit-code 1
+        "$GITLEAKS_IMAGE" "$@" --gitleaks-ignore-path /work/gitleaksignore \
+        --redact --no-banner --no-color --report-format json --report-path "/out/$name.json" --exit-code 42 \
+        >"$OUT/$name.log" 2>&1
+    status=$?
+    grep -qE ' ERR ' "$OUT/$name.log" && status=2
+    record "$name" "$status" 42
 }
-gitleaks /repo git /repo --log-opts=--all --report-path /out/gitleaks-history.json >"$OUT/gitleaks-history.log" 2>&1
-record "gitleaks lịch sử (mọi nhánh)" $?
-# Quét `.` từ thư mục bản xuất để fingerprint dùng đường dẫn tương đối.
-gitleaks /out/tree dir . --report-path /out/gitleaks-tree.json >"$OUT/gitleaks-tree.log" 2>&1
-record "gitleaks file hiện tại" $?
-rm -rf "$OUT/tree"
+# `--diff-merges=separate`: nội dung chỉ xuất hiện lúc giải quyết xung đột merge cũng được quét.
+gitleaks /repo gitleaks-history git /repo "--log-opts=--all --diff-merges=separate"
+# Quét `.` từ thư mục bản xuất để đường dẫn trong báo cáo là tương đối.
+gitleaks /work/tree gitleaks-tree dir .
 
 echo "[scan] 3/3 grype"
 grype() {

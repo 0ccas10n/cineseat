@@ -3,15 +3,20 @@
 #
 #   docker compose --env-file <drill.env> -p cbm8bdrill -f compose.yaml -f compose.drill.yaml --profile dev <lệnh>
 #
-# Cô lập với dev: không container_name, volume và network tên riêng, không publish cổng, `storage/` nằm trong
-# volume riêng, `vendor/` của dev chỉ đọc. `--env-file` thay `.env`, nên không khóa thật nào được nạp.
-# Trước `up` và `down -v`, kiểm `config` theo docs/runbooks/backup-restore.md.
+# Cô lập với dev: tên project mặc định riêng (quên `-p` cũng không trùng dev), không container_name, volume và
+# network tên riêng, không publish cổng. Source gắn chỉ đọc, `.env` bị che bằng /dev/null, `storage/` nằm trong
+# volume riêng, `vendor/` của dev chỉ đọc. `--env-file` thay `.env` cho biến của compose.
+# Trước mọi lệnh đổi trạng thái (`up`, `run`, `down -v`…): chạy scripts/drill/check.ps1.
+
+name: cbm8bdrill
 
 services:
   app:
     container_name: !reset null
     ports: !reset []
     volumes:
+      - ./:/var/www/html:ro
+      - /dev/null:/var/www/html/.env:ro
       - cinema_booking_vendor:/var/www/html/vendor:ro
       - drill_storage:/var/www/html/storage
     environment:
@@ -22,6 +27,8 @@ services:
 
   scheduler:
     volumes:
+      - ./:/var/www/html:ro
+      - /dev/null:/var/www/html/.env:ro
       - cinema_booking_vendor:/var/www/html/vendor:ro
       - drill_storage:/var/www/html/storage
     environment:
@@ -32,6 +39,8 @@ services:
 
   worker:
     volumes:
+      - ./:/var/www/html:ro
+      - /dev/null:/var/www/html/.env:ro
       - cinema_booking_vendor:/var/www/html/vendor:ro
       - drill_storage:/var/www/html/storage
     environment:
