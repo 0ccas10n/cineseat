@@ -1,0 +1,9 @@
+# Finding Gitleaks đã kiểm là không phải secret (M8b O03). Mỗi dòng là một fingerprint cụ thể; finding mới vẫn bị báo.
+# payOS: khóa ví dụ công khai trên trang tài liệu ghi trong trường `documented.source` (đối chiếu 02/12/2026).
+8159d660351bbc1dddf2261c9d5f91175ac98296:tests/Support/Fixtures/payos/golden-vectors.json:generic-api-key:4
+79cc91f3f61129748ab095bf2b7050646290f673:tests/Support/Fixtures/payos/golden-vectors.json:generic-api-key:4
+tests/Support/Fixtures/payos/golden-vectors.json:generic-api-key:4
+# VNPay: secret giả chỉ dùng cho golden vector, đi cùng mã merchant TESTTMN1.
+4cbc7c2c84f343ce764e295130112cacc93eb621:tests/Support/Fixtures/vnpay/golden-vectors.json:generic-api-key:5
+79cc91f3f61129748ab095bf2b7050646290f673:tests/Support/Fixtures/vnpay/golden-vectors.json:generic-api-key:5
+tests/Support/Fixtures/vnpay/golden-vectors.json:generic-api-key:5
