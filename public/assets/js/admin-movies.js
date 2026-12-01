@@ -622,8 +622,8 @@
         detailTitle.textContent = movie.title;
 
         var poster = safePosterUrl(movie.poster_path);
-        // CSP (M8a D3) chỉ cho ảnh https hoặc cùng origin; trang khách cũng không hiện ảnh http.
-        if (poster !== null && /^http:/i.test(poster)) {
+        // CSP (M8a D3) chỉ cho ảnh https hoặc cùng origin.
+        if (poster !== null && /^http:/i.test(poster) && new URL(poster).origin !== window.location.origin) {
             var insecure = document.createElement('p');
             insecure.className = 'text-muted small';
             insecure.textContent = 'Ảnh http không hiển thị được; hãy dùng URL https.';
