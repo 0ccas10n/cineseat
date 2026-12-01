@@ -20,8 +20,11 @@
 
 <div class="cb-admin-header">
     <h1 class="h3">Phim</h1>
-    <button type="button" class="btn btn-primary btn-sm" id="admin-movie-new"
-            aria-controls="admin-movie-form" aria-expanded="false" disabled>Thêm phim</button>
+    <div class="d-flex flex-wrap gap-2">
+        <a class="btn btn-outline-primary btn-sm" href="/admin/movies/import">Nhập từ TMDB</a>
+        <button type="button" class="btn btn-primary btn-sm" id="admin-movie-new"
+                aria-controls="admin-movie-form" aria-expanded="false" disabled>Thêm phim</button>
+    </div>
 </div>
 
 <div id="admin-movies"

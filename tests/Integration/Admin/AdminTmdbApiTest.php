@@ -232,6 +232,36 @@ final class AdminTmdbApiTest extends TestCase
         $this->assertSame(0, $this->tmdb->requests);
     }
 
+    public function testImportPageIsAnAdminShellLinkingToCredits(): void
+    {
+        $admin = $this->authenticatedFixture('admin');
+
+        $response = $this->read('/admin/movies/import', [], $admin);
+
+        $this->assertSame(200, $response->getStatus(), $response->getBody());
+        $this->assertSame('no-store', $this->cacheControl($response));
+        $document = new \DOMDocument();
+        libxml_use_internal_errors(true);
+        $document->loadHTML('<?xml encoding="UTF-8">' . $response->getBody());
+        libxml_clear_errors();
+        $page = new \DOMXPath($document);
+        $root = $page->query('//*[@id="admin-tmdb"]')->item(0);
+        $this->assertNotNull($root);
+        $this->assertSame(
+            [self::SEARCH, self::PREVIEW, self::IMPORTED, self::IMPORT, $admin['token']],
+            array_map(static fn (string $name): string => $root->getAttribute($name), [
+                'data-search-api', 'data-preview-api', 'data-imported-api', 'data-import-api', 'data-csrf-token',
+            ])
+        );
+        $this->assertSame(1, $page->query('//main//a[@href="/about"]')->length);
+        $this->assertSame(1, $page->query('//nav//a[@href="/admin/movies"][@aria-current="page"]')->length);
+        $this->assertSame(1, $page->query('//script[@src="/assets/js/admin-tmdb-import.js"]')->length);
+        $this->assertSame(0, $this->tmdb->requests);
+
+        $list = $this->read('/admin/movies', [], $admin);
+        $this->assertStringContainsString('href="/admin/movies/import"', $list->getBody());
+    }
+
     /** @return array<string,string> */
     private function form(): array
     {
