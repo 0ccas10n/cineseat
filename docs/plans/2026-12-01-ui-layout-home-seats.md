@@ -2,7 +2,7 @@
 
 > **For agentic workers:** Claude Code là writer duy nhất, làm native, không sub-agent ghi code. TDD theo skill `tdd`. Codex CLI review chỉ đọc một lần cuối phase, tắt fast (account một hết quota thì dùng account hai). Bước dùng checkbox.
 >
-> **Trạng thái:** 01/12/2026 — **người dùng đã duyệt plan, gồm D1–D9 và quyền P1–P5** ("Duyệt plan"). **Chưa thực hiện:** chỉ bắt đầu khi M6 (`feature/m6-tmdb-importer`) đã vào `main` và không phiên nào khác đang ghi thư mục chính. Phiên thực hiện nhắc lại P1–P5 và xin xác nhận trước khi ghi (`AGENTS.md` mục 6.2).
+> **Trạng thái:** 01/12/2026 — người dùng duyệt plan gồm D1–D9 và quyền P1–P5 ("Duyệt plan"), rồi xác nhận lại P1–P5 trong phiên thực hiện. Task 0–4 xong trên `feature/ui-layout-v2`, **chưa merge `main`**; xem "Kết quả thực thi".
 
 **Goal:** Trang chủ có banner phim nổi bật và lưới poster đều, trang chi tiết đặt lịch chiếu cạnh poster, trang chọn ghế hai cột trên màn rộng.
 
@@ -71,9 +71,9 @@ Vẫn hỏi riêng: merge `main`, push, `up`/`down`, đọc `.env`, tải file, 
 
 ### Task 0: Mốc gốc
 
-- [ ] Xác nhận M6 đã vào `main`, đọc lại các file ở "Hiện trạng", tạo nhánh theo P1.
-- [ ] Chạy mọi file jsdom và `tests/Feature/Public`, `tests/Unit/Services/Catalog`; ghi dòng tổng kết.
-- [ ] Sao lưu DB dev, tạo dữ liệu thử theo P3 (một phim có backdrop và tên dài, một phim không ảnh, suất ở hai ngày, phòng 22 cột), chụp "trước" ba trang ở 1366 và 375 px.
+- [x] Xác nhận M6 đã vào `main`, đọc lại các file ở "Hiện trạng", tạo nhánh theo P1.
+- [x] Chạy mọi file jsdom và `tests/Feature/Public`, `tests/Unit/Services/Catalog`; ghi dòng tổng kết.
+- [x] Sao lưu DB dev, tạo dữ liệu thử theo P3 (một phim có backdrop và tên dài, một phim không ảnh, suất ở hai ngày, phòng 22 cột), chụp "trước" ba trang ở 1366 và 375 px.
 
 ### Task 1: Banner và lưới trang chủ
 
@@ -81,7 +81,7 @@ Vẫn hỏi riêng: merge `main`, push, `up`/`down`, đọc `.env`, tải file, 
 
 **Produces:** `MoviePresenter::hero(array $rows): ?array` trả đúng các key `title, slug, overview, duration_minutes, age_rating, backdrop_url`; `overview` trống thành `null`, dài thì `mb_strimwidth(..., 0, 220, '…')`. View nhận biến `hero`.
 
-- [ ] Viết test đỏ:
+- [x] Viết test đỏ:
 
 ```php
 public function testHeroPicksFirstRowWithSafeBackdropAndSlug(): void
@@ -104,11 +104,11 @@ public function testHeroPicksFirstRowWithSafeBackdropAndSlug(): void
 
 `HomePageTest`: `testIndexShowsHeroWithBackdrop` (cập nhật `backdrop_path = 'https://cdn.example.com/b.jpg'` cho phim đang chiếu ⇒ body có `class="cb-hero"`, `src="https://cdn.example.com/b.jpg"`, `Đặt vé`); `testIndexHasNoHeroWithUnsafeBackdrop` (`'javascript:alert(1)'`, không poster ⇒ không có `cb-hero`, `<img`, `javascript:`).
 
-- [ ] Chạy hai file test, xác nhận đỏ.
-- [ ] Viết `hero()`; controller truyền `'hero' => $presenter->hero($rows)`.
-- [ ] View: sau `cb-page-header`, khi `$hero !== null`, in `<section class="cb-hero" aria-labelledby="hero-title">` gồm `h2#hero-title`, thời lượng, `badge cb-age` chỉ khi có phân loại, mô tả, liên kết `btn btn-primary` chữ "Đặt vé" tới `/movies?slug=…` (`aria-label="Đặt vé phim {tên}"`), ảnh `alt=""` không `loading="lazy"`. Bỏ class `cb-movie-card-featured` và chú thích của nó.
-- [ ] CSS theo D2: từ 768 px lưới `5fr 7fr`, ảnh `object-fit: cover` cao 22rem; dưới đó ảnh 16:9 ở trên. Tên cắt ở 3 dòng, mô tả 4 dòng. Xóa rule `.cb-movie-card-featured`.
-- [ ] Chạy lại, xanh; commit `feat(ui): add featured movie banner and even poster grid`.
+- [x] Chạy hai file test, xác nhận đỏ.
+- [x] Viết `hero()`; controller truyền `'hero' => $presenter->hero($rows)`.
+- [x] View: sau `cb-page-header`, khi `$hero !== null`, in `<section class="cb-hero" aria-labelledby="hero-title">` gồm `h2#hero-title`, thời lượng, `badge cb-age` chỉ khi có phân loại, mô tả, liên kết `btn btn-primary` chữ "Đặt vé" tới `/movies?slug=…` (`aria-label="Đặt vé phim {tên}"`), ảnh `alt=""` không `loading="lazy"`. Bỏ class `cb-movie-card-featured` và chú thích của nó.
+- [x] CSS theo D2: từ 768 px lưới `5fr 7fr`, ảnh `object-fit: cover` cao 22rem; dưới đó ảnh 16:9 ở trên. Tên cắt ở 3 dòng, mô tả 4 dòng. Xóa rule `.cb-movie-card-featured`.
+- [x] Chạy lại, xanh; commit `feat(ui): add featured movie banner and even poster grid`.
 
 ### Task 2: Chi tiết phim và chọn ngày
 
@@ -116,7 +116,7 @@ public function testHeroPicksFirstRowWithSafeBackdropAndSlug(): void
 
 **Produces:** mỗi phần tử của `showtimeDays()` thêm `key` (`Y-m-d`) và `weekday` (`Chủ nhật`, `Thứ Hai` … `Thứ Bảy`), cùng múi giờ hiển thị với `date`.
 
-- [ ] Test đỏ: trong `testShowtimeDaysUseDisplayTimezoneForBothDateAndTime` thêm
+- [x] Test đỏ: trong `testShowtimeDaysUseDisplayTimezoneForBothDateAndTime` thêm
 
 ```php
 $this->assertSame(['2026-06-01', '2026-06-02'], array_column($days, 'key'));
@@ -125,10 +125,10 @@ $this->assertSame(['Thứ Hai', 'Thứ Ba'], array_column($days, 'weekday'));
 
 `HomePageTest::testDetailShowsDayNavOnlyForSeveralDays`: một suất ⇒ không có `cb-day-nav`; thêm suất bắt đầu sau 172800 giây ⇒ có `cb-day-nav` và `href="#ngay-`.
 
-- [ ] Chạy, xác nhận đỏ; viết `key`, `weekday`.
-- [ ] View: cột trái poster (`col-lg-3`), cột phải (`col-lg-9`) gồm thông tin rồi `h2` "Lịch chiếu"; khi có từ hai ngày thêm `<nav class="cb-day-nav" aria-label="Chọn ngày chiếu">` mỗi liên kết hiện `weekday` và `dd/mm`, trỏ `#ngay-{key}`; mỗi `section.cb-day-group` có id tương ứng. Thứ tự trên điện thoại: poster, thông tin, lịch.
-- [ ] CSS nút ngày cao tối thiểu 44 px, xuống dòng khi hẹp.
-- [ ] Chạy lại, xanh; commit `feat(ui): put showtimes beside the poster with day shortcuts`.
+- [x] Chạy, xác nhận đỏ; viết `key`, `weekday`.
+- [x] View: cột trái poster (`col-lg-3`), cột phải (`col-lg-9`) gồm thông tin rồi `h2` "Lịch chiếu"; khi có từ hai ngày thêm `<nav class="cb-day-nav" aria-label="Chọn ngày chiếu">` mỗi liên kết hiện `weekday` và `dd/mm`, trỏ `#ngay-{key}`; mỗi `section.cb-day-group` có id tương ứng. Thứ tự trên điện thoại: poster, thông tin, lịch.
+- [x] CSS nút ngày cao tối thiểu 44 px, xuống dòng khi hẹp.
+- [x] Chạy lại, xanh; commit `feat(ui): put showtimes beside the poster with day shortcuts`.
 
 ### Task 3: Chọn ghế hai cột
 
@@ -136,7 +136,7 @@ $this->assertSame(['Thứ Hai', 'Thứ Ba'], array_column($days, 'weekday'));
 
 **Produces:** `@yield('container_class', 'container')` ở ba khung (menu, `main`, chân trang) của `layouts/main`.
 
-- [ ] Test đỏ:
+- [x] Test đỏ:
 
 ```php
 public function test_summary_sits_in_the_side_column_after_the_map(): void
@@ -157,16 +157,81 @@ public function test_summary_sits_in_the_side_column_after_the_map(): void
 }
 ```
 
-- [ ] Chạy, xác nhận đỏ.
-- [ ] View: `@section('container_class', 'container-xxl')`; bọc `div.seat-layout` gồm `div.seat-layout-map` (màn hình, sơ đồ, chú thích, hướng dẫn phím) và `div.seat-aside` (`#seat-selection`, `#hold-panel`). Giữ liên kết bỏ qua sơ đồ. Đổi khung `alert-info` hướng dẫn thành đoạn `text-muted`, giữ nguyên câu chữ.
-- [ ] CSS: dưới 1200 px `.seat-aside { display: contents; }` để thanh dính đáy vẫn tính theo `.seat-layout`; từ 1200 px `.seat-layout` là lưới `minmax(0, 1fr) 18rem`, `.seat-aside` `position: sticky; top: 1rem; align-self: start; max-height: calc(100vh - 2rem); overflow-y: auto`, mỗi dòng `#seat-selection li` căn hai đầu và xuống dòng được. Cỡ ghế và nhãn hàng theo D6; nền ghế theo D7.
-- [ ] Chạy `SeatMapTest`, `tests/Integration/Showtime`, `SeatMapCheckoutLinkTest.mjs`, xanh; commit `feat(ui): move the seat summary into a side column`.
+- [x] Chạy, xác nhận đỏ.
+- [x] View: `@section('container_class', 'container-xxl')`; bọc `div.seat-layout` gồm `div.seat-layout-map` (màn hình, sơ đồ, chú thích, hướng dẫn phím) và `div.seat-aside` (`#seat-selection`, `#hold-panel`). Giữ liên kết bỏ qua sơ đồ. Đổi khung `alert-info` hướng dẫn thành đoạn `text-muted`, giữ nguyên câu chữ.
+- [x] CSS: dưới 1200 px `.seat-aside { display: contents; }` để thanh dính đáy vẫn tính theo `.seat-layout`; từ 1200 px `.seat-layout` là lưới `minmax(0, 1fr) 18rem`, `.seat-aside` `position: sticky; top: 1rem; align-self: start; max-height: calc(100vh - 2rem); overflow-y: auto`, mỗi dòng `#seat-selection li` căn hai đầu và xuống dòng được. Cỡ ghế và nhãn hàng theo D6; nền ghế theo D7.
+- [x] Chạy `SeatMapTest`, `tests/Integration/Showtime`, `SeatMapCheckoutLinkTest.mjs`, xanh; commit `feat(ui): move the seat summary into a side column`.
 
 ### Task 4: Kiểm tra, review, docs
 
 **Files:** Modify `TASKS.md` (dòng mới 7.8), `HANDOFF.md`, plan này.
 
-- [ ] Kiểm trình duyệt ở 1366, 1200, 1199 và 375 px: không tràn ngang; Review Focus 1, 3, 4, 5; luồng giữ ghế tới checkout bằng bàn phím; ảnh bị chặn thì banner vẫn đọc được; đo tương phản ghế trống mới, nút ngày, chữ banner. Chụp "sau", gửi người dùng xem.
-- [ ] Chạy test theo D9, ghi số dòng DB verify trước và sau.
-- [ ] Codex review toàn nhánh; sửa finding đã kiểm chứng.
-- [ ] Xóa dữ liệu thử theo P3, `graphify update .`, ghi "Kết quả thực thi" (gồm phần chưa kiểm), commit docs, hỏi merge.
+- [x] Kiểm trình duyệt ở 1366, 1200, 1199 và 375 px: không tràn ngang; Review Focus 1, 3, 4, 5; luồng giữ ghế tới checkout bằng bàn phím; ảnh bị chặn thì banner vẫn đọc được; đo tương phản ghế trống mới, nút ngày, chữ banner. Chụp "sau", gửi người dùng xem.
+- [x] Chạy test theo D9, ghi số dòng DB verify trước và sau.
+- [x] Codex review toàn nhánh; sửa finding đã kiểm chứng.
+- [x] Xóa dữ liệu thử theo P3, `graphify update .`, ghi "Kết quả thực thi" (gồm phần chưa kiểm), commit docs, hỏi merge.
+
+---
+
+## Kết quả thực thi (01/12/2026)
+
+Task 0–4 xong trên `feature/ui-layout-v2` (từ `main` = `4a31981`, mã đến `faf2929`). Chưa merge.
+
+| Commit | Nội dung |
+|---|---|
+| `13b65ed` | File plan này |
+| `71b99fe` | Task 1: banner phim nổi bật, lưới poster đều |
+| `baac347` | Task 2: lịch chiếu cạnh poster, nút chọn ngày |
+| `99ae7d1` | Task 3: trang ghế hai cột |
+| `ca0bc47` | Sửa lỗi thấy khi kiểm trình duyệt |
+| `faf2929` | Sửa finding review |
+
+### Bằng chứng
+
+- Mốc gốc tại `4a31981`: 17 file jsdom đạt; `tests/Unit/Services/Catalog` `OK (61 tests, 110 assertions)`; `tests/Feature/Public` `OK (149 tests, 596 assertions)`.
+- Mỗi task chạy test mới và thấy đỏ đúng lý do trước khi sửa: thiếu `hero()`, thiếu `key`/`cb-day-nav`, thiếu `seat-layout`.
+- Test D9 tại `faf2929`, stack verify (UUID `ac980b57-…`): unit `OK (738 tests, 2207 assertions)`, feature `OK (1010 tests, 16157 assertions)`, `tests/Integration/Showtime` `OK (172 tests, 1672 assertions)`, 17/17 file jsdom đạt. Số dòng 37 bảng DB test trước và sau không đổi.
+- Trong lúc chạy D9, thư mục có sửa đổi chưa commit của phiên khác (xem "Việc ngoài phase").
+
+### Kiểm trình duyệt (Edge headless, dữ liệu thử trên dev)
+
+- 1366, 1200, 1199, 375 px: ba trang không tràn ngang. Banner thêm mốc 768 và 767 px.
+- Review Focus 1: tên phim trên banner cắt 3 dòng, mô tả 4 dòng. Ảnh bị chặn: chữ và nút vẫn đọc được (Edge hiện biểu tượng ảnh hỏng).
+- Review Focus 3: ở 1366 px phòng 22 cột vừa khung (875 px); ở 1200 px sơ đồ cuộn trong cột (875/793), cột phải không bị đè.
+- Review Focus 4: giữ 8 ghế ở 1366×768, cột phải cao 587 px nên chưa cần cuộn; ở 1366×500 cột cuộn bên trong (587/468). "Tiếp tục thanh toán" bấm được bằng chuột (kiểm điểm trúng) và bàn phím, tới `/checkout`.
+- Review Focus 5: ở 375 px thanh giữ ghế dính đáy ngay từ đầu trang, không che hàng ghế cuối.
+- Chọn 8 ghế bằng phím, giữ, sang checkout, quay lại bỏ giữ: đạt ở 1366, 1200, 1199, 375 px, với phiên khách (không đăng nhập).
+- Tương phản: chữ ghế trống 14,47, viền ghế trống 4,68, viền nút ngày 4,13, nút "Đặt vé" 10,1, chữ phụ thấp nhất 6,63.
+
+### Lệch so với plan
+
+1. Dưới 1200 px cả `.seat-layout` và `.seat-aside` đều `display: contents` (plan chỉ `.seat-aside`). Giữ khung bọc thì ở 375 px thanh giữ ghế bị đẩy một phần ra ngoài màn hình khi chưa cuộn tới sơ đồ.
+2. Ảnh banner từ 768 px cao tối thiểu 22rem và giãn theo cột chữ (plan: cao 22rem); cao cố định để lại dải hở khi chữ cao hơn.
+3. Tên phim trong lưới luôn chừa hai dòng để thẻ cao bằng nhau (finding review).
+4. Tiêu đề nhóm ngày hiện thêm thứ ("Thứ Năm, 03/12/2026").
+5. `container-xxl` làm trang ghế rộng hết màn hình từ 576 đến 1399 px, kể cả dưới 1200 px.
+6. Review chạy trước test D9 (theo `HANDOFF.md`, mục "Cách làm từ P5"), plan ghi thứ tự ngược lại.
+
+### Review (Codex, chỉ đọc, tắt fast, một lượt trên `4a31981..ca0bc47`)
+
+`CHANGES REQUESTED`, 5 finding mức thấp. Bản sửa `faf2929` **chưa review lại** (plan chỉ một lượt).
+
+| Finding | Xử lý |
+|---|---|
+| Thẻ phim lệch chiều cao | Sửa; đo 6 thẻ cùng cao ở 1366 và 375 px |
+| Test nút ngày không bắt được hai nút trỏ cùng một ngày | Sửa: so danh sách đích với danh sách nhóm ngày |
+| Test cột tóm tắt chỉ kiểm thứ tự chuỗi | Sửa: kiểm quan hệ cha–con bằng DOMXPath |
+| `safePosterUrl()` nhận URL `https` không có host (`https://?image`) | Không sửa: hàm có từ trước, hậu quả là ảnh không tải |
+| `SLUG_PATTERN` dùng `$` nên nhận slug có xuống dòng ở cuối | Không sửa: mẫu dùng chung có từ trước, ngoài phạm vi plan |
+
+### Chưa kiểm
+
+Full integration (D9), Lighthouse, thiết bị thật, trình đọc màn hình, forced colors, reduced motion, browser pane (chỉ dùng Edge headless), luồng khi đã đăng nhập, bấm thật nút chọn ngày trên trình duyệt.
+
+### Dữ liệu dev
+
+Sao lưu trước phase: `Downloads/cinema_booking_backups/dev-before-ui-layout-20261201.sql`. Đã xóa đúng dòng thử theo id (tài khoản, 6 phim, rạp, phòng, 220 ghế, 8 suất, 660 ghế suất, 6 lượt giữ, 6 phiên khách), 44 phiên web của lượt kiểm và ảnh trong `public/assets/uitest/`. Số dòng DB dev như trước, trừ `cache` 78 thành 90 và `cache_locks` 0 thành 1 (tự hết hạn).
+
+### Việc ngoài phase thấy khi làm
+
+Khoảng 12:52, phiên "Đẩy project lên GitHub" sửa `.gitignore`, `README.md`, `THIRD-PARTY-NOTICES.md`, `docker/php/Dockerfile`, `docs/architecture.md`, `docs/requirements.md` trong cùng thư mục (chưa commit; phiên này không đụng), tạo nhánh `github-main` (commit mồ côi `79cc91f`) và remote `origin`; người dùng đẩy lên GitHub. `79cc91f` chứa mã tương đương `99ae7d1`, **chưa có** `ca0bc47` và `faf2929`.

@@ -34,6 +34,15 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 
 ## Công việc hiện tại (snapshot)
 
+**01/12/2026 — Bố cục mới trang chủ, chi tiết phim, chọn ghế (TASKS 7.8) XONG trên `feature/ui-layout-v2` (từ `main` = `4a31981`, mã đến `faf2929` + docs). Chưa merge `main`.**
+- Mới: banner phim nổi bật và lưới poster đều; lịch chiếu cạnh poster có nút chọn ngày; trang ghế hai cột từ 1200 px, ghế trống chỉ còn viền. Không đổi route, API, truy vấn, schema, JS.
+- Test tại `faf2929`: unit 738, feature 1010, `tests/Integration/Showtime` 172, 17 file jsdom, đều đạt; số dòng 37 bảng DB test không đổi. Không chạy full integration (D9).
+- Codex một lượt `CHANGES REQUESTED` (5 finding thấp): sửa 3, bỏ 2 lỗi có từ trước; bản sửa chưa review lại. Lệch và phần chưa kiểm: mục "Kết quả thực thi" của plan `docs/plans/2026-12-01-ui-layout-home-seats.md`.
+- **Cẩn thận:** phiên "Đẩy project lên GitHub" để lại sửa đổi **chưa commit** ở `.gitignore`, `README.md`, `THIRD-PARTY-NOTICES.md`, `docker/php/Dockerfile`, `docs/architecture.md`, `docs/requirements.md`, và nhánh `github-main` (commit mồ côi `79cc91f`, đã đẩy lên `origin`). `79cc91f` có mã đến Task 3, thiếu `ca0bc47` và `faf2929`. `.gitignore` mới bỏ qua `HANDOFF.md`, `TASKS.md`, `docs/plans/`, `AGENTS.md`… nhưng các nhánh lịch sử cũ vẫn theo dõi chúng; đổi nhánh sang lịch sử mới bằng `git switch` có thể xóa các file đó khỏi ổ đĩa.
+- **Dev:** thư mục chính đang ở nhánh `feature/ui-layout-v2`; dữ liệu thử đã xóa; sao lưu `Downloads/cinema_booking_backups/dev-before-ui-layout-20261201.sql`.
+- **Tiếp:** người dùng quyết merge và cách đưa hai commit sửa lên GitHub; M8, M9.
+- **Stack:** verify `cbcancelapiverify20261030a` và dev đang chạy.
+
 **01/12/2026 — M6 TMDB importer (TASKS 11.1, 11.2 ✅) XONG trên `feature/m6-tmdb-importer` (từ `main` = `fa8cf7e`). Người dùng duyệt merge: `main` fast-forward `fa8cf7e` → `cbe807f` + commit docs này. Chưa push (không có remote).**
 - Mới: trang `/admin/movies/import` (tìm, xem trước, nhập, đồng bộ lại), trang `/about` ghi công TMDB, link chân trang. Không migration, không dependency mới. Cách dùng: README mục "Nhập phim từ TMDB".
 - Full suite 01/12: unit 736, feature 1006, integration 1982, 17 file jsdom, đều đạt; số dòng 37 bảng DB test không đổi. Codex lượt 4 `APPROVED`; hai commit sửa view sau đó chưa review, chỉ chạy lại test trang.
