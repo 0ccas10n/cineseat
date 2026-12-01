@@ -150,7 +150,7 @@ final class AdminMovieService
         $opened = true;
         $dmlAttempted = false;
         try {
-            $base = $this->slugBase($row['title']);
+            $base = self::slugBase($row['title']);
             for ($attempt = 1; $movieId === null; $attempt++) {
                 $slug = $attempt === 1 ? $base : $base . '-' . bin2hex(random_bytes(3));
                 $dmlAttempted = true;
@@ -641,8 +641,8 @@ final class AdminMovieService
     // Slug
     // ==============================================================
 
-    /** Slug ASCII từ title: bỏ dấu tiếng Việt, gộp ký tự khác chữ/số thành `-`; rỗng ⇒ `phim`. */
-    private function slugBase(string $title): string
+    /** Slug ASCII từ title: bỏ dấu tiếng Việt, gộp ký tự khác chữ/số thành `-`; rỗng ⇒ `phim`. Dùng cả khi nhập TMDB. */
+    public static function slugBase(string $title): string
     {
         $slug = mb_strtolower($title, 'UTF-8');
         $slug = (string) preg_replace(
