@@ -45,6 +45,18 @@ return [
             'per_session'   => 20,
             'per_ip'        => 200,
         ],
+        // POST /api/bookings sau phiên và CSRF (M8a D6). Gửi lại cùng Idempotency-Key cũng được tính.
+        'booking_create' => [
+            'window_seconds' => 900,
+            'per_session'   => 10,
+            'per_ip'        => 100,
+        ],
+        // POST /api/bookings/pay sau phiên, CSRF và kiểm input, trước claim key (M8a D6).
+        'payment_start' => [
+            'window_seconds' => 900,
+            'per_session'   => 20,
+            'per_ip'        => 200,
+        ],
     ],
 
     // RBAC theo permission (F1b). App đọc `cinema.permissions`; khóa này giữ cho test đọc file cấu hình trực tiếp.

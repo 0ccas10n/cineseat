@@ -187,6 +187,8 @@
                     lockWrites('Phiên làm việc đã hết hạn hoặc thay đổi. Vui lòng đăng nhập lại.');
                 } else if (result.status === 409) {
                     showMessage('Thanh toán đang xử lý hoặc đơn không còn đủ điều kiện. Hãy tải lại trạng thái; không đổi cổng thanh toán.', 'warning');
+                } else if (result.status === 429) {
+                    showMessage('Bạn thao tác quá nhiều lần. Vui lòng thử lại sau ít phút.', 'warning');
                 } else {
                     showMessage('Chưa gửi được thanh toán. Vui lòng thử lại với cùng thao tác.', 'danger');
                 }

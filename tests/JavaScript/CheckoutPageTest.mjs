@@ -589,6 +589,14 @@ async function main() {
         t.$('checkout-pay').click(); await t.settle();
         check('pay409DoesNotOfferProviderSwitch', [...t.doc.querySelectorAll('[name="payment-provider"]')].every(r => r.disabled) && t.navigations.length === 0, true);
         t.window.close();
+        const limited = await bootPay({pay: () => ({status: 429, payload: {error: 'too_many_requests', retry_after: 30}})});
+        limited.$('checkout-pay').click(); await limited.settle();
+        check('pay429ShowsRateLimitMessage', limited.message().includes('quá nhiều lần') && limited.navigations.length === 0, true);
+        check('pay429LeavesPayButtonUsable', limited.$('checkout-pay').disabled, false);
+        const limitedKey = limited.posts()[0]?.headers['Idempotency-Key'];
+        limited.$('checkout-pay').click(); await limited.settle();
+        check('pay429RetryKeepsKey', typeof limitedKey === 'string' && limited.posts()[1]?.headers['Idempotency-Key'] === limitedKey, true);
+        limited.window.close();
         const empty = await bootPay({}, {providers: []});
         check('noProvidersShowsUnavailableWithoutFakeOption', empty.$('checkout-pay').hidden && empty.$('checkout-providers').children.length === 0 && empty.$('checkout-payment-message').textContent.includes('Chưa có cổng'), true);
         empty.window.close();

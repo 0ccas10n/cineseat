@@ -283,6 +283,73 @@ final class PaymentHttpContractTest extends TestCase
     }
 
     // ==============================================================
+    // Rate limit bắt đầu thanh toán
+    // ==============================================================
+
+    public function test_pay_is_limited_per_session_after_session_csrf_and_input_checks(): void
+    {
+        $guest = $this->guest();
+        $config = ['cinema.app.rate_limit.payment_start.per_session' => 2];
+        $headers = ['HTTP_X_CSRF_TOKEN' => $guest['token']];
+        $valid = ['booking_code' => str_repeat('a', 48), 'provider' => 'fake'];
+        $before = $this->databaseState();
+
+        // Thiếu CSRF hoặc input sai không bị tính.
+        for ($i = 0; $i < 3; $i++) {
+            $noCsrf = $this->send('POST', '/api/bookings/pay', $valid, [], $guest['cookie'], config: $config);
+            $this->assertSame(403, $noCsrf->getStatusCode());
+            $badInput = $this->send('POST', '/api/bookings/pay', ['provider' => 'nope'], $headers, $guest['cookie'], config: $config);
+            $this->assertSame(422, $badInput->getStatusCode());
+        }
+        for ($i = 1; $i <= 2; $i++) {
+            $response = $this->send('POST', '/api/bookings/pay', $valid, $headers, $guest['cookie'], config: $config);
+            $this->assertSame(404, $response->getStatusCode(), "Request {$i} còn trong hạn mức.");
+        }
+        $blocked = $this->send(
+            'POST',
+            '/api/bookings/pay',
+            $valid,
+            $headers + ['HTTP_IDEMPOTENCY_KEY' => 'm8a-' . bin2hex(random_bytes(8))],
+            $guest['cookie'],
+            config: $config
+        );
+
+        $this->assertSame(429, $blocked->getStatusCode());
+        $retryAfter = (int) $blocked->headers->get('Retry-After');
+        $this->assertGreaterThan(0, $retryAfter);
+        $this->assertSame('{"error":"too_many_requests","retry_after":' . $retryAfter . '}', $blocked->getContent());
+        $this->assertSame(self::JSON, $blocked->headers->get('Content-Type'));
+        $this->assertStringContainsString('no-store', (string) $blocked->headers->get('Cache-Control'));
+        $this->assertSame($before, $this->databaseState(), 'Không claim key, không tạo attempt.');
+        // Đọc trạng thái không bị giới hạn.
+        $status = $this->send('GET', '/api/bookings/payment-status?code=' . str_repeat('a', 48), [], [], $guest['cookie'], config: $config);
+        $this->assertNotSame(429, $status->getStatusCode());
+    }
+
+    public function test_pay_is_limited_per_ip_across_sessions(): void
+    {
+        $config = [
+            'cinema.app.rate_limit.payment_start.per_session' => 100,
+            'cinema.app.rate_limit.payment_start.per_ip' => 1,
+        ];
+        $valid = ['booking_code' => str_repeat('b', 48), 'provider' => 'fake'];
+        $send = function (array $guest, string $ip) use ($config, $valid): int {
+            return $this->send(
+                'POST',
+                '/api/bookings/pay',
+                $valid,
+                ['HTTP_X_CSRF_TOKEN' => $guest['token'], 'REMOTE_ADDR' => $ip],
+                $guest['cookie'],
+                config: $config
+            )->getStatusCode();
+        };
+
+        $this->assertSame(404, $send($this->guest(), '192.0.2.41'));
+        $this->assertSame(429, $send($this->guest(), '192.0.2.41'));
+        $this->assertSame(404, $send($this->guest(), '192.0.2.42'));
+    }
+
+    // ==============================================================
     // IPN và route fake
     // ==============================================================
 
@@ -442,7 +509,8 @@ final class PaymentHttpContractTest extends TestCase
         ?string $cookie = null,
         ?string $content = null,
         array $env = [],
-        array $envAfterBoot = []
+        array $envAfterBoot = [],
+        array $config = []
     ): Response {
         $env += [
             'CINEMA_APP_ENV' => 'test',
@@ -451,8 +519,11 @@ final class PaymentHttpContractTest extends TestCase
             'CINEMA_PAYMENT_FAKE_SECRET' => self::SECRET,
         ];
 
-        return $this->withLegacyEnv($env, function () use ($method, $uri, $post, $server, $cookie, $content, $env, $envAfterBoot): Response {
+        return $this->withLegacyEnv($env, function () use ($method, $uri, $post, $server, $cookie, $content, $env, $envAfterBoot, $config): Response {
             $app = $this->bootLegacyApp($this->pdo);
+            foreach ($config as $key => $value) {
+                $app['config']->set($key, $value);
+            }
             if ($envAfterBoot !== []) {
                 // Router cũ đọc env, controller đọc config của app: đổi cả hai.
                 $runtime = $envAfterBoot + $env;
