@@ -192,14 +192,17 @@
             return;
         }
         searchButton.disabled = false;
+        // Không xóa thông báo mới hơn, ví dụ kết quả nhập vừa về.
+        const current = message.textContent === SEARCHING;
         if (!reply.ok) {
-            say(errorText(reply), 'danger');
+            if (current) {
+                say(errorText(reply), 'danger');
+            }
             resultsPrev.disabled = searchPage <= 1;
             resultsNext.disabled = searchPage >= totalPages;
             return;
         }
-        // Không xóa thông báo mới hơn, ví dụ kết quả nhập vừa về.
-        if (message.textContent === SEARCHING) {
+        if (current) {
             say('', '');
         }
         searchText = text;

@@ -101,7 +101,8 @@ final class TmdbMovieReader
         $locale = $this->language;
 
         // Tài liệu TMDB không nói thiếu bản dịch thì trả gì, nên bù từng trường còn trống.
-        if (in_array(null, [$title, $overview, $poster, $trailer, $duration, $backdrop], true)) {
+        // Ảnh nền không đủ lý do để gọi thêm; chỉ bù khi đã gọi.
+        if (in_array(null, [$title, $overview, $poster, $trailer, $duration], true)) {
             $fallback = $this->document($tmdbId, $this->fallbackLanguage, ['videos']);
             $title ??= $this->line($fallback['title'] ?? null, self::MAX_TITLE_LENGTH);
             if ($overview === null) {
