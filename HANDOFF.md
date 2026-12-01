@@ -34,6 +34,15 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 
 ## Công việc hiện tại (snapshot)
 
+**02/12/2026 — M8b vận hành (TASKS 13.6 🟡) trên `feature/m8b-ops` (từ `main` = `29c935c`, mã đến `e25d51d` + docs). Chưa merge, chưa push.**
+- Mới: stack diễn tập `compose.drill.yaml` + `scripts/drill/` (kiểm cô lập, seed, kiểm khôi phục, đo tải), `scripts/security_scan.sh`, `WebExposureTest`, `.dockerignore` danh sách cho phép, runbook `docs/runbooks/backup-restore.md`. Không đổi mã nghiệp vụ, không dependency.
+- O01 đạt trên stack diễn tập; O02 đạt; O04 có số đo (không 5xx, không deadlock). `Unit` 742 và `WebExposureTest` 52 đạt tại bản cuối; số dòng DB test khớp mốc. Không chạy full suite.
+- **O03 còn mở:** 5 advisory ở `symfony/mailer`, `routing`, `http-kernel` (sửa ở 7.4.24 / 8.1.12); image app có PHP 8.4.13 với 2 lỗ hổng đang bị khai thác (sửa từ 8.4.27) và `libbrotli1` (Debian đã sửa). Chưa nâng, chờ người dùng duyệt; `Dockerfile` đang sửa dở.
+- Codex một lượt `CHANGES REQUESTED` (15 finding) đã sửa, **chưa review lại**.
+- **Cẩn thận:** thư mục chính đang ở `feature/m8b-ops`, dev chạy thẳng thư mục này. Không đụng 6 file sửa dở của phiên "Đẩy project lên GitHub" và 3 script untracked.
+- **Tiếp:** quyết nâng cấp (D5), merge M8b, M9.
+- **Stack:** verify `cbcancelapiverify20261030a` và dev đang chạy; stack diễn tập đã xóa. Image Gitleaks, Grype và volume `cbm8b_grype_db` còn lại.
+
 **01/12/2026 — M8a hardening (TASKS 13.5 ✅) XONG trên `feature/m8a-hardening` (từ `main` = `d40302b`, mã đến `44a5f21` + docs). Người dùng duyệt merge: `main` trên máy fast-forward `d40302b` → `d5d8f43` + commit docs này. Chưa push.**
 - Mới: CSP và header bảo mật mọi response; rate limit tạo đơn (10/phiên, 100/IP), bắt đầu thanh toán (20/200), IPN bị từ chối (30/60 s theo IP và cổng); `LogLeakTest` phủ route M2–M7; race suất chiếu và H07; runbook `docs/runbooks/migration.md` (3.1.5 = ❌ chấp nhận giới hạn). Không migration, không dependency.
 - Full suite tại `44a5f21`: jsdom 17 file, unit 742, feature 1035, integration 2010, đều đạt; số dòng DB test khớp mốc, không còn trigger. CSP đã kiểm trên dev bằng Edge headless, dữ liệu thử đã xóa.
