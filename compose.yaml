@@ -53,6 +53,8 @@ services:
       CINEMA_PAYOS_CHECKSUM_KEY: ${CINEMA_PAYOS_CHECKSUM_KEY:-}
       CINEMA_PAYOS_MAX_AMOUNT_VND: ${CINEMA_PAYOS_MAX_AMOUNT_VND:-10000}
       CINEMA_APP_URL: ${CINEMA_APP_URL:-}
+      # Chỉ web admin gọi TMDB nên chỉ `app` nhận token.
+      CINEMA_TMDB_READ_TOKEN: ${CINEMA_TMDB_READ_TOKEN:-}
       # Cache cấu hình riêng của container: bind mount chung không mang env của service này sang service khác.
       APP_CONFIG_CACHE: /tmp/cinema-config.php
     networks:

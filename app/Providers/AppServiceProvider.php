@@ -14,6 +14,7 @@ use App\Services\Mail\MailSettings;
 use App\Services\Mail\MailWorker;
 use App\Services\Outbox\BookingConfirmedEmail;
 use App\Services\Payment\PaymentGatewayRegistry;
+use App\Services\Tmdb\TmdbClient;
 use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\Database\Connection;
 use Illuminate\Database\Console\DumpCommand;
@@ -45,6 +46,12 @@ class AppServiceProvider extends ServiceProvider
             (array) config('cinema.app.payment'),
             (string) config('cinema.app.app_env', 'development'),
             [],
+            $app->make(HttpFactory::class)
+        ));
+
+        // Test nhập phim thay `HttpFactory` bằng bản giả trong container.
+        $this->app->bind(TmdbClient::class, static fn ($app) => new TmdbClient(
+            (string) config('cinema.tmdb.read_token'),
             $app->make(HttpFactory::class)
         ));
 
