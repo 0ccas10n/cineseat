@@ -756,6 +756,288 @@ final class ShowtimeUpdaterTest extends TestCase
         $this->assertFalse($this->pdo->inTransaction());
     }
 
+    // ==============================================================
+    // Race hai tiến trình (M8a, TASKS 5.4)
+    // ==============================================================
+
+    /** @return array<string,array{list<string>}> thứ tự worker xếp hàng sau khóa phòng */
+    public static function updatePublishOrderProvider(): array
+    {
+        return [
+            'update xếp hàng trước' => [['update', 'publish']],
+            'publish xếp hàng trước' => [['publish', 'update']],
+        ];
+    }
+
+    /**
+     * @dataProvider updatePublishOrderProvider
+     * @param list<string> $order
+     */
+    public function testUpdatePublishRaceEndsOpenWithExactlyOneSchedule(array $order): void
+    {
+        $fixture = $this->makeFixture('draft', true);
+        $args = $this->args($fixture);
+        $before = $this->showtimeRow($fixture['showtimeId']);
+
+        $byRole = $this->byRole($this->runRoomLockRace(
+            $fixture,
+            array_map(static fn (string $role): array => [$role, $role === 'update' ? $args : null], $order)
+        ));
+
+        $row = $this->showtimeRow($fixture['showtimeId']);
+        $this->assertSame(ShowtimePublisher::CREATED, $byRole['publish']['outcome'] ?? null);
+        $this->assertSame('open', $row['status']);
+        $this->assertSame(1, $this->inventoryCount($fixture['showtimeId']), 'Publish thắng hay thua lượt vẫn phải đủ ghế.');
+        if (($byRole['update']['outcome'] ?? null) === ShowtimeUpdater::UPDATED) {
+            $this->assertSchedule($args, $row);
+        } else {
+            $this->assertRejected(UpdateShowtimeException::NOT_EDITABLE, $byRole['update'] ?? []);
+            $this->assertSame($before['starts_at'], $row['starts_at']);
+            $this->assertSame($before['sales_close_at'], $row['sales_close_at']);
+        }
+    }
+
+    /**
+     * @dataProvider updateCancelOrderProvider
+     * @param list<string> $order
+     */
+    public function testUpdateCancelRaceAlwaysCancelsWithoutInventory(array $order): void
+    {
+        $fixture = $this->makeFixture('draft', true);
+        $args = $this->args($fixture);
+        $before = $this->showtimeRow($fixture['showtimeId']);
+
+        $byRole = $this->byRole($this->runRoomLockRace(
+            $fixture,
+            array_map(static fn (string $role): array => [$role, $role === 'update' ? $args : null], $order)
+        ));
+
+        $row = $this->showtimeRow($fixture['showtimeId']);
+        $this->assertSame(ShowtimeCanceller::CANCELLED, $byRole['cancel']['outcome'] ?? null);
+        $this->assertSame('cancelled', $row['status']);
+        $this->assertSame(0, $this->inventoryCount($fixture['showtimeId']));
+        if (($byRole['update']['outcome'] ?? null) === ShowtimeUpdater::UPDATED) {
+            $this->assertSchedule($args, $row);
+        } else {
+            $this->assertRejected(UpdateShowtimeException::NOT_EDITABLE, $byRole['update'] ?? []);
+            $this->assertSame($before['starts_at'], $row['starts_at']);
+        }
+    }
+
+    /** @return array<string,array{list<string>}> */
+    public static function updateCancelOrderProvider(): array
+    {
+        return [
+            'update xếp hàng trước' => [['update', 'cancel']],
+            'cancel xếp hàng trước' => [['cancel', 'update']],
+        ];
+    }
+
+    /** Giới hạn 4.3 mục 2: hai người sửa cùng token thì đúng một người thắng, không trộn trường. */
+    public function testTwoUpdatesWithSameTokenLetExactlyOneWin(): void
+    {
+        $fixture = $this->makeFixture();
+        $other = $fixture['now']->modify('+6 days');
+        $candidates = [
+            $this->args($fixture),
+            $this->args($fixture, [
+                'startsAt' => $other,
+                'salesOpenAt' => $other->modify('-3 days'),
+                'salesCloseAt' => $other->modify('-2 hours'),
+                'format' => '3D',
+                'language' => 'en',
+                'cleanupMinutes' => 20,
+            ]),
+        ];
+
+        $outcomes = $this->runRoomLockRace($fixture, [['update', $candidates[0]], ['update', $candidates[1]]]);
+
+        $winners = array_keys(array_filter(
+            $outcomes,
+            static fn (array $outcome): bool => ($outcome['outcome'] ?? null) === ShowtimeUpdater::UPDATED
+        ));
+        $this->assertCount(1, $winners, 'Đúng một lần sửa được ghi: ' . json_encode($outcomes));
+        $this->assertRejected(UpdateShowtimeException::STALE, $outcomes[1 - $winners[0]]);
+        $this->assertSchedule($candidates[$winners[0]], $this->showtimeRow($fixture['showtimeId']));
+    }
+
+    /** @param array<string,mixed> $args @param array<string,mixed> $row */
+    private function assertSchedule(array $args, array $row): void
+    {
+        $endsAt = $args['startsAt']->modify('+120 minutes');
+        $this->assertSame([
+            'starts_at' => $this->at($args['startsAt']),
+            'ends_at' => $this->at($endsAt),
+            'occupied_until' => $this->at($endsAt->modify('+' . $args['cleanupMinutes'] . ' minutes')),
+            'sales_open_at' => $this->at($args['salesOpenAt']),
+            'sales_close_at' => $this->at($args['salesCloseAt']),
+            'cleanup_minutes' => $args['cleanupMinutes'],
+            'format' => $args['format'],
+            'language' => $args['language'],
+        ], array_intersect_key($row, array_flip([
+            'starts_at', 'ends_at', 'occupied_until', 'sales_open_at', 'sales_close_at',
+            'cleanup_minutes', 'format', 'language',
+        ])), 'Lịch sau race phải đúng toàn bộ của một lần sửa.');
+    }
+
+    /** @param array<string,mixed> $outcome */
+    private function assertRejected(string $reason, array $outcome): void
+    {
+        $this->assertSame(['exception', $reason], [$outcome['outcome'] ?? null, $outcome['reason'] ?? null], json_encode($outcome));
+    }
+
+    /** @param list<array<string,mixed>> $outcomes @return array<string,array<string,mixed>> */
+    private function byRole(array $outcomes): array
+    {
+        return array_column($outcomes, null, 'role');
+    }
+
+    /**
+     * Mỗi worker là một tiến trình PHP với connection riêng. Observer giữ khóa record phòng; mở barrier
+     * từng worker theo thứ tự và chỉ mở worker kế khi worker trước đã chờ đúng khóa đó, rồi nhả khóa.
+     * InnoDB không hứa cấp khóa đúng thứ tự xếp hàng nên test kiểm theo kết quả thực tế.
+     *
+     * @param array<string,mixed> $fixture
+     * @param list<array{0:string,1:?array<string,mixed>}> $workers vai và tham số updateDraft()
+     * @return list<array<string,mixed>> kết quả theo thứ tự worker
+     */
+    private function runRoomLockRace(array $fixture, array $workers): array
+    {
+        $script = dirname(__DIR__, 2) . '/Support/showtime_cancel_publish_worker.php';
+        $tmpDir = sys_get_temp_dir() . '/updrace-' . bin2hex(random_bytes(6));
+        $this->assertTrue(mkdir($tmpDir, 0700, true));
+        $dsn = sprintf(
+            'mysql:host=%s;port=%s;dbname=%s;charset=utf8mb4',
+            getenv('CINEMA_DB_HOST'),
+            getenv('CINEMA_DB_PORT'),
+            self::TEST_SCHEMA
+        );
+        $observer = $this->newConnection(PDO::class);
+        $procs = [];
+
+        try {
+            if ($observer->beginTransaction() !== true) {
+                throw new RuntimeException('Observer không mở được transaction.');
+            }
+            $observer->prepare('SELECT id FROM rooms WHERE id = ? FOR UPDATE')->execute([$fixture['roomId']]);
+            $observerId = (int) $observer->query('SELECT CONNECTION_ID()')->fetchColumn();
+
+            foreach ($workers as $index => [$role, $args]) {
+                $argv = [
+                    PHP_BINARY, $script, $dsn, (string) getenv('CINEMA_DB_USER'), (string) $fixture['showtimeId'], $role,
+                    "{$tmpDir}/go_{$index}", "{$tmpDir}/ready_{$index}.json", "{$tmpDir}/result_{$index}.json",
+                ];
+                if ($args !== null) {
+                    $argv[] = json_encode([
+                        'expectedUpdatedAt' => $args['expectedUpdatedAt'],
+                        'startsAt' => $this->at($args['startsAt']),
+                        'salesOpenAt' => $this->at($args['salesOpenAt']),
+                        'salesCloseAt' => $this->at($args['salesCloseAt']),
+                        'format' => $args['format'],
+                        'language' => $args['language'],
+                        'cleanupMinutes' => $args['cleanupMinutes'],
+                    ], JSON_THROW_ON_ERROR);
+                }
+                $pipes = [];
+                $proc = proc_open($argv, [['pipe', 'r'], ['pipe', 'w'], ['pipe', 'w']], $pipes, null, [
+                    'PATH' => getenv('PATH') ?: '/usr/local/bin:/usr/bin:/bin',
+                    'HOME' => getenv('HOME') ?: '/tmp',
+                    'CINEMA_DB_PASSWORD' => (string) getenv('CINEMA_DB_PASSWORD'),
+                ]);
+                $this->assertIsResource($proc, "Không fork được worker {$role}.");
+                $procs[$index] = ['proc' => $proc, 'pipes' => $pipes];
+            }
+
+            foreach (array_keys($workers) as $index) {
+                $ready = $this->waitForWorkerFile("{$tmpDir}/ready_{$index}.json", $procs[$index], 30.0);
+                file_put_contents("{$tmpDir}/go_{$index}", 'go');
+                $this->assertTrue(
+                    $this->waitForRoomLockWait((int) $ready['connection_id'], $observerId, (int) $fixture['roomId']),
+                    "Worker {$index} ({$workers[$index][0]}) phải chờ đúng khóa record phòng trước khi nhả."
+                );
+            }
+
+            $this->releaseObserver($observer);
+            if ($this->cleanupBlocked !== null) {
+                $this->fail('BLOCKED: ' . $this->cleanupBlocked);
+            }
+
+            $outcomes = [];
+            foreach (array_keys($workers) as $index) {
+                $outcomes[$index] = $this->waitForWorkerFile("{$tmpDir}/result_{$index}.json", $procs[$index], 60.0);
+            }
+            fwrite(STDERR, '[M8a race] ' . json_encode($outcomes) . PHP_EOL);
+
+            return $outcomes;
+        } finally {
+            $this->releaseObserver($observer);
+            foreach ($procs as $entry) {
+                if (proc_get_status($entry['proc'])['running']) {
+                    proc_terminate($entry['proc'], 9);
+                }
+                foreach ($entry['pipes'] as $pipe) {
+                    fclose($pipe);
+                }
+                proc_close($entry['proc']);
+            }
+            array_map('unlink', glob($tmpDir . '/*') ?: []);
+            rmdir($tmpDir);
+        }
+    }
+
+    /** @param array{proc:resource,pipes:array<int,resource>} $entry @return array<string,mixed> */
+    private function waitForWorkerFile(string $file, array $entry, float $seconds): array
+    {
+        $deadline = microtime(true) + $seconds;
+        while (true) {
+            clearstatcache(true, $file);
+            $decoded = is_file($file) ? json_decode((string) file_get_contents($file), true) : null;
+            if (is_array($decoded)) {
+                return $decoded;
+            }
+            if (!proc_get_status($entry['proc'])['running'] && !is_file($file)) {
+                $this->fail("Worker thoát mà không ghi {$file}: " . stream_get_contents($entry['pipes'][2]));
+            }
+            if (microtime(true) > $deadline) {
+                $this->fail("Hết giờ chờ {$file}.");
+            }
+            usleep(2000);
+        }
+    }
+
+    private function waitForRoomLockWait(int $workerConnectionId, int $observerConnectionId, int $roomId): bool
+    {
+        $statement = $this->pdo->prepare(
+            "SELECT COUNT(*)
+             FROM performance_schema.data_lock_waits waits
+             JOIN performance_schema.data_locks requested
+               ON requested.ENGINE_LOCK_ID = waits.REQUESTING_ENGINE_LOCK_ID
+             JOIN performance_schema.threads requester
+               ON requester.THREAD_ID = requested.THREAD_ID
+             JOIN performance_schema.data_locks blocking
+               ON blocking.ENGINE_LOCK_ID = waits.BLOCKING_ENGINE_LOCK_ID
+             JOIN performance_schema.threads blocker
+               ON blocker.THREAD_ID = blocking.THREAD_ID
+             WHERE requested.OBJECT_SCHEMA = DATABASE()
+               AND requested.OBJECT_NAME = 'rooms'
+               AND requested.INDEX_NAME = 'PRIMARY'
+               AND requested.LOCK_DATA = ?
+               AND requester.PROCESSLIST_ID = ?
+               AND blocker.PROCESSLIST_ID = ?"
+        );
+        $deadline = microtime(true) + 15.0;
+        while (true) {
+            $statement->execute([(string) $roomId, $workerConnectionId, $observerConnectionId]);
+            if ((int) $statement->fetchColumn() > 0) {
+                return true;
+            }
+            if (microtime(true) > $deadline) {
+                return false;
+            }
+            usleep(2000);
+        }
+    }
+
     private function restoreLockWaitTimeout(int $seconds): void
     {
         try {
