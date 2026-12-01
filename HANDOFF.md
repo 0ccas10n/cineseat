@@ -34,12 +34,12 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 
 ## Công việc hiện tại (snapshot)
 
-**01/12/2026 — M6 TMDB importer (TASKS 11.1, 11.2 ✅) XONG trên `feature/m6-tmdb-importer` (từ `main` = `fa8cf7e`). Chưa vào `main`, chờ người dùng duyệt merge.**
+**01/12/2026 — M6 TMDB importer (TASKS 11.1, 11.2 ✅) XONG trên `feature/m6-tmdb-importer` (từ `main` = `fa8cf7e`). Người dùng duyệt merge: `main` fast-forward `fa8cf7e` → `cbe807f` + commit docs này. Chưa push (không có remote).**
 - Mới: trang `/admin/movies/import` (tìm, xem trước, nhập, đồng bộ lại), trang `/about` ghi công TMDB, link chân trang. Không migration, không dependency mới. Cách dùng: README mục "Nhập phim từ TMDB".
 - Full suite 01/12: unit 736, feature 1006, integration 1982, 17 file jsdom, đều đạt; số dòng 37 bảng DB test không đổi. Codex lượt 4 `APPROVED`; hai commit sửa view sau đó chưa review, chỉ chạy lại test trang.
 - Smoke dev với TMDB thật đạt (tìm, xem trước, nhập, đồng bộ lại, công bố, poster ở trang khách); dữ liệu thử đã xóa. Chi tiết, lệch và finding không sửa: mục "Kết quả thực thi" của plan `docs/plans/2026-12-01-m6-tmdb-importer.md`.
-- **Dev:** thư mục chính đang ở nhánh này nên dev chạy mã M6; container `app` đã nhận token. Số dòng DB dev như trước smoke; sao lưu `Downloads/cinema_booking_backups/dev-before-m6-smoke3-20261201.sql`.
-- **Tiếp:** người dùng duyệt merge, rồi M8, M9. Plan bố cục UI `docs/plans/2026-12-01-ui-layout-home-seats.md` do phiên khác lập (chưa commit) chờ M6 vào `main`.
+- **Dev:** thư mục chính đang ở nhánh `feature/m6-tmdb-importer`, cùng commit với `main`, nên dev chạy mã M6; container `app` đã nhận token. Số dòng DB dev như trước smoke; sao lưu `Downloads/cinema_booking_backups/dev-before-m6-smoke3-20261201.sql`.
+- **Tiếp:** M8, M9. Plan bố cục UI `docs/plans/2026-12-01-ui-layout-home-seats.md` do phiên khác lập (chưa commit) đã đủ điều kiện M6 vào `main`; phiên thực hiện xin xác nhận lại quyền trước khi ghi.
 - **Stack:** verify `cbcancelapiverify20261030a` và dev đang chạy.
 
 **01/12/2026 — Làm đẹp web khách và quản trị (TASKS 7.7) XONG trên `feature/ui-refresh` (từ `main` = `c301e6c`, mã đến `592f423` + docs). Người dùng duyệt merge: `main` fast-forward `c301e6c` → `3da7856` + commit docs này. Chưa push (không có remote).**

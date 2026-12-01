@@ -250,8 +250,8 @@ Giai đoạn này **không được làm và không được tính là hoàn th�
 
 | # | Task | Trạng thái | Ghi chú |
 |---|---|---|---|
-| 11.1 | M6a — `TmdbClient` + `TmdbImageConfig` (`/configuration`) + `CatalogImportService` preview/import + test | ✅ | Q15: token `CINEMA_TMDB_READ_TOKEN`, không hardcode host/size ảnh. 01/12/2026: xong trên `feature/m6-tmdb-importer` (plan `docs/plans/2026-12-01-m6-tmdb-importer.md`); full suite và smoke dev với TMDB thật đạt; chưa vào `main`. |
-| 11.2 | M6b — UI import admin + trang `/about` (Credits) với notice nguyên văn + logo TMDB đã phê duyệt | ✅ | 01/12/2026: trang `/admin/movies/import`, `/about` (hai câu ghi công), logo ghi ở `THIRD-PARTY-NOTICES.md`; test và smoke dev đạt; cùng nhánh và plan 11.1, chưa vào `main`. |
+| 11.1 | M6a — `TmdbClient` + `TmdbImageConfig` (`/configuration`) + `CatalogImportService` preview/import + test | ✅ | Q15: token `CINEMA_TMDB_READ_TOKEN`, không hardcode host/size ảnh. 01/12/2026: xong trên `feature/m6-tmdb-importer` (plan `docs/plans/2026-12-01-m6-tmdb-importer.md`); full suite và smoke dev với TMDB thật đạt; đã vào `main` ngày 01/12. |
+| 11.2 | M6b — UI import admin + trang `/about` (Credits) với notice nguyên văn + logo TMDB đã phê duyệt | ✅ | 01/12/2026: trang `/admin/movies/import`, `/about` (hai câu ghi công), logo ghi ở `THIRD-PARTY-NOTICES.md`; test và smoke dev đạt; cùng nhánh và plan 11.1, đã vào `main` ngày 01/12. |
 
 ### Giai đoạn 12 — Vận hành admin & refund (M7, bước 13)
 
