@@ -233,6 +233,12 @@ main :is(h1, h2, h3, p, dd, li) {
     padding: 0.35rem 0;
 }
 
+/* Logo ghi công TMDB: giữ tỉ lệ gốc, nhỏ hơn tên ứng dụng. */
+.cb-tmdb-logo {
+    width: auto;
+    height: 1rem;
+}
+
 /* ---------- Dùng chung ---------- */
 
 .cb-page-header {

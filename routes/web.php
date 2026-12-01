@@ -7,6 +7,7 @@ use App\Http\Controllers\Auth\LogoutController;
 use App\Http\Controllers\Auth\RegisterController;
 use App\Http\Controllers\Booking\CheckoutController;
 use App\Http\Controllers\Booking\GuestBookingController;
+use App\Http\Controllers\Public\AboutController;
 use App\Http\Controllers\Public\HomeController;
 use App\Http\Controllers\Public\ShowtimeSeatController;
 use App\Http\Middleware\ExactPath;
@@ -17,6 +18,7 @@ use Illuminate\Support\Facades\Route;
 
 // Application::withRouting() nạp file này trong nhóm web.
 Route::get('/', [HomeController::class, 'index']);
+Route::get('/about', AboutController::class);
 Route::get('/movies', [HomeController::class, 'movie']);
 Route::get('/showtimes/seats', [ShowtimeSeatController::class, 'page'])->middleware(RejectTrailingSlash::class);
 Route::get('/checkout', [CheckoutController::class, 'show'])->middleware(ExactPath::class);

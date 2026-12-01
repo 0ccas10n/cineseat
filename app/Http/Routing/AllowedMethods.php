@@ -14,6 +14,7 @@ final class AllowedMethods
     private const ROUTES = [
         '/health' => ['GET'],
         '/' => ['GET'],
+        '/about' => ['GET'],
         '/movies' => ['GET'],
         '/showtimes/seats' => ['GET'],
         '/checkout' => ['GET'],
