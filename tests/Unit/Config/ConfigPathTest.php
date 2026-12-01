@@ -14,7 +14,7 @@ final class ConfigPathTest extends TestCase
     {
         $root = dirname(__DIR__, 3);
 
-        foreach (['app', 'database', 'mail', 'payment', 'permissions', 'scheduler'] as $name) {
+        foreach (['app', 'database', 'mail', 'payment', 'permissions', 'scheduler', 'tmdb'] as $name) {
             $this->assertFileExists($root . '/config/cinema/' . $name . '.php');
         }
 
