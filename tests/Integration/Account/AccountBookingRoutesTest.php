@@ -152,6 +152,8 @@ final class AccountBookingRoutesTest extends TestCase
         $response = $this->get(self::SHOW_PATH, ['code' => $booking['public_code']], $this->session((int) $booking['user_id']));
 
         $this->assertSuccessfulPage($response);
+        // Trang mang mã QR: không chạy script từ xa.
+        $this->assertStringContainsString("script-src 'self';", $response->getHeaders()['Content-Security-Policy'] ?? '');
         $body = $response->getBody();
         $this->assertSame(2, substr_count($body, '<img src="data:image/svg+xml;base64,'));
         foreach ($this->itemsOf((int) $booking['id']) as $seat) {

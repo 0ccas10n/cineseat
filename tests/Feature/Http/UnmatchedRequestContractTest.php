@@ -413,7 +413,12 @@ final class UnmatchedRequestContractTest extends TestCase
         $cache = $cache === 'no-cache, private' ? null : preg_replace('/, private\z/', '', $cache);
         $this->assertSame($expected['cache'] ?? null, $cache, 'Cache-Control');
         $this->assertSame($expected['location'] ?? null, $response->headers->get('Location'), 'Location');
-        $this->assertSame($expected['referrer'] ?? null, $response->headers->get('Referrer-Policy'), 'Referrer-Policy');
+        // Controller không đặt thì SecurityHeaders đặt mặc định.
+        $this->assertSame(
+            $expected['referrer'] ?? 'strict-origin-when-cross-origin',
+            $response->headers->get('Referrer-Policy'),
+            'Referrer-Policy'
+        );
         // 405 của trang HTML ngoài `/account` đặt `Allow` qua SAPI ở code cũ nên kernel không thấy: không kiểm ở đây.
         if (isset($expected['allow'])) {
             $this->assertSame($expected['allow'], $response->headers->get('Allow'), 'Allow');

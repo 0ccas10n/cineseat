@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Booking;
 
 use App\Database\OwnedTransaction;
+use App\Http\Middleware\SecurityHeaders;
 use App\Http\Requests\Admin\FormBody;
 use App\Http\Responses\AdminResponses;
 use App\Http\Responses\PublicResponses;
@@ -47,7 +48,10 @@ final class GuestBookingController
             'csrf_token' => $request->session()->token(),
             'csrf_header' => 'X-CSRF-Token',
             'view_api' => '/api/bookings/view',
-        ])->withHeaders(self::PRIVATE_HEADERS);
+        ])->withHeaders(self::PRIVATE_HEADERS + [
+            // Trang đọc token từ fragment (view khai `local_scripts_only`).
+            'Content-Security-Policy' => SecurityHeaders::contentSecurityPolicy(true),
+        ]);
     }
 
     public function view(Request $request): Response

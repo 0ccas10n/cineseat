@@ -24,4 +24,6 @@
 # Không cache mặc định (để dev thấy thay đổi ngay).
 <IfModule mod_headers.c>
     Header set Cache-Control "no-store, no-cache, must-revalidate"
+    # File tĩnh không đi qua middleware SecurityHeaders; `setifempty` để response PHP không bị lặp.
+    Header setifempty X-Content-Type-Options "nosniff"
 </IfModule>
