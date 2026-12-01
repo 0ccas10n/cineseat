@@ -1,0 +1,51 @@
+# compose.drill.yaml — override cho stack DIỄN TẬP dùng một lần (M8b: khôi phục O01, đo p95 O04).
+# Dùng chung với compose.yaml và LUÔN kèm project, file env riêng:
+#
+#   docker compose --env-file <drill.env> -p cbm8bdrill -f compose.yaml -f compose.drill.yaml --profile dev <lệnh>
+#
+# Cô lập với dev: không container_name, volume và network tên riêng, không publish cổng, `storage/` nằm trong
+# volume riêng, `vendor/` của dev chỉ đọc. `--env-file` thay `.env`, nên không khóa thật nào được nạp.
+# Trước `up` và `down -v`, kiểm `config` theo docs/runbooks/backup-restore.md.
+
+services:
+  app:
+    container_name: !reset null
+    ports: !reset []
+    volumes:
+      - cinema_booking_vendor:/var/www/html/vendor:ro
+      - drill_storage:/var/www/html/storage
+    environment:
+      CINEMA_DRILL_STACK: "1"
+
+  db:
+    container_name: !reset null
+
+  scheduler:
+    volumes:
+      - cinema_booking_vendor:/var/www/html/vendor:ro
+      - drill_storage:/var/www/html/storage
+    environment:
+      CINEMA_DRILL_STACK: "1"
+
+  mailpit:
+    ports: !reset []
+
+  worker:
+    volumes:
+      - cinema_booking_vendor:/var/www/html/vendor:ro
+      - drill_storage:/var/www/html/storage
+    environment:
+      CINEMA_DRILL_STACK: "1"
+
+volumes:
+  cinema_booking_mysql_data:
+    name: cbm8bdrill_mysql
+  cinema_booking_vendor:
+    name: cinema_booking_vendor
+    external: true
+  drill_storage:
+    name: cbm8bdrill_storage
+
+networks:
+  cinema_net:
+    name: cbm8bdrill_net
