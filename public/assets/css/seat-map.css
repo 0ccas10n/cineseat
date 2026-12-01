@@ -5,6 +5,15 @@
  * (hành lang) để lỗ hổng đúng chỗ, KHÔNG dồn ghế sát nhau.
  */
 
+/* Dưới 1200 px cột phải tan vào khung ngoài để thanh dính đáy vẫn tính theo cả sơ đồ. */
+.seat-layout-map {
+    min-width: 0;
+}
+
+.seat-aside {
+    display: contents;
+}
+
 .seat-map-frame {
     display: flex;
     align-items: flex-start;
@@ -105,7 +114,7 @@
     padding: 0;
     border: 2px solid var(--cb-velvet-edge);
     border-radius: var(--cb-radius-sm);
-    background: var(--cb-velvet);
+    background: var(--cb-surface);
     color: var(--cb-text);
     font-size: 0.75rem;
     line-height: 1;
@@ -201,6 +210,57 @@
     .seat-map .seat {
         width: 2.5rem;
         min-height: 2.5rem;
+    }
+}
+
+/* Hai cột: sơ đồ bên trái, ghế đã chọn và giữ ghế dính bên phải. */
+@media (min-width: 1200px) {
+    .seat-layout {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 18rem;
+        align-items: start;
+        gap: 1.5rem;
+    }
+
+    .seat-aside {
+        display: block;
+        position: sticky;
+        top: 1rem;
+        max-height: calc(100vh - 2rem);
+        overflow-y: auto;
+        /* Chừa chỗ cho viền focus ở mép khung cuộn. */
+        padding: 5px;
+    }
+
+    .seat-aside .seat-hold-panel {
+        margin-bottom: 0;
+    }
+
+    #seat-selection li {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        column-gap: 0.25rem;
+    }
+
+    /* `!important` để thắng class khoảng cách Bootstrap mà JS gắn cho nút. */
+    #seat-selection li > button {
+        margin-left: auto !important;
+    }
+
+    /* 34 px (trên mức 24 px của WCAG 2.5.8): phòng 22 cột vừa khung ở 1366 px. */
+    .seat-row-seats {
+        grid-auto-rows: 2.125rem;
+        grid-auto-columns: 2.125rem;
+    }
+
+    .seat-row-label {
+        height: 2.125rem;
+    }
+
+    .seat-map .seat {
+        width: 2.125rem;
+        min-height: 2.125rem;
     }
 }
 

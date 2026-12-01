@@ -707,6 +707,23 @@ final class SeatMapTest extends ModelTestCase
         }
     }
 
+    public function test_summary_sits_in_the_side_column_after_the_map(): void
+    {
+        $id = $this->insertBookableShowtime();
+        $this->insertSeat($id, 11, 'A1', 'A', 1, 'Standard', 75000, 'available');
+
+        $body = $this->page(['showtime_id' => (string) $id])->getBody();
+
+        $last = -1;
+        foreach (['class="seat-layout"', 'class="seat-map"', 'class="seat-aside"', 'id="seat-selection"', 'id="hold-panel"'] as $needle) {
+            $position = strpos($body, $needle);
+            $this->assertNotFalse($position, $needle);
+            $this->assertGreaterThan($last, $position, $needle);
+            $last = $position;
+        }
+        $this->assertStringContainsString('container-xxl', $body);
+    }
+
     // ==============================================================
     // Helper
     // ==============================================================
