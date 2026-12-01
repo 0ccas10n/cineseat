@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Responses\AdminResponses;
 use App\Services\Admin\AdminWriteException;
+use App\Services\Tmdb\TmdbException;
 use App\Support\ExceptionSummary;
 use Illuminate\Http\Response;
 use Throwable;
@@ -23,6 +24,9 @@ trait RespondsToAdminAction
             if ($e->reason() === AdminWriteException::COMMIT_UNKNOWN) {
                 error_log("[admin.{$label}] commit outcome unknown");
             }
+            [$status, $payload] = [$e->status(), ['ok' => false, 'error' => $e->reason()]];
+        } catch (TmdbException $e) {
+            error_log("[admin.{$label}] " . $e->reason());
             [$status, $payload] = [$e->status(), ['ok' => false, 'error' => $e->reason()]];
         } catch (Throwable $e) {
             error_log("[admin.{$label}] failure: " . ExceptionSummary::of($e));
