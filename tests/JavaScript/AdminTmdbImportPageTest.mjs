@@ -267,6 +267,21 @@ const tests = {
         assert.ok($('#tmdb-results-list').textContent.includes('Đã nhập (phim #40)'));
     }),
 
+    lateSearchFailureKeepsUnknownWarning: () => scenario(async ({$, requests, respond, search, click}) => {
+        await respond(imported());
+        await search('ma');
+        await respond(found([result()], 1, 2));
+        await click('[data-preview="603"]');
+        await respond(preview());
+        await click('#tmdb-results-next');
+        const slow = requests.at(-1);
+        await click('#tmdb-confirm');
+        await respond({ok: false, error: 'commit_unknown'}, 503);
+        await respond({ok: false, error: 'tmdb_unavailable'}, 502, slow);
+        assert.match($('#tmdb-message').textContent, /Chưa rõ/);
+        assert.equal($('#tmdb-results-next').disabled, false);
+    }),
+
     failedSearchKeepsShownQueryAndPages: () => scenario(async ({$, requests, respond, search, click}) => {
         await respond(imported());
         await search('cũ');

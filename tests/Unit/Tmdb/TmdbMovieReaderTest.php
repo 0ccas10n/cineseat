@@ -102,6 +102,15 @@ final class TmdbMovieReaderTest extends TestCase
         );
     }
 
+    /** Ảnh nền không bắt buộc: thiếu riêng nó thì không gọi thêm, nên lỗi lần gọi đó không chặn việc nhập. */
+    public function test_missing_backdrop_alone_does_not_need_the_fallback(): void
+    {
+        $this->tmdb->movie(16, ['backdrop_path' => null] + TmdbFake::fullMovie(16));
+
+        $this->assertNull($this->reader()->read(16)['backdrop_path']);
+        $this->assertSame(['vi-VN'], $this->movieLanguages());
+    }
+
     /** @return array<string,array{0:array<string,mixed>}> */
     public static function unclearAdultFlags(): array
     {
