@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Account;
 
 use App\Database\OwnedTransaction;
+use App\Http\Middleware\SecurityHeaders;
 use App\Http\Responses\AdminResponses;
 use App\Services\BookingQueries;
 use App\Services\Crypto\TokenVault;
@@ -92,10 +93,11 @@ final class BookingController
             return AdminResponses::unavailablePage();
         }
 
+        // Trang mang mã QR (view khai `local_scripts_only`).
         return $this->page('account.bookings.show', [
             'page_title' => 'Chi tiết đơn đặt vé',
             'booking' => $details,
-        ]);
+        ])->header('Content-Security-Policy', SecurityHeaders::contentSecurityPolicy(true));
     }
 
     private function displayTimezone(): string

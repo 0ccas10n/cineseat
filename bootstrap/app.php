@@ -10,6 +10,7 @@ use App\Http\Middleware\EnforceAuthAbsoluteLifetime;
 use App\Http\Middleware\EnsureVisitor;
 use App\Http\Middleware\ExactPath;
 use App\Http\Middleware\HideGatewayReturnQuery;
+use App\Http\Middleware\SecurityHeaders;
 use App\Http\Middleware\ValidateVisitorSession;
 use App\Http\Middleware\VisitorApiGate;
 use App\Http\Responses\AdminResponses;
@@ -81,6 +82,8 @@ $app = Application::configure(basePath: dirname(__DIR__))
     )
     ->withMiddleware(static function (Middleware $middleware): void {
         $middleware->alias(['visitor' => EnsureVisitor::class, 'auth.throttle' => AuthRateLimit::class]);
+        // Toàn cục để trang lỗi, IPN và route ngoài nhóm `web` cũng có header.
+        $middleware->append(SecurityHeaders::class);
         $middleware->appendToGroup('web', [EnforceAuthAbsoluteLifetime::class, ValidateVisitorSession::class]);
         // Đứng đầu nhóm: tham số cổng bị bỏ trước khi mở phiên hay middleware khác có thể ném lỗi.
         $middleware->prependToGroup('web', HideGatewayReturnQuery::class);

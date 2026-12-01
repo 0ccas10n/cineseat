@@ -49,6 +49,8 @@ final class GuestBookingViewRoutesTest extends TestCase
 
         $this->assertSame(200, $page->getStatus());
         $this->assertPrivate($page, 'text/html');
+        // Trang giữ token trong fragment: không chạy script từ xa.
+        $this->assertStringContainsString("script-src 'self';", $page->getHeaders()['Content-Security-Policy'] ?? '');
         $this->assertSame($before + 1, $this->sessionCount());
         $this->assertSame($session['csrf'], $this->pageCsrf($page));
         $this->assertStringContainsString('data-view-api="/api/bookings/view"', $page->getBody());
