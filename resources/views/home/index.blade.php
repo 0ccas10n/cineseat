@@ -11,6 +11,31 @@
     </div>
 </div>
 
+@if ($hero !== null)
+    {{-- Chữ đứng ngoài ảnh nên tương phản không phụ thuộc ảnh; ảnh chỉ để trang trí. --}}
+    <section class="cb-hero" aria-labelledby="hero-title">
+        <div class="cb-hero-body">
+            <h2 class="cb-hero-title cb-display" id="hero-title" title="{{ $hero['title'] }}">{{ $hero['title'] }}</h2>
+            <p class="cb-hero-meta text-muted">
+                <span>
+                    <i class="bi bi-clock" aria-hidden="true"></i>
+                    {{ $hero['duration_minutes'] }} phút
+                </span>
+                @if ($hero['age_rating'] !== null)
+                    <span class="badge cb-age">{{ $hero['age_rating'] }}</span>
+                @endif
+            </p>
+            @if ($hero['overview'] !== null)
+                <p class="cb-hero-overview">{{ $hero['overview'] }}</p>
+            @endif
+            <a class="btn btn-primary"
+               href="/movies?slug={{ rawurlencode($hero['slug']) }}"
+               aria-label="Đặt vé phim {{ $hero['title'] }}">Đặt vé</a>
+        </div>
+        <img class="cb-hero-image" src="{{ $hero['backdrop_url'] }}" alt="">
+    </section>
+@endif
+
 @if ($movies === [])
     <div class="cb-empty" role="status">
         <i class="bi bi-film" aria-hidden="true"></i>
@@ -19,8 +44,7 @@
 @else
     <ul class="cb-movie-grid">
         @foreach ($movies as $movie)
-            {{-- Phim đầu danh sách được thẻ lớn khi có poster. --}}
-            <li class="cb-movie-card{{ $loop->first && $movie['poster_url'] !== null ? ' cb-movie-card-featured' : '' }}">
+            <li class="cb-movie-card">
                 <div class="cb-poster">
                     @if ($movie['poster_url'] !== null)
                         <img src="{{ $movie['poster_url'] }}"
