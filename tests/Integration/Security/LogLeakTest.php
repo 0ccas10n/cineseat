@@ -21,6 +21,9 @@ use PHPUnit\Framework\TestCase;
  * vì chưa có route — xem D3, plan docs/plans/2026-11-16-m2b-payment-confirm-core.md). Batch có
  * route thật đầu tiên (dự kiến M2d) + M3a/M4a/M5b/M8a mới thêm ca thật bằng sendRequest +
  * waitForMarkedLine + assertSentinelAbsentFromLogs.
+ *
+ * M8a: route có tham số của khách, tài khoản và quản trị (M2–M7) gọi bằng phiên thật qua Apache; webhook payOS
+ * mang dữ liệu người chuyển; IPN giả lập bị 429 (D7).
  */
 final class LogLeakTest extends TestCase
 {
@@ -35,6 +38,123 @@ final class LogLeakTest extends TestCase
 
     /** @var array<string, true> Giá trị bí mật của phiên do Apache phát trong ca. */
     private array $sessionSecrets = [];
+
+    /** Key rate limit mà Apache (prefix mặc định) ghi cho IPN bị từ chối từ 127.0.0.1; dọn ở tearDown. */
+    private const APACHE_IPN_BUCKETS = ['fake', 'vnpay', 'payos'];
+
+    /**
+     * @return iterable<string, array{string, string, string}> vai, path, tham số mang sentinel (`{s}`)
+     */
+    public static function parameterisedRoutes(): iterable
+    {
+        yield 'checkout' => ['anon', '/checkout', 'code={s}'];
+        yield 'trạng thái thanh toán' => ['anon', '/api/bookings/payment-status', 'code={s}'];
+        yield 'đơn hiện tại' => ['anon', '/api/bookings/current', 'code={s}'];
+        yield 'vé của tôi' => ['customer', '/account/bookings', 'page={s}'];
+        yield 'chi tiết vé' => ['customer', '/account/bookings/show', 'code={s}'];
+        yield 'admin đơn theo email' => ['admin', '/api/admin/bookings', 'q={s}%40example.com'];
+        yield 'admin chi tiết đơn' => ['admin', '/api/admin/bookings/detail', 'code={s}'];
+        yield 'admin thanh toán' => ['admin', '/api/admin/payments/detail', 'code={s}'];
+        yield 'admin audit' => ['admin', '/api/admin/audit-logs', 'entity_type=booking&entity_id={s}'];
+        yield 'admin mail lỗi' => ['admin', '/api/admin/failed-mails', 'q={s}'];
+        yield 'admin TMDB tìm' => ['admin', '/api/admin/tmdb/search', 'q={s}'];
+        yield 'admin TMDB xem trước' => ['admin', '/api/admin/tmdb/preview', 'tmdb_id={s}'];
+        yield 'admin chi tiết phim' => ['admin', '/api/admin/movies/detail', 'movie_id={s}'];
+        yield 'staff check-in' => ['staff', '/staff/checkin', 'token={s}'];
+    }
+
+    #[DataProvider('parameterisedRoutes')]
+    public function testParameterisedRouteDoesNotLogQueryValue(string $actor, string $path, string $query): void
+    {
+        $this->setUpHoldFixture();
+
+        try {
+            $this->lockAndSnapshot();
+            $sentinel = self::sentinel();
+            $headers = [];
+            if ($actor !== 'anon') {
+                $userId = $this->seedUserFixture('m8a-leak-' . bin2hex(random_bytes(8)) . '@example.com', roleCode: $actor);
+                $this->trackUserId($userId);
+                $login = $this->loginCookie($userId, $this->pdo);
+                $this->trackSessionId($login['visitorId']);
+                $this->sessionSecrets[$login['cookie']] = true;
+                $this->sessionSecrets[$login['token']] = true;
+                $headers[] = 'Cookie: cinema_session=' . rawurlencode($login['cookie']);
+            }
+            $start = self::newMarker();
+            $end = self::newMarker();
+            $this->sendRequest('GET', '/__f1c-probe-' . $start);
+            $this->waitForMarkedLine($start, 404);
+
+            $response = $this->sendRequest('GET', $path . '?' . str_replace('{s}', $sentinel, $query), $headers);
+
+            $this->sendRequest('GET', '/__f1c-probe-' . $end);
+            $this->waitForMarkedLine($end, 404);
+            $window = $this->logWindow($start, $end);
+            $this->assertSame(
+                1,
+                substr_count($window, '"GET ' . $path . ' HTTP/1.1" ' . $response['status'] . ' '),
+                "Không thấy đúng một dòng access log của {$path}:\n{$window}"
+            );
+            $this->assertSentinelAbsentFromLogs($sentinel);
+        } finally {
+            $this->tearDownHoldFixture('LogLeakTest ' . $path);
+        }
+    }
+
+    /** Body webhook payOS có tên, số tài khoản người chuyển: không bao giờ vào log. */
+    public function testPayosWebhookBodyNotLogged(): void
+    {
+        [$name, $account, $memo, $signature] = [self::sentinel(), self::sentinel(), self::sentinel(), self::sentinel()];
+        $body = json_encode([
+            'code' => '00', 'desc' => 'success', 'success' => true, 'signature' => $signature,
+            'data' => ['orderCode' => 123, 'amount' => 1000, 'description' => $memo,
+                'counterAccountName' => $name, 'counterAccountNumber' => $account],
+        ], JSON_THROW_ON_ERROR);
+        $start = self::newMarker();
+        $end = self::newMarker();
+        $this->sendRequest('GET', '/__f1c-probe-' . $start);
+        $this->waitForMarkedLine($start, 404);
+
+        $response = $this->sendRequest('POST', '/api/payments/payos/webhook', ['Content-Type: application/json'], $body);
+
+        $this->sendRequest('GET', '/__f1c-probe-' . $end);
+        $this->waitForMarkedLine($end, 404);
+        $this->assertNoCookie($response);
+        $this->assertSame(1, substr_count(
+            $this->logWindow($start, $end),
+            '"POST /api/payments/payos/webhook HTTP/1.1" ' . $response['status'] . ' '
+        ));
+        $this->assertSentinelAbsentFromLogs($name, $account, $memo, $signature);
+    }
+
+    /** IPN giả lập bị từ chối tới khi 429 (M8a D7): chữ ký, mã giao dịch và Retry-After không vào log. */
+    public function testRateLimitedIpnDoesNotLogPayload(): void
+    {
+        $this->forgetApacheIpnBuckets();
+        [$ref, $signature] = [self::sentinel(), self::sentinel()];
+        $payload = http_build_query(['merchant_ref' => $ref, 'amount_vnd' => '1', 'result' => 'success', 'sig' => $signature]);
+        // Apache của verify stack chậm (vài giây mỗi request) nên gửi đủ 30 lượt sẽ vượt cửa sổ 60 giây:
+        // ghi sẵn bộ đếm ở đúng hạn mức theo định dạng của RateLimiter, rồi gửi một request.
+        $limit = (int) (require dirname(__DIR__, 3) . '/config/cinema/app.php')['rate_limit']['ipn_rejected']['per_ip'];
+        $key = 'laravel-cache-ipn_rejected:fake:ip:127.0.0.1';
+        $resetAt = time() + 60;
+        $insert = $this->authPdo()->prepare('INSERT INTO cache (`key`, value, expiration) VALUES (?, ?, ?)');
+        $insert->execute([$key, serialize($limit), $resetAt]);
+        $insert->execute([$key . ':timer', serialize($resetAt), $resetAt]);
+
+        $response = $this->sendRequest(
+            'POST',
+            '/api/payments/fake/ipn?sig=' . $signature,
+            ['Content-Type: application/x-www-form-urlencoded'],
+            $payload
+        );
+
+        $this->assertSame(429, $response['status'], $response['body']);
+        $this->assertNoCookie($response);
+        $this->assertSentinelAbsentFromLogs($ref, $signature);
+        $this->assertStringContainsString('"POST /api/payments/fake/ipn HTTP/1.1" 429 ', $this->newLogBytes(self::ACCESS_LOG));
+    }
 
     #[DataProvider('paymentTargets')]
     public function testPaymentRoutesDoNotLogPaymentUrlSignatureRefOrSecret(string $method, string $path, int $status): void
@@ -396,6 +516,32 @@ final class LogLeakTest extends TestCase
         if (!$this->lockHeld) {
             $this->cleanupTracked();
         }
+        // IPN bị từ chối qua Apache (mọi ca gửi tới route IPN) ghi bucket rate limit theo IP.
+        $this->forgetApacheIpnBuckets();
+    }
+
+    private function forgetApacheIpnBuckets(): void
+    {
+        $keys = [];
+        foreach (self::APACHE_IPN_BUCKETS as $provider) {
+            $key = 'laravel-cache-ipn_rejected:' . $provider . ':ip:127.0.0.1';
+            array_push($keys, $key, $key . ':timer');
+        }
+        $this->authPdo()->prepare('DELETE FROM cache WHERE `key` IN (' . implode(',', array_fill(0, count($keys), '?')) . ')')
+            ->execute($keys);
+    }
+
+    /** Phần access log giữa hai marker (không gồm marker cuối). */
+    private function logWindow(string $start, string $end): string
+    {
+        $access = $this->newLogBytes(self::ACCESS_LOG);
+        $from = strpos($access, $start);
+        $to = strpos($access, $end);
+        $this->assertNotFalse($from);
+        $this->assertNotFalse($to);
+        $this->assertGreaterThan($from, $to);
+
+        return substr($access, $from, $to - $from);
     }
 
     private function waitForMarkedLine(string $marker, int $status, int $timeoutMs = 2000): string
