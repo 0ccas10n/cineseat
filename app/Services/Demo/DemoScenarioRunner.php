@@ -1,0 +1,204 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services\Demo;
+
+use App\Contracts\Payment\VerifiedNotification;
+use App\Jobs\SendBookingConfirmedMail;
+use App\Services\BookingService;
+use App\Services\Crypto\TokenVault;
+use App\Services\HoldService;
+use App\Services\Payment\ApplyOutcome;
+use App\Services\Payment\PaymentGatewayRegistry;
+use App\Services\Payment\PaymentService;
+use Illuminate\Database\Connection;
+use RuntimeException;
+use Throwable;
+
+/**
+ * Kịch bản demo chạy qua service thật và cổng thanh toán giả (không ghi thẳng bảng đơn, thanh toán, vé):
+ * 1. Khách A: đơn đã thanh toán, hai ghế và một combo, có vé và thư xác nhận.
+ * 2. Khách B: đơn đã thanh toán ba ghế, mail xác nhận chuyển sang `failed_jobs` để thử lại ở trang admin.
+ * 3. Khách A: hủy đơn đang chờ thanh toán rồi cổng báo thu tiền muộn → review và yêu cầu hoàn tiền.
+ * Mỗi kịch bản gắn với một suất cố định; đã có đơn của khách đó ở suất ấy thì bỏ qua nên chạy lại không nhân đôi.
+ */
+final class DemoScenarioRunner
+{
+    public const PAID = 'paid';
+    public const FAILED_MAIL = 'failed_mail';
+    public const LATE_CAPTURE = 'late_capture';
+
+    public function __construct(
+        private readonly Connection $db,
+        private readonly TokenVault $vault,
+        private readonly string $environment,
+        /** @var array<string,mixed> */
+        private readonly array $fakeConfig
+    ) {
+    }
+
+    /**
+     * @return array<string,string> kết quả theo kịch bản: created, skipped hoặc lý do không tạo được
+     * @throws RuntimeException khi chưa có dữ liệu demo
+     */
+    public function run(): array
+    {
+        $showtimes = $this->db->table('showtimes')->join('rooms', 'rooms.id', '=', 'showtimes.room_id')
+            ->join('cinemas', 'cinemas.id', '=', 'rooms.cinema_id')->where('cinemas.code', 'DEMO-Q1')
+            ->where('rooms.code', 'P1')->where('showtimes.status', 'open')->orderBy('showtimes.starts_at')
+            ->limit(3)->pluck('showtimes.id')->map(fn ($v) => (int) $v)->all();
+        $users = $this->db->table('users')->whereIn('email', ['khach.a@demo.test', 'khach.b@demo.test'])
+            ->pluck('id', 'email');
+        $combo = $this->db->table('concessions')->where('sku', 'DEMO-COMBO')->value('id');
+        if (count($showtimes) < 3 || count($users) < 2 || $combo === null) {
+            throw new RuntimeException('Chưa có dữ liệu demo. Chạy cinema:demo-seed trước.');
+        }
+        $a = (int) $users['khach.a@demo.test'];
+        $b = (int) $users['khach.b@demo.test'];
+
+        return [
+            self::PAID => $this->once($a, $showtimes[0], fn () => $this->paid($a, $showtimes[0], 2, (int) $combo)),
+            self::FAILED_MAIL => $this->once($b, $showtimes[1], fn () => $this->failedMail($b, $showtimes[1])),
+            self::LATE_CAPTURE => $this->once($a, $showtimes[2], fn () => $this->lateCapture($a, $showtimes[2])),
+        ];
+    }
+
+    private function once(int $userId, int $showtimeId, callable $scenario): string
+    {
+        if ($this->db->table('bookings')->where(['user_id' => $userId, 'showtime_id' => $showtimeId])->exists()) {
+            return 'skipped';
+        }
+
+        return $scenario();
+    }
+
+    /** @return array{code:string,paymentCode:string,session:int} */
+    private function pendingBooking(int $userId, int $showtimeId, int $seatCount, ?int $comboId, int $firstSeat): array
+    {
+        $sessionId = $this->inertSession($userId);
+        $seatIds = $this->db->table('seats')->join('showtimes', 'showtimes.room_id', '=', 'seats.room_id')
+            ->where('showtimes.id', $showtimeId)->where('seats.is_active', 1)
+            ->orderBy('seats.row_index')->orderBy('seats.col_index')->offset($firstSeat)->limit($seatCount)
+            ->pluck('seats.id')->map(fn ($v) => (int) $v)->all();
+        $hold = (new HoldService($this->db))->create($sessionId, $showtimeId, $seatIds);
+        $concessions = $comboId === null ? [] : [['concession_id' => $comboId, 'quantity' => 1]];
+        $booking = (new BookingService($this->db))->createFromHold($sessionId, $userId, $hold['publicCode'], [], $concessions);
+        $started = $this->payments()->startAttempt($booking['code'], 'fake', $userId, $sessionId);
+
+        return ['code' => $booking['code'], 'paymentCode' => $started['paymentCode'], 'session' => $sessionId];
+    }
+
+    private function paid(int $userId, int $showtimeId, int $seatCount, ?int $comboId, int $firstSeat = 40): string
+    {
+        $pending = $this->pendingBooking($userId, $showtimeId, $seatCount, $comboId, $firstSeat);
+        $outcome = $this->capture($pending['paymentCode']);
+        if ($outcome->outcome !== ApplyOutcome::CONFIRMED) {
+            throw new RuntimeException("Kịch bản paid: cổng giả không xác nhận được ({$outcome->outcome}).");
+        }
+
+        return 'created ' . $pending['code'];
+    }
+
+    private function failedMail(int $userId, int $showtimeId): string
+    {
+        $created = $this->paid($userId, $showtimeId, 3, null, 44);
+        $code = substr($created, strlen('created '));
+        $bookingId = (int) $this->db->table('bookings')->where('public_code', $code)->value('id');
+
+        return $this->failMail($bookingId) ? $created : "{$created} (thư đã được worker gửi trước, không tạo được thư lỗi; "
+            . 'dừng worker rồi chạy lại trên DB sạch nếu cần ca này)';
+    }
+
+    private function lateCapture(int $userId, int $showtimeId): string
+    {
+        $pending = $this->pendingBooking($userId, $showtimeId, 1, null, 50);
+        (new BookingService($this->db))->cancelPending($userId, $pending['session'], $pending['code']);
+        $outcome = $this->capture($pending['paymentCode']);
+        if ($outcome->outcome !== ApplyOutcome::LATE_CAPTURE || $outcome->reviewId === null || $outcome->refundId === null) {
+            throw new RuntimeException("Kịch bản late_capture: kết quả không như dự kiến ({$outcome->outcome}).");
+        }
+
+        return 'created ' . $pending['code'];
+    }
+
+    private function capture(string $paymentCode): ApplyOutcome
+    {
+        $attempt = $this->db->table('payment_transactions')->where('public_code', $paymentCode)
+            ->first(['merchant_ref', 'amount_vnd']);
+        $notification = new VerifiedNotification(
+            (string) $attempt->merchant_ref,
+            null,
+            (int) $attempt->amount_vnd,
+            VerifiedNotification::CAPTURED,
+            random_bytes(32),
+            null,
+            ['outcome' => VerifiedNotification::CAPTURED]
+        );
+
+        return $this->payments()->applyVerified('fake', $notification, 'demo-scenario-captured', 'ipn');
+    }
+
+    /** Chuyển job thư xác nhận của đơn từ `jobs` sang `failed_jobs`; false nếu worker đã lấy job trước. */
+    private function failMail(int $bookingId): bool
+    {
+        return $this->db->transaction(function () use ($bookingId): bool {
+            $rows = $this->db->table('jobs')->whereNull('reserved_at')->orderByDesc('id')->limit(50)
+                ->lockForUpdate()->get(['id', 'queue', 'payload']);
+            foreach ($rows as $row) {
+                if ($this->bookingIdOf((string) $row->payload) !== $bookingId) {
+                    continue;
+                }
+                $this->db->table('failed_jobs')->insert([
+                    'uuid' => (string) json_decode((string) $row->payload, true)['uuid'],
+                    'connection' => 'database',
+                    'queue' => (string) $row->queue,
+                    'payload' => (string) $row->payload,
+                    'exception' => 'App\\Exceptions\\BookingMailFailed: smtp_unavailable (kịch bản demo)',
+                ]);
+                $this->db->table('jobs')->where('id', $row->id)->delete();
+
+                return true;
+            }
+
+            return false;
+        });
+    }
+
+    private function bookingIdOf(string $payload): ?int
+    {
+        $command = json_decode($payload, true)['data']['command'] ?? null;
+        try {
+            $job = is_string($command) ? @unserialize($command, ['allowed_classes' => [SendBookingConfirmedMail::class]]) : null;
+        } catch (Throwable) {
+            return null;
+        }
+
+        return $job instanceof SendBookingConfirmedMail ? ((array) $job)['bookingId'] ?? null : null;
+    }
+
+    private function payments(): PaymentService
+    {
+        return new PaymentService(
+            $this->db,
+            PaymentGatewayRegistry::fromConfig(['enabled_providers' => ['fake'], 'fake' => $this->fakeConfig], $this->environment),
+            $this->vault
+        );
+    }
+
+    /**
+     * Dịch vụ giữ ghế và đơn gắn quyền sở hữu với một dòng `user_sessions`. Dòng này bị thu hồi ngay nên không dùng
+     * được làm phiên đăng nhập; đơn vẫn truy cập được qua `user_id` khi khách đăng nhập.
+     */
+    private function inertSession(int $userId): int
+    {
+        return (int) $this->db->table('user_sessions')->insertGetId([
+            'sid_hash' => random_bytes(32),
+            'user_id' => $userId,
+            'expires_at' => $this->db->raw('UTC_TIMESTAMP(6) + INTERVAL 1 HOUR'),
+            'revoked_at' => $this->db->raw('UTC_TIMESTAMP(6)'),
+            'created_at' => $this->db->raw('UTC_TIMESTAMP(6)'),
+            'updated_at' => $this->db->raw('UTC_TIMESTAMP(6)'),
+        ]);
+    }
+}
