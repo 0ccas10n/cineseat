@@ -133,6 +133,31 @@ final class GuestBookingViewRoutesTest extends TestCase
         $this->assertLookupIsObserved($fault, $session, $post);
     }
 
+    /** Ca E04: token xem đơn chỉ để đọc; không mở được hủy đơn hay check-in, dù gửi kèm ở body. */
+    public function testViewTokenCannotCancelOrCheckIn(): void
+    {
+        $fixture = $this->confirmedBooking();
+        $token = $fixture['payload']['accessToken'];
+        $bookingId = (int) $fixture['booking']['id'];
+        $session = $this->session();
+        $state = fn (): array => [
+            $this->pdo->query("SELECT status FROM bookings WHERE id = {$bookingId}")->fetchColumn(),
+            $this->pdo->query("SELECT GROUP_CONCAT(state ORDER BY id) FROM tickets WHERE booking_id = {$bookingId}")->fetchColumn(),
+        ];
+        $before = $state();
+        $this->assertSame('confirmed', $before[0]);
+
+        foreach ([['code' => $fixture['booking']['public_code'], 'token' => $token], ['code' => $token]] as $post) {
+            $cancel = $this->dispatch('POST', '/api/bookings/cancel', $session, $post);
+            $this->assertSame(404, $cancel->getStatus());
+            $this->assertSame('{"ok":false,"error":"booking_not_found"}', $cancel->getBody());
+        }
+        $checkin = $this->dispatch('POST', '/api/staff/checkins', $session, ['token' => $token]);
+        $this->assertContains($checkin->getStatus(), [401, 403]);
+
+        $this->assertSame($before, $state(), 'Đơn và vé không được đổi.');
+    }
+
     public function testPostTokenInQueryIsIgnored(): void
     {
         $fixture = $this->confirmedBooking();
