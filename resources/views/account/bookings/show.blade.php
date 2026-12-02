@@ -10,8 +10,9 @@
 <h1 class="mt-3 mb-3">Chi tiết đơn đặt vé</h1>
 
 <ol class="cb-steps" aria-label="Các bước đặt vé">
-    <li>Chọn ghế</li>
-    <li @if ($booking['status'] === 'pending_payment') aria-current="step" @endif>Thanh toán</li>
+    <li data-step-done>Chọn ghế</li>
+    <li data-step-done>Bắp nước</li>
+    <li @if ($booking['status'] === 'pending_payment') aria-current="step" @else data-step-done @endif>Thanh toán</li>
     <li @if ($booking['status'] === 'confirmed') aria-current="step" @endif>Nhận vé</li>
 </ol>
 

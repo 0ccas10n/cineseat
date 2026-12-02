@@ -101,7 +101,30 @@
         }
     }
 
+    /** Thanh bước: đơn đã tạo thì đang ở "Thanh toán", trước đó ở "Bắp nước". Chỉ đổi hiển thị. */
+    function syncSteps() {
+        var steps = document.getElementById('checkout-steps');
+        if (!steps) { return; }
+        var current = phase === 'created' ? 'payment' : 'concessions';
+        var reached = false;
+        Array.prototype.forEach.call(steps.querySelectorAll('li[data-step]'), function (step) {
+            var isCurrent = step.getAttribute('data-step') === current;
+            if (isCurrent) {
+                step.setAttribute('aria-current', 'step');
+                reached = true;
+            } else {
+                step.removeAttribute('aria-current');
+            }
+            if (!reached) {
+                step.setAttribute('data-step-done', '');
+            } else {
+                step.removeAttribute('data-step-done');
+            }
+        });
+    }
+
     function updatePaymentControls() {
+        syncSteps();
         if (!payButton || !paymentBox) { return; }
         var pending = phase === 'created' && booking && booking.status === 'pending_payment';
         paymentBox.hidden = !pending || providers.length === 0;
@@ -508,6 +531,7 @@
 
     function enterReview() {
         phase = 'review';
+        syncSteps();
         setStatus('Xác nhận ghế, chọn combo rồi bấm Đặt vé.');
         renderSeatsPreview();
         renderConcessionPicker();

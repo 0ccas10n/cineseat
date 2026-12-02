@@ -1,82 +1,99 @@
-{{-- Trang chủ: phim đang chiếu. Chỉ hiện tên, thời lượng, phân loại và poster đã kiểm an toàn. --}}
+{{-- Trang chủ: banner phim nổi bật, tab "Đang chiếu / Sắp chiếu" với lưới poster 2:3. Thẻ phim hiện tên,
+    thời lượng, phân loại, thể loại và poster đã kiểm an toàn. Tab dùng Bootstrap JS; không có JS thì cả hai
+    lưới vẫn có trong HTML. Không dùng class `badge` ngoài nhãn tuổi (test ghim). --}}
 @extends('layouts.main')
 
 @section('title', $page_title)
 
 @section('content')
-<div class="cb-page-header">
-    <div>
-        <h1 class="mb-1">Phim đang chiếu</h1>
-        <p class="text-muted mb-0">Chào mừng đến Cinema Booking. Chọn phim, chọn suất rồi giữ ghế.</p>
-    </div>
-</div>
+<h1 class="visually-hidden">Phim đang chiếu</h1>
 
 @if ($hero !== null)
-    {{-- Chữ đứng ngoài ảnh nên tương phản không phụ thuộc ảnh; ảnh chỉ để trang trí. --}}
+    {{-- Ảnh chỉ trang trí; chữ nằm trên lớp tối đặc nên tương phản không phụ thuộc ảnh. --}}
     <section class="cb-hero" aria-labelledby="hero-title">
-        <div class="cb-hero-body">
+        <img class="cb-hero-image" src="{{ $hero['backdrop_url'] }}" alt="">
+        <div class="cb-hero-body container">
+            <p class="cb-hero-eyebrow">Nổi bật tuần này</p>
             <h2 class="cb-hero-title cb-display" id="hero-title" title="{{ $hero['title'] }}">{{ $hero['title'] }}</h2>
-            <p class="cb-hero-meta text-muted">
-                <span>
-                    <i class="bi bi-clock" aria-hidden="true"></i>
-                    {{ $hero['duration_minutes'] }} phút
-                </span>
+            <ul class="cb-meta">
                 @if ($hero['age_rating'] !== null)
-                    <span class="badge cb-age">{{ $hero['age_rating'] }}</span>
+                    <li><span class="badge cb-age">{{ $hero['age_rating'] }}</span></li>
                 @endif
-            </p>
+                <li>{{ $hero['duration_minutes'] }} phút</li>
+                @if ($hero['genres'] !== [])
+                    <li>{{ implode(' · ', $hero['genres']) }}</li>
+                @endif
+            </ul>
             @if ($hero['overview'] !== null)
                 <p class="cb-hero-overview">{{ $hero['overview'] }}</p>
             @endif
-            <a class="btn btn-primary"
-               href="/movies?slug={{ rawurlencode($hero['slug']) }}"
-               aria-label="Đặt vé phim {{ $hero['title'] }}">Đặt vé</a>
+            <div class="cb-hero-actions">
+                <a class="btn btn-primary btn-lg"
+                   href="/movies?slug={{ rawurlencode($hero['slug']) }}"
+                   aria-label="Đặt vé phim {{ $hero['title'] }}">
+                    <i class="bi bi-ticket-perforated-fill" aria-hidden="true"></i>Đặt vé
+                </a>
+                @if ($hero['trailer_url'] !== null)
+                    <a class="btn btn-secondary btn-lg"
+                       href="{{ $hero['trailer_url'] }}"
+                       target="_blank" rel="noopener noreferrer"
+                       aria-label="Xem trailer phim {{ $hero['title'] }} trên YouTube (mở tab mới)">
+                        <i class="bi bi-play-fill" aria-hidden="true"></i>Xem trailer
+                    </a>
+                @endif
+            </div>
         </div>
-        <img class="cb-hero-image" src="{{ $hero['backdrop_url'] }}" alt="">
     </section>
 @endif
 
-@if ($movies === [])
-    <div class="cb-empty" role="status">
-        <i class="bi bi-film" aria-hidden="true"></i>
-        Hiện chưa có phim nào đang chiếu. Vui lòng quay lại sau.
-    </div>
-@else
-    <ul class="cb-movie-grid">
-        @foreach ($movies as $movie)
-            <li class="cb-movie-card">
-                <div class="cb-poster">
-                    @if ($movie['poster_url'] !== null)
-                        <img src="{{ $movie['poster_url'] }}"
-                             alt="Poster phim {{ $movie['title'] }}"
-                             loading="lazy">
-                    @else
-                        <div class="cb-poster-empty"
-                             role="img"
-                             aria-label="Chưa có poster cho phim {{ $movie['title'] }}">
-                            <span class="cb-poster-empty-title cb-display">{{ $movie['title'] }}</span>
-                            <small>Không có poster</small>
-                        </div>
-                    @endif
-                    @if ($movie['age_rating'] !== null)
-                        <span class="badge cb-age">{{ $movie['age_rating'] }}</span>
-                    @endif
-                </div>
-                <div class="cb-movie-card-body">
-                    <h2 class="cb-movie-title cb-display" title="{{ $movie['title'] }}">
-                        @if ($movie['slug'] !== null)
-                            <a class="stretched-link" href="/movies?slug={{ rawurlencode($movie['slug']) }}">{{ $movie['title'] }}</a>
-                        @else
-                            {{ $movie['title'] }}
-                        @endif
-                    </h2>
-                    <p class="text-muted mb-0">
-                        <i class="bi bi-clock" aria-hidden="true"></i>
-                        {{ $movie['duration_minutes'] }} phút
-                    </p>
-                </div>
-            </li>
-        @endforeach
+<div class="cb-section-head">
+    <ul class="nav cb-tabs" id="movie-tabs" role="tablist">
+        <li class="nav-item" role="presentation">
+            <button class="nav-link active" id="tab-now" type="button" role="tab"
+                    data-bs-toggle="tab" data-bs-target="#pane-now"
+                    aria-controls="pane-now" aria-selected="true">
+                Đang chiếu<span class="cb-tab-count">{{ count($movies) }}</span>
+            </button>
+        </li>
+        <li class="nav-item" role="presentation">
+            <button class="nav-link" id="tab-upcoming" type="button" role="tab"
+                    data-bs-toggle="tab" data-bs-target="#pane-upcoming"
+                    aria-controls="pane-upcoming" aria-selected="false" tabindex="-1">
+                Sắp chiếu<span class="cb-tab-count">{{ count($upcoming) }}</span>
+            </button>
+        </li>
     </ul>
-@endif
+</div>
+
+<div class="tab-content">
+    <section class="tab-pane fade show active" id="pane-now" role="tabpanel" aria-labelledby="tab-now" tabindex="0">
+        @if ($movies === [])
+            <div class="cb-empty" role="status">
+                <i class="bi bi-film" aria-hidden="true"></i>
+                Hiện chưa có phim nào đang chiếu. Vui lòng quay lại sau.
+            </div>
+        @else
+            <ul class="cb-movie-grid">
+                @foreach ($movies as $movie)
+                    @include('home.partials.movie-card', ['movie' => $movie, 'release' => null])
+                @endforeach
+            </ul>
+        @endif
+    </section>
+
+    <section class="tab-pane fade" id="pane-upcoming" role="tabpanel" aria-labelledby="tab-upcoming" tabindex="0">
+        @if ($upcoming === [])
+            <div class="cb-empty" role="status">
+                <i class="bi bi-calendar-event" aria-hidden="true"></i>
+                Chưa có phim sắp chiếu.
+            </div>
+        @else
+            <ul class="cb-movie-grid">
+                @foreach ($upcoming as $movie)
+                    @include('home.partials.movie-card', ['movie' => $movie, 'release' => $movie['release_date']])
+                @endforeach
+            </ul>
+        @endif
+    </section>
+</div>
 @endsection

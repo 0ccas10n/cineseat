@@ -25,17 +25,28 @@ final class HomeController
     {
         $asOf = new DateTimeImmutable('now', new DateTimeZone('UTC'));
 
+        $today = $asOf->setTimezone(new DateTimeZone(date_default_timezone_get()))->format('Y-m-d');
+
         try {
             $rows = $catalog->nowShowing($asOf);
+            $upcoming = $catalog->comingSoon($asOf, $today);
+            $genres = $catalog->genreNamesByMovie(array_map(
+                static fn (array $row): int => (int) $row['id'],
+                [...$rows, ...$upcoming]
+            ));
         } catch (Throwable $e) {
             return PublicResponses::unavailable('home', $e);
         }
+
+        $withGenres = static fn (array $row): array => $row + ['genres' => $genres[(int) $row['id']] ?? []];
+        $rows = array_map($withGenres, $rows);
 
         return PublicResponses::html('home.index', [
             'page_title' => 'Cinema Booking',
             'page_description' => 'Đặt vé xem phim online — nhanh chóng và dễ dàng.',
             'hero' => $presenter->hero($rows),
             'movies' => array_map($presenter->card(...), $rows),
+            'upcoming' => array_map($presenter->upcomingCard(...), array_map($withGenres, $upcoming)),
         ]);
     }
 
@@ -58,6 +69,7 @@ final class HomeController
 
         try {
             $showtimes = $catalog->bookableShowtimesOfMovie((int) $movie['id'], $asOf);
+            $movie['genres'] = $catalog->genreNamesByMovie([(int) $movie['id']])[(int) $movie['id']] ?? [];
         } catch (Throwable $e) {
             return PublicResponses::unavailable('movies.detail', $e);
         }

@@ -608,6 +608,88 @@ final class PublicCatalogServiceTest extends ModelTestCase
     }
 
     // ==============================================================
+    // Phim sắp chiếu và thể loại
+    // ==============================================================
+
+    public function testComingSoonListsFutureReleaseAndScheduledButNotOnSaleMovies(): void
+    {
+        $this->createMovie(self::PREFIX . 'soon-late', 'published', '2026-07-20');
+        $this->createMovie(self::PREFIX . 'soon-early', 'published', '2026-06-10');
+        // Ra mắt hôm qua nhưng đã có suất mở, cửa sổ bán mở sau AS_OF.
+        $this->createMovie(self::PREFIX . 'soon-scheduled', 'published', '2026-05-31');
+        $this->createShowtime(self::PREFIX . 'soon-scheduled', 'open', '+2 days', '+5 days', '+6 days');
+
+        $this->assertSame(
+            [self::PREFIX . 'soon-scheduled', self::PREFIX . 'soon-early', self::PREFIX . 'soon-late'],
+            $this->comingSoonSlugs()
+        );
+    }
+
+    public function testComingSoonExcludesOnSaleDraftAndPastMovies(): void
+    {
+        $this->createMovie(self::PREFIX . 'on-sale', 'published', '2026-07-01');
+        $this->createShowtime(self::PREFIX . 'on-sale', 'open', '-1 hour', '+1 hour', '+2 hours');
+        $this->createMovie(self::PREFIX . 'draft-soon', 'draft', '2026-07-01');
+        $this->createMovie(self::PREFIX . 'past', 'published', '2026-05-01');
+        $this->createMovie(self::PREFIX . 'today', 'published', '2026-06-01');
+        $this->createMovie(self::PREFIX . 'no-date', 'published', null);
+        // Suất đã hủy không làm phim thành sắp chiếu.
+        $this->createMovie(self::PREFIX . 'cancelled-only', 'published', '2026-05-01');
+        $this->createShowtime(self::PREFIX . 'cancelled-only', 'cancelled', '+2 days', '+5 days', '+6 days');
+
+        $this->assertSame([], $this->comingSoonSlugs());
+    }
+
+    public function testGenreNamesByMovieGroupsNamesSortedByName(): void
+    {
+        $first = $this->createMovie(self::PREFIX . 'genre-a', 'published', '2026-01-15');
+        $second = $this->createMovie(self::PREFIX . 'genre-b', 'published', '2026-01-15');
+        $without = $this->createMovie(self::PREFIX . 'genre-none', 'published', '2026-01-15');
+        $action = $this->createGenre('Hành động ' . $this->runSuffix);
+        $comedy = $this->createGenre('Hài ' . $this->runSuffix);
+        $this->linkGenre($first, $action);
+        $this->linkGenre($first, $comedy);
+        $this->linkGenre($second, $comedy);
+
+        $names = $this->service->genreNamesByMovie([$first, $second, $without]);
+
+        $this->assertSame([
+            $first => ['Hài ' . $this->runSuffix, 'Hành động ' . $this->runSuffix],
+            $second => ['Hài ' . $this->runSuffix],
+        ], $names);
+        $this->assertSame([], $this->service->genreNamesByMovie([]));
+    }
+
+    // ==============================================================
+
+    /** @return list<string> */
+    private function comingSoonSlugs(): array
+    {
+        $slugs = [];
+        foreach ($this->service->comingSoon($this->asOf(), '2026-06-01') as $row) {
+            if (str_starts_with((string) $row['slug'], self::PREFIX)) {
+                $slugs[] = (string) $row['slug'];
+            }
+        }
+
+        return $slugs;
+    }
+
+    private function createGenre(string $name): int
+    {
+        $this->pdo->prepare(
+            'INSERT INTO genres (name, created_at, updated_at) VALUES (?, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))'
+        )->execute([$name]);
+
+        return (int) $this->pdo->lastInsertId();
+    }
+
+    private function linkGenre(int $movieId, int $genreId): void
+    {
+        $this->pdo->prepare(
+            'INSERT INTO movie_genres (movie_id, genre_id, created_at) VALUES (?, ?, UTC_TIMESTAMP(6))'
+        )->execute([$movieId, $genreId]);
+    }
 
     private function asOf(): DateTimeImmutable
     {

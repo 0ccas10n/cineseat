@@ -225,6 +225,7 @@ async function main() {
         check('review: hiện tên combo', [comboText.includes('Bắp rang'), comboText.includes('Nước ngọt')], [true, true]);
         check('review: nút đặt vé hiện', t.$('checkout-submit').hidden, false);
         check('review: nút hủy ẩn (chưa có đơn)', t.$('checkout-cancel').hidden, true);
+        check('review: thanh bước ở Bắp nước', [...t.doc.querySelectorAll('#checkout-steps li')].map(li => (li.getAttribute('aria-current') === 'step' ? 'current' : li.hasAttribute('data-step-done') ? 'done' : 'todo')), ['done', 'current', 'todo']);
         t.window.close();
     }
 
@@ -564,6 +565,7 @@ async function main() {
         check('payUsesServerEnabledProvidersOnly', [...t.doc.querySelectorAll('[name="payment-provider"]')].map(r => r.value), ['test-adapter']);
         check('provider label escaped as text', t.$('checkout-providers').querySelector('img'), null);
         check('payment button after recovery', t.$('checkout-pay').hidden, false);
+        check('created: thanh bước ở Thanh toán', [...t.doc.querySelectorAll('#checkout-steps li')].map(li => (li.getAttribute('aria-current') === 'step' ? 'current' : li.hasAttribute('data-step-done') ? 'done' : 'todo')), ['done', 'done', 'current']);
         t.window.close();
     }
     {
