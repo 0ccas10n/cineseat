@@ -34,13 +34,13 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 
 ## Công việc hiện tại (snapshot)
 
-**02/12/2026 — M9 nghiệm thu (TASKS 13.7 ✅, 13.8 và 13.9 chờ người dùng nghiệm thu) trên `feature/m9-acceptance` (từ `main` = M8b, `fcfa9d5`). Chưa merge, chưa push.**
+**02/12/2026 — M9 nghiệm thu XONG (TASKS 13.7 ✅, 13.9 ✅, 7.5 ✅; 13.8 🟡 còn trình đọc màn hình thật và Lighthouse trang admin) trên `feature/m9-acceptance` (từ `main` = M8b, `fcfa9d5`). Người dùng nghiệm thu E2E xong; `main` trên máy fast-forward tới nhánh này. Chưa push.**
 - Xong: `artisan cinema:demo-seed` và `cinema:demo-scenarios` (dev/test, cần `--database=<tên>`, `CINEMA_APP_ENV` đặt rõ, `CINEMA_DEMO_PASSWORD` ≥ 12 ký tự, khóa MySQL một lượt); README mục "Dữ liệu demo", `docs/acceptance/{demo-guide,e2e-demo,traceability,security-checklist}.md`, `THIRD-PARTY-NOTICES.md` đủ; roving tabindex sơ đồ ghế; test mới U02 (`SeatMapLoadErrorTest.mjs`) và E04; xóa 5 script cũ; dọn 12 dòng phim thử 3981–3992 ở DB verify (dump `../cinema_booking_backups/verify-residue-movies-*.sql`, mốc dòng DB verify mới: `movies=3`). TASKS 7.1 ✅, 7.3 ❌ (có lý do), 7.4 ✅, 7.6 ✅.
 - Codex: lượt M9a 12 finding (11 sửa ở `3e68886`); review cuối và re-review đã sửa (`13a298d`, `0b406fc`), các điểm không sửa ghi thành giới hạn đã biết trong `docs/acceptance/demo-guide.md`.
 - Kiểm trình duyệt trên stack diễn tập (đã gỡ): `docs/acceptance/browser-checklist.md` (1366/375, zoom 200%, Lighthouse accessibility 100 ở 5 trang khách). Chưa: trình đọc màn hình thật, Lighthouse trang admin.
 - Full suite: một lượt đạt trên `0b406fc`; lượt kia đỏ 1 ca `LogLeakTest` do curl timeout 10 s khi máy tải nặng (để lại 1 hàng `sessions`, đã dọn) ⇒ nâng timeout 30 s ở `53608ae`, full suite trên `53608ae` đạt (jsdom 19 file, unit 742, feature 1035, integration 2070, số dòng DB verify khớp mốc).
 - Dev đã có dữ liệu demo (02/12 19:23, sao lưu trước đó `../cinema_booking_backups/dev-before-demo-seed-20261202-192301.sql`): 4 tài khoản `@demo.test`, 4 phim, 2 rạp, 84 suất; 3 kịch bản (đơn đã trả, mail lỗi trong `failed_jobs`, thu tiền muộn có review mở và yêu cầu hoàn).
-- **Còn (người dùng):** nghiệm thu E2E theo `docs/acceptance/e2e-demo.md` (VNPay sandbox, payOS tiền thật). Sau nghiệm thu mới merge M9 vào `main` trên máy, không push.
+- **Đã xong (người dùng, 02/12):** nghiệm thu E2E theo `docs/acceptance/e2e-demo.md` (VNPay sandbox, payOS tiền thật). Sau nghiệm thu mới merge M9 vào `main` trên máy, không push.
 - Đã làm trước đó cùng phiên: M8b đóng (13.6 ✅), PHP 8.4.28, MySQL 8.4.13 và các gói Symfony nâng trên cả verify và dev; hoàn tác bằng image `cinema_booking_app:pre-upgrade` và dump `../cinema_booking_backups/dev-before-upgrade-20261202-033454.sql`.
 - **Cẩn thận:** không đụng file sửa dở của phiên "Đẩy project lên GitHub" (`.gitignore`, `README.md`, `THIRD-PARTY-NOTICES.md`, `docs/architecture.md`, `docs/requirements.md`, hunk comment trong `docker/php/Dockerfile`) và 3 script untracked; commit của M9 chỉ mang hunk của M9 (stage bằng blob).
 - **Stack:** verify `cbcancelapiverify20261030a` và dev đang chạy; stack diễn tập đã xóa. Image Gitleaks, Grype và volume `cbm8b_grype_db` còn lại.
