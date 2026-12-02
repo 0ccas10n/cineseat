@@ -338,6 +338,12 @@ Chỉ dùng cho mục đích **phi thương mại**. Bán vé thật cho khách 
 - Poster hiển thị thẳng từ máy chủ ảnh TMDB (không tải về). Trang `/about` (link ở chân trang) ghi công TMDB.
 - Không cấu hình token thì chỉ trang nhập báo lỗi; phần còn lại của ứng dụng chạy bình thường.
 
+## Dữ liệu demo
+
+Lệnh `cinema:demo-seed` và `cinema:demo-scenarios` nạp phim, rạp, suất 7 ngày, tài khoản và vài đơn mẫu cho buổi demo
+(chỉ dev/test, phải truyền đúng tên database). Cần `CINEMA_DEMO_PASSWORD` trong `.env`. Hướng dẫn, danh sách tài khoản và
+giới hạn đã biết: [docs/acceptance/demo-guide.md](docs/acceptance/demo-guide.md).
+
 ## Lấy code mới
 
 ```powershell

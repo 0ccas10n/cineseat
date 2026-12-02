@@ -127,9 +127,9 @@ Composer cài các thư viện dưới đây vào `vendor/`. Workspace không ph
 | [`symfony/event-dispatcher`](https://github.com/symfony/event-dispatcher) | `v8.1.5` | MIT |
 | [`symfony/event-dispatcher-contracts`](https://github.com/symfony/event-dispatcher-contracts) | `v3.8.1` | MIT |
 | [`symfony/finder`](https://github.com/symfony/finder) | `v8.1.11` | MIT |
-| [`symfony/http-foundation`](https://github.com/symfony/http-foundation) | `v8.1.11` | MIT |
-| [`symfony/http-kernel`](https://github.com/symfony/http-kernel) | `v8.1.11` | MIT |
-| [`symfony/mailer`](https://github.com/symfony/mailer) | `v7.4.22` | MIT |
+| [`symfony/http-foundation`](https://github.com/symfony/http-foundation) | `v8.1.13` | MIT |
+| [`symfony/http-kernel`](https://github.com/symfony/http-kernel) | `v8.1.13` | MIT |
+| [`symfony/mailer`](https://github.com/symfony/mailer) | `v7.4.24` | MIT |
 | [`symfony/mime`](https://github.com/symfony/mime) | `v8.1.10` | MIT |
 | [`symfony/polyfill-ctype`](https://github.com/symfony/polyfill-ctype) | `v1.37.0` | MIT |
 | [`symfony/polyfill-intl-grapheme`](https://github.com/symfony/polyfill-intl-grapheme) | `v1.43.3` | MIT |
@@ -144,7 +144,7 @@ Composer cài các thư viện dưới đây vào `vendor/`. Workspace không ph
 | [`symfony/polyfill-time`](https://github.com/symfony/polyfill-time) | `v1.42.0` | MIT |
 | [`symfony/polyfill-uuid`](https://github.com/symfony/polyfill-uuid) | `v1.43.0` | MIT |
 | [`symfony/process`](https://github.com/symfony/process) | `v8.1.10` | MIT |
-| [`symfony/routing`](https://github.com/symfony/routing) | `v8.1.11` | MIT |
+| [`symfony/routing`](https://github.com/symfony/routing) | `v8.1.12` | MIT |
 | [`symfony/service-contracts`](https://github.com/symfony/service-contracts) | `v3.8.1` | MIT |
 | [`symfony/string`](https://github.com/symfony/string) | `v8.1.10` | MIT |
 | [`symfony/translation`](https://github.com/symfony/translation) | `v8.1.11` | MIT |
@@ -177,11 +177,26 @@ Composer cài các thư viện dưới đây vào `vendor/`. Workspace không ph
 
 ## Docker image
 
-- [`axllent/mailpit:v1.33.0`](https://github.com/axllent/mailpit/releases/tag/v1.33.0), [MIT](https://github.com/axllent/mailpit/blob/v1.33.0/LICENSE).
+Image chỉ được kéo về khi dựng stack; repo không phân phối nội dung của chúng.
+
+- [`php:8.4.28-apache`](https://hub.docker.com/_/php) (nền của image `app`): PHP theo [PHP License 3.01](https://www.php.net/license/3_01.txt), Apache HTTP Server theo Apache-2.0, cùng các gói Debian với giấy phép riêng của từng gói.
+- [`composer:2.10.3`](https://hub.docker.com/_/composer): chỉ chép binary `composer` vào image `app`; [MIT](https://github.com/composer/composer/blob/2.10.3/LICENSE).
+- [`mysql:8.4.13`](https://hub.docker.com/_/mysql): MySQL Community Server, GPL-2.0.
+- [`axllent/mailpit:v1.34.1`](https://github.com/axllent/mailpit/releases/tag/v1.34.1), [MIT](https://github.com/axllent/mailpit/blob/v1.34.1/LICENSE).
+
+## Tài nguyên tải từ CDN khi chạy
+
+Trình duyệt tải trực tiếp từ CDN; repo không chứa các file này.
+
+- [Bootstrap 5.3.3](https://github.com/twbs/bootstrap/blob/v5.3.3/LICENSE) (CSS và JS bundle, qua jsDelivr): MIT.
+- [Bootstrap Icons 1.11.3](https://github.com/twbs/icons/blob/v1.11.3/LICENSE) (CSS và font, qua jsDelivr): MIT.
+- Google Fonts `Be Vietnam Pro` và `Barlow Condensed`: [SIL Open Font License 1.1](https://openfontlicense.org/).
 
 ---
 
 ## Lịch sử cập nhật
+
+- **02/12/2026 (M9):** cập nhật phiên bản `symfony/*` sau nâng cấp bảo mật, thêm image php, composer, mysql và Mailpit v1.34.1, thêm tài nguyên CDN.
 
 - **01/12/2026 (M6):** thêm logo TMDB và điều kiện dùng dữ liệu TMDB.
 
