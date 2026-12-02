@@ -13,6 +13,9 @@ use Illuminate\Support\Facades\DB;
  */
 trait DemoCleanupTrait
 {
+    /** Chỉ true sau khi setUp xác minh DB verify và không có dữ liệu demo sẵn: setUp bị từ chối thì tearDown không được dọn. */
+    private bool $demoPurgeAllowed = false;
+
     private function demoRowCount(): int
     {
         return $this->scalar("SELECT (SELECT COUNT(*) FROM users WHERE email LIKE '%@demo.test') + (SELECT COUNT(*) FROM cinemas WHERE code LIKE 'DEMO-%') + (SELECT COUNT(*) FROM movies WHERE title IN (" . $this->quoted(array_column(DemoDataSeeder::MOVIES, 0)) . ")) + (SELECT COUNT(*) FROM concessions WHERE sku LIKE 'DEMO-%')");

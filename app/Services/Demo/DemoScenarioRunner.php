@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Services\Demo;
 
-use App\Contracts\Payment\VerifiedNotification;
 use App\Jobs\SendBookingConfirmedMail;
 use App\Services\BookingService;
 use App\Services\Crypto\TokenVault;
@@ -46,8 +45,11 @@ final class DemoScenarioRunner
     {
         $showtimes = $this->db->table('showtimes')->join('rooms', 'rooms.id', '=', 'showtimes.room_id')
             ->join('cinemas', 'cinemas.id', '=', 'rooms.cinema_id')->where('cinemas.code', 'DEMO-Q1')
-            ->where('rooms.code', 'P1')->where('showtimes.status', 'open')->orderBy('showtimes.starts_at')
-            ->limit(3)->pluck('showtimes.id')->map(fn ($v) => (int) $v)->all();
+            ->where('rooms.code', 'P1')->where('showtimes.status', 'open')
+            // Đang trong cửa sổ bán và còn đủ giờ cho hold, đơn và lượt thanh toán (cần tối thiểu 120 giây).
+            ->where('showtimes.sales_open_at', '<=', $this->db->raw('UTC_TIMESTAMP(6)'))
+            ->where('showtimes.sales_close_at', '>', $this->db->raw('UTC_TIMESTAMP(6) + INTERVAL 1 HOUR'))
+            ->orderBy('showtimes.starts_at')->limit(3)->pluck('showtimes.id')->map(fn ($v) => (int) $v)->all();
         $users = $this->db->table('users')->whereIn('email', ['khach.a@demo.test', 'khach.b@demo.test'])
             ->pluck('id', 'email');
         $combo = $this->db->table('concessions')->where('sku', 'DEMO-COMBO')->value('id');
@@ -58,19 +60,30 @@ final class DemoScenarioRunner
         $b = (int) $users['khach.b@demo.test'];
 
         return [
-            self::PAID => $this->once($a, $showtimes[0], fn () => $this->paid($a, $showtimes[0], 2, (int) $combo)),
-            self::FAILED_MAIL => $this->once($b, $showtimes[1], fn () => $this->failedMail($b, $showtimes[1])),
-            self::LATE_CAPTURE => $this->once($a, $showtimes[2], fn () => $this->lateCapture($a, $showtimes[2])),
+            self::PAID => $this->once($this->hasBooking($a, 'confirmed'), fn () => $this->paid($a, $showtimes[0], 2, (int) $combo)),
+            self::FAILED_MAIL => $this->once($this->hasBooking($b, 'confirmed'), fn () => $this->failedMail($b, $showtimes[1])),
+            self::LATE_CAPTURE => $this->once($this->hasBooking($a, 'cancelled', true), fn () => $this->lateCapture($a, $showtimes[2])),
         ];
     }
 
-    private function once(int $userId, int $showtimeId, callable $scenario): string
+    /** Kịch bản đã xong khi kết quả cuối của nó đã có; đơn dở dang không được tính, để lần chạy sau làm tiếp. */
+    private function once(bool $done, callable $scenario): string
     {
-        if ($this->db->table('bookings')->where(['user_id' => $userId, 'showtime_id' => $showtimeId])->exists()) {
-            return 'skipped';
+        return $done ? 'skipped' : $scenario();
+    }
+
+    /** Khách có đơn ở trạng thái đó trên suất của rạp demo (`withRefund`: và đã có yêu cầu hoàn tiền). */
+    private function hasBooking(int $userId, string $status, bool $withRefund = false): bool
+    {
+        $query = $this->db->table('bookings as b')->join('showtimes as s', 's.id', '=', 'b.showtime_id')
+            ->join('rooms as r', 'r.id', '=', 's.room_id')->join('cinemas as c', 'c.id', '=', 'r.cinema_id')
+            ->where('c.code', 'like', 'DEMO-%')->where(['b.user_id' => $userId, 'b.status' => $status]);
+        if ($withRefund) {
+            $query->whereExists(fn ($q) => $q->selectRaw('1')->from('payment_transactions as p')
+                ->join('refunds as f', 'f.transaction_id', '=', 'p.id')->whereColumn('p.booking_id', 'b.id'));
         }
 
-        return $scenario();
+        return $query->exists();
     }
 
     /** @return array{code:string,paymentCode:string,session:int} */
@@ -122,21 +135,17 @@ final class DemoScenarioRunner
         return 'created ' . $pending['code'];
     }
 
+    /** Đi đúng đường của trang thanh toán giả: ký payload, xác minh chữ ký bằng gateway, rồi mới áp kết quả. */
     private function capture(string $paymentCode): ApplyOutcome
     {
         $attempt = $this->db->table('payment_transactions')->where('public_code', $paymentCode)
             ->first(['merchant_ref', 'amount_vnd']);
-        $notification = new VerifiedNotification(
-            (string) $attempt->merchant_ref,
-            null,
-            (int) $attempt->amount_vnd,
-            VerifiedNotification::CAPTURED,
-            random_bytes(32),
-            null,
-            ['outcome' => VerifiedNotification::CAPTURED]
-        );
+        $registry = $this->registry();
+        $fields = $registry->fakeNotificationFields((string) $attempt->merchant_ref, (int) $attempt->amount_vnd, 'success');
+        $raw = http_build_query($fields);
+        $verified = $registry->forProvider('fake')->verifyNotification([], $fields, $raw);
 
-        return $this->payments()->applyVerified('fake', $notification, 'demo-scenario-captured', 'ipn');
+        return $this->payments()->applyVerified('fake', $verified, $raw, 'ipn');
     }
 
     /** Chuyển job thư xác nhận của đơn từ `jobs` sang `failed_jobs`; false nếu worker đã lấy job trước. */
@@ -177,13 +186,14 @@ final class DemoScenarioRunner
         return $job instanceof SendBookingConfirmedMail ? ((array) $job)['bookingId'] ?? null : null;
     }
 
+    private function registry(): PaymentGatewayRegistry
+    {
+        return PaymentGatewayRegistry::fromConfig(['enabled_providers' => ['fake'], 'fake' => $this->fakeConfig], $this->environment);
+    }
+
     private function payments(): PaymentService
     {
-        return new PaymentService(
-            $this->db,
-            PaymentGatewayRegistry::fromConfig(['enabled_providers' => ['fake'], 'fake' => $this->fakeConfig], $this->environment),
-            $this->vault
-        );
+        return new PaymentService($this->db, $this->registry(), $this->vault);
     }
 
     /**

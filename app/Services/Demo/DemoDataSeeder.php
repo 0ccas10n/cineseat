@@ -15,6 +15,7 @@ use App\Services\ShowtimeCreator;
 use App\Services\ShowtimePublisher;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Connection;
+use Illuminate\Support\Facades\Hash;
 use InvalidArgumentException;
 use RuntimeException;
 
@@ -62,6 +63,11 @@ final class DemoDataSeeder
 
     public const DAYS = 7;
 
+    /** Tài khoản admin/staff có email cố định, nên mật khẩu chung phải đủ dài; 8 ký tự là mức tối thiểu của đăng ký thường. */
+    public const MIN_PASSWORD_LENGTH = 12;
+
+    private const LOCK_NAME = 'cinema_demo_data';
+
     public function __construct(private readonly Connection $db)
     {
     }
@@ -74,10 +80,33 @@ final class DemoDataSeeder
     public static function assertSafe(string $environment, string $declaredDatabase, string $actualDatabase): void
     {
         if (!in_array($environment, self::ALLOWED_ENVIRONMENTS, true)) {
-            throw new RuntimeException("Không chạy dữ liệu demo ở môi trường '{$environment}'.");
+            throw new RuntimeException($environment === ''
+                ? 'CINEMA_APP_ENV chưa đặt; dữ liệu demo chỉ chạy khi đặt rõ dev, development hoặc test.'
+                : "Không chạy dữ liệu demo ở môi trường '{$environment}'.");
         }
         if ($declaredDatabase === '' || $declaredDatabase !== $actualDatabase) {
             throw new RuntimeException('Tên database truyền vào không khớp database đang kết nối.');
+        }
+    }
+
+    /**
+     * Chỉ một lượt demo (seed hoặc kịch bản) chạy trên một database tại một thời điểm: khóa tên của MySQL, nhả khi
+     * xong hoặc khi kết nối đóng.
+     *
+     * @template T
+     * @param callable():T $work
+     * @return T
+     * @throws RuntimeException khi lượt khác đang chạy
+     */
+    public static function exclusively(Connection $db, callable $work): mixed
+    {
+        if ((int) $db->scalar('SELECT GET_LOCK(?, 0)', [self::LOCK_NAME], false) !== 1) {
+            throw new RuntimeException('Một lượt dữ liệu demo khác đang chạy trên database này.');
+        }
+        try {
+            return $work();
+        } finally {
+            $db->scalar('SELECT RELEASE_LOCK(?)', [self::LOCK_NAME], false);
         }
     }
 
@@ -87,8 +116,8 @@ final class DemoDataSeeder
      */
     public function seed(#[\SensitiveParameter] string $password): array
     {
-        if (strlen($password) < 8) {
-            throw new InvalidArgumentException('CINEMA_DEMO_PASSWORD phải có ít nhất 8 ký tự.');
+        if (strlen($password) < self::MIN_PASSWORD_LENGTH) {
+            throw new InvalidArgumentException('CINEMA_DEMO_PASSWORD phải có ít nhất ' . self::MIN_PASSWORD_LENGTH . ' ký tự.');
         }
         $created = ['users' => 0, 'movies' => 0, 'cinemas' => 0, 'rooms' => 0, 'price_rules' => 0,
             'concessions' => 0, 'showtimes' => 0];
@@ -120,6 +149,9 @@ final class DemoDataSeeder
             if ($user === null) {
                 $user = $auth->register($email, $password, $fullName, null);
                 $count++;
+            } elseif (!Hash::driver('bcrypt')->check($password, (string) $user->password_hash)) {
+                // Email demo đã bị người khác đăng ký (hoặc mật khẩu demo đã đổi): không cấp vai trò, không dùng lại.
+                throw new RuntimeException("Tài khoản {$email} đã tồn tại với mật khẩu khác mật khẩu demo; dừng để không cấp quyền nhầm.");
             }
             if ($extraRole !== null) {
                 $role = Role::query()->where('code', $extraRole)->first();
@@ -222,23 +254,40 @@ final class DemoDataSeeder
     private function ensureRoom(int $cinemaId, string $code, string $name, int $rows, int $columns): array
     {
         $id = $this->db->table('rooms')->where(['cinema_id' => $cinemaId, 'code' => $code])->value('id');
-        if ($id !== null) {
-            return [(int) $id, false];
+        $isNew = $id === null;
+        if ($isNew) {
+            $id = (new AdminRoomService($this->db))->create(['cinema_id' => (string) $cinemaId, 'code' => $code,
+                'name' => $name, 'row_count' => (string) $rows, 'col_count' => (string) $columns])['roomId'];
         }
+        $this->configureSeats((int) $id, $rows, $columns);
+
+        return [(int) $id, $isNew];
+    }
+
+    /**
+     * Hàng cuối là ghế VIP; một ghế ở giữa hàng đầu bị khóa để sơ đồ có đủ ba trạng thái. Chạy lại được: chỉ làm bước
+     * còn thiếu, nên lần seed bị ngắt giữa chừng hoàn tất ở lần sau trước khi suất được mở bán.
+     */
+    private function configureSeats(int $roomId, int $rows, int $columns): void
+    {
         $service = new AdminRoomService($this->db);
-        $created = $service->create(['cinema_id' => (string) $cinemaId, 'code' => $code, 'name' => $name,
-            'row_count' => (string) $rows, 'col_count' => (string) $columns]);
-        $roomId = $created['roomId'];
-
-        // Hàng cuối là ghế VIP; một ghế ở giữa hàng đầu bị khóa để sơ đồ có đủ ba trạng thái.
-        $vipIds = $this->db->table('seats')->where(['room_id' => $roomId, 'row_index' => $rows])->orderBy('col_index')
-            ->pluck('id')->map(fn ($v) => (int) $v)->all();
-        $typed = $service->updateSeats($roomId, $created['updatedAt'], 'set_type', $vipIds, 'vip');
+        $vipTypeId = (int) $this->db->table('seat_types')->where('code', 'vip')->value('id');
+        $notVip = $this->db->table('seats')->where(['room_id' => $roomId, 'row_index' => $rows])
+            ->where('seat_type_id', '!=', $vipTypeId)->orderBy('col_index')->pluck('id')->map(fn ($v) => (int) $v)->all();
+        if ($notVip !== []) {
+            $service->updateSeats($roomId, $this->roomToken($roomId), 'set_type', $notVip, 'vip');
+        }
         $blockedId = (int) $this->db->table('seats')->where(['room_id' => $roomId, 'row_index' => 1,
-            'col_index' => intdiv($columns, 2)])->value('id');
-        $service->updateSeats($roomId, $typed['updatedAt'], 'deactivate', [$blockedId], null);
+            'col_index' => intdiv($columns, 2), 'is_active' => 1])->value('id');
+        if ($blockedId !== 0) {
+            $service->updateSeats($roomId, $this->roomToken($roomId), 'deactivate', [$blockedId], null);
+        }
+    }
 
-        return [$roomId, true];
+    /** Dấu `updated_at` hiện tại của phòng, đúng định dạng mà AdminRoomService so khi ghi. */
+    private function roomToken(int $roomId): string
+    {
+        return (string) $this->db->table('rooms')->where('id', $roomId)->value('updated_at');
     }
 
     private function seedShowtimes(): int
@@ -250,6 +299,7 @@ final class DemoDataSeeder
         if ($movies === []) {
             return 0;
         }
+        $movieIds = array_map(fn ($movie) => (int) $movie->id, $movies);
         $rooms = $this->db->table('rooms')->join('cinemas', 'cinemas.id', '=', 'rooms.cinema_id')
             ->whereIn('cinemas.code', array_column(self::CINEMAS, 0))->orderBy('rooms.id')
             ->get(['rooms.id', 'cinemas.timezone'])->all();
@@ -265,9 +315,10 @@ final class DemoDataSeeder
                     $startUtc = $start->setTimezone('UTC');
                     $movie = $movies[$pick++ % count($movies)];
                     $existing = $this->db->table('showtimes')->where('room_id', $room->id)
-                        ->where('starts_at', $startUtc->format('Y-m-d H:i:s.u'))->first(['id', 'status']);
+                        ->where('starts_at', $startUtc->format('Y-m-d H:i:s.u'))->first(['id', 'status', 'movie_id']);
                     if ($existing !== null) {
-                        if ($existing->status === 'draft') {
+                        // Chỉ hoàn tất draft của chính seed (phim demo); draft do người khác tạo giữ nguyên.
+                        if ($existing->status === 'draft' && in_array((int) $existing->movie_id, $movieIds, true)) {
                             $publisher->publish((int) $existing->id);
                         }
                         continue;

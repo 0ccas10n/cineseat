@@ -4,7 +4,7 @@ Dành cho người chạy demo trên máy dev. Giả định đã làm xong ph�
 
 ## 1. Chuẩn bị mật khẩu demo
 
-Thêm vào `.env` (không commit, không gửi cho ai) một mật khẩu từ 8 ký tự:
+Thêm vào `.env` (không commit, không gửi cho ai) một mật khẩu **từ 12 ký tự**, khó đoán (admin và staff dùng chung, email cố định):
 
 ```
 CINEMA_DEMO_PASSWORD=<mật khẩu demo>
@@ -16,12 +16,13 @@ Nạp vào container `app` (chỉ `app` nhận biến này):
 docker compose up -d --no-deps app
 ```
 
-Thiếu hoặc ngắn hơn 8 ký tự thì `cinema:demo-seed` từ chối chạy, không ghi gì.
+Thiếu hoặc ngắn hơn 12 ký tự thì `cinema:demo-seed` từ chối chạy, không ghi gì. Nếu một email demo đã được ai đó đăng ký với mật khẩu khác (hoặc bạn đổi mật khẩu demo sau lần seed đầu), lệnh dừng và báo lỗi thay vì cấp quyền cho tài khoản đó.
 
 ## 2. Nạp dữ liệu
 
-Cả hai lệnh chỉ chạy ở môi trường dev/test, và **phải truyền đúng tên database đang kết nối** (mặc định `cinema_booking`).
-Chỉ thêm, chạy lại không nhân đôi.
+Cả hai lệnh chỉ chạy khi `CINEMA_APP_ENV` đặt rõ là dev/development/test, và **phải truyền đúng tên database đang kết nối**
+(mặc định `cinema_booking`). Chỉ thêm, chạy lại không nhân đôi, một database chỉ chạy một lượt cùng lúc. Lần seed bị ngắt
+giữa chừng thì chạy lại để hoàn tất.
 
 ```powershell
 docker compose exec app php artisan cinema:demo-seed --database=cinema_booking

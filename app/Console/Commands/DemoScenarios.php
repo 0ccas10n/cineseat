@@ -23,17 +23,17 @@ final class DemoScenarios extends Command
 
     public function handle(): int
     {
-        $environment = (string) (getenv('CINEMA_APP_ENV') ?: 'development');
+        $environment = (string) getenv('CINEMA_APP_ENV');
         try {
             $connection = DB::connection();
             DemoDataSeeder::assertSafe($environment, (string) $this->option('database'),
                 (string) $connection->scalar('SELECT DATABASE()', [], false));
-            $results = (new DemoScenarioRunner(
+            $results = DemoDataSeeder::exclusively($connection, fn () => (new DemoScenarioRunner(
                 $connection,
                 app(TokenVault::class),
                 $environment,
                 (array) config('cinema.payment.fake')
-            ))->run();
+            ))->run());
         } catch (Throwable $e) {
             $this->error('[demo-scenarios] ' . get_class($e) . ': ' . $e->getMessage());
 
