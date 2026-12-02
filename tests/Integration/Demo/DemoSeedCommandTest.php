@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Integration\Demo;
 
+use App\Services\AuthService;
 use App\Services\Demo\DemoDataSeeder;
 use App\Tests\Support\VerifyDatabaseIdentity;
 use App\Tests\TestCase;
@@ -31,6 +32,7 @@ final class DemoSeedCommandTest extends TestCase
         parent::setUp();
         VerifyDatabaseIdentity::assert(DB::connection()->getPdo());
         $this->assertSame(0, $this->demoRowCount(), 'DB verify đã có dữ liệu demo; dừng để không xóa nhầm.');
+        $this->demoPurgeAllowed = true;
         $this->before = $this->tableCounts();
         $this->oldEnvironment = getenv('CINEMA_APP_ENV');
         $this->oldPassword = getenv('CINEMA_DEMO_PASSWORD');
@@ -40,8 +42,10 @@ final class DemoSeedCommandTest extends TestCase
     protected function tearDown(): void
     {
         try {
-            $this->purgeDemoRows();
-            $this->assertSame($this->before, $this->tableCounts(), 'Dọn demo phải đưa số dòng về như trước test.');
+            if ($this->demoPurgeAllowed) {
+                $this->purgeDemoRows();
+                $this->assertSame($this->before, $this->tableCounts(), 'Dọn demo phải đưa số dòng về như trước test.');
+            }
         } finally {
             $this->restoreEnv('CINEMA_APP_ENV', $this->oldEnvironment);
             $this->restoreEnv('CINEMA_DEMO_PASSWORD', $this->oldPassword);
@@ -60,16 +64,52 @@ final class DemoSeedCommandTest extends TestCase
 
         putenv('CINEMA_APP_ENV=production');
         $this->assertSame(1, Artisan::call('cinema:demo-seed', ['--database' => self::DATABASE]));
+        putenv('CINEMA_APP_ENV');
+        $this->assertSame(1, Artisan::call('cinema:demo-seed', ['--database' => self::DATABASE]));
+        $this->assertStringContainsString('CINEMA_APP_ENV chưa đặt', Artisan::output());
 
         $this->assertSame(0, $this->demoRowCount());
         $this->assertSame($this->before, $this->tableCounts());
     }
 
-    public function test_password_shorter_than_eight_is_refused(): void
+    public function test_password_shorter_than_twelve_is_refused(): void
     {
-        putenv('CINEMA_DEMO_PASSWORD=short');
-        $this->assertSame(2, Artisan::call('cinema:demo-seed', ['--database' => self::DATABASE]));
+        foreach (['short', '12345678', '12345678901'] as $weak) {
+            putenv('CINEMA_DEMO_PASSWORD=' . $weak);
+            $this->assertSame(2, Artisan::call('cinema:demo-seed', ['--database' => self::DATABASE]), $weak);
+        }
         $this->assertSame(0, $this->demoRowCount());
+    }
+
+    public function test_demo_email_registered_by_someone_else_is_not_promoted(): void
+    {
+        putenv('CINEMA_APP_ENV=test');
+        app(AuthService::class)->register('admin@demo.test', 'someone-elses-password', 'Người đăng ký trước', null);
+
+        $exit = Artisan::call('cinema:demo-seed', ['--database' => self::DATABASE]);
+        $output = Artisan::output();
+
+        $this->assertSame(1, $exit, $output);
+        $this->assertStringContainsString('mật khẩu khác', $output);
+        $this->assertSame(0, $this->scalar("SELECT COUNT(*) FROM user_roles ur JOIN roles r ON r.id = ur.role_id JOIN users u ON u.id = ur.user_id WHERE u.email = 'admin@demo.test' AND r.code = 'admin'"));
+        $this->assertSame(0, $this->scalar("SELECT COUNT(*) FROM showtimes s JOIN rooms r ON r.id = s.room_id JOIN cinemas c ON c.id = r.cinema_id WHERE c.code LIKE 'DEMO-%'"));
+    }
+
+    public function test_rerun_completes_a_room_whose_seat_setup_was_interrupted(): void
+    {
+        putenv('CINEMA_APP_ENV=test');
+        $this->assertSame(0, Artisan::call('cinema:demo-seed', ['--database' => self::DATABASE]), Artisan::output());
+        $room = $this->scalar("SELECT r.id FROM rooms r JOIN cinemas c ON c.id = r.cinema_id WHERE c.code = 'DEMO-Q1' AND r.code = 'P2'");
+        $standard = $this->scalar("SELECT id FROM seat_types WHERE code = 'standard'");
+        // Giả lập lượt seed dừng sau khi tạo phòng: hàng VIP về ghế thường, ghế khóa mở lại.
+        DB::update('UPDATE seats SET seat_type_id = ? WHERE room_id = ? AND row_index = 6', [$standard, $room]);
+        DB::update('UPDATE seats SET is_active = 1 WHERE room_id = ?', [$room]);
+
+        $exit = Artisan::call('cinema:demo-seed', ['--database' => self::DATABASE]);
+        $this->assertSame(0, $exit, Artisan::output());
+
+        $this->assertSame(8, $this->scalar("SELECT COUNT(*) FROM seats s JOIN seat_types t ON t.id = s.seat_type_id WHERE s.room_id = {$room} AND s.row_index = 6 AND t.code = 'vip'"));
+        $this->assertSame(1, $this->scalar("SELECT COUNT(*) FROM seats WHERE room_id = {$room} AND is_active = 0"));
     }
 
     public function test_seed_builds_the_demo_catalog_and_second_run_changes_nothing(): void

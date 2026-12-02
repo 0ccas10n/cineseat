@@ -23,8 +23,8 @@ final class DemoSeed extends Command
     public function handle(): int
     {
         $password = (string) (getenv('CINEMA_DEMO_PASSWORD') ?: '');
-        if (strlen($password) < 8) {
-            $this->error('[demo-seed] Thiếu CINEMA_DEMO_PASSWORD (tối thiểu 8 ký tự).');
+        if (strlen($password) < DemoDataSeeder::MIN_PASSWORD_LENGTH) {
+            $this->error('[demo-seed] Thiếu CINEMA_DEMO_PASSWORD (tối thiểu ' . DemoDataSeeder::MIN_PASSWORD_LENGTH . ' ký tự).');
 
             return 2;
         }
@@ -32,11 +32,11 @@ final class DemoSeed extends Command
         try {
             $connection = DB::connection();
             DemoDataSeeder::assertSafe(
-                (string) (getenv('CINEMA_APP_ENV') ?: 'development'),
+                (string) getenv('CINEMA_APP_ENV'),
                 (string) $this->option('database'),
                 (string) $connection->scalar('SELECT DATABASE()', [], false)
             );
-            $created = (new DemoDataSeeder($connection))->seed($password);
+            $created = DemoDataSeeder::exclusively($connection, fn () => (new DemoDataSeeder($connection))->seed($password));
         } catch (Throwable $e) {
             $this->error('[demo-seed] ' . get_class($e) . ': ' . $e->getMessage());
 

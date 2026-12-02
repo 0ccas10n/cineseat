@@ -29,6 +29,7 @@ final class DemoScenariosCommandTest extends TestCase
         parent::setUp();
         VerifyDatabaseIdentity::assert(DB::connection()->getPdo());
         $this->assertSame(0, $this->demoRowCount(), 'DB verify đã có dữ liệu demo; dừng để không xóa nhầm.');
+        $this->demoPurgeAllowed = true;
         $this->before = $this->tableCounts();
         $this->oldEnvironment = getenv('CINEMA_APP_ENV');
         $this->oldPassword = getenv('CINEMA_DEMO_PASSWORD');
@@ -41,8 +42,10 @@ final class DemoScenariosCommandTest extends TestCase
     protected function tearDown(): void
     {
         try {
-            $this->purgeDemoRows();
-            $this->assertSame($this->before, $this->tableCounts(), 'Dọn demo phải đưa số dòng về như trước test.');
+            if ($this->demoPurgeAllowed) {
+                $this->purgeDemoRows();
+                $this->assertSame($this->before, $this->tableCounts(), 'Dọn demo phải đưa số dòng về như trước test.');
+            }
         } finally {
             $this->restoreEnv('CINEMA_APP_ENV', $this->oldEnvironment);
             $this->restoreEnv('CINEMA_DEMO_PASSWORD', $this->oldPassword);
@@ -84,8 +87,8 @@ final class DemoScenariosCommandTest extends TestCase
         $late = $this->booking('khach.a@demo.test', 'cancelled');
         $this->assertSame(0, $this->scalar("SELECT COUNT(*) FROM tickets WHERE booking_id = {$late}"));
         $transaction = "(SELECT id FROM payment_transactions WHERE booking_id = {$late})";
-        $this->assertSame(1, $this->scalar("SELECT COUNT(*) FROM payment_reviews WHERE transaction_id IN {$transaction}"));
-        $this->assertSame(1, $this->scalar("SELECT COUNT(*) FROM refunds WHERE transaction_id IN {$transaction}"));
+        $this->assertSame(1, $this->scalar("SELECT COUNT(*) FROM payment_reviews WHERE status = 'open' AND transaction_id IN {$transaction}"));
+        $this->assertSame(1, $this->scalar("SELECT COUNT(*) FROM refunds WHERE status = 'requested' AND transaction_id IN {$transaction}"));
 
         $exit = Artisan::call('cinema:demo-scenarios', ['--database' => self::DATABASE]);
         $output = Artisan::output();
