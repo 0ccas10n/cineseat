@@ -464,7 +464,9 @@ final class LogLeakTest extends TestCase
             CURLOPT_HTTPHEADER => $headers,
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_HEADER => true,
-            CURLOPT_TIMEOUT => 10,
+            // Full suite trên Docker Desktop có lúc mất ~10 s cho một request; curl bỏ cuộc sớm thì mất
+            // cookie, hàng `sessions` Apache đã ghi không được dọn.
+            CURLOPT_TIMEOUT => 30,
         ];
         if ($body !== null) {
             $options[CURLOPT_POSTFIELDS] = $body;
