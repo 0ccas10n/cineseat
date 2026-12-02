@@ -80,7 +80,7 @@ final class MoviePresenterTest extends TestCase
 
         $this->assertSame([
             'title' => 'Phim A', 'duration_minutes' => 100, 'age_rating' => null,
-            'poster_url' => null, 'slug' => 'phim-a',
+            'poster_url' => null, 'slug' => 'phim-a', 'genres' => [],
         ], $card);
         $this->assertSame('T13', $this->presenter->card(['age_rating' => ' T13 '])['age_rating']);
     }
@@ -96,7 +96,7 @@ final class MoviePresenterTest extends TestCase
         $this->assertSame([
             'slug' => null, 'title' => 'Phim A', 'original_title' => null, 'overview' => null,
             'duration_minutes' => 90, 'release_date' => '2026-01-15', 'age_rating' => null,
-            'poster_url' => '/a.jpg',
+            'poster_url' => '/a.jpg', 'genres' => [], 'trailer_url' => null,
         ], $detail);
         // Giá trị không rỗng giữ nguyên, kể cả khoảng trắng hai đầu.
         $this->assertSame(' T13 ', $this->presenter->detail(['age_rating' => ' T13 '])['age_rating']);
@@ -115,8 +115,43 @@ final class MoviePresenterTest extends TestCase
         $this->assertSame([
             'title' => 'Phim B', 'slug' => 'phim-b', 'overview' => null, 'duration_minutes' => 100,
             'age_rating' => null, 'backdrop_url' => 'https://cdn.example.com/b.jpg',
+            'genres' => [], 'trailer_url' => null,
         ], $hero);
         $this->assertNull($this->presenter->hero([]));
+    }
+
+    public function testCardKeepsFirstThreeDistinctGenreNames(): void
+    {
+        $card = $this->presenter->card(['genres' => [' Hành động ', 'Hành động', '', 7, 'Hài', 'Kinh dị', 'Tâm lý']]);
+
+        $this->assertSame(['Hành động', 'Hài', 'Kinh dị'], $card['genres']);
+        $this->assertSame([], $this->presenter->card(['genres' => 'Hài'])['genres']);
+        $this->assertSame(
+            ['Hành động', 'Hài', 'Kinh dị', 'Tâm lý'],
+            $this->presenter->detail(['genres' => ['Hành động', 'Hài', 'Kinh dị', 'Tâm lý']])['genres']
+        );
+    }
+
+    public function testTrailerUrlOnlyAcceptsYoutubeKey(): void
+    {
+        $this->assertSame('https://www.youtube.com/watch?v=dQw4w9WgXcQ', $this->presenter->trailerUrl('dQw4w9WgXcQ'));
+        $this->assertNull($this->presenter->trailerUrl('https://evil.test/x'));
+        $this->assertNull($this->presenter->trailerUrl('a"onmouseover=x'));
+        $this->assertNull($this->presenter->trailerUrl("abc
+"));
+        $this->assertNull($this->presenter->trailerUrl(''));
+        $this->assertNull($this->presenter->trailerUrl(null));
+        $this->assertSame(
+            'https://www.youtube.com/watch?v=k-1_Z',
+            $this->presenter->hero([['slug' => 'phim-t', 'backdrop_path' => '/t.jpg', 'trailer_key' => 'k-1_Z']])['trailer_url']
+        );
+    }
+
+    public function testUpcomingCardAddsDisplayReleaseDate(): void
+    {
+        $this->assertSame('05/01/2027', $this->presenter->upcomingCard(['release_date' => '2027-01-05'])['release_date']);
+        $this->assertNull($this->presenter->upcomingCard(['release_date' => null])['release_date']);
+        $this->assertNull($this->presenter->upcomingCard(['release_date' => '05/01/2027'])['release_date']);
     }
 
     public function testHeroShortensLongOverview(): void

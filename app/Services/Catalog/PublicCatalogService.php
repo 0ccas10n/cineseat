@@ -52,6 +52,67 @@ final class PublicCatalogService
         );
     }
 
+    /**
+     * Phim `published` chưa có suất đang bán nhưng sắp ra mắt: ngày phát hành sau `$today` (ngày theo múi giờ
+     * hiển thị) hoặc đã có suất `open` chưa bắt đầu mà cửa sổ bán chưa mở. Phim ra mắt sớm nhất đứng đầu.
+     *
+     * @return list<array<string,mixed>>
+     */
+    public function comingSoon(DateTimeImmutable $asOf, string $today, int $limit = 24): array
+    {
+        return self::rows(
+            Movie::query()
+                ->select(self::MOVIE_COLUMNS)
+                ->where('movies.status', 'published')
+                ->whereNotExists(static function (Builder $showtimes) use ($asOf): void {
+                    $showtimes->selectRaw('1')
+                        ->from('showtimes')
+                        ->whereColumn('showtimes.movie_id', 'movies.id');
+                    self::onSale($showtimes, $asOf);
+                })
+                ->where(static function (EloquentBuilder $upcoming) use ($asOf, $today): void {
+                    $upcoming->where('movies.release_date', '>', $today)
+                        ->orWhereExists(static function (Builder $showtimes) use ($asOf): void {
+                            $showtimes->selectRaw('1')
+                                ->from('showtimes')
+                                ->whereColumn('showtimes.movie_id', 'movies.id')
+                                ->where('showtimes.status', 'open')
+                                ->where('showtimes.starts_at', '>', $asOf)
+                                ->where('showtimes.sales_open_at', '>', $asOf);
+                        });
+                })
+                ->orderByRaw('movies.release_date IS NULL')
+                ->orderBy('movies.release_date')
+                ->orderBy('movies.id')
+                ->limit($limit)
+        );
+    }
+
+    /**
+     * Tên thể loại theo phim, xếp theo tên.
+     *
+     * @param list<int> $movieIds
+     * @return array<int,list<string>>
+     */
+    public function genreNamesByMovie(array $movieIds): array
+    {
+        if ($movieIds === []) {
+            return [];
+        }
+
+        $names = [];
+        $rows = Movie::query()->getConnection()->table('movie_genres')
+            ->join('genres', 'genres.id', '=', 'movie_genres.genre_id')
+            ->whereIn('movie_genres.movie_id', $movieIds)
+            ->orderBy('genres.name')
+            ->get(['movie_genres.movie_id', 'genres.name']);
+        foreach ($rows as $row) {
+            $names[(int) $row->movie_id][] = (string) $row->name;
+        }
+
+        return $names;
+    }
+
     /** @return array<string,mixed>|null */
     public function publishedMovieBySlug(string $slug): ?array
     {

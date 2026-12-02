@@ -709,7 +709,7 @@ final class SeatMapTest extends ModelTestCase
         }
     }
 
-    public function test_summary_sits_in_the_side_column_after_the_map(): void
+    public function test_summary_sits_in_the_sticky_bar_after_the_map(): void
     {
         $id = $this->insertBookableShowtime();
         $this->insertSeat($id, 11, 'A1', 'A', 1, 'Standard', 75000, 'available');
@@ -717,7 +717,7 @@ final class SeatMapTest extends ModelTestCase
         $body = $this->page(['showtime_id' => (string) $id])->getBody();
 
         $last = -1;
-        foreach (['class="seat-layout"', 'class="seat-map"', 'class="seat-aside"', 'id="seat-selection"', 'id="hold-panel"'] as $needle) {
+        foreach (['class="seat-stage"', 'class="seat-map"', 'class="seat-bar"', 'id="seat-selection"', 'id="hold-panel"'] as $needle) {
             $position = strpos($body, $needle);
             $this->assertNotFalse($position, $needle);
             $this->assertGreaterThan($last, $position, $needle);
@@ -725,7 +725,7 @@ final class SeatMapTest extends ModelTestCase
         }
         $this->assertStringContainsString('container-xxl', $body);
 
-        // Thứ tự chuỗi chưa đủ: sơ đồ và hai khối tóm tắt phải nằm trong đúng cột.
+        // Thứ tự chuỗi chưa đủ: sơ đồ nằm trong khung sơ đồ, hai khối tóm tắt nằm trong thanh dính đáy.
         $document = new DOMDocument();
         $previous = libxml_use_internal_errors(true);
         $document->loadHTML('<?xml encoding="UTF-8">' . $body);
@@ -733,9 +733,9 @@ final class SeatMapTest extends ModelTestCase
         libxml_use_internal_errors($previous);
         $xpath = new DOMXPath($document);
         foreach ([
-            '//div[@class="seat-layout"]/div[@class="seat-layout-map"]//div[@class="seat-map"]',
-            '//div[@class="seat-layout"]/div[@class="seat-aside"]/ul[@id="seat-selection"]',
-            '//div[@class="seat-layout"]/div[@class="seat-aside"]/section[@id="hold-panel"]',
+            '//div[@class="seat-stage"]/div[@class="seat-map-frame"]/div[@class="seat-map"]',
+            '//div[@class="seat-bar"]/div[@class="seat-bar-inner"]/ul[@id="seat-selection"]',
+            '//div[@class="seat-bar"]/div[@class="seat-bar-inner"]/section[@id="hold-panel"]',
         ] as $query) {
             $this->assertSame(1, $xpath->query($query)->length, $query);
         }

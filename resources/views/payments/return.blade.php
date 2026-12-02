@@ -9,7 +9,8 @@
 <section id="payment-status-panel" data-status-api="/api/bookings/payment-status" data-booking-code="{{ $status['booking']['code'] }}" data-provider="{{ $provider }}">
     <h1 class="h2 mb-3">Trạng thái thanh toán</h1>
     <ol class="cb-steps" aria-label="Các bước đặt vé">
-        <li>Chọn ghế</li>
+        <li data-step-done>Chọn ghế</li>
+        <li data-step-done>Bắp nước</li>
         <li aria-current="step">Thanh toán</li>
         <li>Nhận vé</li>
     </ol>

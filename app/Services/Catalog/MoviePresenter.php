@@ -22,6 +22,12 @@ final class MoviePresenter
     /** Theo thứ tự `DateTimeImmutable::format('w')`: 0 là Chủ nhật. */
     private const WEEKDAYS = ['Chủ nhật', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy'];
 
+    /** Khớp `TmdbMovieReader::TRAILER_KEY_PATTERN`: chỉ khóa video YouTube, không phải URL. */
+    private const TRAILER_KEY_PATTERN = '/\A[A-Za-z0-9_-]{1,100}\z/D';
+
+    /** Thẻ poster chỉ đủ chỗ cho vài thể loại đầu. */
+    private const CARD_GENRE_LIMIT = 3;
+
     /**
      * Chuẩn hoá 1 dòng phim thành dữ liệu để view hiển thị.
      *
@@ -43,7 +49,21 @@ final class MoviePresenter
             'age_rating' => ($ageRating === '') ? null : $ageRating,
             'poster_url' => $this->safePosterUrl($row['poster_path'] ?? null),
             'slug' => $this->safeSlug($row['slug'] ?? null),
+            'genres' => array_slice($this->genres($row['genres'] ?? null), 0, self::CARD_GENRE_LIMIT),
         ];
+    }
+
+    /**
+     * Thẻ phim sắp chiếu: như `card()` kèm ngày khởi chiếu `d/m/Y` (null khi DB không có hoặc sai định dạng).
+     *
+     * @param array<string,mixed> $row
+     * @return array<string,mixed>
+     */
+    public function upcomingCard(array $row): array
+    {
+        $release = DateTimeImmutable::createFromFormat('!Y-m-d', (string) ($row['release_date'] ?? ''));
+
+        return $this->card($row) + ['release_date' => ($release === false) ? null : $release->format('d/m/Y')];
     }
 
     /**
@@ -72,6 +92,8 @@ final class MoviePresenter
                 'duration_minutes' => $card['duration_minutes'],
                 'age_rating' => $card['age_rating'],
                 'backdrop_url' => $backdropUrl,
+                'genres' => $card['genres'],
+                'trailer_url' => $this->trailerUrl($row['trailer_key'] ?? null),
             ];
         }
 
@@ -111,6 +133,8 @@ final class MoviePresenter
                 ? null
                 : (string) $ageRating,
             'poster_url' => $this->safePosterUrl($row['poster_path'] ?? null),
+            'genres' => $this->genres($row['genres'] ?? null),
+            'trailer_url' => $this->trailerUrl($row['trailer_key'] ?? null),
         ];
     }
 
@@ -180,6 +204,38 @@ final class MoviePresenter
         }
 
         return preg_match(self::SLUG_PATTERN, $slug) === 1 ? $slug : null;
+    }
+
+    /** Link xem trailer trên YouTube (mở tab mới, không nhúng iframe nên CSP không đổi). */
+    public function trailerUrl(mixed $key): ?string
+    {
+        if (!is_string($key) || preg_match(self::TRAILER_KEY_PATTERN, $key) !== 1) {
+            return null;
+        }
+
+        return 'https://www.youtube.com/watch?v=' . $key;
+    }
+
+    /**
+     * Tên thể loại hợp lệ (chuỗi không rỗng), bỏ trùng, giữ thứ tự.
+     *
+     * @return list<string>
+     */
+    private function genres(mixed $value): array
+    {
+        if (!is_array($value)) {
+            return [];
+        }
+
+        $names = [];
+        foreach ($value as $name) {
+            $name = is_string($name) ? trim($name) : '';
+            if ($name !== '' && !in_array($name, $names, true)) {
+                $names[] = $name;
+            }
+        }
+
+        return $names;
     }
 
     /** @param array<string,mixed> $movie */

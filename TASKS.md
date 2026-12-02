@@ -300,6 +300,12 @@ Giai đoạn này **không được làm và không được tính là hoàn th�
 | 14.10 | P10 — scheduler + command, đổi compose (`schedule:work`, `queue:work`) | ✅ | Xong 28/11 trên nhánh `feature/laravel-p10-scheduler` (code đến `a5da5e4`), đã fast-forward vào `main` theo yêu cầu người dùng ngày 28/11, chưa push. Codex `APPROVED`; unit 502, feature 830, integration 1564, destructive 17, jsdom 9/9, smoke dev đạt. Chi tiết: plan `docs/plans/2026-11-28-laravel-p10-scheduler-commands.md`. |
 | 14.11 | P11 — gỡ `app/Core`, `app/Legacy`, `bin/*`, `routes/legacy.php`; full suite + smoke E2E + Codex review; notice/README/AGENTS | ✅ | Xong 29/11 trên nhánh `feature/laravel-p11-remove-legacy` (code đến `f1a3122` + docs), đã fast-forward vào `main` theo yêu cầu người dùng ngày 29/11, chưa push. Codex `APPROVED`; unit 380, feature 998, integration 1516, destructive 17, jsdom 9/9, smoke dev đạt. Mở lại 9.5 (M3). Chi tiết: plan `docs/plans/2026-11-28-laravel-p11-remove-legacy.md`. |
 
+
+## Giai đoạn 15 — Thiết kế lại giao diện khách (phong cách điện ảnh)
+
+| # | Task | Trạng thái | Ghi chú |
+|---|---|---|---|
+| 15.1 | Giao diện khách tối kiểu Netflix/Apple TV: token màu `#0B0B0F` + nhấn đỏ `#E50914`, Be Vietnam Pro, bo 12px, spacing 8px; trang chủ (banner, tab Đang chiếu/Sắp chiếu, hover poster), chi tiết phim (nền mờ, chip ngày → rạp → suất), chọn ghế (màn cong, ghế thường/VIP/đôi, thanh tóm tắt dính đáy, phóng to/kéo trên mobile), các bước Chọn ghế → Bắp nước → Thanh toán | 🟡 | 03/12/2026. Người dùng chọn giữ Bootstrap 5 (shadcn/ui là React, không dùng được với Blade) và thêm truy vấn đọc cho thể loại, trailer (link YouTube), phim sắp chiếu. Không đổi API JSON, logic giữ ghế/đặt vé. Nhánh `feature/guest-redesign`. jsdom 20 file đạt; PHPUnit nhóm catalog/trang chủ và 17 lớp hồi quy trang khách đạt. Chưa: Codex review, kiểm trang thanh toán bằng trình duyệt (cần tạo hold trên dev), Lighthouse lại, full suite. Chi tiết: HANDOFF snapshot 03/12. |
 ---
 
 ## Ghi chú tiến độ

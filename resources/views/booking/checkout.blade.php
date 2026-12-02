@@ -14,15 +14,17 @@
     </ol>
 </nav>
 
-<ol class="cb-steps" aria-label="Các bước đặt vé">
-    <li>Chọn ghế</li>
-    <li aria-current="step">Thanh toán</li>
-    <li>Nhận vé</li>
+<ol class="cb-steps" id="checkout-steps" aria-label="Các bước đặt vé">
+    <li data-step="seats" data-step-done>Chọn ghế</li>
+    <li data-step="concessions" aria-current="step">Bắp nước</li>
+    <li data-step="payment">Thanh toán</li>
 </ol>
 
-<h1 class="h2 mb-1">Xác nhận đặt vé</h1>
-<p class="h5 mb-1">{{ $showtime['title'] }}</p>
-<p class="text-muted">{{ $showtime['info_line'] }}</p>
+<header class="cb-booking-head">
+    <h1>Xác nhận đặt vé</h1>
+    <p class="cb-booking-movie">{{ $showtime['title'] }}</p>
+    <p class="text-muted mb-0">{{ $showtime['info_line'] }}</p>
+</header>
 
 <div aria-live="polite" id="checkout-message" class="mb-3"></div>
 
@@ -32,18 +34,24 @@
          data-holds-api="/api/holds"
          data-concessions-api="/api/concessions"
          data-payment-providers="{{ $payment_providers_json }}">
-    <div class="col-lg-7">
-        <h2 class="h5" id="checkout-heading">Đặt vé</h2>
-        <p class="mb-2" id="checkout-status">Đang tải…</p>
+    <div class="col-lg-7 cb-checkout-main">
+        <h2 class="visually-hidden" id="checkout-heading">Đặt vé</h2>
+        <p class="cb-checkout-status" id="checkout-status">Đang tải…</p>
 
-        <div id="checkout-seats" class="mb-3"></div>
+        <div class="cb-panel cb-panel-seats">
+            <h3><i class="bi bi-grid-3x3-gap" aria-hidden="true"></i> Ghế của bạn</h3>
+            <div id="checkout-seats"></div>
+        </div>
 
-        <div id="checkout-concessions" class="mb-3"></div>
+        <div class="cb-panel cb-panel-concessions">
+            <h3><i class="bi bi-cup-straw" aria-hidden="true"></i> Bắp nước</h3>
+            <div id="checkout-concessions"></div>
+        </div>
 
-        <div id="checkout-contact" class="mb-3">
-            <h3 class="h6">Thông tin liên hệ</h3>
+        <div id="checkout-contact" class="cb-panel">
+            <h3><i class="bi bi-person" aria-hidden="true"></i> Thông tin liên hệ</h3>
             <p class="text-muted small">Để trống nếu dùng thông tin tài khoản đã đăng nhập.</p>
-            <div class="row g-2">
+            <div class="row g-3">
                 <div class="col-12 col-md-6">
                     <label class="form-label small" for="contact-name">Họ tên</label>
                     <input type="text" class="form-control" id="contact-name" maxlength="150" autocomplete="name">
@@ -59,23 +67,24 @@
             </div>
         </div>
 
-        <fieldset id="checkout-payment" class="mb-3" hidden>
-            <legend class="h6">Chọn cổng thanh toán</legend>
+        <fieldset id="checkout-payment" class="cb-panel" hidden>
+            <legend><i class="bi bi-credit-card" aria-hidden="true"></i> Chọn cổng thanh toán</legend>
             <div id="checkout-providers"></div>
         </fieldset>
     </div>
 
-    <div class="col-lg-5">
+    <div class="col-lg-5 cb-summary-col">
         <div class="cb-summary">
-            <p class="mb-2" id="checkout-countdown" hidden></p>
+            <h3 class="cb-summary-title">Tóm tắt</h3>
+            <p id="checkout-countdown" hidden></p>
 
             <div id="checkout-summary" class="mb-3 fw-semibold"></div>
 
             <p id="checkout-payment-message" role="status" aria-live="polite"></p>
 
-            <div class="d-flex flex-wrap gap-2">
-                <button type="button" class="btn btn-primary flex-grow-1" id="checkout-submit" hidden>Đặt vé</button>
-                <button type="button" class="btn btn-primary flex-grow-1" id="checkout-pay" hidden>Thanh toán</button>
+            <div class="cb-summary-actions">
+                <button type="button" class="btn btn-primary btn-lg" id="checkout-submit" hidden>Đặt vé</button>
+                <button type="button" class="btn btn-primary btn-lg" id="checkout-pay" hidden>Thanh toán</button>
                 <button type="button" class="btn btn-outline-danger" id="checkout-cancel" hidden>Hủy đặt vé</button>
             </div>
         </div>

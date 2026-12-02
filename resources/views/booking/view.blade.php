@@ -14,8 +14,9 @@
          data-csrf-header="{{ $csrf_header }}">
     <h1 class="mb-3">Chi tiết đơn đặt vé</h1>
     <ol class="cb-steps" aria-label="Các bước đặt vé">
-        <li>Chọn ghế</li>
-        <li>Thanh toán</li>
+        <li data-step-done>Chọn ghế</li>
+        <li data-step-done>Bắp nước</li>
+        <li data-step-done>Thanh toán</li>
         <li aria-current="step">Nhận vé</li>
     </ol>
     <p id="guest-booking-state" role="status" aria-live="polite">Đang tải đơn đặt vé…</p>
