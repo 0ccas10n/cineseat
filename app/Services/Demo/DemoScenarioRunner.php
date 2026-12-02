@@ -91,12 +91,17 @@ final class DemoScenarioRunner
     /** @return array{code:string,paymentCode:string,session:int} */
     private function pendingBooking(int $userId, int $showtimeId, int $seatCount, ?int $comboId, int $firstSeat): array
     {
-        $sessionId = $this->inertSession($userId);
-        // Chỉ lấy ghế còn trống của suất, để lượt chạy lại sau một lần dở dang không đụng ghế đã bán.
-        $seatIds = $this->db->table('showtime_seats as ss')->join('seats', 'seats.id', '=', 'ss.seat_id')
+        // Chỉ lấy ghế còn trống của suất, để lượt chạy lại sau một lần dở dang không đụng ghế đã bán. `firstSeat` chỉ
+        // là điểm bắt đầu ưu tiên; thiếu ghế sau điểm đó thì lấy ghế trống đầu tiên.
+        $available = $this->db->table('showtime_seats as ss')->join('seats', 'seats.id', '=', 'ss.seat_id')
             ->where(['ss.showtime_id' => $showtimeId, 'ss.status' => 'available'])
-            ->orderBy('seats.row_index')->orderBy('seats.col_index')->offset($firstSeat)->limit($seatCount)
+            ->orderBy('seats.row_index')->orderBy('seats.col_index')
             ->pluck('seats.id')->map(fn ($v) => (int) $v)->all();
+        $seatIds = array_slice($available, min($firstSeat, max(0, count($available) - $seatCount)), $seatCount);
+        if (count($seatIds) !== $seatCount) {
+            throw new RuntimeException("Suất {$showtimeId} chỉ còn " . count($available) . " ghế trống, cần {$seatCount}.");
+        }
+        $sessionId = $this->inertSession($userId);
         $hold = (new HoldService($this->db))->create($sessionId, $showtimeId, $seatIds);
         $concessions = $comboId === null ? [] : [['concession_id' => $comboId, 'quantity' => 1]];
         $booking = (new BookingService($this->db))->createFromHold($sessionId, $userId, $hold['publicCode'], [], $concessions);

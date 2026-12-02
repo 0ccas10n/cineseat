@@ -56,7 +56,7 @@ Cần `.env` đã cấu hình (xem README) và tunnel HTTPS đang mở. Mở tun
 |---|---|---|---|
 | E1 | VNPay sandbox: đặt vé, chọn VNPay, thanh toán bằng thẻ thử của VNPay | IPN về, đơn chuyển đã thanh toán, có vé và thư | |
 | E2 | VNPay sandbox: hủy ở trang cổng | Đơn vẫn chờ thanh toán rồi hết hạn; ghế được nhả | |
-| E3 | payOS **(tiền thật, tối đa `CINEMA_PAYOS_MAX_AMOUNT_VND`, mặc định 10.000 VND)**: giá ghế demo 80.000 VND trở lên vượt trần, nên trước đó tạo quy tắc giá thấp và một suất mới theo mục payOS của README; đặt vé suất đó, quét VietQR, chuyển khoản | Đối soát hoặc webhook xác nhận; đơn đã thanh toán | |
+| E3 | payOS **(tiền thật, tối đa `CINEMA_PAYOS_MAX_AMOUNT_VND`, mặc định 10.000 VND)**: giá ghế demo 80.000 VND trở lên vượt trần, nên trước đó tạo quy tắc giá thấp với **mức ưu tiên lớn hơn 10** (quy tắc demo dùng 10) rồi tạo suất mới theo mục payOS của README, và kiểm tổng đơn không vượt trần trước khi chọn payOS; đặt vé suất đó, quét VietQR, chuyển khoản | Đối soát hoặc webhook xác nhận; đơn đã thanh toán | |
 | E4 | Đóng tunnel, bật lại `fake` nếu cần | Cổng thật không còn nhận IPN từ ngoài | |
 
 Hoàn tiền thật (nếu có ở E3) làm thủ công trên cổng, rồi ghi chứng từ ở `/admin/payments`.

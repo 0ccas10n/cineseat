@@ -65,7 +65,8 @@ lỗi; dừng `worker` (`docker compose stop worker`) rồi chạy lại lệnh,
 
 Seed chỉ xếp lịch cho phòng `P1`, `P2` của hai rạp demo. Nếu một lần seed bị ngắt giữa lúc tạo và công bố suất, lần sau công
 bố tiếp draft của phim demo ở đúng khung giờ seed; draft quản trị viên tự tạo cho phim demo ở đúng khung giờ đó cũng sẽ bị
-công bố (giới hạn đã biết).
+công bố. Tương tự, seed nhận phòng theo mã `P1`/`P2` trong rạp demo, nên phòng quản trị viên tự tạo với đúng mã đó sẽ bị
+cấu hình lại ghế và xếp lịch (giới hạn đã biết).
 
 ## 5. Thanh toán
 
