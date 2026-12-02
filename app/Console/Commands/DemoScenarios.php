@@ -23,6 +23,12 @@ final class DemoScenarios extends Command
 
     public function handle(): int
     {
+        // Cùng điều kiện bật như demo-seed: chỉ chạy khi người vận hành đặt mật khẩu demo (biến này mặc định trống).
+        if (!DemoDataSeeder::passwordIsLongEnough((string) (getenv('CINEMA_DEMO_PASSWORD') ?: ''))) {
+            $this->error('[demo-scenarios] Thiếu CINEMA_DEMO_PASSWORD (tối thiểu ' . DemoDataSeeder::MIN_PASSWORD_LENGTH . ' ký tự).');
+
+            return 2;
+        }
         $environment = (string) getenv('CINEMA_APP_ENV');
         try {
             $connection = DB::connection();
@@ -39,10 +45,12 @@ final class DemoScenarios extends Command
 
             return 1;
         }
+        $incomplete = false;
         foreach ($results as $name => $result) {
             $this->line("{$name}: {$result}");
+            $incomplete = $incomplete || str_starts_with($result, DemoScenarioRunner::INCOMPLETE);
         }
 
-        return 0;
+        return $incomplete ? 1 : 0;
     }
 }

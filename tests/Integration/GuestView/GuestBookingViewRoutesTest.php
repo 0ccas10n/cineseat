@@ -153,7 +153,7 @@ final class GuestBookingViewRoutesTest extends TestCase
             $this->assertSame('{"ok":false,"error":"booking_not_found"}', $cancel->getBody());
         }
         $checkin = $this->dispatch('POST', '/api/staff/checkins', $session, ['token' => $token]);
-        $this->assertContains($checkin->getStatus(), [401, 403]);
+        $this->assertSame([401, '{"ok":false,"error":"unauthenticated"}'], [$checkin->getStatus(), $checkin->getBody()]);
 
         $this->assertSame($before, $state(), 'Đơn và vé không được đổi.');
     }

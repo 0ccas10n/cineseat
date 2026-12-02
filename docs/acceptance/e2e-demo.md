@@ -45,7 +45,7 @@ Các bước **[Người dùng]** cần thao tác thanh toán thật hoặc sand
 | D3 | `/admin/price-rules`, `/admin/concessions`: thêm một quy tắc giá và một combo | Giá mới áp dụng cho suất được công bố sau đó | |
 | D4 | `/admin/failed-mails`: thử gửi lại thư lỗi của khách B | Thư tới Mailpit, dòng lỗi biến mất | |
 | D5 | `/admin/payments`: mở review thu tiền muộn | Thấy đơn hủy, review `open` và yêu cầu hoàn `requested`; ghi nhận hoàn tiền theo chứng từ | |
-| D6 | `/admin/audit-logs` | Có nhật ký các thao tác D2 đến D5, không lộ mật khẩu hay mã QR | |
+| D6 | `/admin/audit-logs` | Có nhật ký của thao tác hoàn tiền ở D5 và check-in ở C2b (các thao tác tạo suất, giá, combo và gửi lại thư không ghi nhật ký); không lộ mật khẩu hay mã QR | |
 | D7 | Đăng nhập bằng khách rồi mở `/admin` | Bị từ chối | |
 
 ## E. Cổng thật **[Người dùng]**
@@ -56,7 +56,7 @@ Cần `.env` đã cấu hình (xem README) và tunnel HTTPS đang mở. Mở tun
 |---|---|---|---|
 | E1 | VNPay sandbox: đặt vé, chọn VNPay, thanh toán bằng thẻ thử của VNPay | IPN về, đơn chuyển đã thanh toán, có vé và thư | |
 | E2 | VNPay sandbox: hủy ở trang cổng | Đơn vẫn chờ thanh toán rồi hết hạn; ghế được nhả | |
-| E3 | payOS **(tiền thật, tối đa `CINEMA_PAYOS_MAX_AMOUNT_VND`)**: đặt vé, quét VietQR, chuyển khoản | Đối soát hoặc webhook xác nhận; đơn đã thanh toán | |
+| E3 | payOS **(tiền thật, tối đa `CINEMA_PAYOS_MAX_AMOUNT_VND`, mặc định 10.000 VND)**: giá ghế demo 80.000 VND trở lên vượt trần, nên trước đó tạo quy tắc giá thấp và một suất mới theo mục payOS của README; đặt vé suất đó, quét VietQR, chuyển khoản | Đối soát hoặc webhook xác nhận; đơn đã thanh toán | |
 | E4 | Đóng tunnel, bật lại `fake` nếu cần | Cổng thật không còn nhận IPN từ ngoài | |
 
 Hoàn tiền thật (nếu có ở E3) làm thủ công trên cổng, rồi ghi chứng từ ở `/admin/payments`.

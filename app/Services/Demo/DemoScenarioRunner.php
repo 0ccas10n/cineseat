@@ -27,6 +27,8 @@ final class DemoScenarioRunner
     public const PAID = 'paid';
     public const FAILED_MAIL = 'failed_mail';
     public const LATE_CAPTURE = 'late_capture';
+    /** Tiền tố kết quả của kịch bản không hoàn tất được; lệnh trả mã lỗi. */
+    public const INCOMPLETE = 'incomplete';
 
     public function __construct(
         private readonly Connection $db,
@@ -61,7 +63,7 @@ final class DemoScenarioRunner
 
         return [
             self::PAID => $this->once($this->hasBooking($a, 'confirmed'), fn () => $this->paid($a, $showtimes[0], 2, (int) $combo)),
-            self::FAILED_MAIL => $this->once($this->hasBooking($b, 'confirmed'), fn () => $this->failedMail($b, $showtimes[1])),
+            self::FAILED_MAIL => $this->once($this->hasFailedMail($b), fn () => $this->failedMail($b, $showtimes[1])),
             self::LATE_CAPTURE => $this->once($this->hasBooking($a, 'cancelled', true), fn () => $this->lateCapture($a, $showtimes[2])),
         ];
     }
@@ -90,8 +92,9 @@ final class DemoScenarioRunner
     private function pendingBooking(int $userId, int $showtimeId, int $seatCount, ?int $comboId, int $firstSeat): array
     {
         $sessionId = $this->inertSession($userId);
-        $seatIds = $this->db->table('seats')->join('showtimes', 'showtimes.room_id', '=', 'seats.room_id')
-            ->where('showtimes.id', $showtimeId)->where('seats.is_active', 1)
+        // Chỉ lấy ghế còn trống của suất, để lượt chạy lại sau một lần dở dang không đụng ghế đã bán.
+        $seatIds = $this->db->table('showtime_seats as ss')->join('seats', 'seats.id', '=', 'ss.seat_id')
+            ->where(['ss.showtime_id' => $showtimeId, 'ss.status' => 'available'])
             ->orderBy('seats.row_index')->orderBy('seats.col_index')->offset($firstSeat)->limit($seatCount)
             ->pluck('seats.id')->map(fn ($v) => (int) $v)->all();
         $hold = (new HoldService($this->db))->create($sessionId, $showtimeId, $seatIds);
@@ -119,8 +122,24 @@ final class DemoScenarioRunner
         $code = substr($created, strlen('created '));
         $bookingId = (int) $this->db->table('bookings')->where('public_code', $code)->value('id');
 
-        return $this->failMail($bookingId) ? $created : "{$created} (thư đã được worker gửi trước, không tạo được thư lỗi; "
-            . 'dừng worker rồi chạy lại trên DB sạch nếu cần ca này)';
+        return $this->failMail($bookingId) ? $created : self::INCOMPLETE . " {$code}: worker đã gửi thư trước khi kịp chuyển"
+            . ' sang failed_jobs; dừng worker rồi chạy lại lệnh';
+    }
+
+    /** Khách có đơn demo đã xác nhận mà thư xác nhận nằm trong `failed_jobs`. */
+    private function hasFailedMail(int $userId): bool
+    {
+        $ids = $this->db->table('bookings as b')->join('showtimes as s', 's.id', '=', 'b.showtime_id')
+            ->join('rooms as r', 'r.id', '=', 's.room_id')->join('cinemas as c', 'c.id', '=', 'r.cinema_id')
+            ->where('c.code', 'like', 'DEMO-%')->where(['b.user_id' => $userId, 'b.status' => 'confirmed'])
+            ->pluck('b.id')->map(fn ($v) => (int) $v)->all();
+        foreach ($this->db->table('failed_jobs')->get(['payload']) as $row) {
+            if (in_array($this->bookingIdOf((string) $row->payload), $ids, true)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private function lateCapture(int $userId, int $showtimeId): string

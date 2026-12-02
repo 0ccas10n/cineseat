@@ -23,7 +23,7 @@ final class DemoSeed extends Command
     public function handle(): int
     {
         $password = (string) (getenv('CINEMA_DEMO_PASSWORD') ?: '');
-        if (strlen($password) < DemoDataSeeder::MIN_PASSWORD_LENGTH) {
+        if (!DemoDataSeeder::passwordIsLongEnough($password)) {
             $this->error('[demo-seed] Thiếu CINEMA_DEMO_PASSWORD (tối thiểu ' . DemoDataSeeder::MIN_PASSWORD_LENGTH . ' ký tự).');
 
             return 2;

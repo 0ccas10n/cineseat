@@ -59,8 +59,13 @@ Chạy qua service thật và cổng thanh toán giả; không ghi thẳng vào 
 | `failed_mail` | Khách B có đơn đã thanh toán, thư xác nhận nằm ở `failed_jobs` | `/admin/failed-mails` (thử gửi lại) |
 | `late_capture` | Khách A hủy đơn đang chờ thanh toán, cổng báo thu tiền muộn: đơn vẫn `cancelled`, có review mở và yêu cầu hoàn tiền | `/admin/payments` (review và hoàn tiền) |
 
-Nếu worker lấy job thư trước khi lệnh kịp chuyển sang `failed_jobs`, dòng `failed_mail` ghi chú điều đó; dừng `worker`
-rồi chạy lại trên dữ liệu mới nếu cần ca này.
+Nếu worker lấy job thư trước khi lệnh kịp chuyển sang `failed_jobs`, dòng `failed_mail` báo `incomplete` và lệnh trả mã
+lỗi; dừng `worker` (`docker compose stop worker`) rồi chạy lại lệnh, sau đó bật lại `worker`. Kịch bản chỉ được bỏ qua
+(`skipped`) khi kết quả cuối của nó đã có. `demo-scenarios` cũng cần `CINEMA_DEMO_PASSWORD` như `demo-seed`.
+
+Seed chỉ xếp lịch cho phòng `P1`, `P2` của hai rạp demo. Nếu một lần seed bị ngắt giữa lúc tạo và công bố suất, lần sau công
+bố tiếp draft của phim demo ở đúng khung giờ seed; draft quản trị viên tự tạo cho phim demo ở đúng khung giờ đó cũng sẽ bị
+công bố (giới hạn đã biết).
 
 ## 5. Thanh toán
 

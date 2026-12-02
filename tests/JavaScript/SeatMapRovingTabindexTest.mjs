@@ -103,12 +103,23 @@ async function main() {
         t.window.close();
     }
 
-    // 3. Mũi tên không nhảy vào ghế khóa.
+    // 3. Mũi tên bỏ qua ghế khóa để mọi ghế trống đều tới được (A2 khóa, cả hàng B đã giữ).
     {
-        const t = await boot(seatsPayload({ 12: 'held' }));
+        const t = await boot(seatsPayload({ 12: 'held', 21: 'held', 22: 'held', 23: 'held' }));
         t.button(11).focus();
         t.press(11, 'ArrowRight');
-        check('ghế kề bị khóa: ở lại A1, điểm dừng không đổi', [t.doc.activeElement.getAttribute('data-seat-id'), t.stops()], ['11', [11]]);
+        check('A2 khóa: mũi tên phải nhảy qua tới A3', [t.doc.activeElement.getAttribute('data-seat-id'), t.stops()], ['13', [13]]);
+        t.press(13, 'ArrowDown');
+        check('hàng dưới hết ghế bật: ở lại A3', t.doc.activeElement.getAttribute('data-seat-id'), '13');
+        t.press(13, 'ArrowLeft');
+        check('mũi tên trái nhảy qua A2 về A1', t.doc.activeElement.getAttribute('data-seat-id'), '11');
+        t.window.close();
+    }
+    {
+        const t = await boot(seatsPayload({ 22: 'held' }));
+        t.button(12).focus();
+        t.press(12, 'ArrowDown');
+        check('ghế ngay dưới bị khóa: xuống ghế bật gần cột nhất ở hàng dưới', ['21', '23'].includes(t.doc.activeElement.getAttribute('data-seat-id')), true);
         t.window.close();
     }
 
@@ -121,6 +132,18 @@ async function main() {
         check('B2 bị khóa: điểm dừng chuyển sang ghế bật đầu tiên (A2)', t.stops(), [12]);
         await t.reload(seatsPayload());
         check('tải lại không đổi điểm dừng khi nó còn bật', t.stops(), [12]);
+        t.window.close();
+    }
+
+    // 4b. Tải lại khóa lưới trong lúc đang focus một ghế: xong thì focus trở về lưới.
+    {
+        const t = await boot(seatsPayload());
+        t.button(22).focus();
+        await t.reload(seatsPayload());
+        check('sau tải lại: focus vẫn ở ghế B2', t.doc.activeElement.getAttribute('data-seat-id'), '22');
+        t.button(22).focus();
+        await t.reload(seatsPayload({ 22: 'held' }));
+        check('ghế đang focus bị khóa sau tải lại: focus về điểm dừng mới', t.doc.activeElement.getAttribute('data-seat-id'), String(t.stops()[0]));
         t.window.close();
     }
 
