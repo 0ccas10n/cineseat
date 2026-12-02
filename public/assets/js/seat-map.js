@@ -142,6 +142,14 @@
      */
     function handleLoadError(error) {
         stale = true;
+        if (focusWasInGrid) {
+            // Lưới còn khóa vì dữ liệu cũ: đưa focus tới nút tải lại thay vì để nó rơi mất.
+            focusWasInGrid = false;
+            var now = document.activeElement;
+            if (!now || now === document.body || now.disabled) {
+                reloadButton.focus();
+            }
+        }
 
         var message;
         var code = error && error.kind === 'api' ? error.code : '';

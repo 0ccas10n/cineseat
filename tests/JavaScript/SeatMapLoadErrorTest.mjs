@@ -123,6 +123,19 @@ async function main() {
         t.window.close();
     }
 
+    // 1b. Đang focus một ghế mà lần tải lại thất bại: focus sang nút tải lại, không rơi mất.
+    {
+        let healthy = true;
+        const t = await boot(route(() => (healthy ? okSeats : new Error('network down'))));
+        t.doc.querySelector('button[data-seat-id="12"]').focus();
+        healthy = false;
+        t.doc.getElementById('seat-reload').click();
+        t.doc.querySelector('button[data-seat-id="12"]').focus();
+        await t.settle();
+        check('tải lại thất bại khi đang focus ghế: focus ở nút tải lại', t.doc.activeElement.id, 'seat-reload');
+        t.window.close();
+    }
+
     // 2. Thử lại: lần tải thành công kế tiếp mở khóa và xóa thông báo lỗi.
     {
         let healthy = false;
