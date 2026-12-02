@@ -68,6 +68,12 @@ final class DemoDataSeeder
 
     private const LOCK_NAME = 'cinema_demo_data';
 
+    /** Đếm ký tự, không đếm byte: chuỗi đa byte ngắn không được tính là đủ dài. */
+    public static function passwordIsLongEnough(#[\SensitiveParameter] string $password): bool
+    {
+        return mb_check_encoding($password, 'UTF-8') && mb_strlen($password) >= self::MIN_PASSWORD_LENGTH;
+    }
+
     public function __construct(private readonly Connection $db)
     {
     }
@@ -116,7 +122,7 @@ final class DemoDataSeeder
      */
     public function seed(#[\SensitiveParameter] string $password): array
     {
-        if (strlen($password) < self::MIN_PASSWORD_LENGTH) {
+        if (!self::passwordIsLongEnough($password)) {
             throw new InvalidArgumentException('CINEMA_DEMO_PASSWORD phải có ít nhất ' . self::MIN_PASSWORD_LENGTH . ' ký tự.');
         }
         $created = ['users' => 0, 'movies' => 0, 'cinemas' => 0, 'rooms' => 0, 'price_rules' => 0,
@@ -301,7 +307,9 @@ final class DemoDataSeeder
         }
         $movieIds = array_map(fn ($movie) => (int) $movie->id, $movies);
         $rooms = $this->db->table('rooms')->join('cinemas', 'cinemas.id', '=', 'rooms.cinema_id')
-            ->whereIn('cinemas.code', array_column(self::CINEMAS, 0))->orderBy('rooms.id')
+            ->whereIn('cinemas.code', array_column(self::CINEMAS, 0))
+            // Chỉ phòng do seed tạo; phòng quản trị viên thêm vào rạp demo không bị xếp lịch.
+            ->whereIn('rooms.code', array_column(self::ROOMS, 0))->orderBy('rooms.id')
             ->get(['rooms.id', 'cinemas.timezone'])->all();
 
         $created = 0;

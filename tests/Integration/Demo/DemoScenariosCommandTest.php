@@ -55,6 +55,10 @@ final class DemoScenariosCommandTest extends TestCase
 
     public function test_refuses_before_seed_and_on_wrong_database(): void
     {
+        putenv('CINEMA_DEMO_PASSWORD');
+        $this->assertSame(2, Artisan::call('cinema:demo-scenarios', ['--database' => self::DATABASE]));
+        putenv('CINEMA_DEMO_PASSWORD=demo-pass-for-tests');
+
         $this->assertSame(1, Artisan::call('cinema:demo-scenarios', ['--database' => self::DATABASE]));
         $this->assertStringContainsString('cinema:demo-seed', Artisan::output());
         $this->assertSame(1, Artisan::call('cinema:demo-scenarios', ['--database' => 'cinema_booking']));

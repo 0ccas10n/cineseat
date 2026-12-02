@@ -74,7 +74,8 @@ final class DemoSeedCommandTest extends TestCase
 
     public function test_password_shorter_than_twelve_is_refused(): void
     {
-        foreach (['short', '12345678', '12345678901'] as $weak) {
+        // Ba emoji là 12 byte nhưng chỉ 3 ký tự.
+        foreach (['short', '12345678', '12345678901', "\u{1F600}\u{1F600}\u{1F600}"] as $weak) {
             putenv('CINEMA_DEMO_PASSWORD=' . $weak);
             $this->assertSame(2, Artisan::call('cinema:demo-seed', ['--database' => self::DATABASE]), $weak);
         }

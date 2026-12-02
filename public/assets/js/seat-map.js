@@ -70,6 +70,8 @@
     var countdownTimer = null;
     /** Link "Tiếp tục thanh toán" (Task 8.3) — dựng động, view không có sẵn. */
     var holdContinueLink = null;
+    /** Ghế đang focus thì bị khóa trong lúc tải: trả focus vào lưới khi mở lại. */
+    var focusWasInGrid = false;
 
     // ---------------------------------------------------------------
     // Tải trạng thái
@@ -110,8 +112,12 @@
                 if (result.status !== 200 || !result.payload || result.payload.ok !== true) {
                     throw { kind: 'api', code: (result.payload && result.payload.error) || '' };
                 }
+                // `ok:true` mà thiếu danh sách ghế là phản hồi hỏng, không phải "hết ghế".
+                if (!Array.isArray(result.payload.seats)) {
+                    throw { kind: 'bad-body' };
+                }
 
-                applySeats(result.payload.seats || []);
+                applySeats(result.payload.seats);
                 stale = false;
                 setStatus('Đã cập nhật ' + new Date().toLocaleTimeString('vi-VN') + '.');
             })
@@ -765,25 +771,12 @@
                 return;
         }
 
-        var target;
+        // Bỏ qua ghế khóa và cột trống: đi tiếp theo hướng phím tới ghế bật kế tiếp, để mọi ghế còn trống đều tới được
+        // bằng bàn phím khi lưới chỉ có một điểm dừng Tab.
+        var target = offsetY !== 0 ? nearestInNextRows(row.parentNode, column, offsetY) : nextInRow(row, column, offsetX);
 
-        if (offsetY !== 0) {
-            var rows = Array.prototype.slice.call(document.querySelectorAll('.seat-row'));
-            var index = rows.indexOf(row.parentNode);
-            var targetRow = rows[index + offsetY];
-            if (!targetRow) {
-                return;
-            }
-            // Ưu tiên ghế cùng cột, không có thì lấy ghế đầu hàng kế.
-            target =
-                seatAtColumn(targetRow, column) ||
-                targetRow.querySelector('button[data-seat-id]');
-        } else {
-            target = seatAtColumn(row, column + offsetX);
-        }
-
-        if (!target || target.disabled) {
-            // Tới mép lưới hoặc ghế bị khoá: giữ focus tại chỗ, không nhảy.
+        if (!target) {
+            // Tới mép lưới hoặc không còn ghế bật theo hướng đó: giữ focus tại chỗ.
             return;
         }
 
@@ -824,11 +817,38 @@
         }
     }
 
-    function seatAtColumn(scope, column) {
-        var buttons = scope.querySelectorAll('button[data-seat-id]');
+    function nextInRow(row, column, step) {
+        var best = null;
+        var buttons = row.querySelectorAll('button[data-seat-id]');
         for (var i = 0; i < buttons.length; i += 1) {
-            if (parseInt(buttons[i].style.gridColumn, 10) === column) {
-                return buttons[i];
+            var col = parseInt(buttons[i].style.gridColumn, 10);
+            if (buttons[i].disabled || Number.isNaN(col) || (col - column) * step <= 0) {
+                continue;
+            }
+            if (best === null || Math.abs(col - column) < Math.abs(parseInt(best.style.gridColumn, 10) - column)) {
+                best = buttons[i];
+            }
+        }
+        return best;
+    }
+
+    /** Hàng kế theo hướng có ít nhất một ghế bật; lấy ghế bật gần cột hiện tại nhất. */
+    function nearestInNextRows(rowElement, column, step) {
+        var rows = Array.prototype.slice.call(document.querySelectorAll('.seat-row'));
+        for (var r = rows.indexOf(rowElement) + step; r >= 0 && r < rows.length; r += step) {
+            var best = null;
+            var buttons = rows[r].querySelectorAll('button[data-seat-id]');
+            for (var i = 0; i < buttons.length; i += 1) {
+                var col = parseInt(buttons[i].style.gridColumn, 10);
+                if (buttons[i].disabled || Number.isNaN(col)) {
+                    continue;
+                }
+                if (best === null || Math.abs(col - column) < Math.abs(parseInt(best.style.gridColumn, 10) - column)) {
+                    best = buttons[i];
+                }
+            }
+            if (best !== null) {
+                return best;
             }
         }
         return null;
@@ -870,6 +890,11 @@
      * để người dùng thoát được trạng thái kẹt.
      */
     function setInteractionEnabled(enabled) {
+        var active = document.activeElement;
+        if (!enabled && active && active.tagName === 'BUTTON' && active.hasAttribute('data-seat-id')) {
+            // Khóa nút đang focus làm focus rơi về body; nhớ để trả lại khi lưới mở lại.
+            focusWasInGrid = true;
+        }
         var buttons = document.querySelectorAll('button[data-seat-id]');
         for (var i = 0; i < buttons.length; i += 1) {
             var seat = effectiveSeat(seatsById[parseInt(buttons[i].getAttribute('data-seat-id'), 10)]);
@@ -878,6 +903,15 @@
             }
         }
         syncRovingStop();
+        if (enabled && focusWasInGrid) {
+            focusWasInGrid = false;
+            var now = document.activeElement;
+            // Chỉ trả focus khi người dùng chưa tự chuyển đi nơi khác (focus rơi về body, hoặc còn nằm trên nút đã khóa).
+            if (!now || now === document.body || now.disabled) {
+                var stop = document.querySelector('button[data-seat-id][tabindex="0"]:not([disabled])');
+                (stop || reloadButton).focus();
+            }
+        }
     }
 
     function formatPrice(value) {

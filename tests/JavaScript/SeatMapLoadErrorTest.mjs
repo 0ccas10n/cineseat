@@ -109,6 +109,8 @@ async function main() {
         'HTTP 500': () => ({ status: 500, payload: { ok: false, error: 'server_error' } }),
         'ok:false': () => ({ status: 200, payload: { ok: false, error: 'oops' } }),
         'thân phản hồi hỏng': () => ({ status: 200, badBody: true }),
+        'ok:true thiếu seats': () => ({ status: 200, payload: { ok: true, showtime_id: 1 } }),
+        'seats sai kiểu': () => ({ status: 200, payload: { ok: true, showtime_id: 1, seats: 'none' } }),
         'suất ngừng bán': () => ({ status: 409, payload: { ok: false, error: 'showtime_unavailable' } })
     };
     for (const [name, spec] of Object.entries(failureCases)) {
