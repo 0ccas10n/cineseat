@@ -239,6 +239,7 @@
                 applySeatState(buttons[k], current);
             }
         }
+        syncRovingStop();
     }
 
     /** Đồng bộ 1 button với trạng thái hiệu lực. Ghế không `selectable` bị `disabled`. */
@@ -728,7 +729,7 @@
     }
 
     // ---------------------------------------------------------------
-    // Bàn phím: mũi tên chuyển ghế kề (button KHÔNG tự có)
+    // Bàn phím: một điểm dừng Tab cho cả lưới, mũi tên chuyển ghế kề
     // ---------------------------------------------------------------
 
     function onKeydown(event) {
@@ -790,6 +791,39 @@
         target.focus();
     }
 
+    /**
+     * Roving tabindex: cả lưới chỉ có MỘT điểm dừng Tab (ghế `tabindex=0`), các ghế còn lại `-1` và đi tới bằng mũi
+     * tên. Giữ điểm dừng hiện tại nếu ghế đó còn bật, không thì lấy ghế bật đầu tiên. Không ghế nào bật (đang tải)
+     * thì giữ nguyên, vì nút `disabled` không nhận focus.
+     */
+    function syncRovingStop() {
+        var buttons = document.querySelectorAll('button[data-seat-id]');
+        var stop = null;
+        var first = null;
+        for (var i = 0; i < buttons.length; i += 1) {
+            if (buttons[i].disabled) {
+                continue;
+            }
+            if (first === null) {
+                first = buttons[i];
+            }
+            if (stop === null && buttons[i].getAttribute('tabindex') === '0') {
+                stop = buttons[i];
+            }
+        }
+        stop = stop || first;
+        if (stop !== null) {
+            setRovingStop(stop, buttons);
+        }
+    }
+
+    function setRovingStop(stop, buttons) {
+        var all = buttons || document.querySelectorAll('button[data-seat-id]');
+        for (var i = 0; i < all.length; i += 1) {
+            all[i].setAttribute('tabindex', all[i] === stop ? '0' : '-1');
+        }
+    }
+
     function seatAtColumn(scope, column) {
         var buttons = scope.querySelectorAll('button[data-seat-id]');
         for (var i = 0; i < buttons.length; i += 1) {
@@ -843,6 +877,7 @@
                 buttons[i].disabled = !enabled;
             }
         }
+        syncRovingStop();
     }
 
     function formatPrice(value) {
@@ -871,6 +906,13 @@
     });
 
     document.addEventListener('keydown', onKeydown);
+    // Ghế vừa nhận focus (chuột, mũi tên) trở thành điểm dừng Tab mới của lưới.
+    document.addEventListener('focus', function (event) {
+        var target = event.target;
+        if (target && target.tagName === 'BUTTON' && target.hasAttribute('data-seat-id') && !target.disabled) {
+            setRovingStop(target);
+        }
+    }, true);
 
     renderSelection();
     if (holdEnabled) {
