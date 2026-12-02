@@ -16,6 +16,8 @@ use Illuminate\Support\Facades\DB;
  */
 final class DemoSeedCommandTest extends TestCase
 {
+    use DemoCleanupTrait;
+
     private const DATABASE = 'cinema_booking_test';
     private const PASSWORD = 'demo-pass-for-tests';
 
@@ -97,61 +99,5 @@ final class DemoSeedCommandTest extends TestCase
         $this->assertSame(0, $exit, $output);
         $this->assertSame($after, $this->tableCounts(), 'Chạy lần hai không được đổi số dòng.');
         $this->assertStringContainsString('users=0 movies=0 cinemas=0 rooms=0 price_rules=0 concessions=0 showtimes=0', $output);
-    }
-
-    private function demoRowCount(): int
-    {
-        return $this->scalar("SELECT (SELECT COUNT(*) FROM users WHERE email LIKE '%@demo.test') + (SELECT COUNT(*) FROM cinemas WHERE code LIKE 'DEMO-%') + (SELECT COUNT(*) FROM movies WHERE title IN (" . $this->quoted(array_column(DemoDataSeeder::MOVIES, 0)) . ")) + (SELECT COUNT(*) FROM concessions WHERE sku LIKE 'DEMO-%')");
-    }
-
-    private function purgeDemoRows(): void
-    {
-        $db = DB::connection();
-        $cinemas = "(SELECT id FROM cinemas WHERE code LIKE 'DEMO-%')";
-        $rooms = "(SELECT id FROM rooms WHERE cinema_id IN {$cinemas})";
-        $showtimes = "(SELECT id FROM showtimes WHERE room_id IN {$rooms})";
-        foreach ([
-            "DELETE FROM showtime_seats WHERE showtime_id IN {$showtimes}",
-            "DELETE FROM showtimes WHERE room_id IN {$rooms}",
-            "DELETE FROM seats WHERE room_id IN {$rooms}",
-            "DELETE FROM rooms WHERE cinema_id IN {$cinemas}",
-            "DELETE FROM price_rules WHERE cinema_id IN {$cinemas}",
-            "DELETE FROM cinemas WHERE code LIKE 'DEMO-%'",
-            'DELETE FROM movies WHERE title IN (' . $this->quoted(array_column(DemoDataSeeder::MOVIES, 0)) . ')',
-            "DELETE FROM concessions WHERE sku LIKE 'DEMO-%'",
-            "DELETE FROM user_roles WHERE user_id IN (SELECT id FROM users WHERE email LIKE '%@demo.test')",
-            "DELETE FROM users WHERE email LIKE '%@demo.test'",
-        ] as $sql) {
-            $db->statement($sql);
-        }
-    }
-
-    /** @return array<string,int> */
-    private function tableCounts(): array
-    {
-        $counts = [];
-        foreach (DB::select('SHOW TABLES') as $row) {
-            $table = (string) array_values((array) $row)[0];
-            $counts[$table] = (int) DB::scalar("SELECT COUNT(*) FROM `{$table}`");
-        }
-        ksort($counts);
-
-        return $counts;
-    }
-
-    private function scalar(string $sql): int
-    {
-        return (int) DB::scalar($sql);
-    }
-
-    /** @param list<string> $values */
-    private function quoted(array $values): string
-    {
-        return implode(',', array_map(fn (string $v) => DB::connection()->getPdo()->quote($v), $values));
-    }
-
-    private function restoreEnv(string $name, string|false $value): void
-    {
-        $value === false ? putenv($name) : putenv("{$name}={$value}");
     }
 }
