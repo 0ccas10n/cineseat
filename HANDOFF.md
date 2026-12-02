@@ -34,13 +34,12 @@ File này dùng để bàn giao giữa các phiên làm việc (cùng người d
 
 ## Công việc hiện tại (snapshot)
 
-**02/12/2026 — M8b vận hành (TASKS 13.6 ✅) trên `feature/m8b-ops`, đã nâng image/gói và stack dev; merge vào `main` cục bộ, chưa push.**
-- Mới: stack diễn tập `compose.drill.yaml` + `scripts/drill/`, `scripts/security_scan.sh`, `WebExposureTest`, `.dockerignore` danh sách cho phép, runbook `docs/runbooks/backup-restore.md`.
-- Nâng: PHP 8.4.28, Composer 2.10.3, MySQL 8.4.13, Mailpit v1.34.1, 4 gói Symfony. Full suite đạt (jsdom 17, Unit 742, Feature 1035, Integration 2062, số dòng DB không đổi). Dev nâng tại chỗ: checksum lệch 0, mọi service healthy. Hoàn tác: image `cinema_booking_app:pre-upgrade` + dump `../cinema_booking_backups/dev-before-upgrade-20261202-033454.sql`.
-- Chấp nhận: lỗ hổng nền chưa có bản sửa upstream (không còn KEV); quét lại bằng `scripts/security_scan.sh`.
-- Codex đã review một lượt (15 finding, đã sửa); bản sửa chưa review lại.
-- **Cẩn thận:** không đụng file sửa dở của phiên "Đẩy project lên GitHub" (`.gitignore`, `README.md`, `THIRD-PARTY-NOTICES.md`, `docs/architecture.md`, `docs/requirements.md`, hunk comment trong `docker/php/Dockerfile`) và 3 script untracked. `THIRD-PARTY-NOTICES.md` còn ghi Mailpit v1.33.0.
-- **Tiếp:** M9 theo `docs/plans/2026-12-02-m9-acceptance.md` (đã duyệt) trên `feature/m9-acceptance`.
+**02/12/2026 — M9 nghiệm thu (TASKS 13.7 ✅, 13.8 và 13.9 đang làm) trên `feature/m9-acceptance` (từ `main` = M8b, `fcfa9d5`). Chưa merge, chưa push.**
+- Xong: `artisan cinema:demo-seed` và `cinema:demo-scenarios` (dev/test, cần `--database=<tên>`, `CINEMA_APP_ENV` đặt rõ, `CINEMA_DEMO_PASSWORD` ≥ 12 ký tự, khóa MySQL một lượt); README mục "Dữ liệu demo", `docs/acceptance/{demo-guide,e2e-demo,traceability,security-checklist}.md`, `THIRD-PARTY-NOTICES.md` đủ; roving tabindex sơ đồ ghế; test mới U02 (`SeatMapLoadErrorTest.mjs`) và E04; xóa 5 script cũ; dọn 12 dòng phim thử 3981–3992 ở DB verify (dump `../cinema_booking_backups/verify-residue-movies-*.sql`, mốc dòng DB verify mới: `movies=3`). TASKS 7.1 ✅, 7.3 ❌ (có lý do), 7.4 ✅, 7.6 ✅.
+- Codex một lượt trên M9a: 12 finding, 11 đã sửa (`3e68886`), 1 nhận một phần; chưa review lại. Review cuối chưa chạy.
+- **Chưa làm:** kiểm trình duyệt thật (Edge 1366/375, zoom 200%, accessibility tree, Lighthouse) vì dev chưa có dữ liệu demo: cần người dùng thêm `CINEMA_DEMO_PASSWORD` (≥ 12 ký tự) vào `.env`, rồi `docker compose up -d --no-deps app` (đã tạo lại `app` với biến này, hiện trống), hoặc duyệt stack diễn tập dùng một lần (`compose.drill.yaml`, cổng 127.0.0.1:8091). Sau đó: full suite hai lần, Codex cuối, người dùng nghiệm thu E2E (`docs/acceptance/e2e-demo.md`, có VNPay sandbox và payOS thật).
+- Đã làm trước đó cùng phiên: M8b đóng (13.6 ✅), PHP 8.4.28, MySQL 8.4.13 và các gói Symfony nâng trên cả verify và dev; hoàn tác bằng image `cinema_booking_app:pre-upgrade` và dump `../cinema_booking_backups/dev-before-upgrade-20261202-033454.sql`.
+- **Cẩn thận:** không đụng file sửa dở của phiên "Đẩy project lên GitHub" (`.gitignore`, `README.md`, `THIRD-PARTY-NOTICES.md`, `docs/architecture.md`, `docs/requirements.md`, hunk comment trong `docker/php/Dockerfile`) và 3 script untracked; commit của M9 chỉ mang hunk của M9 (stage bằng blob).
 - **Stack:** verify `cbcancelapiverify20261030a` và dev đang chạy; stack diễn tập đã xóa. Image Gitleaks, Grype và volume `cbm8b_grype_db` còn lại.
 
 **01/12/2026 — M8a hardening (TASKS 13.5 ✅) XONG trên `feature/m8a-hardening` (từ `main` = `d40302b`, mã đến `44a5f21` + docs). Người dùng duyệt merge: `main` trên máy fast-forward `d40302b` → `d5d8f43` + commit docs này. Chưa push.**
