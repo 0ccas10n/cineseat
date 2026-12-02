@@ -1,6 +1,9 @@
 @extends('layouts.main')
 
 @section('title', 'Đăng ký — Cinema Booking')
+@php
+    $page_description = 'Tạo tài khoản Cinema Booking để đặt vé xem phim và xem lại đơn của bạn.';
+@endphp
 
 @section('content')
 @php
