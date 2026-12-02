@@ -1,6 +1,9 @@
 @extends('layouts.main')
 
 @section('title', 'Đăng nhập — Cinema Booking')
+@php
+    $page_description = 'Đăng nhập để xem đơn đặt vé và mua vé xem phim tại Cinema Booking.';
+@endphp
 
 @section('content')
 <div class="card cb-auth">
