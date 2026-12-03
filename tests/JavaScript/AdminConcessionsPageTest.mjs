@@ -172,6 +172,27 @@ const tests = {
         assert.equal($('#concession-submit').textContent, 'Thêm');
     }),
 
+    formLivesInDrawerOpenedByButtons: () => scenario(async ({$, respond, click, fill, submit}) => {
+        assert.ok($('#concession-drawer').hasAttribute('data-drawer'));
+        assert.equal($('#concession-drawer').hidden, true);
+        await respond(listing([item({name: 'Cũ'})]));
+        await click('#concession-new');
+        assert.equal($('#concession-drawer').hidden, false);
+        assert.equal($('#concession-form-title').textContent, 'Thêm món mới');
+        await click('#concession-cancel');
+        assert.equal($('#concession-drawer').hidden, true);
+        await click('[data-edit="5"]');
+        assert.equal($('#concession-drawer').hidden, false);
+        assert.equal($('#concession-cancel').hidden, false);
+        fill({price_vnd: 'x'});
+        await submit();
+        assert.equal($('#concession-drawer').hidden, false, 'Lỗi nhập giữ drawer mở.');
+        fill({price_vnd: '1000'});
+        await submit();
+        await respond({ok: true, outcome: 'updated'});
+        assert.equal($('#concession-drawer').hidden, true, 'Lưu xong thì đóng drawer để thấy thông báo.');
+    }),
+
     failureOffersRetryAndDeniedExplains: () => scenario(async ({$, requests, respond, click}) => {
         await respond({ok: false, error: 'service_unavailable'}, 503);
         assert.equal($('#concession-retry').hidden, false);

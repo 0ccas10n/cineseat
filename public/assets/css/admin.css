@@ -1228,8 +1228,7 @@ body.cb-drawer-open::after {
 }
 
 /* Thông báo của trang nằm sau lớp phủ khi drawer mở: nổi lên góc dưới của drawer. */
-body.cb-drawer-open #payments-message:not(:empty),
-body.cb-drawer-open #bookings-message:not(:empty) {
+body.cb-drawer-open [data-page-message]:not(:empty) {
     position: fixed;
     right: 16px;
     bottom: 16px;
@@ -1414,4 +1413,37 @@ body.cb-drawer-open #bookings-message:not(:empty) {
     border: 1px solid #d97706;
     border-radius: 3px;
     background: #fffbeb;
+}
+
+/* Form sửa mở từ drawer chi tiết: nằm trên drawer chi tiết (cùng z-index thì phần tử sau sẽ đè). */
+form[data-drawer]:not([hidden]) {
+    z-index: 1046;
+}
+
+/* Drawer có nội dung rộng (sơ đồ ghế). */
+[data-drawer="wide"]:not([hidden]) {
+    width: min(56rem, 100vw);
+}
+
+/* Chân drawer: nút lưu luôn thấy khi form dài. */
+.cb-drawer-foot {
+    position: sticky;
+    bottom: -24px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 0 -24px -24px;
+    padding: 12px 24px;
+    border-top: 1px solid var(--ad-border);
+    background: var(--ad-surface);
+}
+
+/* Form một trang riêng (tạo suất): không kéo dài hết màn hình rộng. */
+.cb-form-page {
+    max-width: 52rem;
+}
+
+.cb-admin .breadcrumb {
+    margin-bottom: 8px;
+    font-size: 0.8125rem;
 }
