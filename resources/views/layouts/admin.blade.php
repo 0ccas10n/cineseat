@@ -113,5 +113,6 @@
         </main>
     </div>
     @include('layouts.partials.scripts')
+    <script src="/assets/js/admin-ui.js" defer></script>
 </body>
 </html>
