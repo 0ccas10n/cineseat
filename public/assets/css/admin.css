@@ -865,3 +865,135 @@
 .cb-seat-edit:disabled {
     opacity: 0.65;
 }
+
+/* ---------- Menu "…" cuối hàng (admin-ui.js) ---------- */
+
+.cb-row-menu {
+    position: relative;
+    display: inline-block;
+}
+
+.cb-row-menu > summary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
+    border: 1px solid transparent;
+    border-radius: var(--ad-radius-sm);
+    color: var(--ad-muted);
+    cursor: pointer;
+    list-style: none;
+}
+
+.cb-row-menu > summary::-webkit-details-marker {
+    display: none;
+}
+
+.cb-row-menu > summary:hover,
+.cb-row-menu[open] > summary {
+    border-color: var(--ad-border);
+    background: var(--ad-surface);
+    color: var(--ad-text);
+}
+
+.cb-row-menu > [role="group"] {
+    position: absolute;
+    top: calc(100% + 4px);
+    right: 0;
+    z-index: 5;
+    display: flex;
+    flex-direction: column;
+    min-width: 11rem;
+    padding: 4px;
+    border: 1px solid var(--ad-border);
+    border-radius: var(--ad-radius);
+    background: var(--ad-surface);
+    box-shadow: 0 4px 12px rgba(17, 24, 39, 0.08);
+    text-align: left;
+}
+
+.cb-table-actions tbody td:last-child .cb-row-menu .btn,
+.cb-row-menu .btn {
+    justify-content: flex-start;
+    width: 100%;
+    margin: 0 !important;
+    border-color: transparent;
+    background: transparent;
+    text-align: left;
+}
+
+.cb-row-menu .btn:hover {
+    background: var(--ad-subtle);
+}
+
+/* ---------- Nút sắp xếp cột ---------- */
+
+.cb-sort {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+}
+
+.cb-sort::after {
+    color: #9ca3af;
+    content: "\2195";
+}
+
+th[aria-sort="ascending"] .cb-sort::after {
+    color: var(--ad-text);
+    content: "\2191";
+}
+
+th[aria-sort="descending"] .cb-sort::after {
+    color: var(--ad-text);
+    content: "\2193";
+}
+
+th[aria-sort] .cb-sort {
+    color: var(--ad-text);
+}
+
+/* ---------- Drawer phải (admin-ui.js) ---------- */
+
+[data-drawer]:not([hidden]) {
+    position: fixed;
+    inset: 0 0 0 auto;
+    z-index: 1045;
+    width: min(32rem, 100vw);
+    margin: 0 !important;
+    padding: 24px;
+    overflow-y: auto;
+    border: 0;
+    border-left: 1px solid var(--ad-border);
+    border-radius: 0;
+    background: var(--ad-surface);
+}
+
+/* Lớp phủ: chặn bấm nhầm trang phía sau; bấm vào lớp phủ thì đóng drawer (admin-ui.js). */
+body.cb-drawer-open {
+    overflow: hidden;
+}
+
+body.cb-drawer-open::after {
+    position: fixed;
+    inset: 0;
+    z-index: 1040;
+    background: rgba(17, 24, 39, 0.4);
+    content: "";
+}
+
+/* Hộp xác nhận trong drawer nằm cuối, viền rõ. */
+[data-drawer] [role="alertdialog"]:not([hidden]) {
+    margin-top: 16px;
+    padding: 12px 16px;
+    border: 1px solid #fecdca;
+    border-radius: var(--ad-radius);
+    background: #fef3f2;
+    color: var(--ad-text);
+}
