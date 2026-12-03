@@ -485,6 +485,36 @@ final class AdminGateTest extends TestCase
         $this->assertStringContainsString('<code>GET</code>', (string) $response->getContent());
     }
 
+    public function test_admin_shell_lists_existing_pages_with_search_and_avatar(): void
+    {
+        $body = (string) $this->send('GET', '/admin/movies', $this->authenticatedFixture('admin'))->getContent();
+
+        $this->assertSame(1, preg_match('#<nav[^>]*aria-label="Menu quản trị"[^>]*>(.*?)</nav>#s', $body, $nav));
+        preg_match_all('#<a class="nav-link[^"]*"(?: aria-current="page")? href="([^"]+)">([^<]+)</a>#', $nav[1], $links);
+        $this->assertSame([
+            '/admin', '/admin/movies', '/admin/showtimes', '/admin/rooms', '/admin/bookings', '/admin/payments',
+            '/admin/price-rules', '/admin/concessions', '/staff/checkin', '/admin/failed-mails', '/admin/audit-logs',
+        ], $links[1]);
+        $this->assertSame([
+            'Tổng quan', 'Phim', 'Suất chiếu', 'Phòng chiếu', 'Đơn vé', 'Thanh toán',
+            'Giá vé', 'Bắp nước', 'Check-in', 'Mail lỗi', 'Nhật ký',
+        ], $links[2]);
+        $this->assertStringContainsString('aria-current="page" href="/admin/movies"', $nav[1]);
+        $this->assertSame(1, preg_match('#<form[^>]*role="search"[^>]*action="/admin/bookings"[^>]*method="get"#', $body));
+        $this->assertStringContainsString('name="q"', $body);
+        $this->assertSame(1, preg_match('#class="cb-avatar"[^>]*>[^<]+</span>#u', $body));
+    }
+
+    public function test_staff_shell_has_only_checkin_and_no_search(): void
+    {
+        $body = (string) $this->send('GET', '/staff/checkin', $this->authenticatedFixture('staff'))->getContent();
+
+        $this->assertSame(1, preg_match('#<nav[^>]*aria-label="Menu quản trị"[^>]*>(.*?)</nav>#s', $body, $nav));
+        preg_match_all('#href="([^"]+)"#', $nav[1], $links);
+        $this->assertSame(['/staff/checkin'], $links[1]);
+        $this->assertStringNotContainsString('role="search"', $body);
+    }
+
     /** Đủ năm trang admin: mất một mục trong `AllowedMethods` thì sai method thành 404 thay vì 405. */
     public static function adminPages(): iterable
     {
