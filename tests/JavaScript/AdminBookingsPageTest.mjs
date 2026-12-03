@@ -49,8 +49,8 @@ const detail = (extra = {}) => ({
 
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
-async function scenario(run) {
-    const dom = new JSDOM(html, {url: 'http://localhost/admin/bookings', runScripts: 'outside-only'});
+async function scenario(run, url = 'http://localhost/admin/bookings') {
+    const dom = new JSDOM(html, {url, runScripts: 'outside-only'});
     const w = dom.window;
     const $ = selector => w.document.querySelector(selector);
     const requests = [];
@@ -90,7 +90,14 @@ const tests = {
         await respond(listing());
         const text = $('#bookings-list').textContent;
         assert.ok(text.includes(code) && text.includes(evil) && text.includes('a@example.com'));
-        assert.ok(text.includes('175.000') && text.includes('Đã phát vé') && text.includes('#12'));
+        assert.ok(text.includes('175.000') && text.includes('#12'));
+        const cells = $('#bookings-list tr').cells;
+        assert.equal(cells[1].querySelector('.cb-badge').textContent, 'Đã thanh toán');
+        assert.ok(cells[1].querySelector('.cb-badge').classList.contains('cb-badge-success'));
+        assert.deepEqual([4, 5, 6].map(index => cells[index].dataset.sortValue),
+            ['2', '175000', '2026-11-30T03:00:00.000000Z']);
+        assert.deepEqual([...w.document.querySelectorAll('#admin-bookings thead th[data-sort]')]
+            .map(head => head.dataset.sort), ['text', 'number', 'number', 'date']);
         // 12:00 UTC là 19:00 giờ Việt Nam.
         assert.match(text, /19:00/);
         assert.equal(w.document.querySelectorAll('img, #bookings-list script').length, 0);
@@ -135,13 +142,42 @@ const tests = {
         await respond(detail());
         const text = $('#booking-detail').textContent;
         for (const expected of [code, evil, 'A1', 'SKU1', 'PM-1', 'TK-1', 'RF-1', 'refund.approved', 'Rạp A',
-            'Tiền tới sau khi đơn đóng', 'Đã phát vé']) {
+            'Tiền tới sau khi đơn đóng', 'Đã thanh toán']) {
             assert.ok(text.includes(expected), 'Thiếu ' + expected);
         }
         assert.equal($('#booking-detail').hidden, false);
         assert.equal(w.document.querySelectorAll('img, #booking-detail script').length, 0);
         const link = $('#booking-detail a');
         assert.equal(link.getAttribute('href'), '/admin/payments?attempt_id=7');
+    }),
+
+    statusBadgesFollowStatus: () => scenario(async ({$, respond}) => {
+        await respond(listing(['pending_payment', 'cancelled', 'expired', 'weird'].map(status => row({status}))));
+        assert.deepEqual([...$('#bookings-list').rows].map(tr => [tr.cells[1].textContent,
+            tr.cells[1].querySelector('.cb-badge').className]), [
+            ['Chờ thanh toán', 'cb-badge cb-badge-warning'], ['Đã hủy', 'cb-badge cb-badge-danger'],
+            ['Hết hạn', 'cb-badge cb-badge-neutral'], ['weird', 'cb-badge cb-badge-neutral'],
+        ]);
+    }),
+
+    queryStringPrefillsAndLoads: () => scenario(async ({$, requests}) => {
+        assert.equal(requests[0].url, '/api/admin/bookings?q=a%2Bb%40example.com&status=confirmed&page=1');
+        assert.equal($('#bookings-q').value, 'a+b@example.com');
+        assert.equal($('#bookings-status-filter').value, 'confirmed');
+    }, 'http://localhost/admin/bookings?q=a%2Bb%40example.com&status=confirmed&showtime_id=x&other=1'),
+
+    badQueryStatusIgnored: () => scenario(async ({$, requests}) => {
+        assert.equal(requests[0].url, '/api/admin/bookings?showtime_id=12&page=1');
+        assert.equal($('#bookings-status-filter').value, '');
+    }, 'http://localhost/admin/bookings?status=nope&showtime_id=12'),
+
+    detailIsDrawerWithCloseButton: () => scenario(async ({$, respond, click}) => {
+        await respond(listing());
+        await click(`[data-open="${code}"]`);
+        await respond(detail());
+        assert.ok($('#booking-detail').hasAttribute('data-drawer'));
+        await click('#booking-detail [data-drawer-close]');
+        assert.equal($('#booking-detail').hidden, true);
     }),
 
     detailErrorHidesOldDetail: () => scenario(async ({$, respond, click}) => {
