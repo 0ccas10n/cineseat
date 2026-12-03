@@ -139,7 +139,7 @@ final class AdminDashboard
      *
      * @return array{0:string,1:string}
      */
-    private function dayBounds(string $timezone, string $date): array
+    public function dayBounds(string $timezone, string $date): array
     {
         $utc = new DateTimeZone('UTC');
         $zone = new DateTimeZone($timezone);

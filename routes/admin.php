@@ -100,6 +100,7 @@ Route::get('/admin/showtimes/create', [ShowtimePageController::class, 'create'])
 Route::get('/api/admin/showtimes', [ShowtimeController::class, 'index']);
 Route::post('/api/admin/showtimes', [ShowtimeController::class, 'create']);
 Route::get('/api/admin/showtimes/detail', [ShowtimeController::class, 'detail']);
+Route::get('/api/admin/showtimes/day', [ShowtimeController::class, 'day']);
 Route::post('/api/admin/showtimes/publish', [ShowtimeController::class, 'publish']);
 Route::post('/api/admin/showtimes/update', [ShowtimeController::class, 'update']);
 Route::post('/api/admin/showtimes/cancel', [ShowtimeController::class, 'cancel']);

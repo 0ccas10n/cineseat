@@ -71,6 +71,7 @@ final class AllowedMethods
         '/admin/showtimes/create' => ['GET'],
         '/api/admin/showtimes' => ['GET', 'POST'],
         '/api/admin/showtimes/detail' => ['GET'],
+        '/api/admin/showtimes/day' => ['GET'],
         '/api/admin/showtimes/publish' => ['POST'],
         '/api/admin/showtimes/update' => ['POST'],
         '/api/admin/showtimes/cancel' => ['POST'],

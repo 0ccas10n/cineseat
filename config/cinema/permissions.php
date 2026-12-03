@@ -53,6 +53,7 @@ return [
         'GET /api/admin/showtimes' => 'catalog.manage',
         'POST /api/admin/showtimes' => 'catalog.manage',
         'GET /api/admin/showtimes/detail' => 'catalog.manage',
+        'GET /api/admin/showtimes/day' => 'catalog.manage',
         'POST /api/admin/showtimes/publish' => 'catalog.manage',
         'POST /api/admin/showtimes/update' => 'catalog.manage',
         'POST /api/admin/showtimes/cancel' => 'catalog.manage',
