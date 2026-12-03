@@ -71,7 +71,7 @@
         <button type="button" class="btn btn-outline-secondary btn-sm" id="bookings-next" disabled>Trang sau</button>
     </div>
 
-    <div id="bookings-message" role="alert"></div>
+    <div id="bookings-message" role="alert" data-page-message></div>
 
     <section id="booking-detail" data-drawer aria-labelledby="booking-detail-title" hidden>
         <div class="cb-drawer-head">

@@ -134,6 +134,28 @@ const tests = {
         assert.equal($('#price-seat-type').value, '4', 'Giữ lựa chọn sau khi tải lại.');
     }),
 
+    createFormLivesInDrawer: () => scenario(async ({$, respond, click, fill, submit}) => {
+        assert.ok($('#price-drawer').hasAttribute('data-drawer'));
+        assert.equal($('#price-drawer').hidden, true);
+        await respond(listing());
+        await click('#price-new');
+        assert.equal($('#price-drawer').hidden, false);
+        assert.deepEqual([...$('#price-form').querySelectorAll('fieldset.cb-field-group > legend')]
+            .map(node => node.textContent.trim()), ['Áp dụng cho', 'Giá và ưu tiên', 'Thời gian hiệu lực']);
+        await click('#price-form-close');
+        assert.equal($('#price-drawer').hidden, true);
+        await click('#price-new');
+        fill({format: '2D', price_vnd: '90000'});
+        await submit();
+        await respond({ok: false, error: 'price_rule_overlap'}, 409);
+        assert.equal($('#price-drawer').hidden, false, 'Lỗi giữ drawer mở.');
+        await submit();
+        await respond({ok: true, outcome: 'created', rule_id: 9}, 201);
+        assert.equal($('#price-drawer').hidden, true, 'Tạo xong đóng drawer để thấy thông báo.');
+        assert.ok($('#price-confirm-no').hasAttribute('data-confirm-no'));
+        assert.equal($('#price-confirm').getAttribute('role'), 'alertdialog');
+    }),
+
     noWeekdayMeansEveryDayAndBadNumberBlocked: () => scenario(async ({$, posts, body, respond, fill, submit}) => {
         await respond(listing());
         fill({format: '2D', price_vnd: '90.000'});

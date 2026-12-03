@@ -154,8 +154,11 @@
 
     // ---------------------------------------------------------------- Drawer
 
+    // Drawer có thể chồng nhau (form sửa mở từ drawer chi tiết): drawer đứng trước trong DOM nằm trên cùng.
     var drawers = Array.prototype.slice.call(document.querySelectorAll('[data-drawer]'));
-    var lastOutside = null;
+    // Vài phần tử được focus gần nhất, mới trước: trang thường chuyển focus vào drawer ngay khi mở,
+    // trước khi observer kịp chạy, nên phải lùi lại tìm phần tử ngoài drawer vừa mở.
+    var recentFocus = [];
 
     function insideDrawer(node) {
         return !!(node && node.closest && node.closest('[data-drawer]'));
@@ -171,21 +174,31 @@
     }
 
     document.addEventListener('focusin', function (event) {
-        if (!insideDrawer(event.target)) {
-            lastOutside = event.target;
-        }
+        recentFocus.unshift(event.target);
+        recentFocus.length = Math.min(recentFocus.length, 8);
     });
+
+    function openerOf(drawer) {
+        for (var i = 0; i < recentFocus.length; i += 1) {
+            if (!drawer.contains(recentFocus[i])) {
+                return recentFocus[i];
+            }
+        }
+        return document.activeElement;
+    }
 
     drawers.forEach(function (drawer) {
         drawer.cbOpener = null;
         var sync = function () {
             if (!drawer.hidden && drawer.cbOpener === null) {
-                drawer.cbOpener = lastOutside !== null ? lastOutside : document.activeElement;
+                drawer.cbOpener = openerOf(drawer);
             } else if (drawer.hidden && drawer.cbOpener !== null) {
                 var opener = drawer.cbOpener;
                 drawer.cbOpener = null;
                 var active = document.activeElement;
-                if (opener && opener.isConnected && (!active || active === document.body || insideDrawer(active))) {
+                // Không giật focus nếu trang đã tự chuyển focus ra ngoài (vd. tới thông báo kết quả).
+                var lost = !active || active === document.body || drawer.contains(active);
+                if (opener && opener.isConnected && !opener.closest('[hidden]') && lost) {
                     opener.focus();
                 }
             }

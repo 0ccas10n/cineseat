@@ -15,14 +15,13 @@
 @section('content')
 <nav aria-label="breadcrumb">
     <ol class="breadcrumb">
-        <li class="breadcrumb-item">Quản trị</li>
         <li class="breadcrumb-item"><a href="/admin/movies">Phim</a></li>
         <li class="breadcrumb-item active" aria-current="page">Nhập từ TMDB</li>
     </ol>
 </nav>
 
-<div class="cb-admin-header">
-    <h1 class="h3">Nhập phim từ TMDB</h1>
+<div class="cb-page-head">
+    <h1 class="h4">Nhập phim từ TMDB</h1>
     <a class="btn btn-outline-secondary btn-sm" href="/about">Ghi công TMDB</a>
 </div>
 

@@ -16,7 +16,9 @@ async function main(){
         <section id="drawer" data-drawer hidden><h2>Sửa</h2><input id="field">
           <button type="button" id="close" data-drawer-close>Đóng</button>
           <div id="confirm" role="alertdialog" hidden><button id="no" data-confirm-no>Không</button></div>
-        </section>`;
+        </section>
+        <form id="edit-form" data-drawer hidden><input id="edit-field"><button type="button" id="edit-close" data-drawer-close>Đóng</button></form>
+        <section id="detail" data-drawer hidden><button id="detail-edit">Sửa</button><button type="button" id="detail-close" data-drawer-close>Đóng</button></section>`;
     const dom=new JSDOM(html,{runScripts:'outside-only',pretendToBeVisual:true}),w=dom.window,d=w.document;
     w.eval(source);
     const rows=d.getElementById('rows');
@@ -71,6 +73,20 @@ async function main(){
     check('escape closes drawer',[closed,drawer.hidden],[1,true]);
     check('focus returns to opener',d.activeElement?.id,'opener');
     check('drawer open state toggles body class',d.body.classList.contains('cb-drawer-open'),false);
+
+    // Drawer chồng: form sửa (đứng trước trong DOM) mở từ nút trong drawer chi tiết.
+    const detailBox=d.getElementById('detail'),editForm=d.getElementById('edit-form');
+    d.getElementById('detail-close').addEventListener('click',()=>{detailBox.hidden=true;});
+    d.getElementById('edit-close').addEventListener('click',()=>{editForm.hidden=true;});
+    opener.focus();
+    detailBox.hidden=false;d.getElementById('detail-edit').focus();await flush();
+    editForm.hidden=false;d.getElementById('edit-field').focus();await flush();
+    esc();await flush();
+    check('escape closes top drawer first',[editForm.hidden,detailBox.hidden],[true,false]);
+    check('focus returns to button inside lower drawer',d.activeElement?.id,'detail-edit');
+    check('body stays locked while lower drawer open',d.body.classList.contains('cb-drawer-open'),true);
+    esc();await flush();
+    check('second escape closes lower drawer',[detailBox.hidden,d.activeElement?.id],[true,'opener']);
 
     console.log(`${checks-failures}/${checks} checks passed`);process.exit(failures?1:0);
 }

@@ -20,6 +20,7 @@
     const confirmNo = $('price-confirm-no');
     const form = $('price-form');
     const formError = $('price-form-error');
+    const drawer = $('price-drawer');
     const submitButton = $('price-submit');
 
     const money = new Intl.NumberFormat('vi-VN');
@@ -248,12 +249,14 @@
         }
         const result = await send('', values);
         if (result !== null && result.status === 201) {
+            drawer.hidden = true;
             say('Đã tạo giá mới.', 'success');
             page = 1;
             load();
         } else if (result !== null && [400, 401, 403, 404, 409].includes(result.status)) {
             formError.textContent = explain(result);
         } else {
+            drawer.hidden = true;
             say(UNKNOWN, 'danger');
             load();
         }
@@ -280,6 +283,17 @@
         create();
     });
     confirmYes.addEventListener('click', stop);
+    $('price-new').addEventListener('click', () => {
+        formError.textContent = '';
+        say('', '');
+        drawer.hidden = false;
+        $('price-drawer-title').focus();
+    });
+    $('price-form-close').addEventListener('click', () => {
+        if (!pending) {
+            drawer.hidden = true;
+        }
+    });
     confirmNo.addEventListener('click', closeConfirm);
     cinema.addEventListener('change', () => {
         page = 1;

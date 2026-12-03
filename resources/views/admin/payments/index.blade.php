@@ -63,7 +63,7 @@
         <button type="button" class="btn btn-outline-secondary btn-sm" id="payments-next" disabled>Trang sau</button>
     </div>
 
-    <div id="payments-message" role="status" aria-live="polite" tabindex="-1"></div>
+    <div id="payments-message" role="status" aria-live="polite" tabindex="-1" data-page-message></div>
 
     <section id="payment-detail" data-drawer aria-labelledby="payment-detail-title" hidden>
         <div class="cb-drawer-head">
