@@ -261,13 +261,18 @@ final class AdminDashboardTest extends TestCase
         $this->assertSame('/api/admin/dashboard',
             $xpath->query('//*[@id="admin-dashboard"]')->item(0)?->getAttribute('data-api'));
         $this->assertSame(1, $xpath->query('//script[@src="/assets/js/admin-dashboard.js"]')->length);
-        $this->assertSame(1, $xpath->query('//nav//a[@href="/admin"]')->length);
+        $this->assertSame('/api/admin/bookings?per_page=8',
+            $xpath->query('//*[@id="admin-dashboard"]')->item(0)?->getAttribute('data-recent-api'));
+        // Menu các trang nằm ở sidebar, trang tổng quan không lặp lại.
         $menu = [];
-        foreach ($xpath->query('//*[@id="admin-menu"]//a') as $link) {
+        foreach ($xpath->query('//nav[@aria-label="Menu quản trị"]//a') as $link) {
             $menu[] = $link->getAttribute('href');
         }
-        $this->assertSame(['/admin/bookings', '/admin/payments', '/admin/movies', '/admin/rooms', '/admin/showtimes',
-            '/admin/price-rules', '/admin/concessions', '/admin/audit-logs', '/admin/failed-mails'], $menu);
+        $this->assertSame(['/admin', '/admin/movies', '/admin/showtimes', '/admin/rooms', '/admin/bookings',
+            '/admin/payments', '/admin/price-rules', '/admin/concessions', '/staff/checkin', '/admin/failed-mails',
+            '/admin/audit-logs'], $menu);
+        $this->assertSame('page', $xpath->query('//nav//a[@href="/admin"]')->item(0)?->getAttribute('aria-current'));
+        $this->assertSame(0, $xpath->query('//*[@id="admin-menu"]')->length);
     }
 
     private function ledger(): RefundLedger
