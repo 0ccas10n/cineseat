@@ -95,6 +95,19 @@ const tests = {
         assert.notEqual(lanes[0], lanes[1], 'Hai khối trùng không đè lên nhau.');
     }),
 
+    secondsKeptForClipAndOverlap: () => scenario(async ({w, respond}) => {
+        await respond(payload([
+            // Trả phòng 08:00:30 giờ rạp: vẫn còn trong khung.
+            show(1, 10, '2026-12-02T23:00:00.000000Z', '2026-12-03T01:00:30.000000Z'),
+            // Trả phòng 12:00:50, suất sau bắt đầu 12:00:10 cùng phòng: trùng.
+            show(2, 11, '2026-12-03T03:00:00.000000Z', '2026-12-03T05:00:50.000000Z'),
+            show(3, 11, '2026-12-03T05:00:10.000000Z', '2026-12-03T07:00:00.000000Z'),
+        ]));
+        assert.deepEqual(blocks(w).map(block => block.dataset.showtimeId), ['1', '2', '3']);
+        assert.deepEqual(blocks(w).filter(block => block.classList.contains('is-overlap'))
+            .map(block => block.dataset.showtimeId), ['2', '3']);
+    }),
+
     afterMidnightClippedAtGridEnd: () => scenario(async ({w, $, respond}) => {
         await respond(payload([
             // 23:30 → 02:30 hôm sau giờ rạp.

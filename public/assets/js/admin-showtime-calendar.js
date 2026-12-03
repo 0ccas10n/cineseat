@@ -54,20 +54,26 @@
         return day.toISOString().slice(0, 10);
     }
 
-    /** Phút của mốc UTC tính từ 00:00 ngày `day` ở múi giờ rạp (âm nếu thuộc hôm trước). */
+    /**
+     * Phút (có phần lẻ theo giây) của mốc UTC tính từ 00:00 ngày `day` ở múi giờ rạp, âm nếu thuộc hôm trước.
+     * Giữ phần giây để cắt khung và so trùng không làm tròn mất vài chục giây.
+     */
     function minuteOf(iso, day, parts) {
         const values = {};
-        parts.formatToParts(new Date(iso)).forEach(part => {
+        const at = new Date(iso);
+        // Lệch múi giờ là số phút nguyên nên phần giây của giờ rạp bằng phần giây của UTC.
+        const fraction = (((at.getTime() % 60000) + 60000) % 60000) / 60000;
+        parts.formatToParts(at).forEach(part => {
             values[part.type] = part.value;
         });
         const local = `${values.year}-${values.month}-${values.day}`;
         const days = (Date.parse(local + 'T00:00:00Z') - Date.parse(day + 'T00:00:00Z')) / 86400000;
 
-        return days * 1440 + (Number(values.hour) % 24) * 60 + Number(values.minute);
+        return days * 1440 + (Number(values.hour) % 24) * 60 + Number(values.minute) + fraction;
     }
 
     function clock(minute) {
-        const inDay = ((minute % 1440) + 1440) % 1440;
+        const inDay = ((Math.floor(minute) % 1440) + 1440) % 1440;
 
         return pad(Math.floor(inDay / 60)) + ':' + pad(inDay % 60);
     }

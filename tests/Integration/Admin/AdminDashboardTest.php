@@ -213,7 +213,8 @@ final class AdminDashboardTest extends TestCase
             'open_reviews', 'attention_attempts', 'failed_mails', 'showtimes_count', 'seats_capacity', 'seats_sold'],
             array_keys($body['summary']));
         $this->assertCount(7, $body['trend']);
-        $this->assertSame($body['date'], $body['trend'][6]['date']);
+        $this->assertSame([$body['date'], $body['summary']['net_vnd'], $body['summary']['tickets_sold']],
+            array_values($body['trend'][6]), 'Cột cuối khớp đúng số của thẻ.');
     }
 
     #[DataProvider('badRequests')]

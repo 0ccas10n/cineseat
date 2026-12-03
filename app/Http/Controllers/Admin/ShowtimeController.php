@@ -23,6 +23,8 @@ use App\Services\ShowtimePublisher;
 use App\Services\ShowtimeQueries;
 use App\Services\ShowtimeUpdater;
 use App\Services\UpdateShowtimeException;
+use DateTimeImmutable;
+use DateTimeZone;
 use Illuminate\Database\Connection;
 use Illuminate\Http\Response;
 use InvalidArgumentException;
@@ -66,7 +68,10 @@ final class ShowtimeController
         ]);
     }
 
-    /** Lịch một ngày giờ rạp: phòng của rạp và các suất chiếm phòng trong ngày đó. */
+    /**
+     * Lịch một ngày giờ rạp cho lưới 08:00–02:00: phòng của rạp và các suất chiếm phòng từ 00:00 ngày đó tới
+     * 02:00 hôm sau (kể cả suất bắt đầu hôm trước còn lấn sang).
+     */
     public function day(DashboardRequest $request, AdminDashboard $dashboard): Response
     {
         try {
@@ -82,7 +87,9 @@ final class ShowtimeController
             $items = [];
             if ($cinema !== null) {
                 $queries = new ShowtimeQueries($this->connection);
-                [$from, $to] = $dashboard->dayBounds($cinema['timezone'], $date);
+                [$from, $nextMidnight] = $dashboard->dayBounds($cinema['timezone'], $date);
+                $to = (new DateTimeImmutable($nextMidnight, new DateTimeZone('UTC')))->modify('+2 hours')
+                    ->format('Y-m-d H:i:s.u');
                 $items = array_map(fn (array $row): array => $this->listItem($row),
                     $queries->adminDay($cinema['id'], $from, $to));
                 $rooms = $queries->adminCinemaRooms($cinema['id'], array_values(array_unique(array_column($items, 'room_id'))));
@@ -90,7 +97,7 @@ final class ShowtimeController
         } catch (InvalidArgumentException) {
             return AdminResponses::jsonError(400, 'invalid_request');
         } catch (Throwable $e) {
-            return $this->unexpected('day', $e);
+            return $this->unexpected('day', $e)->header('Cache-Control', 'no-store');
         }
 
         return AdminResponses::json(200, [

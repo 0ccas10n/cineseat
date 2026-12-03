@@ -40,6 +40,11 @@ final class DashboardController
                 'summary' => $cinema === null ? null : $dashboard->summary($cinema['id'], $date),
                 'trend' => $cinema === null ? null : $dashboard->trend($cinema['id'], $date),
             ];
+            if ($cinema !== null) {
+                // Hai lần đọc là hai snapshot: ngày đang xem lấy đúng số của thẻ để thẻ và cột cuối không lệch.
+                $payload['trend'][6] = ['date' => $date, 'net_vnd' => $payload['summary']['net_vnd'],
+                    'tickets_sold' => $payload['summary']['tickets_sold']];
+            }
         } catch (Throwable $e) {
             error_log('[admin.dashboard] failure: ' . ExceptionSummary::of($e));
 
