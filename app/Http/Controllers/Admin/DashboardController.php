@@ -38,6 +38,7 @@ final class DashboardController
                 'cinema_id' => $cinema['id'] ?? null,
                 'date' => $date,
                 'summary' => $cinema === null ? null : $dashboard->summary($cinema['id'], $date),
+                'trend' => $cinema === null ? null : $dashboard->trend($cinema['id'], $date),
             ];
         } catch (Throwable $e) {
             error_log('[admin.dashboard] failure: ' . ExceptionSummary::of($e));
