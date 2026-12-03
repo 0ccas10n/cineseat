@@ -8,7 +8,10 @@ use DateTimeImmutable;
 use DateTimeZone;
 use InvalidArgumentException;
 
-/** `?cinema_id=&date=Y-m-d` của trang tổng quan; vắng thì controller chọn rạp đầu và hôm nay ở rạp đó. */
+/**
+ * `?cinema_id=&date=Y-m-d` của trang tổng quan và lịch suất chiếu theo ngày; vắng thì controller chọn rạp đầu
+ * và hôm nay ở rạp đó.
+ */
 final class DashboardRequest extends AdminFormRequest
 {
     protected bool $noStore = true;

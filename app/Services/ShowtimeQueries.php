@@ -375,6 +375,41 @@ final class ShowtimeQueries
             ->orderBy('r.id'));
     }
 
+    /**
+     * Suất mọi trạng thái của một rạp chiếm phòng trong nửa mở [`$fromUtc`, `$toUtc`), kể cả suất bắt đầu hôm trước
+     * còn lấn sang; sắp theo phòng rồi giờ bắt đầu.
+     *
+     * @return list<array<string,mixed>>
+     */
+    public function adminDay(int $cinemaId, string $fromUtc, string $toUtc): array
+    {
+        return $this->all($this->adminRows()
+            ->where('r.cinema_id', $cinemaId)
+            ->where('s.starts_at', '<', $toUtc)
+            ->where('s.occupied_until', '>', $fromUtc)
+            ->orderBy('s.room_id')
+            ->orderBy('s.starts_at')
+            ->orderBy('s.id'));
+    }
+
+    /**
+     * Phòng hiện trên lịch của một rạp: phòng đang hoạt động và phòng đã tắt nhưng còn suất trong `$roomIds`.
+     *
+     * @param list<int> $roomIds
+     * @return list<array{id:int,code:string,name:string}>
+     */
+    public function adminCinemaRooms(int $cinemaId, array $roomIds): array
+    {
+        return array_map(static fn (array $row): array => [
+            'id' => (int) $row['id'], 'code' => (string) $row['code'], 'name' => (string) $row['name'],
+        ], $this->all($this->connection->table('rooms')
+            ->select(['id', 'code', 'name'])
+            ->where('cinema_id', $cinemaId)
+            ->where(fn (Builder $query) => $query->where('is_active', 1)->orWhereIn('id', $roomIds))
+            ->orderBy('code')
+            ->orderBy('id')));
+    }
+
     private function adminRows(): Builder
     {
         return $this->connection->table('showtimes as s')

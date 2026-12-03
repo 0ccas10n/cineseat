@@ -5,12 +5,14 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Admin;
 
 use App\Support\ExceptionSummary;
+use App\Http\Requests\Admin\DashboardRequest;
 use App\Http\Requests\Admin\PaginationRequest;
 use App\Http\Requests\Admin\ShowtimeCreateRequest;
 use App\Http\Requests\Admin\ShowtimeDetailRequest;
 use App\Http\Requests\Admin\ShowtimeTargetRequest;
 use App\Http\Requests\Admin\ShowtimeUpdateRequest;
 use App\Http\Responses\AdminResponses;
+use App\Services\Admin\AdminDashboard;
 use App\Services\CancelShowtimeException;
 use App\Services\CreateShowtimeException;
 use App\Services\Pricing\IndeterminatePriceException;
@@ -62,6 +64,43 @@ final class ShowtimeController
             'items' => $items,
             'pagination' => ['page' => $page, 'per_page' => $perPage, 'has_more' => $hasMore],
         ]);
+    }
+
+    /** Lịch một ngày giờ rạp: phòng của rạp và các suất chiếm phòng trong ngày đó. */
+    public function day(DashboardRequest $request, AdminDashboard $dashboard): Response
+    {
+        try {
+            $cinemas = $dashboard->cinemas();
+            $cinema = $request->cinemaId() === null
+                ? ($cinemas[0] ?? null)
+                : (array_column($cinemas, null, 'id')[$request->cinemaId()] ?? null);
+            if ($cinema === null && $request->cinemaId() !== null) {
+                return AdminResponses::jsonError(404, 'cinema_not_found')->header('Cache-Control', 'no-store');
+            }
+            $date = $cinema === null ? null : $request->day() ?? $dashboard->today($cinema['timezone']);
+            $rooms = [];
+            $items = [];
+            if ($cinema !== null) {
+                $queries = new ShowtimeQueries($this->connection);
+                [$from, $to] = $dashboard->dayBounds($cinema['timezone'], $date);
+                $items = array_map(fn (array $row): array => $this->listItem($row),
+                    $queries->adminDay($cinema['id'], $from, $to));
+                $rooms = $queries->adminCinemaRooms($cinema['id'], array_values(array_unique(array_column($items, 'room_id'))));
+            }
+        } catch (InvalidArgumentException) {
+            return AdminResponses::jsonError(400, 'invalid_request');
+        } catch (Throwable $e) {
+            return $this->unexpected('day', $e);
+        }
+
+        return AdminResponses::json(200, [
+            'ok' => true,
+            'cinemas' => $cinemas,
+            'cinema_id' => $cinema['id'] ?? null,
+            'date' => $date,
+            'rooms' => $rooms,
+            'items' => $items,
+        ])->header('Cache-Control', 'no-store');
     }
 
     public function detail(ShowtimeDetailRequest $request): Response

@@ -1250,3 +1250,168 @@ body.cb-drawer-open #bookings-message:not(:empty) {
 #audit-list .list-group-item {
     font-size: 0.875rem;
 }
+
+/* ---------- Lịch suất chiếu: phòng × giờ (admin-showtime-calendar.js) ---------- */
+
+.cb-cal {
+    overflow-x: auto;
+    border: 1px solid var(--ad-border);
+    border-radius: var(--ad-radius);
+    background: var(--ad-surface);
+}
+
+.cb-cal-row {
+    display: grid;
+    grid-template-columns: 9rem minmax(56rem, 1fr);
+    border-bottom: 1px solid var(--ad-subtle);
+}
+
+.cb-cal-row:last-child {
+    border-bottom: 0;
+}
+
+.cb-cal-room {
+    position: sticky;
+    z-index: 2;
+    left: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 2px;
+    padding: 8px 12px;
+    border-right: 1px solid var(--ad-border);
+    background: var(--ad-surface);
+    font-size: 0.8125rem;
+}
+
+.cb-cal-room span {
+    overflow: hidden;
+    color: var(--ad-muted);
+    font-size: 0.75rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* Vạch mỗi giờ: 18 cột đều nhau. */
+.cb-cal-track {
+    position: relative;
+    min-height: 60px;
+    background-image: linear-gradient(to right, var(--ad-subtle) 1px, transparent 1px);
+    background-size: calc(100% / 18) 100%;
+}
+
+.cb-cal-hours {
+    position: sticky;
+    z-index: 3;
+    top: 0;
+    background: var(--ad-bg);
+}
+
+.cb-cal-hours .cb-cal-room {
+    background: var(--ad-bg);
+    color: var(--ad-muted);
+    font-size: 0.75rem;
+}
+
+.cb-cal-hours .cb-cal-track {
+    min-height: 32px;
+    background: none;
+}
+
+.cb-cal-hour {
+    position: absolute;
+    top: 8px;
+    padding-left: 4px;
+    color: var(--ad-muted);
+    font-size: 0.6875rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.cb-cal-block {
+    position: absolute;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    height: 48px;
+    padding: 4px 6px;
+    overflow: hidden;
+    border: 1px solid var(--ad-border-strong);
+    border-left-width: 3px;
+    border-radius: var(--ad-radius-sm);
+    background: var(--ad-surface);
+    color: var(--ad-text);
+    font-size: 0.75rem;
+    line-height: 1.25;
+    text-decoration: none;
+}
+
+.cb-cal-block:hover,
+.cb-cal-block:focus-visible {
+    z-index: 1;
+    border-color: var(--ad-text);
+    color: var(--ad-text);
+}
+
+.cb-cal-block .cb-badge {
+    align-self: flex-start;
+    padding: 0 6px;
+    font-size: 0.6875rem;
+}
+
+.cb-cal-time {
+    display: flex;
+    gap: 6px;
+    color: var(--ad-muted);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.cb-cal-title {
+    overflow: hidden;
+    font-weight: 500;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* Trùng phòng: cam, không dùng đỏ (đỏ dành cho nút chính). */
+.cb-cal-block.is-overlap {
+    border-color: #d97706;
+    background: #fffbeb;
+}
+
+.cb-cal-flag {
+    color: #b45309;
+    font-weight: 600;
+}
+
+.cb-cal-block.is-cancelled {
+    border-style: dashed;
+    color: var(--ad-muted);
+    text-decoration: line-through;
+}
+
+.cb-cal-block.is-clipped-start {
+    border-top-left-radius: 0;
+    border-bottom-left-radius: 0;
+}
+
+.cb-cal-block.is-clipped-end {
+    border-top-right-radius: 0;
+    border-bottom-right-radius: 0;
+}
+
+.cb-cal-legend {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--ad-muted);
+    font-size: 0.75rem;
+}
+
+.cb-cal-swatch {
+    width: 12px;
+    height: 12px;
+    border: 1px solid #d97706;
+    border-radius: 3px;
+    background: #fffbeb;
+}
