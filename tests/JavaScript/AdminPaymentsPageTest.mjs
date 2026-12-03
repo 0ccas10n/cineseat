@@ -176,7 +176,7 @@ const tests = {
             .map(head => head.dataset.sort), ['text', 'number', 'number', 'date']);
     }),
 
-    detailIsDrawerHoldingActionForm: () => scenario(async ({$, click, open}) => {
+    detailIsDrawerHoldingActionForm: () => scenario(async ({$, click, open, respond}) => {
         await open();
         assert.ok($('#payment-detail').hasAttribute('data-drawer'));
         assert.ok($('#payment-detail #payment-action'), 'Form thao tác nằm trong drawer.');
@@ -186,6 +186,10 @@ const tests = {
         await click('#payment-detail [data-drawer-close]');
         assert.equal($('#payment-detail').hidden, true);
         assert.equal($('#payment-action').hidden, true, 'Đóng drawer thì bỏ form đang mở.');
+        await click('[data-open="7"]');
+        await click('#payment-detail [data-drawer-close]');
+        await respond(detail());
+        assert.equal($('#payment-detail').hidden, true, 'Chi tiết về sau khi đã đóng không mở lại drawer.');
     }),
 
     staleListResponseIgnored: () => scenario(async ({$, requests, respond, click}) => {

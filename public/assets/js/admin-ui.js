@@ -91,11 +91,20 @@
             var order = kind === 'text' ? String(x).localeCompare(String(y), 'vi') : (x < y ? -1 : (x > y ? 1 : 0));
             return direction === 'descending' ? -order : order;
         });
-        table.cbSorting = true;
+        // Chỉ chèn lại khi thứ tự đổi; bản ghi mutation do chính lần sắp này sinh ra được bỏ đi để observer
+        // không gọi sắp lại mãi (observer chạy sau, khi cờ đã tắt).
+        var changed = rows.some(function (row, index) {
+            return body.rows[index] !== row;
+        });
+        if (!changed) {
+            return;
+        }
         rows.forEach(function (row) {
             body.appendChild(row);
         });
-        table.cbSorting = false;
+        if (table.cbObserver) {
+            table.cbObserver.takeRecords();
+        }
     }
 
     function setupSort(table) {
@@ -128,9 +137,6 @@
             return;
         }
         var refresh = function () {
-            if (table.cbSorting) {
-                return;
-            }
             if (table.classList.contains('cb-table-actions')) {
                 Array.prototype.forEach.call(body.rows, wrapRowActions);
             }
@@ -139,7 +145,8 @@
                 sortTable(table, table.cbSort.column, table.cbSort.kind, table.cbSort.direction);
             }
         };
-        new MutationObserver(refresh).observe(body, {childList: true});
+        table.cbObserver = new MutationObserver(refresh);
+        table.cbObserver.observe(body, {childList: true});
         refresh();
     }
 
@@ -187,6 +194,33 @@
         return document.activeElement;
     }
 
+    // Drawer trên cùng là nơi duy nhất thao tác được. Chuột: lớp phủ chặn trang nền, drawer bên dưới bị tắt chuột
+    // bằng class. Bàn phím: focus ra ngoài drawer trên cùng bị kéo về (trừ vùng thông báo kết quả của trang).
+    // Không dùng `inert` cho nền vì sẽ tắt luôn vùng thông báo aria-live nằm ở đó.
+    function applyLayers() {
+        var top = openDrawer();
+        drawers.forEach(function (drawer) {
+            drawer.classList.toggle('cb-drawer-under', !drawer.hidden && drawer !== top);
+        });
+    }
+
+    function focusables(root) {
+        return Array.prototype.filter.call(root.querySelectorAll(
+            'a[href], button, input, select, textarea, [tabindex]:not([tabindex="-1"])'
+        ), function (node) {
+            return !node.disabled && !node.closest('[hidden]');
+        });
+    }
+
+    document.addEventListener('focusin', function (event) {
+        var top = openDrawer();
+        if (!top || top.contains(event.target) || event.target.closest('[data-page-message]')) {
+            return;
+        }
+        var first = focusables(top)[0];
+        (first || top).focus();
+    });
+
     drawers.forEach(function (drawer) {
         drawer.cbOpener = null;
         var sync = function () {
@@ -203,6 +237,7 @@
                 }
             }
             document.body.classList.toggle('cb-drawer-open', openDrawer() !== null);
+            applyLayers();
         };
         new MutationObserver(sync).observe(drawer, {attributes: true, attributeFilter: ['hidden']});
         sync();
@@ -239,6 +274,10 @@
         }
         var drawer = openDrawer();
         if (!drawer) {
+            // Hộp xác nhận đứng riêng trong trang (ngừng giá, gửi lại mail).
+            if (clickVisible(document, '[role="alertdialog"] [data-confirm-no]')) {
+                event.preventDefault();
+            }
             return;
         }
         if (clickVisible(drawer, '[data-confirm-no]') || clickVisible(drawer, '[data-drawer-close]')) {

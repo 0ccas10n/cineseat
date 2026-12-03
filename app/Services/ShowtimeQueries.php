@@ -376,8 +376,8 @@ final class ShowtimeQueries
     }
 
     /**
-     * Suất mọi trạng thái của một rạp chiếm phòng trong nửa mở [`$fromUtc`, `$toUtc`), kể cả suất bắt đầu hôm trước
-     * còn lấn sang; sắp theo phòng rồi giờ bắt đầu.
+     * Suất mọi trạng thái của một rạp chiếm phòng trong nửa mở [`$fromUtc`, `$toUtc`), kể cả suất bắt đầu trước
+     * `$fromUtc` còn lấn sang; sắp theo phòng rồi giờ bắt đầu.
      *
      * @return list<array<string,mixed>>
      */

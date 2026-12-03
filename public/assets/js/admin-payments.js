@@ -631,6 +631,8 @@
     cancelButton.addEventListener('click', closeForm);
     panel.querySelector('[data-drawer-close]').addEventListener('click', () => {
         if (!pending) {
+            // Bỏ lượt tải chi tiết đang chờ: đóng rồi thì không tự mở lại khi nó trả về.
+            detailSeq += 1;
             closeForm();
             panel.hidden = true;
         }

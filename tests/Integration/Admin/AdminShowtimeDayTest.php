@@ -44,7 +44,9 @@ final class AdminShowtimeDayTest extends TestCase
         $fx = $this->attempt();
         $this->startsAt($fx['showtimeId'], self::DAY . ' 05:00:00');
         $overlap = $this->copyShowtime($fx['showtimeId'], self::DAY . ' 06:00:00');
-        $this->copyShowtime($fx['showtimeId'], '2021-03-09 17:00:00');
+        // 01:59:59 ngày 10 giờ rạp: còn trong lưới tới 02:00; 02:00 thì không.
+        $afterMidnight = $this->copyShowtime($fx['showtimeId'], '2021-03-09 18:59:59');
+        $this->copyShowtime($fx['showtimeId'], '2021-03-09 19:00:00');
         $room = $this->one('SELECT r.id, r.code, r.name, r.cinema_id FROM showtimes s JOIN rooms r ON r.id = s.room_id
             WHERE s.id = ?', $fx['showtimeId']);
 
@@ -53,8 +55,8 @@ final class AdminShowtimeDayTest extends TestCase
         $this->assertSame((int) $room['cinema_id'], $body['cinema_id']);
         $this->assertSame(self::DAY, $body['date']);
         $this->assertContains(['id' => (int) $room['id'], 'code' => $room['code'], 'name' => $room['name']], $body['rooms']);
-        $this->assertSame([$fx['showtimeId'], $overlap], array_column($body['items'], 'id'),
-            'Suất bắt đầu 00:00 giờ rạp ngày kế không thuộc ngày này.');
+        $this->assertSame([$fx['showtimeId'], $overlap, $afterMidnight], array_column($body['items'], 'id'),
+            'Lấy tới trước 02:00 giờ rạp hôm sau.');
         $this->assertSame(['id', 'movie_id', 'movie_title_snapshot', 'room_id', 'cinema_name', 'room_code', 'starts_at',
             'ends_at', 'occupied_until', 'sales_open_at', 'sales_close_at', 'format', 'language', 'status', 'updated_at'],
             array_keys($body['items'][0]));
@@ -110,7 +112,10 @@ final class AdminShowtimeDayTest extends TestCase
         foreach (['customer', 'staff'] as $role) {
             $this->assertSame(403, $this->get(self::PATH, [], $this->account($role))->getStatus(), $role);
         }
-        $this->assertSame(401, $this->guest(self::PATH)->getStatus());
+        $guest = $this->guest(self::PATH);
+        $this->assertSame(401, $guest->getStatus());
+        $this->assertSame('no-store', $guest->getHeaders()['Cache-Control'] ?? null);
+        $this->assertSame('no-store', $this->get(self::PATH, [], $this->account('staff'))->getHeaders()['Cache-Control'] ?? null);
     }
 
     /** Dời suất sang mốc UTC khác, giữ khoảng cách: chiếu 120 phút, dọn tới phút 150. */

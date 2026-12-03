@@ -1447,3 +1447,8 @@ form[data-drawer]:not([hidden]) {
     margin-bottom: 8px;
     font-size: 0.8125rem;
 }
+
+/* Drawer bị drawer khác đè lên: không nhận chuột (admin-ui.js). */
+[data-drawer].cb-drawer-under {
+    pointer-events: none;
+}
