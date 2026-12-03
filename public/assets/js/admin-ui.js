@@ -5,7 +5,7 @@
  * - Sắp xếp: `th[data-sort="text|number|date"]` thành nút; sắp các hàng đang hiện theo `td[data-sort-value]`
  *   (không có thì theo chữ). shortcut: chỉ sắp trong trang đang xem vì API danh sách chưa có tham số sắp xếp.
  * - Drawer: `[data-drawer]` hiện thành panel phải bằng CSS khi bỏ `hidden`. Ở đây chỉ thêm: Escape bấm nút
- *   `[data-drawer-close]` (hoặc nút `[data-confirm-no]` nếu đang có hộp xác nhận), trả focus về nút đã mở.
+ *   `[data-drawer-close]` (hoặc nút `[data-confirm-no]` nếu đang có hộp xác nhận/form thao tác), trả focus về nút đã mở.
  */
 (function () {
     'use strict';
@@ -210,7 +210,7 @@
     document.addEventListener('click', function (event) {
         var drawer = openDrawer();
         if (drawer && event.target === document.body) {
-            clickVisible(drawer, '[role="alertdialog"] [data-confirm-no]') || clickVisible(drawer, '[data-drawer-close]');
+            clickVisible(drawer, '[data-confirm-no]') || clickVisible(drawer, '[data-drawer-close]');
         }
     });
 
@@ -228,7 +228,7 @@
         if (!drawer) {
             return;
         }
-        if (clickVisible(drawer, '[role="alertdialog"] [data-confirm-no]') || clickVisible(drawer, '[data-drawer-close]')) {
+        if (clickVisible(drawer, '[data-confirm-no]') || clickVisible(drawer, '[data-drawer-close]')) {
             event.preventDefault();
         }
     });

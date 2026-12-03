@@ -56,6 +56,10 @@
         outcome: {succeeded: 'Đã hoàn thành công', unknown: 'Chưa rõ kết quả', failed: 'Thất bại'},
     };
     const label = (kind, code) => LABELS[kind][code] ?? code ?? '—';
+    const TONE = {
+        succeeded: 'success', creating: 'warning', pending: 'warning', unknown: 'warning', failed: 'danger',
+        expired: 'danger',
+    };
 
     const ACTIONS = {
         requeue: {title: 'Hỏi lại cổng', path: 'payments/requeue', target: 'attempt'},
@@ -192,15 +196,24 @@
 
     function listRow(item) {
         const row = element('tr');
+        const sortable = (text, value, className) => {
+            const cell = element('td', text, className);
+            cell.dataset.sortValue = String(value);
+
+            return cell;
+        };
+        const state = element('td');
+        state.append(element('span', label('attempt', item.status), 'cb-badge cb-badge-' + (TONE[item.status] ?? 'neutral')),
+            element('div', label('state', item.reconciliation_state), 'small text-muted'));
         const cells = [
-            item.booking_code,
-            item.provider,
-            vnd(item.amount_vnd),
-            vnd(item.captured_amount_vnd),
-            `${label('attempt', item.status)} · ${label('state', item.reconciliation_state)}`,
-            item.review_reasons.map(reason => label('reason', reason)).join(', ') || '—',
-            time(item.created_at),
-        ].map((text, index) => element('td', text, index === 0 ? 'text-break' : index === 2 || index === 3 ? 'text-end' : ''));
+            element('td', item.booking_code, 'text-break font-monospace'),
+            element('td', item.provider),
+            sortable(vnd(item.amount_vnd), item.amount_vnd, 'text-end text-nowrap'),
+            sortable(vnd(item.captured_amount_vnd), item.captured_amount_vnd ?? 0, 'text-end text-nowrap'),
+            state,
+            element('td', item.review_reasons.map(reason => label('reason', reason)).join(', ') || '—'),
+            sortable(time(item.created_at), item.created_at, 'text-nowrap'),
+        ];
         const open = element('button', 'Xem', 'btn btn-outline-primary btn-sm');
         open.type = 'button';
         open.dataset.open = String(item.attempt_id);
@@ -616,6 +629,12 @@
     });
     retry.addEventListener('click', loadList);
     cancelButton.addEventListener('click', closeForm);
+    panel.querySelector('[data-drawer-close]').addEventListener('click', () => {
+        if (!pending) {
+            closeForm();
+            panel.hidden = true;
+        }
+    });
     fields.addEventListener('input', () => {
         if (action !== null) {
             summary.textContent = summaryText();

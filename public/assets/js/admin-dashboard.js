@@ -31,7 +31,7 @@
     // [nhãn, kiểu badge]
     const BOOKING = {
         confirmed: ['Đã thanh toán', 'success'],
-        pending_payment: ['Chờ', 'warning'],
+        pending_payment: ['Chờ thanh toán', 'warning'],
         cancelled: ['Đã hủy', 'danger'],
         expired: ['Hết hạn', 'neutral'],
     };

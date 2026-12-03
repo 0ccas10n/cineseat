@@ -125,7 +125,7 @@ const tests = {
         await tick();
         await tick();
         const rows = [...w.document.querySelectorAll('#dashboard-recent tr')];
-        assert.deepEqual(rows.map(row => row.querySelector('.cb-badge').textContent), ['Đã thanh toán', 'Chờ', 'Đã hủy']);
+        assert.deepEqual(rows.map(row => row.querySelector('.cb-badge').textContent), ['Đã thanh toán', 'Chờ thanh toán', 'Đã hủy']);
         assert.deepEqual(rows.map(row => row.querySelector('.cb-badge').className.split(' ').at(-1)),
             ['cb-badge-success', 'cb-badge-warning', 'cb-badge-danger']);
         assert.equal(rows[1].querySelector('a').getAttribute('href'), '/admin/bookings?q=BK%202%26x');

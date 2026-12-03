@@ -162,6 +162,32 @@ const tests = {
         await respond(listing([]));
         assert.match($('#payments-status').textContent, /Không có/);
     }),
+    listRowHasBadgeAndSortValues: () => scenario(async ({w, $, respond}) => {
+        await respond(listing([listItem, {...listItem, attempt_id: 8, status: 'pending'},
+            {...listItem, attempt_id: 9, status: 'failed'}, {...listItem, attempt_id: 10, status: 'odd'}]));
+        const rows = [...$('#payments-list').rows];
+        assert.deepEqual(rows.map(row => row.cells[4].querySelector('.cb-badge').className),
+            ['cb-badge cb-badge-success', 'cb-badge cb-badge-warning', 'cb-badge cb-badge-danger',
+                'cb-badge cb-badge-neutral']);
+        assert.match(rows[0].cells[4].textContent, /Đã thu.*Chờ người xử lý/);
+        assert.deepEqual([2, 3, 6].map(index => rows[0].cells[index].dataset.sortValue),
+            ['75000', '75000', '2026-11-30T03:00:00.000000Z']);
+        assert.deepEqual([...w.document.querySelectorAll('#admin-payments thead th[data-sort]')]
+            .map(head => head.dataset.sort), ['text', 'number', 'number', 'date']);
+    }),
+
+    detailIsDrawerHoldingActionForm: () => scenario(async ({$, click, open}) => {
+        await open();
+        assert.ok($('#payment-detail').hasAttribute('data-drawer'));
+        assert.ok($('#payment-detail #payment-action'), 'Form thao tác nằm trong drawer.');
+        assert.ok($('#payment-action-cancel').hasAttribute('data-confirm-no'));
+        await click('#payment-detail [data-action]');
+        assert.equal($('#payment-action').hidden, false);
+        await click('#payment-detail [data-drawer-close]');
+        assert.equal($('#payment-detail').hidden, true);
+        assert.equal($('#payment-action').hidden, true, 'Đóng drawer thì bỏ form đang mở.');
+    }),
+
     staleListResponseIgnored: () => scenario(async ({$, requests, respond, click}) => {
         await click('[data-group="manual"]');
         await respond(listing([{...listItem, booking_code: 'BK-MOI'}]), 200, requests[1]);

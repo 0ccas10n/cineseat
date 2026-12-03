@@ -15,24 +15,28 @@
          data-api="/api/admin/failed-mails"
          data-csrf-token="{{ $csrf_token }}"
          data-csrf-header="{{ $csrf_header }}">
-    <h1 class="h3 mb-2">Mail xác nhận gửi lỗi</h1>
-    <p class="text-muted small">Sửa nguyên nhân (máy chủ mail, cấu hình) rồi mới gửi lại. Thư gửi lại giữ link cũ.</p>
+    <div class="cb-page-head">
+        <div>
+            <h1 class="h4">Mail xác nhận gửi lỗi</h1>
+            <p>Sửa nguyên nhân (máy chủ mail, cấu hình) rồi mới gửi lại. Thư gửi lại giữ link cũ.</p>
+        </div>
+    </div>
 
-    <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+    <div class="cb-list-status">
         <span class="text-muted small" id="mail-status" role="status" aria-live="polite">Đang tải danh sách…</span>
-        <button type="button" class="btn btn-outline-primary btn-sm" id="mail-retry" hidden>Thử lại</button>
+        <button type="button" class="btn btn-outline-secondary btn-sm" id="mail-retry" hidden>Thử lại</button>
     </div>
 
     <div id="mail-message" role="status" aria-live="polite" tabindex="-1"></div>
 
-    <div id="mail-confirm" class="border border-primary rounded p-3 mb-3" hidden>
+    <div id="mail-confirm" class="cb-confirm" role="alertdialog" aria-labelledby="mail-confirm-text" hidden>
         <p class="mb-2 text-break" id="mail-confirm-text" tabindex="-1"></p>
-        <button type="button" class="btn btn-primary" id="mail-confirm-yes">Gửi lại thư này</button>
-        <button type="button" class="btn btn-outline-secondary" id="mail-confirm-no">Bỏ qua</button>
+        <button type="button" class="btn btn-primary btn-sm" id="mail-confirm-yes">Gửi lại thư này</button>
+        <button type="button" class="btn btn-outline-secondary btn-sm" id="mail-confirm-no" data-confirm-no>Bỏ qua</button>
     </div>
 
-    <div class="table-responsive position-relative">
-        <table class="table table-sm table-hover align-middle cb-table-actions">
+    <div class="table-responsive">
+        <table class="table table-hover align-middle cb-table-actions">
             <thead>
             <tr>
                 <th scope="col">Đơn</th>
@@ -44,7 +48,7 @@
             <tbody id="mail-list"></tbody>
         </table>
     </div>
-    <div class="d-flex justify-content-center gap-2 my-3">
+    <div class="cb-pager">
         <button type="button" class="btn btn-outline-secondary btn-sm" id="mail-prev" disabled>Trang trước</button>
         <button type="button" class="btn btn-outline-secondary btn-sm" id="mail-next" disabled>Trang sau</button>
     </div>
