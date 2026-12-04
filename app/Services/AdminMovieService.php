@@ -21,7 +21,7 @@ use Throwable;
  * release_date, age_rating, poster_path, status (`draft`/`published`). Slug sinh
  * một lần lúc tạo và không bao giờ sửa; cột ngoài form (tmdb_id, metadata_*,
  * backdrop_path, trailer_key) không nằm trong câu ghi nên giữ nguyên.
- * `archived` chỉ ghi qua `archive()`; không có luồng khôi phục.
+ * `archived` chỉ ghi qua `archive()`; `restore()` đưa phim đã lưu trữ về `draft`.
  *
  * Protocol khóa (READ COMMITTED, service sở hữu transaction):
  * - Update/archive khóa dòng phim `FOR UPDATE` rồi mới kiểm token/trạng thái.
@@ -47,6 +47,7 @@ final class AdminMovieService
     public const UNCHANGED = 'unchanged';
     public const ARCHIVED = 'archived';
     public const ALREADY_ARCHIVED = 'already_archived';
+    public const RESTORED = 'restored';
 
     /** Các trường form, đúng thứ tự cột ghi. */
     public const FORM_FIELDS = [
@@ -301,6 +302,55 @@ final class AdminMovieService
             $this->commitOrReport($pdo, $movieId, true);
 
             return ['outcome' => self::ARCHIVED, 'movieId' => $movieId, 'updatedAt' => $newToken];
+        } catch (Throwable $e) {
+            if ($opened) {
+                $this->rollbackOrReport($pdo, $e, $movieId, $dmlAttempted);
+            }
+            throw $e;
+        }
+    }
+
+    /**
+     * Đưa phim `archived` về `draft`; phim cần admin công bố lại mới hiện công khai. Phim đã lưu trữ
+     * không còn suất draft/open (archive chặn) nên khôi phục không cần khóa suất.
+     *
+     * @return array{outcome:string,movieId:int,updatedAt:string}
+     * @throws MovieException `NOT_ARCHIVED` khi phim không ở trạng thái lưu trữ.
+     * @throws PDOException
+     */
+    public function restore(int $movieId, ?string $expectedUpdatedAt): array
+    {
+        $this->assertMovieId($movieId);
+        $this->assertToken($expectedUpdatedAt);
+
+        $this->assertNoCallerTransaction($movieId);
+        $pdo = $this->begin($movieId);
+
+        $opened = true;
+        $dmlAttempted = false;
+        try {
+            $current = $this->lockCurrent($movieId, $expectedUpdatedAt);
+            if ((string) $current['status'] !== 'archived') {
+                throw MovieException::of(
+                    MovieException::NOT_ARCHIVED,
+                    "Phim {$movieId} không ở trạng thái lưu trữ.",
+                    ['movie_id' => $movieId]
+                );
+            }
+
+            $dmlAttempted = true;
+            // updateRow() loại dòng archived, nên câu ghi riêng ràng ngược lại `status = 'archived'`.
+            $affected = $this->connection->table('movies')
+                ->where('id', $movieId)
+                ->whereRaw('`updated_at` <=> ?', [$expectedUpdatedAt])
+                ->where('status', 'archived')
+                ->update(['status' => 'draft', 'updated_at' => $this->connection->raw(self::NEXT_UPDATED_AT)]);
+            $newToken = $this->assertWritten($movieId, $affected, $expectedUpdatedAt, 'draft');
+
+            $opened = false;
+            $this->commitOrReport($pdo, $movieId, true);
+
+            return ['outcome' => self::RESTORED, 'movieId' => $movieId, 'updatedAt' => $newToken];
         } catch (Throwable $e) {
             if ($opened) {
                 $this->rollbackOrReport($pdo, $e, $movieId, $dmlAttempted);

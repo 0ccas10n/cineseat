@@ -65,6 +65,7 @@ final class AdminApiRoutingTest extends TestCase
         yield 'movie detail' => ['POST', '/api/admin/movies/detail', 'GET'];
         yield 'movie update' => ['GET', '/api/admin/movies/update', 'POST'];
         yield 'movie archive' => ['DELETE', '/api/admin/movies/archive', 'POST'];
+        yield 'movie restore' => ['GET', '/api/admin/movies/restore', 'POST'];
         yield 'rooms' => ['PATCH', '/api/admin/rooms', 'GET, POST'];
         yield 'room detail' => ['POST', '/api/admin/rooms/detail', 'GET'];
         yield 'seat map' => ['POST', '/api/admin/rooms/seats', 'GET'];
@@ -193,6 +194,7 @@ final class AdminApiRoutingTest extends TestCase
         yield 'movie create' => ['/api/admin/movies', $fields];
         yield 'movie update' => ['/api/admin/movies/update', $missing + ['duration_minutes' => '90'] + $fields];
         yield 'movie archive' => ['/api/admin/movies/archive', $missing];
+        yield 'movie restore' => ['/api/admin/movies/restore', $missing];
 
         $room = ['room_id' => (string) PHP_INT_MAX, 'expected_updated_at' => ''];
         yield 'room create' => ['/api/admin/rooms', ['cinema_id' => (string) PHP_INT_MAX, 'code' => 'PJ', 'name' => 'Phòng JSON',

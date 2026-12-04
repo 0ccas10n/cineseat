@@ -62,6 +62,7 @@ return [
         'GET /api/admin/movies/detail' => 'catalog.manage',
         'POST /api/admin/movies/update' => 'catalog.manage',
         'POST /api/admin/movies/archive' => 'catalog.manage',
+        'POST /api/admin/movies/restore' => 'catalog.manage',
         'GET /api/admin/rooms' => 'catalog.manage',
         'POST /api/admin/rooms' => 'catalog.manage',
         'GET /api/admin/rooms/detail' => 'catalog.manage',

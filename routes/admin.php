@@ -78,6 +78,7 @@ Route::post('/api/admin/movies', [MovieController::class, 'create']);
 Route::get('/api/admin/movies/detail', [MovieController::class, 'detail']);
 Route::post('/api/admin/movies/update', [MovieController::class, 'update']);
 Route::post('/api/admin/movies/archive', [MovieController::class, 'archive']);
+Route::post('/api/admin/movies/restore', [MovieController::class, 'restore']);
 
 Route::get('/api/admin/tmdb/search', [TmdbController::class, 'search']);
 Route::get('/api/admin/tmdb/preview', [TmdbController::class, 'preview']);
