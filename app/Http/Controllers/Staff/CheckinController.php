@@ -12,6 +12,7 @@ use Illuminate\Database\Connection;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Gate;
 use Throwable;
 
 /** Trang quét vé và API check-in; đăng nhập, quyền và CSRF đã được AdminGate kiểm. */
@@ -28,6 +29,8 @@ final class CheckinController
             return AdminResponses::writablePage($request, 'staff.checkin', [
                 'page_title' => 'Check-in vé',
                 'staff_nav' => true,
+                // Người vào được /admin (cùng quyền với route `GET /admin`) giữ menu quản trị đầy đủ.
+                'admin_nav' => Gate::allows('bookings.view'),
             ], '[staff.checkin] unavailable: invalid CSRF token');
         } catch (Throwable $failure) {
             error_log('[staff.checkin] unavailable: ' . $failure::class);
