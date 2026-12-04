@@ -56,6 +56,7 @@ final class AllowedMethods
         '/api/admin/movies/detail' => ['GET'],
         '/api/admin/movies/update' => ['POST'],
         '/api/admin/movies/archive' => ['POST'],
+        '/api/admin/movies/restore' => ['POST'],
         '/api/admin/tmdb/search' => ['GET'],
         '/api/admin/tmdb/preview' => ['GET'],
         '/api/admin/tmdb/imported' => ['GET'],

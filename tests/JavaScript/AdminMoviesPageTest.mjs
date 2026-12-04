@@ -201,6 +201,7 @@ async function main() {
         t.viewButton(7).click();
         await t.settle();
         check('archived detail hides actions', t.$('admin-movie-actions').hidden, true);
+        check('archived detail shows restore', t.$('admin-movie-restore-actions').hidden, false);
     }
 
     // 4. Tạo: payload đúng 8 trường + CSRF header, khóa khi đang gửi, không gửi trùng.
@@ -365,6 +366,22 @@ async function main() {
         await t.settle();
         check('archive success message', t.message(), 'Đã lưu trữ phim.');
         check('archived movie has no actions after reload', t.$('admin-movie-actions').hidden, true);
+    }
+    {
+        // Khôi phục: một lần bấm gửi đúng id + token, sau đó chi tiết về nháp và có lại thao tác.
+        let detailCalls = 0;
+        const t = await boot(defaultRoutes({
+            detail: () => (detailCalls++ === 0 ? detailResponse({ status: 'archived' }) : detailResponse({ status: 'draft', updated_at: '2031-01-02T03:04:05.654322Z' })),
+            post: () => ({ status: 200, payload: { ok: true, outcome: 'restored', movie_id: 7, status: 'draft', updated_at: '2031-01-02T03:04:05.654322Z' } })
+        }));
+        t.viewButton(7).click();
+        await t.settle();
+        check('archived detail offers restore', t.$('admin-movie-restore-actions').hidden, false);
+        t.click('admin-movie-restore');
+        await t.settle();
+        check('restore body', [t.posts().length, t.posts()[0].url, t.posts()[0].body], [1, '/api/admin/movies/restore', { movie_id: '7', expected_updated_at: TOKEN }]);
+        check('restore success message', t.message().startsWith('Đã khôi phục phim về nháp.'), true);
+        check('restored movie has actions again', [t.$('admin-movie-actions').hidden, t.$('admin-movie-restore-actions').hidden], [false, true]);
     }
 
     // 11. Hợp đồng poster chung với backend (đọc khối JSON trong AdminMovieCreateTest.php).

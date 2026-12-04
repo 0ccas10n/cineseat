@@ -30,6 +30,7 @@ final class PermissionsTest extends TestCase
         'GET /api/admin/showtimes/day', 'POST /api/admin/showtimes/publish', 'POST /api/admin/showtimes/update', 'POST /api/admin/showtimes/cancel',
         'GET /api/admin/movies', 'POST /api/admin/movies', 'GET /api/admin/movies/detail',
         'POST /api/admin/movies/update', 'POST /api/admin/movies/archive',
+        'POST /api/admin/movies/restore',
         'GET /api/admin/rooms', 'POST /api/admin/rooms', 'GET /api/admin/rooms/detail',
         'GET /api/admin/rooms/seats', 'POST /api/admin/rooms/update', 'POST /api/admin/rooms/seats/update',
         'GET /api/admin/tmdb/search', 'GET /api/admin/tmdb/preview', 'GET /api/admin/tmdb/imported',

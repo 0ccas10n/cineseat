@@ -30,6 +30,7 @@
      data-create-api="/api/admin/movies"
      data-update-api="/api/admin/movies/update"
      data-archive-api="/api/admin/movies/archive"
+     data-restore-api="/api/admin/movies/restore"
      data-csrf-token="{{ $csrf_token }}"
      data-csrf-header="{{ $csrf_header }}">
     <div class="cb-list-status">
@@ -113,6 +114,9 @@
                 <button type="button" class="btn btn-outline-danger btn-sm" id="admin-movie-archive"
                         aria-controls="admin-movie-archive-confirm" aria-expanded="false">Lưu trữ (xóa)</button>
             </div>
+        </div>
+        <div id="admin-movie-restore-actions" class="mt-3" hidden>
+            <button type="button" class="btn btn-outline-primary btn-sm" id="admin-movie-restore">Khôi phục về nháp</button>
         </div>
         <div id="admin-movie-archive-confirm" role="alertdialog"
              aria-labelledby="admin-movie-archive-question" hidden>

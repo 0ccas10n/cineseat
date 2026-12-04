@@ -17,6 +17,7 @@ final class MovieException extends RuntimeException
     public const NOT_FOUND = 'NOT_FOUND';
     public const STALE = 'STALE';
     public const ARCHIVED = 'ARCHIVED';
+    public const NOT_ARCHIVED = 'NOT_ARCHIVED';
     public const HAS_ACTIVE_SHOWTIMES = 'HAS_ACTIVE_SHOWTIMES';
     public const SLUG_CONFLICT = 'SLUG_CONFLICT';
     public const INCONSISTENT_STATE = 'INCONSISTENT_STATE';

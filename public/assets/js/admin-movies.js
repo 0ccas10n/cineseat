@@ -57,7 +57,8 @@
     var ACTION_ERRORS = {
         invalid_request: 'Dữ liệu gửi lên không đúng định dạng. Tải lại trang rồi thử lại.',
         movie_not_found: 'Không tìm thấy phim này.',
-        movie_archived: 'Phim đã được lưu trữ nên không sửa được nữa.',
+        movie_archived: 'Phim đã được lưu trữ nên không sửa được nữa. Khôi phục phim trước.',
+        movie_not_archived: 'Phim không còn ở trạng thái lưu trữ.',
         slug_conflict: 'Không tạo được slug chưa dùng cho tên phim này. Thử lại sau.',
         inconsistent_movie_state: 'Dữ liệu phim không nhất quán nên thao tác không thực hiện được.',
         service_unavailable: 'Hệ thống đang lỗi tạm thời, thao tác chưa được thực hiện. Vui lòng thử lại sau.'
@@ -70,6 +71,7 @@
     var createApi = root.getAttribute('data-create-api') || '';
     var updateApi = root.getAttribute('data-update-api') || '';
     var archiveApi = root.getAttribute('data-archive-api') || '';
+    var restoreApi = root.getAttribute('data-restore-api') || '';
     var pageText = root.getAttribute('data-page') || '';
 
     var statusLine = document.getElementById('admin-movies-status');
@@ -98,12 +100,15 @@
     var archiveQuestion = document.getElementById('admin-movie-archive-question');
     var archiveYes = document.getElementById('admin-movie-archive-yes');
     var archiveNo = document.getElementById('admin-movie-archive-no');
+    var restoreActions = document.getElementById('admin-movie-restore-actions');
+    var restoreButton = document.getElementById('admin-movie-restore');
     var detailClose = document.getElementById('admin-movie-detail-close');
 
     if (!statusLine || !retryButton || !results || !rows || !emptyNote || !pager || !prevLink || !nextLink
         || !currentLabel || !newButton || !form || !formTitle || !formSubmit || !formClose || !detailPanel
         || !detailTitle || !detailList || !posterBox || !actions || !editButton || !archiveButton
-        || !archiveConfirm || !archiveQuestion || !archiveYes || !archiveNo || !detailClose) {
+        || !archiveConfirm || !archiveQuestion || !archiveYes || !archiveNo || !detailClose
+        || !restoreActions || !restoreButton) {
         return;
     }
 
@@ -338,6 +343,7 @@
         editButton.disabled = locked;
         archiveButton.disabled = locked;
         archiveYes.disabled = locked;
+        restoreButton.disabled = locked;
         archiveNo.disabled = busy;
         formControls().forEach(function (control) {
             control.disabled = locked && control !== formClose ? true : busy;
@@ -608,6 +614,7 @@
         current = null;
         detailPanel.hidden = true;
         actions.hidden = true;
+        restoreActions.hidden = true;
         archiveConfirm.hidden = true;
         archiveButton.setAttribute('aria-expanded', 'false');
         detailTitle.textContent = 'Chi tiết phim';
@@ -656,8 +663,9 @@
         addRow('Tóm tắt', overview);
         addRow('Cập nhật (UTC)', movie.updated_at);
 
-        // Phim đã lưu trữ không có thao tác ghi (không có luồng khôi phục).
+        // Phim đã lưu trữ chỉ còn thao tác khôi phục về nháp.
         actions.hidden = movie.status === 'archived';
+        restoreActions.hidden = movie.status !== 'archived';
         archiveConfirm.hidden = true;
         archiveButton.setAttribute('aria-expanded', 'false');
         detailPanel.hidden = false;
@@ -871,7 +879,7 @@
         }
         closeForm();
         archiveQuestion.textContent = 'Lưu trữ phim "' + current.title + '"? Phim sẽ ẩn khỏi trang công khai, '
-            + 'bản ghi và lịch sử suất chiếu được giữ nguyên. Không có thao tác khôi phục trên trang này.';
+            + 'bản ghi và lịch sử suất chiếu được giữ nguyên. Có thể khôi phục lại về nháp sau.';
         archiveConfirm.hidden = false;
         archiveButton.setAttribute('aria-expanded', 'true');
         archiveNo.focus();
@@ -900,6 +908,24 @@
                 kind: 'success',
                 text: payload.outcome === 'already_archived' ? 'Phim đã được lưu trữ từ trước.' : 'Đã lưu trữ phim.'
             });
+        });
+    });
+
+    // ==============================================================
+    // Khôi phục (đưa về nháp, thao tác đảo được nên không cần bước xác nhận)
+    // ==============================================================
+
+    restoreButton.addEventListener('click', function () {
+        if (busy || writesLocked !== null || current === null || current.status !== 'archived') {
+            return;
+        }
+        var target = current;
+        runWrite(restoreApi, {
+            movie_id: String(target.id),
+            expected_updated_at: target.updated_at === null ? '' : target.updated_at
+        }, function () {
+            loadList();
+            openDetail(target.id, { kind: 'success', text: 'Đã khôi phục phim về nháp. Công bố lại để phim hiện trên trang công khai.' });
         });
     });
 
