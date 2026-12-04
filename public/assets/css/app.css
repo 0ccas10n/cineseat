@@ -271,6 +271,13 @@ main h3 {
     --bs-card-inner-border-radius: calc(var(--cb-radius-lg) - 1px);
 }
 
+[data-bs-theme="dark"]:where(:not(.cb-admin-root)) .modal {
+    --bs-modal-bg: var(--cb-surface);
+    --bs-modal-border-color: var(--cb-border);
+    --bs-modal-border-radius: var(--cb-radius-lg);
+    --bs-modal-inner-border-radius: calc(var(--cb-radius-lg) - 1px);
+}
+
 [data-bs-theme="dark"]:where(:not(.cb-admin-root)) .list-group {
     --bs-list-group-bg: var(--cb-surface);
 }
