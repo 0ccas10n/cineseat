@@ -8,6 +8,11 @@
     var review = document.getElementById('payment-review');
     var error = document.getElementById('payment-error');
     var retry = document.getElementById('payment-retry');
+    var transfer = document.getElementById('payment-transfer');
+    var signedIn = panel.dataset.signedIn === '1';
+    var loginLink = document.getElementById('payment-login');
+    if (loginLink) { loginLink.hidden = signedIn; }
+    var hasTransfer = fillTransfer();
     var timer = null;
     var countdownTimer = null;
     var controller = null;
@@ -17,6 +22,59 @@
     var expiresMs = null;
     var offsetMs = 0;
     var expiryRead = null;
+
+    /**
+     * Điền QR và thông tin chuyển khoản server đã dựng cho lượt payOS đang chờ. Khung chỉ hiện khi lần đọc trạng thái
+     * xác nhận lượt còn chờ trả; không có QR (lượt cũ) thì chỉ còn link sang trang payOS.
+     */
+    function fillTransfer() {
+        if (!transfer || !transfer.dataset.transfer) { return false; }
+        var data;
+        try { data = JSON.parse(transfer.dataset.transfer); } catch (e) { return false; }
+        if (!data || typeof data.checkout_url !== 'string' || !/^https:\/\/[^\s\\]+$/.test(data.checkout_url)) { return false; }
+        document.getElementById('payment-transfer-link').href = data.checkout_url;
+        var hasQr = typeof data.qr === 'string' && data.qr.indexOf('data:image/svg+xml;base64,') === 0;
+        // `d-flex` của Bootstrap thắng thuộc tính `hidden`, nên ẩn bằng `d-none`.
+        document.getElementById('payment-transfer-body').classList.toggle('d-none', !hasQr);
+        document.getElementById('payment-transfer-hint').hidden = !hasQr;
+        if (hasQr) {
+            document.getElementById('payment-transfer-qr').src = data.qr;
+            [['bank', 'bank'], ['name', 'account_name'], ['account', 'account_number'], ['amount', 'amount'], ['description', 'description']]
+                .forEach(function (pair) {
+                    document.getElementById('payment-transfer-' + pair[0]).textContent = String(data[pair[1]] || '');
+                });
+        }
+        transfer.querySelectorAll('[data-copy]').forEach(function (button) {
+            var label = button.textContent;
+            button.addEventListener('click', function () {
+                var text = document.getElementById(button.dataset.copy).textContent;
+                if (!window.navigator.clipboard) { return; }
+                window.navigator.clipboard.writeText(text).then(function () {
+                    button.textContent = 'Đã chép';
+                    window.setTimeout(function () { button.textContent = label; }, 2000);
+                }).catch(function () { /* Trình duyệt chặn clipboard: khách vẫn tự chọn chữ để chép. */ });
+            });
+        });
+        return true;
+    }
+
+    /** Đơn đã xác nhận: chuyển sang bước Nhận vé và chỉ đường tới vé (khách vãng lai nhận vé qua email). */
+    function showTicket() {
+        var payStep = document.getElementById('payment-step-pay');
+        var ticketStep = document.getElementById('payment-step-ticket');
+        if (payStep) {
+            payStep.removeAttribute('aria-current');
+            payStep.setAttribute('data-step-done', '');
+        }
+        if (ticketStep) { ticketStep.setAttribute('aria-current', 'step'); }
+        var link = document.getElementById('payment-ticket-link');
+        if (signedIn && link) {
+            link.href = '/account/bookings/show?code=' + encodeURIComponent(panel.dataset.bookingCode);
+            link.hidden = false;
+        } else {
+            document.getElementById('payment-ticket-note').hidden = false;
+        }
+    }
 
     function clearTimers() {
         window.clearTimeout(timer);
@@ -32,6 +90,7 @@
     function tickCountdown() {
         if (stopped || destroyed || !Number.isFinite(expiresMs)) { return; }
         var left = Math.max(0, expiresMs - (Date.now() + offsetMs));
+        countdown.hidden = false;
         var seconds = Math.ceil(left / 1000);
         countdown.textContent = 'Còn ' + Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
         if (left === 0 && expiryRead !== expiresMs && !busy) {
@@ -54,8 +113,11 @@
             if (destroyed || stopped) { return null; }
             if (response.status === 401) {
                 stopped = true;
+                if (transfer) { transfer.hidden = true; }
                 state.textContent = 'Bạn đã hết phiên làm việc. Vui lòng đăng nhập lại hoặc về trang chủ.';
                 countdown.textContent = '';
+                countdown.hidden = true;
+                if (loginLink) { loginLink.hidden = false; }
                 return null;
             }
             if (response.status !== 200) { throw new Error('status_unavailable'); }
@@ -77,9 +139,14 @@
                 : failed ? 'Thanh toán không thành công. Quay lại trang đặt vé để thử lại nếu đơn còn hạn.'
                 : 'Đang chờ kết quả thanh toán';
             stopped = terminal || payload.requires_review === true || failed;
+            if (transfer) {
+                transfer.hidden = !hasTransfer || stopped || unknown || paymentStatus !== 'pending';
+            }
+            if (status === 'confirmed') { showTicket(); }
             if (stopped) {
                 clearTimers();
                 countdown.textContent = '';
+                countdown.hidden = true;
                 return;
             }
             expiresMs = parseTime(payload.booking.expires_at);

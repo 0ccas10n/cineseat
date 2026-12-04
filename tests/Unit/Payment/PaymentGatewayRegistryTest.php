@@ -69,7 +69,8 @@ final class PaymentGatewayRegistryTest extends TestCase
         );
     }
 
-    public function testPayosListedWithRedirectPrefixAndCap(): void
+    /** Không có `redirect_prefix`: checkout đưa khách về trang chờ của web để tự hiện QR. */
+    public function testPayosListedWithCapAndWithoutRedirectPrefix(): void
     {
         $registry = PaymentGatewayRegistry::fromConfig(
             ['enabled_providers' => ['payos'], 'payos' => ['max_amount_vnd' => '1500000'] + self::PAYOS_CONFIG],
@@ -79,7 +80,6 @@ final class PaymentGatewayRegistryTest extends TestCase
         $this->assertSame([[
             'code' => 'payos',
             'label' => 'payOS VietQR (tiền thật, tối đa 1.500.000đ)',
-            'redirect_prefix' => 'https://pay.payos.vn/web/',
         ]], $registry->availableProviders());
     }
 

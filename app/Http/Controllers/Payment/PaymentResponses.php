@@ -101,6 +101,8 @@ trait PaymentResponses
                 'page_title' => '401 — Hết phiên làm việc',
                 'status' => ['booking' => ['code' => '']],
                 'provider' => '',
+                'transfer' => '',
+                'signed_in' => '',
                 'message' => 'Bạn đã hết phiên làm việc. Vui lòng đăng nhập lại hoặc về trang chủ.',
             ], 401);
         }

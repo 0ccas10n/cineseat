@@ -156,6 +156,55 @@ final class PayosGatewayTest extends TestCase
         $this->assertSame(['payos_code' => '00', 'orderCode' => self::ORDER_CODE], $result->rawSafe);
     }
 
+    public function testAcceptedCarriesTransferDetailsForOwnQrPage(): void
+    {
+        $sent = null;
+        $http = $this->http(function (Request $request, array $options, Factory $http) use (&$sent) {
+            $sent = $request;
+
+            return $http->response($this->created($request, ['accountName' => 'NGUYỄN VĂN A']));
+        });
+
+        $result = $this->gateway($http)->createPayment($this->request());
+
+        $this->assertSame([
+            'bin' => '970422', 'accountNumber' => '0000', 'accountName' => 'NGUYỄN VĂN A',
+            'description' => $sent['description'], 'qrCode' => '000201', 'amount' => $sent['amount'],
+        ], $result->transfer);
+    }
+
+    /** @return array<string,array{0:array<string,mixed>}> */
+    public static function malformedTransferFields(): array
+    {
+        return [
+            'QR rỗng' => [['qrCode' => '']],
+            'QR có ký tự điều khiển' => [['qrCode' => "0002\n01"]],
+            'BIN sai' => [['bin' => '97042']],
+            'số tài khoản có ký tự lạ' => [['accountNumber' => '00-00']],
+            'tên có thẻ HTML' => [['accountName' => '<b>A</b>']],
+            'nội dung có dấu' => [['description' => 'VÉ 1']],
+        ];
+    }
+
+    /**
+     * Thông tin chuyển khoản sai mẫu chỉ làm mất QR tự hiện; link payOS vẫn dùng được.
+     *
+     * @param array<string,mixed> $override
+     */
+    #[DataProvider('malformedTransferFields')]
+    public function testMalformedTransferDetailsKeepLinkWithoutTransfer(array $override): void
+    {
+        $http = $this->http(
+            fn (Request $request, array $options, Factory $http) => $http->response($this->created($request, $override))
+        );
+
+        $result = $this->gateway($http)->createPayment($this->request());
+
+        $this->assertSame(CreateResult::ACCEPTED, $result->outcome);
+        $this->assertSame(PayosGateway::CHECKOUT_PREFIX . 'abc123', $result->redirectUrl);
+        $this->assertNull($result->transfer);
+    }
+
     public function testBusinessErrorIsRejected(): void
     {
         $http = $this->http(fn (Request $request, array $options, Factory $http) => $http->response(
