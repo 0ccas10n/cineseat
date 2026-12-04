@@ -104,8 +104,9 @@ const tests = {
         await respond(payload());
         const bars = [...w.document.querySelectorAll('#dashboard-trend rect')];
         assert.deepEqual(bars.map(bar => bar.dataset.date), trend().map(day => day.date));
-        assert.deepEqual(bars.map(bar => bar.getAttribute('fill')),
-            ['#D1D5DB', '#D1D5DB', '#D1D5DB', '#D1D5DB', '#D1D5DB', '#D1D5DB', '#111827']);
+        // Màu cột lấy từ CSS theo theme; ở đây chỉ kiểm cột cuối (hôm nay) được đánh dấu.
+        assert.deepEqual(bars.map(bar => bar.classList.contains('is-last')),
+            [false, false, false, false, false, false, true]);
         const axis = Number($('#dashboard-trend line').getAttribute('y1'));
         const top = bar => Number(bar.getAttribute('y'));
         const height = bar => Number(bar.getAttribute('height'));

@@ -3,6 +3,7 @@
  * Nền #F9FAFB, bề mặt trắng, chữ #111827, viền 1px #E5E7EB thay bóng đổ, bo 8px, chữ 14px.
  * Đỏ #E50914 chỉ dành cho nút chính (.btn-primary); chọn/focus/đang mở dùng xám đậm.
  * Token --ad-* chỉ khai báo ở đây; token --cb-* của trang khách (nền tối) không dùng trong admin.
+ * Theme tối: `theme.js` đặt `data-bs-theme="dark"` trên <html>; khối cuối mục token chỉ đổi giá trị token.
  */
 .cb-admin {
     --ad-bg: #f9fafb;
@@ -15,6 +16,33 @@
     --ad-muted: #6b7280;
     --ad-accent: #e50914;
     --ad-accent-hover: #c40812;
+    --ad-on-accent: #ffffff;
+    --ad-on-strong: #ffffff;
+    --ad-faint: #9ca3af;
+    --ad-topbar-bg: rgba(255, 255, 255, 0.92);
+    --ad-shadow: rgba(17, 24, 39, 0.08);
+    --ad-ring: rgba(17, 24, 39, 0.1);
+    --ad-ring-strong: rgba(17, 24, 39, 0.2);
+    --ad-overlay: rgba(17, 24, 39, 0.4);
+    --ad-success-bg: #ecfdf3;
+    --ad-success-border: #abefc6;
+    --ad-success-text: #067647;
+    --ad-warning-bg: #fffaeb;
+    --ad-warning-border: #fedf89;
+    --ad-warning-text: #b54708;
+    --ad-danger-bg: #fef3f2;
+    --ad-danger-border: #fecdca;
+    --ad-danger-border-strong: #fda29b;
+    --ad-danger-text: #b42318;
+    --ad-danger-strong: #f04438;
+    --ad-info-bg: #eff8ff;
+    --ad-info-border: #b2ddff;
+    --ad-info-text: #175cd3;
+    --ad-overlap-bg: #fffbeb;
+    --ad-overlap-border: #d97706;
+    --ad-overlap-text: #b45309;
+    --ad-vip: #b7791f;
+    --ad-chart-bar: #d1d5db;
     --ad-radius: 8px;
     --ad-radius-sm: 6px;
     --ad-sidebar-width: 15rem;
@@ -36,11 +64,80 @@
     --bs-link-color-rgb: 17, 24, 39;
     --bs-link-hover-color: var(--ad-text);
     --bs-link-hover-color-rgb: 17, 24, 39;
-    --bs-focus-ring-color: rgba(17, 24, 39, 0.2);
+    --bs-focus-ring-color: var(--ad-ring-strong);
     background: var(--ad-bg);
     color: var(--ad-text);
     font-size: 0.875rem;
     -webkit-font-smoothing: antialiased;
+}
+
+/* Theme tối: chỉ đổi giá trị token, mọi quy tắc phía dưới dùng lại. */
+[data-bs-theme="dark"] .cb-admin {
+    --ad-bg: #0a0c10;
+    --ad-surface: #161a22;
+    --ad-subtle: #222733;
+    --ad-border: #323946;
+    --ad-border-strong: #464e5d;
+    --ad-text: #f9fafb;
+    --ad-text-2: #e5e7eb;
+    --ad-muted: #b4bac4;
+    --ad-on-strong: #111827;
+    --ad-faint: #8b93a1;
+    --ad-topbar-bg: rgba(22, 26, 34, 0.94);
+    --ad-shadow: rgba(0, 0, 0, 0.4);
+    --ad-ring: rgba(243, 244, 246, 0.15);
+    --ad-ring-strong: rgba(243, 244, 246, 0.3);
+    --ad-overlay: rgba(0, 0, 0, 0.6);
+    --ad-success-bg: #0b2a1b;
+    --ad-success-border: #14532d;
+    --ad-success-text: #6ce9a6;
+    --ad-warning-bg: #2d2006;
+    --ad-warning-border: #713f12;
+    --ad-warning-text: #fdb022;
+    --ad-danger-bg: #2d1210;
+    --ad-danger-border: #7a271a;
+    --ad-danger-border-strong: #b42318;
+    --ad-danger-text: #fda29b;
+    --ad-danger-strong: #f97066;
+    --ad-info-bg: #0c2340;
+    --ad-info-border: #1849a9;
+    --ad-info-text: #84caff;
+    --ad-overlap-bg: #2b1d07;
+    --ad-overlap-border: #d97706;
+    --ad-overlap-text: #fbbf24;
+    --ad-vip: #e3a008;
+    --ad-chart-bar: #4b5466;
+    --bs-link-color-rgb: 243, 244, 246;
+    --bs-link-hover-color-rgb: 243, 244, 246;
+    color-scheme: dark;
+}
+
+/* Nút đổi theme trên topbar: icon theo theme đang dùng. */
+.cb-theme-toggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 2.25rem;
+    height: 2.25rem;
+    padding: 0;
+    border: 1px solid var(--ad-border);
+    border-radius: var(--ad-radius);
+    background: var(--ad-surface);
+    color: var(--ad-text-2);
+}
+
+.cb-theme-toggle:hover {
+    background: var(--ad-subtle);
+    color: var(--ad-text);
+}
+
+.cb-theme-toggle .bi-sun,
+[data-bs-theme="dark"] .cb-theme-toggle .bi-moon {
+    display: none;
+}
+
+[data-bs-theme="dark"] .cb-theme-toggle .bi-sun {
+    display: inline;
 }
 
 .cb-admin a {
@@ -224,7 +321,7 @@
     height: var(--ad-topbar-height);
     padding: 0 16px;
     border-bottom: 1px solid var(--ad-border);
-    background: rgba(255, 255, 255, 0.92);
+    background: var(--ad-topbar-bg);
     -webkit-backdrop-filter: blur(8px);
     backdrop-filter: blur(8px);
 }
@@ -314,7 +411,7 @@
     height: 28px;
     border-radius: 50%;
     background: var(--ad-text);
-    color: #ffffff;
+    color: var(--ad-on-strong);
     font-size: 0.75rem;
     font-weight: 600;
 }
@@ -338,7 +435,7 @@
     --bs-dropdown-font-size: 0.875rem;
     --bs-dropdown-link-active-bg: var(--ad-subtle);
     --bs-dropdown-link-active-color: var(--ad-text);
-    --bs-dropdown-box-shadow: 0 4px 12px rgba(17, 24, 39, 0.08);
+    --bs-dropdown-box-shadow: 0 4px 12px var(--ad-shadow);
     padding: 4px;
     box-shadow: var(--bs-dropdown-box-shadow);
 }
@@ -422,13 +519,13 @@
 
 /* Nút chính: màu đỏ duy nhất trong admin. */
 .cb-admin .btn-primary {
-    --bs-btn-color: #ffffff;
+    --bs-btn-color: var(--ad-on-accent);
     --bs-btn-bg: var(--ad-accent);
     --bs-btn-border-color: var(--ad-accent);
-    --bs-btn-hover-color: #ffffff;
+    --bs-btn-hover-color: var(--ad-on-accent);
     --bs-btn-hover-bg: var(--ad-accent-hover);
     --bs-btn-hover-border-color: var(--ad-accent-hover);
-    --bs-btn-active-color: #ffffff;
+    --bs-btn-active-color: var(--ad-on-accent);
     --bs-btn-active-bg: var(--ad-accent-hover);
     --bs-btn-active-border-color: var(--ad-accent-hover);
     --bs-btn-disabled-color: var(--ad-muted);
@@ -451,7 +548,7 @@
     --bs-btn-active-color: var(--ad-text);
     --bs-btn-active-bg: var(--ad-subtle);
     --bs-btn-active-border-color: var(--ad-border-strong);
-    --bs-btn-disabled-color: #9ca3af;
+    --bs-btn-disabled-color: var(--ad-faint);
     --bs-btn-disabled-bg: var(--ad-surface);
     --bs-btn-disabled-border-color: var(--ad-border);
     --bs-btn-disabled-opacity: 1;
@@ -460,16 +557,16 @@
 /* Thao tác phá hủy (hủy, lưu trữ, ngừng): chữ đỏ sẫm trên nền trắng, không tô đỏ cả nút. */
 .cb-admin .btn-outline-danger,
 .cb-admin .btn-danger {
-    --bs-btn-color: #b42318;
+    --bs-btn-color: var(--ad-danger-text);
     --bs-btn-bg: var(--ad-surface);
-    --bs-btn-border-color: #fecdca;
-    --bs-btn-hover-color: #b42318;
-    --bs-btn-hover-bg: #fef3f2;
-    --bs-btn-hover-border-color: #fda29b;
-    --bs-btn-active-color: #b42318;
-    --bs-btn-active-bg: #fef3f2;
-    --bs-btn-active-border-color: #fda29b;
-    --bs-btn-disabled-color: #9ca3af;
+    --bs-btn-border-color: var(--ad-danger-border);
+    --bs-btn-hover-color: var(--ad-danger-text);
+    --bs-btn-hover-bg: var(--ad-danger-bg);
+    --bs-btn-hover-border-color: var(--ad-danger-border-strong);
+    --bs-btn-active-color: var(--ad-danger-text);
+    --bs-btn-active-bg: var(--ad-danger-bg);
+    --bs-btn-active-border-color: var(--ad-danger-border-strong);
+    --bs-btn-disabled-color: var(--ad-faint);
     --bs-btn-disabled-bg: var(--ad-surface);
     --bs-btn-disabled-border-color: var(--ad-border);
 }
@@ -513,16 +610,16 @@
 .cb-admin .form-control:focus,
 .cb-admin .form-select:focus {
     border-color: var(--ad-text);
-    box-shadow: 0 0 0 3px rgba(17, 24, 39, 0.1);
+    box-shadow: 0 0 0 3px var(--ad-ring);
 }
 
 .cb-admin .form-control.is-invalid,
 .cb-admin .form-select.is-invalid {
-    border-color: #f04438;
+    border-color: var(--ad-danger-strong);
 }
 
 .cb-admin .invalid-feedback {
-    color: #b42318;
+    color: var(--ad-danger-text);
 }
 
 .cb-admin .form-check-input {
@@ -536,7 +633,7 @@
 
 .cb-admin .form-check-input:focus {
     border-color: var(--ad-text);
-    box-shadow: 0 0 0 3px rgba(17, 24, 39, 0.1);
+    box-shadow: 0 0 0 3px var(--ad-ring);
 }
 
 .cb-form-card {
@@ -578,27 +675,27 @@
 }
 
 .cb-admin .alert-info {
-    --bs-alert-bg: #eff8ff;
-    --bs-alert-color: #175cd3;
-    --bs-alert-border-color: #b2ddff;
+    --bs-alert-bg: var(--ad-info-bg);
+    --bs-alert-color: var(--ad-info-text);
+    --bs-alert-border-color: var(--ad-info-border);
 }
 
 .cb-admin .alert-success {
-    --bs-alert-bg: #ecfdf3;
-    --bs-alert-color: #067647;
-    --bs-alert-border-color: #abefc6;
+    --bs-alert-bg: var(--ad-success-bg);
+    --bs-alert-color: var(--ad-success-text);
+    --bs-alert-border-color: var(--ad-success-border);
 }
 
 .cb-admin .alert-warning {
-    --bs-alert-bg: #fffaeb;
-    --bs-alert-color: #b54708;
-    --bs-alert-border-color: #fedf89;
+    --bs-alert-bg: var(--ad-warning-bg);
+    --bs-alert-color: var(--ad-warning-text);
+    --bs-alert-border-color: var(--ad-warning-border);
 }
 
 .cb-admin .alert-danger {
-    --bs-alert-bg: #fef3f2;
-    --bs-alert-color: #b42318;
-    --bs-alert-border-color: #fecdca;
+    --bs-alert-bg: var(--ad-danger-bg);
+    --bs-alert-color: var(--ad-danger-text);
+    --bs-alert-border-color: var(--ad-danger-border);
 }
 
 /* Ký hiệu là chữ Unicode nên vẫn hiện khi không tải được font icon. */
@@ -740,30 +837,30 @@
 .cb-status-badge-published,
 .cb-status-badge-active,
 .cb-status-badge-open {
-    border-color: #abefc6;
-    background: #ecfdf3;
-    color: #067647;
+    border-color: var(--ad-success-border);
+    background: var(--ad-success-bg);
+    color: var(--ad-success-text);
 }
 
 .cb-badge-warning,
 .cb-status-badge-draft,
 .cb-status-badge-closed {
-    border-color: #fedf89;
-    background: #fffaeb;
-    color: #b54708;
+    border-color: var(--ad-warning-border);
+    background: var(--ad-warning-bg);
+    color: var(--ad-warning-text);
 }
 
 .cb-badge-danger,
 .cb-status-badge-cancelled {
-    border-color: #fecdca;
-    background: #fef3f2;
-    color: #b42318;
+    border-color: var(--ad-danger-border);
+    background: var(--ad-danger-bg);
+    color: var(--ad-danger-text);
 }
 
 .cb-badge-info {
-    border-color: #b2ddff;
-    background: #eff8ff;
-    color: #175cd3;
+    border-color: var(--ad-info-border);
+    background: var(--ad-info-bg);
+    color: var(--ad-info-text);
 }
 
 .cb-badge-neutral,
@@ -841,7 +938,7 @@
 }
 
 .cb-seat-edit-vip {
-    border: 3px double #b7791f;
+    border: 3px double var(--ad-vip);
 }
 
 .cb-seat-edit-off {
@@ -853,7 +950,7 @@
 .cb-seat-edit[aria-pressed="true"] {
     border-color: var(--ad-text);
     background: var(--ad-text);
-    color: #ffffff;
+    color: var(--ad-on-strong);
     font-weight: 600;
 }
 
@@ -909,7 +1006,7 @@
     border: 1px solid var(--ad-border);
     border-radius: var(--ad-radius);
     background: var(--ad-surface);
-    box-shadow: 0 4px 12px rgba(17, 24, 39, 0.08);
+    box-shadow: 0 4px 12px var(--ad-shadow);
     text-align: left;
 }
 
@@ -941,7 +1038,7 @@
 }
 
 .cb-sort::after {
-    color: #9ca3af;
+    color: var(--ad-faint);
     content: "\2195";
 }
 
@@ -984,7 +1081,7 @@ body.cb-drawer-open::after {
     position: fixed;
     inset: 0;
     z-index: 1040;
-    background: rgba(17, 24, 39, 0.4);
+    background: var(--ad-overlay);
     content: "";
 }
 
@@ -992,9 +1089,9 @@ body.cb-drawer-open::after {
 [data-drawer] [role="alertdialog"]:not([hidden]) {
     margin-top: 16px;
     padding: 12px 16px;
-    border: 1px solid #fecdca;
+    border: 1px solid var(--ad-danger-border);
     border-radius: var(--ad-radius);
-    background: #fef3f2;
+    background: var(--ad-danger-bg);
     color: var(--ad-text);
 }
 
@@ -1090,6 +1187,14 @@ body.cb-drawer-open::after {
 .cb-trend-axis {
     stroke: var(--ad-border);
     stroke-width: 1;
+}
+
+.cb-trend-bar {
+    fill: var(--ad-chart-bar);
+}
+
+.cb-trend-bar.is-last {
+    fill: var(--ad-text);
 }
 
 .cb-trend-value,
@@ -1241,9 +1346,9 @@ body.cb-drawer-open [data-page-message]:not(:empty) {
 .cb-confirm:not([hidden]) {
     margin-bottom: 12px;
     padding: 12px 16px;
-    border: 1px solid #fecdca;
+    border: 1px solid var(--ad-danger-border);
     border-radius: var(--ad-radius);
-    background: #fef3f2;
+    background: var(--ad-danger-bg);
 }
 
 #audit-list .list-group-item {
@@ -1374,12 +1479,12 @@ body.cb-drawer-open [data-page-message]:not(:empty) {
 
 /* Trùng phòng: cam, không dùng đỏ (đỏ dành cho nút chính). */
 .cb-cal-block.is-overlap {
-    border-color: #d97706;
-    background: #fffbeb;
+    border-color: var(--ad-overlap-border);
+    background: var(--ad-overlap-bg);
 }
 
 .cb-cal-flag {
-    color: #b45309;
+    color: var(--ad-overlap-text);
     font-weight: 600;
 }
 
@@ -1410,9 +1515,9 @@ body.cb-drawer-open [data-page-message]:not(:empty) {
 .cb-cal-swatch {
     width: 12px;
     height: 12px;
-    border: 1px solid #d97706;
+    border: 1px solid var(--ad-overlap-border);
     border-radius: 3px;
-    background: #fffbeb;
+    background: var(--ad-overlap-bg);
 }
 
 /* Form sửa mở từ drawer chi tiết: nằm trên drawer chi tiết (cùng z-index thì phần tử sau sẽ đè). */

@@ -116,7 +116,7 @@
             const bar = svg('rect', {
                 x, width: barWidth, y: Math.min(y(day.net_vnd), y(0)),
                 height: Math.max(Math.abs(y(day.net_vnd) - y(0)), day.net_vnd === 0 ? 0 : 1),
-                rx: 3, fill: last ? '#111827' : '#D1D5DB',
+                rx: 3, class: last ? 'cb-trend-bar is-last' : 'cb-trend-bar',
             });
             bar.dataset.date = day.date;
             bar.dataset.value = String(day.net_vnd);
