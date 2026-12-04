@@ -149,11 +149,8 @@ final class PaymentGatewayRegistry
         }
         if ($this->isEnabled('payos')) {
             $cap = number_format((int) $this->payosConfig['max_amount_vnd'], 0, ',', '.');
-            $providers[] = [
-                'code' => 'payos',
-                'label' => "payOS VietQR (tiền thật, tối đa {$cap}đ)",
-                'redirect_prefix' => PayosGateway::CHECKOUT_PREFIX,
-            ];
+            // Không khai báo `redirect_prefix`: checkout đưa khách tới trang chờ của web, nơi tự hiện QR chuyển khoản.
+            $providers[] = ['code' => 'payos', 'label' => "payOS VietQR (tiền thật, tối đa {$cap}đ)"];
         }
 
         return $providers;

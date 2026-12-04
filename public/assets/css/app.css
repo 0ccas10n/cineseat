@@ -1435,6 +1435,28 @@ a.cb-showtime-chip:hover {
     letter-spacing: 0.02em;
 }
 
+/* ---------- QR chuyển khoản trên trang chờ thanh toán ---------- */
+
+.cb-transfer-qr {
+    /* App ngân hàng cần nền sáng và lề trắng quanh mã để quét. */
+    background: #fff;
+    padding: 0.75rem;
+    border-radius: var(--cb-radius-lg);
+    max-width: 100%;
+    height: auto;
+}
+
+.cb-transfer-info dt {
+    color: var(--cb-text-muted);
+    font-weight: 400;
+}
+
+.cb-transfer-info dd {
+    font-size: 1.125rem;
+    font-weight: 600;
+    margin-bottom: 0.75rem;
+}
+
 .cb-ticket {
     border: 1px solid var(--bs-border-color);
     border-radius: var(--cb-radius-lg);

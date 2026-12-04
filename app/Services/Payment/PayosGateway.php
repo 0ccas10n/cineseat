@@ -189,7 +189,42 @@ final class PayosGateway implements
         }
 
         // Không trả `paymentLinkId` làm mã giao dịch: cột đó dành cho mã giao dịch ngân hàng khi đã thu.
-        return new CreateResult($url, null, ['payos_code' => $code, 'orderCode' => $orderCode], CreateResult::ACCEPTED);
+        return new CreateResult(
+            $url,
+            null,
+            ['payos_code' => $code, 'orderCode' => $orderCode],
+            CreateResult::ACCEPTED,
+            self::transfer($data, $request->amountVnd)
+        );
+    }
+
+    /**
+     * Thông tin chuyển khoản trong response đã ký, để web tự hiện QR thay vì chuyển khách sang trang payOS. Field nào
+     * không đúng mẫu thì bỏ cả khối: khách vẫn còn link payOS.
+     *
+     * @param array<array-key,mixed> $data
+     * @return array{bin:string,accountNumber:string,accountName:string,amount:int,description:string,qrCode:string}|null
+     */
+    private static function transfer(array $data, int $amountVnd): ?array
+    {
+        $patterns = [
+            'bin' => '/\A[0-9]{6}\z/D',
+            'accountNumber' => '/\A[A-Za-z0-9]{1,32}\z/D',
+            'accountName' => '/\A[\p{L}0-9 .\-]{1,100}\z/Du',
+            'description' => '/\A[A-Za-z0-9 ]{1,50}\z/D',
+            // Chuỗi EMVCo của VietQR chỉ gồm ASCII in được.
+            'qrCode' => '/\A[\x20-\x7e]{1,512}\z/D',
+        ];
+        $transfer = [];
+        foreach ($patterns as $field => $pattern) {
+            $value = $data[$field] ?? null;
+            if (!is_string($value) || preg_match($pattern, $value) !== 1) {
+                return null;
+            }
+            $transfer[$field] = $value;
+        }
+
+        return $transfer + ['amount' => $amountVnd];
     }
 
     /**

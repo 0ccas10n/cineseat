@@ -8,14 +8,19 @@ function check(name, actual, expected) { checks++; if(JSON.stringify(actual)!==J
 const flush=async()=>{for(let i=0;i<20;i++)await Promise.resolve();};
 async function main(){
     const {JSDOM}=createRequire(import.meta.url)('jsdom');
-    let html=fs.readFileSync(here('../../resources/views/payments/return.blade.php'),'utf8').match(/@section\('content'\)([\s\S]*?)@endsection/)[1];
-    const values={"$status['booking']['code']":'b'.repeat(48),'$provider':'fake','$message':'Đang tải…'};
-    html=html.replace(/\{\{ (.+?) \}\}/g,(_,key)=>{if(!(key in values))throw Error('Unknown view variable '+key);return values[key];});
-    if(/\{\{|\{!!|@\w/.test(html))throw Error('Blade control flow remains in return view');
+    const view=fs.readFileSync(here('../../resources/views/payments/return.blade.php'),'utf8').match(/@section\('content'\)([\s\S]*?)@endsection/)[1];
+    const escape=v=>v.replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+    const render=(transfer,signedIn='')=>{
+        const values={"$status['booking']['code']":'b'.repeat(48),'$provider':'fake','$message':'Đang tải…','$transfer':escape(transfer),'$signed_in':signedIn};
+        const out=view.replace(/\{\{ (.+?) \}\}/g,(_,key)=>{if(!(key in values))throw Error('Unknown view variable '+key);return values[key];});
+        if(/\{\{|\{!!|@\w/.test(out))throw Error('Blade control flow remains in return view');
+        return out;
+    };
+    let html=render('');
     const path=process.env.PAYMENT_STATUS_JS||here('../../public/assets/js/payment-status.js');
     const source=fs.existsSync(path)?fs.readFileSync(path,'utf8'):'';
-    async function boot(){
-        const dom=new JSDOM(html,{url:'http://localhost/payments/return',runScripts:'outside-only'}),w=dom.window;
+    async function boot(transfer='',signedIn=''){
+        const dom=new JSDOM(transfer===''&&signedIn===''?html:render(transfer,signedIn),{url:'http://localhost/payments/return',runScripts:'outside-only'}),w=dom.window;
         let now=Date.parse('2030-01-01T00:00:00Z'), seq=0; const timers=new Map(),requests=[];
         w.Date.now=()=>now;
         w.setTimeout=(fn,delay)=>{const id=++seq;timers.set(id,{fn,delay});return id;};
@@ -92,6 +97,51 @@ async function main(){
     {
         const t=await boot();await t.respond(200,{payment:null});
         check('null payment remains pending',t.$('payment-state').textContent,'Đang chờ kết quả thanh toán');t.close();
+    }
+    {
+        const t=await boot();await t.respond();
+        check('no transfer data keeps QR panel hidden',t.$('payment-transfer').hidden,true);t.close();
+    }
+    {
+        const qr='data:image/svg+xml;base64,PHN2Zy8+';
+        const data={checkout_url:'https://pay.payos.vn/web/abc123',qr,bank:'MB Bank',account_name:'<img src=x onerror=alert(1)>',
+            account_number:'VQRQ0001',amount:'180.000 đồng',description:'VE0644645'};
+        const t=await boot(JSON.stringify(data));
+        check('QR panel waits for first status read',t.$('payment-transfer').hidden,true);
+        await t.respond();
+        check('pendingPayosShowsOwnQr',!t.$('payment-transfer').hidden&&t.$('payment-transfer-qr').getAttribute('src')===qr,true);
+        check('transfer fields filled as text',[t.$('payment-transfer-bank').textContent,t.$('payment-transfer-account').textContent,
+            t.$('payment-transfer-amount').textContent,t.$('payment-transfer-description').textContent],['MB Bank','VQRQ0001','180.000 đồng','VE0644645']);
+        check('account name never parsed as HTML',[t.$('payment-transfer-name').textContent,t.$('payment-transfer-name').children.length],[data.account_name,0]);
+        check('fallback link to payOS page',t.$('payment-transfer-link').getAttribute('href'),data.checkout_url);
+        await t.tick(3000);await t.respond(200,{booking:{status:'confirmed'},payment:{status:'captured'}});
+        check('confirmedHidesQr',t.$('payment-transfer').hidden,true);t.close();
+        const failed=await boot(JSON.stringify(data));await failed.respond(200,{payment:{status:'failed'}});
+        check('failedAttemptHidesQr',failed.$('payment-transfer').hidden,true);failed.close();
+        const review=await boot(JSON.stringify(data));await review.respond(200,{requires_review:true});
+        check('reviewHidesQr',review.$('payment-transfer').hidden,true);review.close();
+    }
+    {
+        const t=await boot(JSON.stringify({checkout_url:'https://pay.payos.vn/web/abc123'}));await t.respond();
+        check('oldAttemptWithoutQrShowsOnlyLink',!t.$('payment-transfer').hidden&&t.$('payment-transfer-body').classList.contains('d-none')&&t.$('payment-transfer-hint').hidden,true);t.close();
+        const bad=await boot(JSON.stringify({checkout_url:'javascript:alert(1)',qr:'data:image/svg+xml;base64,PHN2Zy8+'}));await bad.respond();
+        check('nonHttpsLinkRejected',[bad.$('payment-transfer').hidden,bad.$('payment-transfer-link').getAttribute('href')],[true,null]);bad.close();
+    }
+    {
+        const t=await boot();
+        check('countdown box hidden before first read',t.$('payment-countdown').hidden,true);
+        await t.respond();check('countdown box shown while pending',t.$('payment-countdown').hidden,false);
+        await t.tick(3000);await t.respond(200,{booking:{status:'confirmed'}});
+        check('confirmedHidesEmptyCountdownBox',t.$('payment-countdown').hidden,true);
+        check('confirmed moves to ticket step',[t.$('payment-step-pay').hasAttribute('data-step-done'),t.$('payment-step-pay').hasAttribute('aria-current'),t.$('payment-step-ticket').getAttribute('aria-current')],[true,false,'step']);
+        check('guest told ticket is emailed',[t.$('payment-ticket-note').hidden,t.$('payment-ticket-link').hidden,t.$('payment-login').hidden],[false,true,false]);t.close();
+        const member=await boot('','1');
+        check('signed in hides login link',member.$('payment-login').hidden,true);
+        await member.respond(200,{booking:{status:'confirmed'}});
+        check('signedInConfirmedLinksToTicket',[member.$('payment-ticket-link').hidden,member.$('payment-ticket-link').getAttribute('href'),member.$('payment-ticket-note').hidden],
+            [false,'/account/bookings/show?code='+'b'.repeat(48),true]);member.close();
+        const failed=await boot('','1');await failed.respond(200,{payment:{status:'failed'}});
+        check('failed shows no ticket link',[failed.$('payment-ticket-link').hidden,failed.$('payment-ticket-note').hidden,failed.$('payment-step-ticket').hasAttribute('aria-current')],[true,true,false]);failed.close();
     }
     console.log(`${checks-failures}/${checks} checks passed`);process.exit(failures?1:0);
 }

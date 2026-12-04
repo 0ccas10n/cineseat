@@ -47,6 +47,18 @@ final class PaymentQueries
     /** Replay đọc ciphertext cùng owner/thời hạn trong một snapshot, không khóa. @return array<string,mixed>|null */
     public function replaySnapshot(int $attemptId): ?array
     {
+        return $this->linkSnapshot('p.id=?', $attemptId);
+    }
+
+    /** Như `replaySnapshot` nhưng cho lượt đang xử lý của đơn theo mã công khai. @return array<string,mixed>|null */
+    public function activeSnapshot(string $bookingCode): ?array
+    {
+        return $this->linkSnapshot('b.public_code=? AND p.active_booking_id IS NOT NULL', $bookingCode);
+    }
+
+    /** @return array<string,mixed>|null */
+    private function linkSnapshot(string $where, int|string $binding): ?array
+    {
         return self::row($this->connection->selectOne(
             "SELECT p.*,b.user_id,b.session_id,b.status AS booking_status,b.expires_at AS booking_expires_at,
                     s.sales_close_at,UTC_TIMESTAMP(6) AS server_now,
@@ -54,8 +66,8 @@ final class PaymentQueries
                            WHERE rp.booking_id=b.id AND r.status<>'resolved'
                            AND r.reason IN ('unknown_outcome','amount_mismatch')) AS unresolved_review
              FROM payment_transactions p JOIN bookings b ON b.id=p.booking_id
-             JOIN showtimes s ON s.id=b.showtime_id WHERE p.id=? LIMIT 1",
-            [$attemptId]
+             JOIN showtimes s ON s.id=b.showtime_id WHERE {$where} LIMIT 1",
+            [$binding]
         ));
     }
 
