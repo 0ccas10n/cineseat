@@ -143,6 +143,30 @@ const tests = {
         assert.equal($('#concession-name').value, 'Trùng');
     }),
 
+    // QA-06: món 0 đ vẫn được phép (nước lọc miễn phí) nhưng phải bấm lần hai để xác nhận.
+    zeroPriceNeedsSecondSubmit: () => scenario(async ({$, posts, body, respond, fill, submit}) => {
+        await respond(listing());
+        fill({sku: 'FREE-1', name: 'Nước lọc', price_vnd: '0'});
+        await submit();
+        assert.equal(posts().length, 0);
+        assert.match($('#concession-form-error').textContent, /miễn phí/);
+        await submit();
+        assert.equal(posts().length, 1);
+        assert.deepEqual(body(posts()[0]), {sku: 'FREE-1', name: 'Nước lọc', price_vnd: '0'});
+    }),
+
+    zeroWarningResetsWhenPriceChanges: () => scenario(async ({$, w, posts, respond, fill, submit}) => {
+        await respond(listing());
+        fill({sku: 'FREE-2', name: 'Nước', price_vnd: '0'});
+        await submit();
+        fill({price_vnd: '1000'});
+        $('#concession-price').dispatchEvent(new w.Event('input', {bubbles: true}));
+        fill({price_vnd: '0'});
+        $('#concession-price').dispatchEvent(new w.Event('input', {bubbles: true}));
+        await submit();
+        assert.equal(posts().length, 0, 'Đổi giá rồi về 0 phải hỏi lại.');
+    }),
+
     badPriceNotSent: () => scenario(async ({$, posts, respond, fill, submit}) => {
         await respond(listing());
         fill({sku: 'A', name: 'B', price_vnd: '20.000'});
