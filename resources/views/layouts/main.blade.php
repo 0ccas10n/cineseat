@@ -11,6 +11,8 @@
     $current_path = '/' . ltrim(request()->path(), '/');
     // Trang giữ token hoặc mã QR khai báo `local_scripts_only`: không script từ xa, menu luôn mở.
     $local_scripts_only = $__env->hasSection('local_scripts_only');
+    // Popup đăng xuất cần Bootstrap JS; trang `/logout` đã là trang xác nhận.
+    $logout_modal = $signed_in && !$local_scripts_only && $current_path !== '/logout';
 @endphp
 <html lang="vi" data-bs-theme="dark">
 <head>
@@ -49,7 +51,7 @@
                     @if ($signed_in)
                     <li class="nav-item"><span class="navbar-text me-lg-2" title="Đang đăng nhập"><i class="bi bi-person-circle" aria-hidden="true"></i> {{ $nav_user->full_name }}</span></li>
                     <li class="nav-item"><a class="nav-link{{ $current_path === '/account/bookings' ? ' active' : '' }}"@if ($current_path === '/account/bookings') aria-current="page"@endif href="/account/bookings">Vé của tôi</a></li>
-                    <li class="nav-item"><a class="nav-link" href="/logout">Đăng xuất</a></li>
+                    <li class="nav-item"><a class="nav-link" href="/logout"@if ($logout_modal) data-bs-toggle="modal" data-bs-target="#logout-modal"@endif>Đăng xuất</a></li>
                     @else
                     <li class="nav-item"><a class="nav-link{{ $current_path === '/login' ? ' active' : '' }}"@if ($current_path === '/login') aria-current="page"@endif href="/login">Đăng nhập</a></li>
                     <li class="nav-item"><a class="nav-link{{ $current_path === '/register' ? ' active' : '' }}"@if ($current_path === '/register') aria-current="page"@endif href="/register">Đăng ký</a></li>
@@ -76,5 +78,8 @@
     @unless ($local_scripts_only)
     @include('layouts.partials.scripts')
     @endunless
+    @if ($logout_modal)
+    @include('layouts.partials.logout-modal')
+    @endif
 </body>
 </html>

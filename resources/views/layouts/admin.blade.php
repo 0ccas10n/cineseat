@@ -108,7 +108,7 @@
                         <li><a class="dropdown-item" href="/">Xem trang khách</a></li>
                         <li><a class="dropdown-item" href="/account/bookings">Vé của tôi</a></li>
                         <li><hr class="dropdown-divider"></li>
-                        <li><a class="dropdown-item" href="/logout">Đăng xuất</a></li>
+                        <li><a class="dropdown-item" href="/logout" data-bs-toggle="modal" data-bs-target="#logout-modal">Đăng xuất</a></li>
                     </ul>
                 </div>
             @endif
@@ -117,6 +117,9 @@
             @yield('content')
         </main>
     </div>
+    @if ($signed_in)
+    @include('layouts.partials.logout-modal')
+    @endif
     @include('layouts.partials.scripts')
     <script src="/assets/js/admin-ui.js" defer></script>
 </body>
