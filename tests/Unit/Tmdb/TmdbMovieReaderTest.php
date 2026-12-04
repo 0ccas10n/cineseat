@@ -102,6 +102,31 @@ final class TmdbMovieReaderTest extends TestCase
         );
     }
 
+    public function test_poster_language_takes_poster_from_that_language_and_keeps_vietnamese_content(): void
+    {
+        $this->tmdb->movie(21, TmdbFake::fullMovie(21));
+        $this->tmdb->movie(21, ['title' => 'The Matrix', 'overview' => 'English', 'poster_path' => '/poster-en21.jpg']
+            + TmdbFake::fullMovie(21), 'en-US');
+
+        $movie = $this->reader('en-US')->read(21);
+
+        $this->assertSame(
+            [TmdbFake::IMAGE_BASE . 'w500/poster-en21.jpg', 'Ma Trận', "Dòng một.
+Dòng hai.", 'vi-VN'],
+            [$movie['poster_path'], $movie['title'], $movie['overview'], $movie['metadata_locale']]
+        );
+        // Bản en-US dùng chung cho poster và phần bù, không gọi lần thứ ba.
+        $this->assertSame(['vi-VN', 'en-US'], $this->movieLanguages());
+    }
+
+    public function test_poster_language_without_poster_keeps_the_vietnamese_poster(): void
+    {
+        $this->tmdb->movie(22, TmdbFake::fullMovie(22));
+        $this->tmdb->movie(22, ['poster_path' => null] + TmdbFake::fullMovie(22), 'en-US');
+
+        $this->assertSame(TmdbFake::IMAGE_BASE . 'w500/poster22.jpg', $this->reader('en-US')->read(22)['poster_path']);
+    }
+
     /** Ảnh nền không bắt buộc: thiếu riêng nó thì không gọi thêm, nên lỗi lần gọi đó không chặn việc nhập. */
     public function test_missing_backdrop_alone_does_not_need_the_fallback(): void
     {
@@ -262,11 +287,11 @@ final class TmdbMovieReaderTest extends TestCase
         return $languages;
     }
 
-    private function reader(): TmdbMovieReader
+    private function reader(?string $posterLanguage = null): TmdbMovieReader
     {
         $client = new TmdbClient('fixture-token', $this->http);
 
         return new TmdbMovieReader($client, new TmdbImageConfig($client, $this->cache, 500, 1280), $this->cache,
-            'vi-VN', 'en-US');
+            'vi-VN', 'en-US', $posterLanguage);
     }
 }

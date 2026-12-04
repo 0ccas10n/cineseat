@@ -34,7 +34,9 @@ final class TmdbMovieReader
         private readonly TmdbImageConfig $images,
         private readonly Repository $cache,
         private readonly string $language,
-        private readonly string $fallbackLanguage
+        private readonly string $fallbackLanguage,
+        /** Ngôn ngữ lấy poster; null = cùng `$language`. Nội dung còn lại vẫn theo `$language`. */
+        private readonly ?string $posterLanguage = null
     ) {
     }
 
@@ -95,6 +97,15 @@ final class TmdbMovieReader
         $original = $this->line($document['original_title'] ?? null, self::MAX_ORIGINAL_TITLE_LENGTH);
         $overview = $this->overview($document['overview'] ?? null);
         $poster = $this->images->posterUrl($document['poster_path'] ?? null);
+        $fallback = null;
+        $posterLanguage = $this->posterLanguage ?? $this->language;
+        if ($posterLanguage !== $this->language) {
+            // Bản poster trùng ngôn ngữ dự phòng thì dùng lại cho phần bù, khỏi gọi thêm lần nữa.
+            $posterDocument = $posterLanguage === $this->fallbackLanguage
+                ? $fallback = $this->document($tmdbId, $this->fallbackLanguage, ['videos'])
+                : $this->document($tmdbId, $posterLanguage, []);
+            $poster = $this->images->posterUrl($posterDocument['poster_path'] ?? null) ?? $poster;
+        }
         $trailer = $this->trailerKey($document['videos'] ?? null);
         $duration = $this->duration($document['runtime'] ?? null);
         $backdrop = $this->images->backdropUrl($document['backdrop_path'] ?? null);
@@ -103,7 +114,7 @@ final class TmdbMovieReader
         // Tài liệu TMDB không nói thiếu bản dịch thì trả gì, nên bù từng trường còn trống.
         // Ảnh nền không đủ lý do để gọi thêm; chỉ bù khi đã gọi.
         if (in_array(null, [$title, $overview, $poster, $trailer, $duration], true)) {
-            $fallback = $this->document($tmdbId, $this->fallbackLanguage, ['videos']);
+            $fallback ??= $this->document($tmdbId, $this->fallbackLanguage, ['videos']);
             $title ??= $this->line($fallback['title'] ?? null, self::MAX_TITLE_LENGTH);
             if ($overview === null) {
                 $overview = $this->overview($fallback['overview'] ?? null);

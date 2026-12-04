@@ -67,7 +67,8 @@ class AppServiceProvider extends ServiceProvider
             $app->make(TmdbImageConfig::class),
             $app['cache']->store(),
             (string) config('cinema.tmdb.language'),
-            (string) config('cinema.tmdb.fallback_language')
+            (string) config('cinema.tmdb.fallback_language'),
+            (string) config('cinema.tmdb.poster_language')
         ));
 
         // Đọc khóa lúc dựng, để cấu hình sai chỉ làm hỏng chỗ thật sự cần giải mã.
