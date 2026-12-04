@@ -13,6 +13,8 @@ return [
     'read_token' => getenv('CINEMA_TMDB_READ_TOKEN') ?: '',
     'language' => 'vi-VN',
     'fallback_language' => 'en-US',
+    // Poster lấy theo ngôn ngữ riêng (bản tiếng Anh); tên, mô tả, thể loại, trailer vẫn theo `language`.
+    'poster_language' => 'en-US',
     'poster_min_width' => 500,
     'backdrop_min_width' => 1280,
 ];
