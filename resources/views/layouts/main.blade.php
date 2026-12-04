@@ -2,7 +2,12 @@
 {{-- Layout trang khách (theme tối). Trang quản trị và staff dùng `layouts.admin`; trang lỗi vẫn dùng layout này. --}}
 @php
     // `nav_guest`: trang không được đọc phiên (hoặc trang chặn method ghi) luôn hiện menu khách.
-    $signed_in = empty($nav_guest) && \Illuminate\Support\Facades\Auth::user() !== null;
+    $nav_user = empty($nav_guest) ? \Illuminate\Support\Facades\Auth::user() : null;
+    $signed_in = $nav_user !== null;
+    // Link quản trị/check-in theo quyền thật của tài khoản, để admin thấy đường vào từ mọi trang khách.
+    $nav_gate = $signed_in ? \Illuminate\Support\Facades\Gate::forUser($nav_user) : null;
+    $nav_admin = !empty($admin_nav) || ($nav_gate?->allows('bookings.view') ?? false);
+    $nav_checkin = $nav_admin || !empty($staff_nav) || ($nav_gate?->allows('checkin.perform') ?? false);
     $current_path = '/' . ltrim(request()->path(), '/');
     // Trang giữ token hoặc mã QR khai báo `local_scripts_only`: không script từ xa, menu luôn mở.
     $local_scripts_only = $__env->hasSection('local_scripts_only');
@@ -29,14 +34,14 @@
             @endunless
             <div class="{{ $local_scripts_only ? '' : 'collapse ' }}navbar-collapse" id="main-nav">
                 <ul class="navbar-nav ms-auto">
-                    {{-- Chỉ trang admin đã qua guard mới đặt cờ này. --}}
-                    @if (!empty($admin_nav))
+                    @if ($nav_admin)
                     <li class="nav-item"><a class="nav-link{{ $current_path === '/admin' ? ' active' : '' }}"@if ($current_path === '/admin') aria-current="page"@endif href="/admin">Quản trị</a></li>
                     @endif
-                    @if (!empty($admin_nav) || !empty($staff_nav))
+                    @if ($nav_checkin)
                     <li class="nav-item"><a class="nav-link{{ $current_path === '/staff/checkin' ? ' active' : '' }}"@if ($current_path === '/staff/checkin') aria-current="page"@endif href="/staff/checkin">Check-in</a></li>
                     @endif
                     @if ($signed_in)
+                    <li class="nav-item"><span class="navbar-text me-lg-2" title="Đang đăng nhập"><i class="bi bi-person-circle" aria-hidden="true"></i> {{ $nav_user->full_name }}</span></li>
                     <li class="nav-item"><a class="nav-link{{ $current_path === '/account/bookings' ? ' active' : '' }}"@if ($current_path === '/account/bookings') aria-current="page"@endif href="/account/bookings">Vé của tôi</a></li>
                     <li class="nav-item"><a class="nav-link" href="/logout">Đăng xuất</a></li>
                     @else

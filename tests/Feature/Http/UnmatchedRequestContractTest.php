@@ -24,6 +24,9 @@ final class UnmatchedRequestContractTest extends TestCase
 
     private const GUEST_NAV = ['/', '/login', '/register'];
     private const MEMBER_NAV = ['/', '/account/bookings', '/logout'];
+    // Menu trang khách hiện link theo quyền thật của tài khoản, kể cả trên trang lỗi.
+    private const ADMIN_NAV = ['/', '/admin', '/staff/checkin', '/account/bookings', '/logout'];
+    private const STAFF_NAV = ['/', '/staff/checkin', '/account/bookings', '/logout'];
 
     private const FRAGMENT_403 = '<div class="text-center py-5"><h1 class="display-1 text-danger">403</h1>'
         . '<h2>Không có quyền truy cập</h2><p class="text-muted">Tài khoản của bạn không được phép xem trang này.</p>'
@@ -105,8 +108,8 @@ final class UnmatchedRequestContractTest extends TestCase
             // Trang quản trị.
             ['GET', '/admin', 'anon', false, self::toLogin()],
             ['GET', '/admin/x', 'customer', false, self::page403(self::MEMBER_NAV)],
-            ['GET', '/admin/x', 'admin', false, self::page403(self::MEMBER_NAV)],
-            ['GET', '/admin/movies/', 'admin', false, self::page403(self::MEMBER_NAV)],
+            ['GET', '/admin/x', 'admin', false, self::page403(self::ADMIN_NAV)],
+            ['GET', '/admin/movies/', 'admin', false, self::page403(self::ADMIN_NAV)],
             ['POST', '/admin/movies', 'anon', false, self::toLogin()],
             // Trang chặn của method ghi hiện menu khách kể cả khi đã đăng nhập.
             ['POST', '/admin/movies', 'admin', false, self::page403(self::GUEST_NAV)],
@@ -122,7 +125,7 @@ final class UnmatchedRequestContractTest extends TestCase
             ['GET', '/api/staff/nope', 'anon', false, self::guard(401, 'unauthenticated')],
             ['GET', '/api/staff/nope', 'staff', false, self::guard(403, 'forbidden')],
             ['GET', '/staff', 'anon', false, self::toLogin()],
-            ['GET', '/staff/x', 'staff', false, self::page403(self::MEMBER_NAV)],
+            ['GET', '/staff/x', 'staff', false, self::page403(self::STAFF_NAV)],
             ['POST', '/staff/checkin', 'staff', false, self::page403(self::GUEST_NAV)],
             ['POST', '/staff/checkin', 'staff', true, self::fragment405('POST', '/staff/checkin', 'GET')],
 

@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Http\Controllers\Auth\LoginController;
 use App\Http\Controllers\UnmatchedController;
 use App\Http\Middleware\AccountGate;
 use App\Http\Middleware\AdminGate;
@@ -182,6 +183,7 @@ $app = Application::configure(basePath: dirname(__DIR__))
                 $value = $request->post($field);
                 $data[$field] = is_scalar($value) ? (string) $value : '';
             }
+            $data['return_to'] = LoginController::safeReturnPath($request->post('return_to')) ?? '';
 
             return response()->view($view, $data, $error->statusCode());
         });

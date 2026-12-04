@@ -17,6 +17,7 @@
 
         <form method="post" action="/login" novalidate>
             <input type="hidden" name="_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="return_to" value="{{ $return_to ?? '' }}">
 
             <div class="mb-3">
                 <label for="email" class="form-label">Email</label>
