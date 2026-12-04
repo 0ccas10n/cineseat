@@ -8,8 +8,8 @@
 # - Tái sử dụng Composer 2 từ image chính thức composer:2.10.3 (pin cứng cả tag
 #   lẫn digest) để copy binary, tránh tải về ngoài; tăng tính tái lập của build.
 # - Apache DocumentRoot chuyển sang /var/www/html/public (xem 000-default.conf).
-# - PHP chạy bằng mod_php (không dùng PHP-FPM); quyết định chốt trong HANDOFF.md
-#   phiên 4: giữ Apache + mod_php theo docs/requirements.md mục 2 + AGENTS.md.
+# - PHP chạy bằng mod_php (không dùng PHP-FPM); giữ Apache + mod_php
+#   theo docs/requirements.md mục 2.
 # - Không cài Xdebug/opcache gì thêm ở bước MVP này.
 # - DocumentRoot mặc định của php:apache là /var/www/html; ta dùng 000-default.conf
 #   ghi đè.

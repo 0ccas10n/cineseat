@@ -1,76 +1,10 @@
 # Third-Party Notices
 
-Workspace này chứa nội dung được sao chép từ các dự án bên thứ ba, dưới
+Dự án này dùng nội dung được sao chép từ các dự án bên thứ ba, dưới
 giấy phép gốc của từng dự án. Thông báo này ghi nhận nguồn và giấy phép
 theo yêu cầu của từng giấy phép tương ứng.
 
 ---
-
-## mattpocock/skills
-
-- **Nội dung sao chép:** toàn bộ thư mục `skills/engineering/tdd/`,
-  `skills/engineering/diagnosing-bugs/`, `skills/engineering/code-review/`
-  (tổng 9 file, ~25 KB) trong workspace tại `.agents/skills/<ten-skill>/`.
-- **Nguồn:** https://github.com/mattpocock/skills
-- **Commit đã sao chép:** `49dd158d1076134a641b33efb035946536778336`
-  (branch `main`, ngày 2026-10-09, phiên bản 1.3.1).
-- **Bản quyền:** Copyright (c) 2026 Matt Pocock.
-- **Giấy phép:** MIT License — văn bản đầy đủ dưới đây.
-
-Theo điều khoản MIT, thông báo bản quyền này phải đi kèm mọi bản sao
-"substantial portions of the Software". Vì workspace sao chép thư mục
-con (không phải toàn bộ repo), thông báo được tập trung tại file này
-và tại `docs/ai-tooling.md`. File `LICENSE` gốc của dự án nguồn nằm
-tại `research/mattpocock-skills/LICENSE` (gitignore).
-
-### MIT License — văn bản đầy đủ
-
-```
-MIT License
-
-Copyright (c) 2026 Matt Pocock
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-```
-
----
-
-## anthropics/skills — `frontend-design`
-
-- **Nội dung sao chép:** thư mục `skills/frontend-design/` (`SKILL.md`, `LICENSE.txt`), không sửa, tại `.agents/skills/frontend-design/`.
-- **Nguồn:** https://github.com/anthropics/skills, commit `e4bb5d960d87126ff3b3a8af1a104b7db67560ba` (2026-11-16).
-- **Bản quyền:** Anthropic (chủ repo); `LICENSE.txt` gốc không ghi dòng bản quyền riêng.
-- **Giấy phép:** Apache License 2.0; văn bản đầy đủ đi kèm tại `.agents/skills/frontend-design/LICENSE.txt`.
-
-## pbakaus/impeccable — skill `impeccable`
-
-- **Nội dung sao chép:** `SKILL.md`, `agents/`, `reference/` của thư mục `.agents/skills/impeccable/` (57 file, không sửa), tại `.agents/skills/impeccable/`. Không sao chép `scripts/`.
-- **Nguồn:** https://github.com/pbakaus/impeccable, commit `89dd7ea1627fa5a68fc528212293fa9e46ee8972` (2026-11-28), skill version 4.12.0.
-- **Bản quyền:** Copyright 2025 Paul Bakaus (theo `LICENSE` gốc).
-- **Giấy phép:** Apache License 2.0; `LICENSE` và `NOTICE.md` gốc lưu nguyên văn tại `.agents/skills/_licenses/impeccable/`. Theo `NOTICE.md`, `reference/ios.md` và `reference/android.md` được chắt lọc từ https://github.com/ehmo/platform-design-skills (MIT, tác giả ehmo).
-
-## vercel-labs/skills — skill `find-skills`
-
-- **Nội dung sao chép:** `skills/find-skills/SKILL.md` (1 file, không sửa), tại `.agents/skills/find-skills/`.
-- **Nguồn:** https://github.com/vercel-labs/skills, commit `e7fd0e9e52f029fe87729d8185cb8caf7049f678` (2026-11-27).
-- **Bản quyền:** Copyright (c) 2026 Vercel, Inc.
-- **Giấy phép:** MIT; `LICENSE` gốc lưu nguyên văn tại `.agents/skills/_licenses/vercel-skills/LICENSE`.
 
 ## Composer dependencies (runtime)
 
@@ -200,15 +134,8 @@ Trình duyệt tải trực tiếp từ CDN; repo không chứa các file này.
 
 - **01/12/2026 (M6):** thêm logo TMDB và điều kiện dùng dữ liệu TMDB.
 
-- **30/11/2026:** thêm `vercel-labs/skills` (skill `find-skills`), MIT.
-
-- **29/11/2026:** thêm `anthropics/skills` (`frontend-design`) và `pbakaus/impeccable` (skill `impeccable`), Apache-2.0.
-
 - **29/11/2026 (P11):** sinh lại bảng Composer runtime từ `composer.lock` (thêm `laravel/framework` và dependency đi kèm).
 
 - **25/11/2026 (P2):** thêm mục stub migration của `laravel/framework` v13.43.0 (sessions, cache, jobs), theo review toàn branch P2.
 
-- **16/10/2026 (phiên 2):** tạo file này, ghi nhận nguồn
-  `mattpocock/skills` 1.3.1 (commit `49dd158`) cho 3 skill
-  (`tdd`, `diagnosing-bugs`, `code-review`) đã sao chép vào
-  `.agents/skills/`.
+- **16/10/2026:** tạo file này.

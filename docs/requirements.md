@@ -123,7 +123,7 @@ Người dùng duyệt nghiệm thu "CRUD suất chiếu" ở mức MVP như sau
 - Hủy suất nháp.
 - **"Xóa" = hủy suất nháp**: chuyển sang `cancelled`, giữ bản ghi (xóa mềm). **Không** xóa cứng; **không** hủy hoặc gỡ suất đã mở bán (`open`) — nằm ngoài MVP.
 
-Giới hạn được chấp nhận khi nghiệm thu (chấp nhận không có nghĩa đã kiểm chứng hay đã sửa; chi tiết và nguồn bằng chứng ở `HANDOFF.md`, mục "Hồ sơ nghiệm thu MVP Task 5.4"):
+Giới hạn được chấp nhận khi nghiệm thu (chấp nhận không có nghĩa đã kiểm chứng hay đã sửa):
 
 1. Chưa kiểm form sửa trên trình duyệt thật sau bản sửa DATETIME(6).
 2. Chưa kiểm race Update–Publish, Update–Cancel, Update–Update; stale mới kiểm tuần tự; chưa làm cleanup fault injection.
@@ -134,7 +134,7 @@ Giới hạn được chấp nhận khi nghiệm thu (chấp nhận không có n
 
 ### 4.4. Quản lý phòng (Admin) — Task 5.3 batch 1 (04/11/2026, đang thực hiện)
 
-> **Đính chính trạng thái (M0, 04/11/2026):** các cụm "đang thực hiện" và "chưa nghiệm thu" trong mục 4.4 là trạng thái **lúc viết**, nay đã lỗi thời. Task 5.3 **đã hoàn tất**, Codex final **APPROVED** (0 finding mở): batch 1 `807f02f`, batch 2 `84b3e4c`, fix `1a0bc51`; commit docs đóng task `d7f689f` đã vào `main`. Còn nợ kiểm trình duyệt thật và full suite (TASKS 13.8/13.9). Phạm vi và quyết định nghiệp vụ dưới đây giữ nguyên.
+> **Đính chính trạng thái (M0, 04/11/2026):** các cụm "đang thực hiện" và "chưa nghiệm thu" trong mục 4.4 là trạng thái **lúc viết**, nay đã lỗi thời. Task 5.3 **đã hoàn tất** (0 finding mở): batch 1 `807f02f`, batch 2 `84b3e4c`, fix `1a0bc51`; commit docs đóng task `d7f689f` đã vào `main`. Còn nợ kiểm trình duyệt thật và full suite (TASKS 13.8/13.9). Phạm vi và quyết định nghiệp vụ dưới đây giữ nguyên.
 
 Phạm vi người dùng giao cho batch 1 (chưa nghiệm thu):
 
@@ -146,7 +146,7 @@ Phạm vi người dùng giao cho batch 1 (chưa nghiệm thu):
 
 #### Task 5.3 batch 2 — sơ đồ ghế (người dùng duyệt 04/11/2026, chưa nghiệm thu)
 
-*Đính chính M0: "chưa nghiệm thu" đã lỗi thời — batch 2 `84b3e4c` + fix `1a0bc51` thuộc Task 5.3 đã hoàn tất, Codex APPROVED, đã vào `main` qua `d7f689f`.*
+*Đính chính M0: "chưa nghiệm thu" đã lỗi thời — batch 2 `84b3e4c` + fix `1a0bc51` thuộc Task 5.3 đã hoàn tất, đã vào `main` qua `d7f689f`.*
 
 - Trong chi tiết phòng, nút "Xem sơ đồ ghế" mới tải lưới ghế (`GET /api/admin/rooms/seats?room_id=N`); mở chi tiết không tự tải.
 - Admin chọn một lô ghế (tối đa 780 = 26 × 30) và làm **đúng một action** mỗi lần lưu (`POST /api/admin/rooms/seats/update`): đổi loại `standard` ↔ `vip`, khóa ghế (`seats.is_active = 0`) hoặc mở ghế.
@@ -187,7 +187,6 @@ Bảng kỹ thuật ngoài 28 bảng nghiệp vụ: `schema_migrations` (migrato
 - ~~**Không dùng framework PHP** (Laravel, Symfony, CodeIgniter…). MVC tự viết.~~ *(Bị thay bởi Q19 ngày 23/11/2026.)* Framework là **Laravel**, dùng tính năng chuẩn (Eloquent, Blade, Auth, queue, scheduler) theo P1–P11 của plan Laravel. Không thêm framework PHP nào khác.
 - **Bootstrap 5 qua CDN** trước; nếu cần custom nhiều, tạo file CSS riêng.
 - **Git bắt buộc.** Mỗi task xong phải commit rõ ràng.
-- **Tài liệu AGENTS.md, TASKS.md, HANDOFF.md phải được cập nhật** mỗi phiên.
 
 ---
 
@@ -224,14 +223,14 @@ D2 (hold 5 phút, thanh toán tối đa 10 phút, trần 15 phút, tối đa 8 g
 
 ### 7.2. Định nghĩa "hoàn thành toàn bộ project"
 
-Theo roadmap mục 1, dự án hoàn thành khi **tất cả** điều sau đúng và có bằng chứng chạy thật ghi trong `HANDOFF.md`:
+Theo roadmap mục 1, dự án hoàn thành khi **tất cả** điều sau đúng và có bằng chứng chạy thật:
 
 1. **Khách (guest hoặc user):** xem phim/suất → chọn ghế (keyboard + mobile) → giữ ghế → thông tin + combo → đơn chờ thanh toán có đếm ngược → VNPay sandbox, payOS VietQR hoặc MoMo sandbox (fake ở dev — Q17, Q18) → trang kết quả đọc từ DB → email (Mailpit) có link/QR → xem vé trong "Vé của tôi" hoặc link guest.
 2. **Staff:** đăng nhập, nhập mã QR, check-in đúng một lần (E03), không có quyền admin/refund (R06).
 3. **Admin:** phim (tay + import TMDB preview), phòng/sơ đồ ghế, suất, giá theo loại ghế (VIP), combo, đơn, payment reviews, refund bù trừ có chứng từ, dashboard doanh thu trừ refund đã hoàn, audit log, hàng đợi mail chết + resend.
 4. **Đúng đắn:** mọi ca bắt buộc `integration-plan.md` mục 4 có test tự động (hoặc checklist thủ công có ghi kết quả với ca thuần UI/vận hành), chạy trên MySQL thật; full suite PHPUnit + jsdom pass.
 5. **Vận hành:** worker/scheduler chạy trong compose, restart không mất việc (H07, E01, E02), backup → restore chạy được (O01), O02/O03 đạt, O04 có số đo.
-6. **Tài liệu & demo:** README setup từ máy trắng, tài khoản demo đọc từ env, seed demo, kịch bản demo E2E, `THIRD-PARTY-NOTICES.md` đủ, `TASKS.md` không còn ⬜/🟡 không lý do.
+6. **Tài liệu & demo:** README setup từ máy trắng, tài khoản demo đọc từ env, seed demo, kịch bản demo E2E, `THIRD-PARTY-NOTICES.md` đủ, không còn task dở dang mà không có lý do.
 
 Ngoài phạm vi: bước 14 r2, voucher (trừ khi Q6 đổi và duyệt M10), tiền thật, triển khai VPS.
 
@@ -239,11 +238,13 @@ Ngoài phạm vi: bước 14 r2, voucher (trừ khi Q6 đổi và duyệt M10), 
 
 - **Bootstrap 5.3.3 qua CDN + CSS/JS riêng của dự án** (`public/assets/css/app.css`, `seat-map.css`; `public/assets/js/*.js`), layout chung `app/Views/layouts/main.php`. Mọi trang mới (checkout, chờ thanh toán, Vé của tôi, guest view, check-in staff, admin vận hành) dùng lại layout, lớp Bootstrap và component đang có (bảng/phân trang/form/thông báo lỗi kiểu `admin-*.js`, `textContent` thay vì `innerHTML` cho dữ liệu động, khóa nút khi đang gửi, `aria-live` cho kết quả) để **thống nhất với UI hiện tại**.
 - Khi cần style riêng, thêm vào file CSS của dự án trong `public/assets/css/` (component tự viết), không thêm framework CSS/JS khác.
-- **Không sao chép** HTML/CSS/JS hay asset của Lumière Cinema hoặc bất kỳ template/repo ngoài nào (vicinema, popcorn-palace, theme mua/tải). Lumière chỉ được xem để học bố cục; vì không sao chép nên không phát sinh notice MIT. Nếu sau này muốn thích nghi file cụ thể ⇒ phải hỏi người dùng trước (`AGENTS.md` mục 4) và thêm notice vào `THIRD-PARTY-NOTICES.md`.
+- **Không sao chép** HTML/CSS/JS hay asset của Lumière Cinema hoặc bất kỳ template/repo ngoài nào (vicinema, popcorn-palace, theme mua/tải). Lumière chỉ được xem để học bố cục; vì không sao chép nên không phát sinh notice MIT. Nếu sau này muốn thích nghi file cụ thể ⇒ phải kiểm tra license trước và thêm notice vào `THIRD-PARTY-NOTICES.md`.
 - **Bổ sung 29/11/2026 (plan `docs/plans/2026-11-29-ui-refresh-web-admin.md`, người dùng duyệt D1–D8):** trang khách theme tối, quản trị/staff theme sáng với layout riêng `layouts/admin`; nạp thêm **Bootstrap JS** 5.3.3 và **Bootstrap Icons** 1.11.3 qua jsDelivr có SRI, font **Be Vietnam Pro** và **Barlow Condensed** qua Google Fonts (đổi từ Big Shoulders Display theo phương án dự phòng D3: dấu hỏi trông như dấu huyền ở cỡ 20–28 px). Đây là ngoại lệ duy nhất của câu "không thêm framework CSS/JS khác"; CSP ở TASKS 13.5 phải cho phép `cdn.jsdelivr.net`, `fonts.googleapis.com`, `fonts.gstatic.com`.
 - Asset bên thứ ba duy nhất đã dự kiến là logo TMDB đã phê duyệt cho trang `/about` (Q15), ghi nguồn trong `THIRD-PARTY-NOTICES.md`.
 
 ### 7.4. Ánh xạ milestone → giai đoạn TASKS
+
+*Số giai đoạn/task ở đây và các chỗ ghi "TASKS" trong tài liệu là của danh sách công việc nội bộ (`TASKS.md`), không nằm trong repo.*
 
 | Milestone roadmap | Giai đoạn/Task trong `TASKS.md` |
 |---|---|
