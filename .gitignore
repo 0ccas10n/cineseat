@@ -70,3 +70,12 @@ public/uploads/*
 
 # graphify (knowledge graph sinh tự động, không commit)
 graphify-out/
+
+# Công cụ AI và ghi chép phiên làm việc (giữ trên máy, không đưa vào repo)
+/.agents/
+/.claude/
+/AGENTS.md
+/CLAUDE.md
+/HANDOFF.md
+/TASKS.md
+/docs/ai-tooling.md

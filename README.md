@@ -3,8 +3,6 @@
 Web app bán vé xem phim: Laravel 13 (PHP 8.4, Blade), MySQL 8.4, Apache, Bootstrap 5 và jQuery. Toàn bộ PHP, Composer
 và MySQL chạy trong Docker.
 
-Trạng thái công việc ở `TASKS.md`, bàn giao ở `HANDOFF.md`.
-
 ## Yêu cầu
 
 - Docker Desktop (Compose V2). Không cần PHP, Composer hay MySQL trên host.
@@ -384,7 +382,7 @@ Với server mới, tạo một lần database phụ và quyền đọc cho race
 Get-Content scripts/verify_guard_db.sql | docker compose -f compose.verify.yaml -p <project> exec -T db sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot'
 ```
 
-Lấy UUID của server vừa tạo (ghi lại trong `HANDOFF.md`, các lượt sau so với giá trị đã ghi):
+Lấy UUID của server vừa tạo (ghi lại để các lần sau so với giá trị đã ghi):
 
 ```powershell
 docker compose -f compose.verify.yaml -p <project> exec -T db sh -c 'MYSQL_PWD="$MYSQL_PASSWORD" mysql -N -u"$MYSQL_USER" -e "SELECT @@server_uuid"'
@@ -408,7 +406,7 @@ Test destructive xóa bảng, chỉ chạy trên một project verify mới có 
 docker compose -f compose.verify.yaml -p <project-moi> exec -T -e CINEMA_VERIFY_SERVER_UUID=<uuid> -e CINEMA_DESTRUCTIVE_DB_OK=1 app vendor/bin/phpunit -c phpunit.destructive.xml
 ```
 
-Test JavaScript chạy trên host bằng jsdom (xem `.agents/skills/run-tests/SKILL.md`); cần Node `^22.22.2`, `^24.15.0`
+Test JavaScript chạy trên host bằng jsdom; cần Node `^22.22.2`, `^24.15.0`
 hoặc từ `26.0.0`. Cài jsdom một lần vào thư mục không được Git theo dõi:
 
 ```powershell
@@ -462,6 +460,5 @@ trong `config/cinema/permissions.php`.
 
 ## Tài liệu liên quan
 
-- `AGENTS.md`: quy tắc cho AI agent.
 - `docs/requirements.md`, `docs/architecture.md`, `docs/database-design.md`: quyết định và thiết kế.
 - `THIRD-PARTY-NOTICES.md`: giấy phép của phần mềm bên thứ ba.
