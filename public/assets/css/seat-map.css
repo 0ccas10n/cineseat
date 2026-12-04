@@ -51,7 +51,7 @@
     padding: 4px;
     border: 1px solid var(--cb-border);
     border-radius: var(--cb-radius);
-    background: rgba(11, 11, 15, 0.85);
+    background: rgba(var(--cb-bg-rgb), 0.85);
 }
 
 .seat-zoom-btn {
@@ -100,9 +100,9 @@
     position: absolute;
     inset: 0 0 auto;
     height: 40px;
-    border-top: 4px solid rgba(245, 245, 247, 0.9);
+    border-top: 4px solid rgba(var(--cb-fg-rgb), 0.9);
     border-radius: 50% 50% 0 0 / 100% 100% 0 0;
-    box-shadow: 0 -6px 24px rgba(245, 245, 247, 0.25);
+    box-shadow: 0 -6px 24px rgba(var(--cb-fg-rgb), 0.25);
     content: "";
 }
 
@@ -110,7 +110,7 @@
     position: absolute;
     inset: 6px 6% -24px;
     border-radius: 50% 50% 0 0 / 30% 30% 0 0;
-    background: linear-gradient(to bottom, rgba(245, 245, 247, 0.1), rgba(245, 245, 247, 0));
+    background: linear-gradient(to bottom, rgba(var(--cb-fg-rgb), 0.1), rgba(var(--cb-fg-rgb), 0));
     content: "";
     pointer-events: none;
     animation: seat-screen-on 0.9s ease-out both;
@@ -236,14 +236,14 @@
 .seat[data-seat-kind="vip"] {
     border-color: var(--cb-seat-vip-edge);
     background: var(--cb-seat-vip);
-    color: #e8d3a8;
+    color: var(--cb-seat-vip-text);
 }
 
 .seat[data-seat-kind="couple"] {
     border-color: var(--cb-seat-couple-edge);
     border-radius: 999px;
     background: var(--cb-seat-couple);
-    color: #cdc6ee;
+    color: var(--cb-seat-couple-text);
 }
 
 /* Không bán được: nền chìm, gạch chéo để không chỉ khác màu. Đặt sau loại ghế để thắng. */
@@ -347,7 +347,7 @@
     width: 100vw;
     margin: var(--cb-space-3) 0 calc(-1 * var(--cb-space-3)) calc(50% - 50vw);
     border-top: 1px solid var(--cb-border);
-    background: rgba(20, 20, 25, 0.94);
+    background: rgba(var(--cb-surface-rgb), 0.94);
     box-shadow: 0 -16px 32px rgba(0, 0, 0, 0.45);
     -webkit-backdrop-filter: blur(16px);
     backdrop-filter: blur(16px);
@@ -587,4 +587,13 @@
         border-style: dashed;
         color: CanvasText;
     }
+}
+
+/* Theme sáng: vệt "ánh sáng màn hình" dùng màu chữ nên thành bóng xám; giảm cho nhẹ. */
+html[data-cb-theme="light"] .seat-screen::before {
+    box-shadow: 0 -6px 24px rgba(var(--cb-fg-rgb), 0.08);
+}
+
+html[data-cb-theme="light"] .seat-screen::after {
+    background: linear-gradient(to bottom, rgba(var(--cb-fg-rgb), 0.04), rgba(var(--cb-fg-rgb), 0));
 }

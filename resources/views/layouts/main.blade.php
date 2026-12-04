@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-{{-- Layout trang khách (theme tối). Trang quản trị và staff dùng `layouts.admin`; trang lỗi vẫn dùng layout này. --}}
+{{-- Layout trang khách (theme tối, có thể đổi sang sáng bằng theme.js). Trang quản trị và staff dùng `layouts.admin`; trang lỗi vẫn dùng layout này. --}}
 @php
     // `nav_guest`: trang không được đọc phiên (hoặc trang chặn method ghi) luôn hiện menu khách.
     $nav_user = empty($nav_guest) ? \Illuminate\Support\Facades\Auth::user() : null;
@@ -21,6 +21,7 @@
     <meta name="description" content="{{ $page_description }}">
     @endif
     @include('layouts.partials.assets')
+    <script src="/assets/js/theme.js" data-attr="data-cb-theme" data-key="cb-site-theme" data-default="dark"></script>
 </head>
 <body class="d-flex flex-column min-vh-100">
     <nav class="navbar {{ $local_scripts_only ? 'navbar-expand cb-navbar-static' : 'navbar-expand-lg' }} cb-navbar" aria-label="Menu chính">
@@ -40,6 +41,11 @@
                     @if ($nav_checkin)
                     <li class="nav-item"><a class="nav-link{{ $current_path === '/staff/checkin' ? ' active' : '' }}"@if ($current_path === '/staff/checkin') aria-current="page"@endif href="/staff/checkin">Check-in</a></li>
                     @endif
+                    <li class="nav-item d-flex align-items-center">
+                        <button class="cb-theme-toggle" type="button" data-theme-toggle aria-label="Đổi giao diện sáng/tối">
+                            <i class="bi bi-moon" aria-hidden="true"></i><i class="bi bi-sun" aria-hidden="true"></i>
+                        </button>
+                    </li>
                     @if ($signed_in)
                     <li class="nav-item"><span class="navbar-text me-lg-2" title="Đang đăng nhập"><i class="bi bi-person-circle" aria-hidden="true"></i> {{ $nav_user->full_name }}</span></li>
                     <li class="nav-item"><a class="nav-link{{ $current_path === '/account/bookings' ? ' active' : '' }}"@if ($current_path === '/account/bookings') aria-current="page"@endif href="/account/bookings">Vé của tôi</a></li>

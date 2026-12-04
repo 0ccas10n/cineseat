@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-{{-- Layout trang quản trị và staff: nền sáng, sidebar cố định từ 992 px, offcanvas dưới mức đó.
+{{-- Layout trang quản trị và staff: nền sáng hoặc tối (theme.js), sidebar cố định từ 992 px, offcanvas dưới mức đó.
     Icon sidebar đứng cạnh link (không nằm trong `<a>`): test ghim chuỗi `href="/admin/movies">Phim</a>`.
     `admin-ui.js` gắn hành vi dùng chung (menu "…", sắp xếp cột, drawer) vào markup có sẵn của từng trang. --}}
 @php
@@ -43,13 +43,14 @@
         $initial = mb_strtoupper(mb_substr((string) (end($words) ?: '?'), 0, 1));
     }
 @endphp
-<html lang="vi" data-bs-theme="light">
+<html lang="vi" class="cb-admin-root" data-bs-theme="light">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>@yield('title', 'Cinema Booking')</title>
     @include('layouts.partials.assets')
     <link href="/assets/css/admin.css" rel="stylesheet">
+    <script src="/assets/js/theme.js" data-attr="data-bs-theme" data-key="cb-admin-theme" data-default="system"></script>
 </head>
 <body class="cb-admin">
     {{-- Phần bọc mới được cố định: Bootstrap chỉ tự đóng offcanvas khi qua breakpoint nếu chính nó không `fixed`. --}}
@@ -91,8 +92,12 @@
                            maxlength="254" autocomplete="off" placeholder="Tìm đơn theo mã hoặc email">
                 </form>
             @endif
+            <button class="cb-theme-toggle ms-auto" type="button" data-theme-toggle
+                    aria-label="Đổi giao diện sáng/tối">
+                <i class="bi bi-moon" aria-hidden="true"></i><i class="bi bi-sun" aria-hidden="true"></i>
+            </button>
             @if ($signed_in)
-                <div class="dropdown ms-auto">
+                <div class="dropdown">
                     <button class="cb-avatar-button" type="button" data-bs-toggle="dropdown" aria-expanded="false"
                             aria-label="Tài khoản của {{ $user->full_name }}">
                         <span class="cb-avatar" aria-hidden="true">{{ $initial }}</span>
