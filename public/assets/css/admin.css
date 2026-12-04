@@ -42,7 +42,8 @@
     --ad-overlap-border: #d97706;
     --ad-overlap-text: #b45309;
     --ad-vip: #b7791f;
-    --ad-chart-bar: #d1d5db;
+    --ad-chart-bar: #9ca3af;
+    --ad-chart-bar-hover: #6b7280;
     --ad-radius: 8px;
     --ad-radius-sm: 6px;
     --ad-sidebar-width: 15rem;
@@ -106,7 +107,8 @@
     --ad-overlap-border: #d97706;
     --ad-overlap-text: #fbbf24;
     --ad-vip: #e3a008;
-    --ad-chart-bar: #4b5466;
+    --ad-chart-bar: #7c8596;
+    --ad-chart-bar-hover: #a3abb8;
     --bs-link-color-rgb: 243, 244, 246;
     --bs-link-hover-color-rgb: 243, 244, 246;
     color-scheme: dark;
@@ -1185,12 +1187,17 @@ body.cb-drawer-open::after {
 }
 
 .cb-trend-axis {
-    stroke: var(--ad-border);
+    stroke: var(--ad-border-strong);
     stroke-width: 1;
 }
 
 .cb-trend-bar {
     fill: var(--ad-chart-bar);
+    transition: fill 0.15s ease;
+}
+
+.cb-trend-bar:hover {
+    fill: var(--ad-chart-bar-hover);
 }
 
 .cb-trend-bar.is-last {
@@ -1199,8 +1206,9 @@ body.cb-drawer-open::after {
 
 .cb-trend-value,
 .cb-trend-label {
-    fill: var(--ad-muted);
+    fill: var(--ad-text-2);
     font-size: 12px;
+    font-weight: 500;
 }
 
 .cb-trend-label {
