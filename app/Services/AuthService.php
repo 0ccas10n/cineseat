@@ -12,6 +12,7 @@ use App\Services\Auth\EmailTakenException;
 use App\Services\Auth\InvalidCredentialsException;
 use App\Services\Auth\ServiceUnavailableException;
 use App\Services\Auth\ValidationException;
+use App\Support\PhoneNumber;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\Auth;
@@ -153,8 +154,8 @@ final class AuthService
         if ($nameLength < 1 || $nameLength > 150) {
             throw new ValidationException('full_name', 'Họ tên phải 1-150 ký tự');
         }
-        if ($phone !== null && strlen($phone) > 20) {
-            throw new ValidationException('phone', 'Số điện thoại tối đa 20 ký tự');
+        if ($phone !== null && (strlen($phone) > 20 || !PhoneNumber::isValid($phone))) {
+            throw new ValidationException('phone', 'Số điện thoại không hợp lệ (ví dụ 0901234567)');
         }
     }
 }

@@ -110,6 +110,24 @@ final class BookingApiTest extends TestCase
         $this->assertSame($before, $this->httpDatabaseState($sessionId));
     }
 
+    /** QA-02: SĐT liên hệ sai định dạng bị trả 422 trên ô `phone`, không tạo đơn. */
+    public function testGuestCreateWithMalformedPhoneIs422(): void
+    {
+        $fx = $this->makeFixture();
+        [$secret, $token] = $this->startGuest($fx['showtimeId']);
+        $sessionId = $this->trackSessionBySecret($secret);
+        $hold = $this->createHold($fx, $secret, $token);
+        $before = $this->httpDatabaseState($sessionId);
+
+        $body = $this->assertError($this->dispatch($this->post('/api/bookings', [
+            'hold_code' => $hold['code'],
+            'contact' => ['name' => 'Khách vãng lai', 'email' => 'guest-phone@example.com', 'phone' => 'abc'],
+        ], $secret, $token)), 422, 'invalid_booking');
+
+        $this->assertSame('phone', $body['field']);
+        $this->assertSame($before, $this->httpDatabaseState($sessionId));
+    }
+
     public function testCreateWithComboOverHttp(): void
     {
         $fx = $this->makeFixture();

@@ -406,6 +406,17 @@ final class AuthControllerIntegrationTest extends AuthTestCase
             ->assertDontSee('is-invalid', false);
     }
 
+    /** QA-02: số điện thoại sai định dạng bị chặn và báo ngay cạnh ô SĐT, không tạo tài khoản. */
+    public function testMalformedPhoneIsRejectedOnItsField(): void
+    {
+        $form = ['phone' => 'xyz'] + $this->registration();
+
+        $this->submit('/register', $this->guest(), $form)->assertUnprocessable()
+            ->assertSee('<div class="invalid-feedback" id="phone-error" role="alert">', false)
+            ->assertSeeText('Số điện thoại không hợp lệ');
+        $this->assertDatabaseMissing('users', ['email' => $form['email']], 'mysql');
+    }
+
     public function testSuccessfulRegisterRedirectsToLoginWithoutAuthSession(): void
     {
         Role::firstOrCreate(['code' => 'customer'], ['name' => 'Khách hàng']);

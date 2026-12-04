@@ -45,6 +45,8 @@
     let editing = null;
     let pending = false;
     let loaded = false;
+    // QA-06: món 0 đ được phép (vd nước lọc) nhưng phải bấm lần hai, tránh gõ nhầm thành bán miễn phí.
+    let zeroPriceConfirmed = false;
 
     function element(tag, text, className) {
         const node = document.createElement(tag);
@@ -79,6 +81,7 @@
     /** Về form thêm, hoặc mở form sửa cho `item`. */
     function setForm(item) {
         editing = item;
+        zeroPriceConfirmed = false;
         form.reset();
         formError.textContent = '';
         title.textContent = item === null ? 'Thêm món mới' : 'Sửa món ' + item.sku;
@@ -167,6 +170,15 @@
             return;
         }
         const item = editing;
+        const alreadyFree = item !== null && item.price_vnd === 0;
+        if (amount === '0' && !alreadyFree && !zeroPriceConfirmed) {
+            zeroPriceConfirmed = true;
+            formError.textContent = 'Giá 0 đ: món sẽ được bán miễn phí. Bấm "'
+                + submitButton.textContent + '" lần nữa để xác nhận, hoặc sửa giá.';
+            price.focus();
+
+            return;
+        }
         const values = item === null
             ? {sku: sku.value.trim(), name: name.value.trim(), price_vnd: amount}
             : {
@@ -214,6 +226,9 @@
         load();
     }
 
+    price.addEventListener('input', () => {
+        zeroPriceConfirmed = false;
+    });
     form.addEventListener('submit', event => {
         event.preventDefault();
         save();

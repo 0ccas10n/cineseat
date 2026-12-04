@@ -6,6 +6,7 @@ namespace App\Services;
 
 use App\Database\OwnedTransaction;
 use App\Database\TransactionCleanupFailed;
+use App\Support\PhoneNumber;
 use DateTimeImmutable;
 use DateTimeZone;
 use Illuminate\Database\Connection;
@@ -385,8 +386,16 @@ final class BookingService
         ) {
             throw BookingException::of(BookingException::INVALID_BOOKING, 'Email liên hệ không hợp lệ.', ['field' => 'email']);
         }
-        if ($phone !== null && (!is_string($phone) || strlen($phone) > 20)) {
-            throw BookingException::of(BookingException::INVALID_BOOKING, 'Số điện thoại tối đa 20 ký tự.', ['field' => 'phone']);
+        // Chỉ kiểm định dạng số khách vừa nhập: SĐT cũ trong hồ sơ (trước QA-02) không được chặn đặt vé.
+        if (
+            $phone !== null
+            && (!is_string($phone) || strlen($phone) > 20 || ($phoneProvided && !PhoneNumber::isValid($phone)))
+        ) {
+            throw BookingException::of(
+                BookingException::INVALID_BOOKING,
+                'Số điện thoại không hợp lệ (ví dụ 0901234567).',
+                ['field' => 'phone']
+            );
         }
 
         return ['name' => trim($name), 'email' => $email, 'phone' => $phone];
