@@ -242,6 +242,13 @@ html[data-cb-theme="light"] .cb-navbar .cb-theme-toggle .bi-moon {
     display: inline;
 }
 
+/* Phần tràn sát mép (banner, thanh ghế) rộng `100vw`, tính cả thanh cuộn dọc nên dư vài px. Chỉ đặt `clip` ở body
+   thì giá trị này bị đẩy lên viewport thành `hidden`: trang vẫn trượt ngang được bằng script/focus và cắt mất chữ
+   mép trái. Đặt cả ở `html` để body tự cắt phần dư, viewport không còn gì để trượt. */
+html {
+    overflow-x: clip;
+}
+
 body {
     overflow-x: clip;
     background: var(--cb-bg);
@@ -539,6 +546,63 @@ main h3 {
     border-radius: var(--cb-radius-sm);
 }
 
+/* Menu thu gọn (dưới 992 px): nút giao diện và ngôn ngữ đứng cạnh nhau trên một hàng, link mỗi cái một hàng. */
+@media (max-width: 991.98px) {
+    .cb-navbar .navbar-collapse .navbar-nav {
+        flex-direction: row;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0 var(--cb-space-2);
+        margin-top: var(--cb-space-1);
+        padding-block: var(--cb-space-1);
+        border-top: 1px solid var(--cb-border);
+    }
+
+    .cb-navbar .navbar-collapse .navbar-nav > .nav-item {
+        flex: 0 0 100%;
+    }
+
+    .cb-navbar .navbar-collapse .navbar-nav > .cb-nav-tool {
+        flex: 0 0 auto;
+        padding-block: var(--cb-space-1);
+    }
+
+    /* Mỗi link là một hàng bấm được hết chiều ngang, có vạch ngăn: không còn khoảng trống "chết" bên phải. */
+    .cb-navbar .navbar-collapse .navbar-nav > .nav-item:not(.cb-nav-tool) {
+        border-bottom: 1px solid var(--cb-border);
+    }
+
+    .cb-navbar .navbar-collapse .navbar-nav > .nav-item > .nav-link {
+        display: flex;
+        width: 100%;
+        padding-inline: var(--cb-space-1);
+        border-radius: var(--cb-radius-sm);
+    }
+
+    .cb-navbar .navbar-collapse .navbar-nav > .nav-item > .nav-link:hover {
+        background: var(--cb-surface-2);
+    }
+
+    .cb-navbar .navbar-collapse .cb-nav-user {
+        padding-inline: var(--cb-space-1);
+    }
+}
+
+/* Menu mở rộng: chừa khoảng giữa nút tròn và link chữ bên cạnh. */
+@media (min-width: 992px) {
+    .cb-navbar .navbar-collapse .navbar-nav {
+        align-items: center;
+    }
+
+    .cb-navbar .navbar-collapse .cb-nav-tool {
+        margin-inline: 6px;
+    }
+
+    .cb-navbar .navbar-collapse .cb-nav-tool + .cb-nav-tool {
+        margin-left: 0;
+    }
+}
+
 /* Menu của trang không nạp Bootstrap JS: xuống dòng thay vì thu gọn. */
 .cb-navbar-static > .container,
 .cb-navbar-static .navbar-nav {
@@ -744,8 +808,14 @@ main h3 {
         inset: 0;
         aspect-ratio: auto;
         background:
-            linear-gradient(to right, var(--cb-bg) 0%, rgba(var(--cb-bg-rgb), 0.9) 32%, rgba(var(--cb-bg-rgb), 0.25) 68%, rgba(var(--cb-bg-rgb), 0) 100%),
+            radial-gradient(ellipse at 12% 90%, rgba(229, 9, 20, 0.22), rgba(229, 9, 20, 0) 55%),
+            linear-gradient(to right, rgba(var(--cb-bg-rgb), 0.85) 0%, rgba(var(--cb-bg-rgb), 0.75) 35%, rgba(var(--cb-bg-rgb), 0.35) 62%, rgba(var(--cb-bg-rgb), 0) 90%),
             linear-gradient(to top, var(--cb-bg) 0%, rgba(var(--cb-bg-rgb), 0) 35%);
+    }
+
+    /* Lớp phủ trái đã nhẹ hơn: bóng chữ giữ chữ trắng đọc được trên phần ảnh sáng. */
+    .cb-hero-body :is(.cb-hero-title, .cb-hero-overview, .cb-meta, .cb-hero-eyebrow) {
+        text-shadow: 0 1px 2px rgba(0, 0, 0, 0.75), 0 2px 16px rgba(0, 0, 0, 0.55);
     }
 
     .cb-hero-body {
@@ -815,7 +885,20 @@ main h3 {
 
 .cb-hero-carousel .cb-hero {
     width: 100%;
+    height: 100%;
     margin: 0;
+}
+
+/* Màn hẹp: phần chữ lấp hết chiều cao slide và nút nằm sát đáy, nên mô tả dài/ngắn khác nhau
+   cũng không làm nút đổi chỗ (hai slide chồng nhau lúc chuyển không lệch nút). */
+@media (max-width: 767.98px) {
+    .cb-hero-carousel .cb-hero-body {
+        flex: 1 0 auto;
+    }
+
+    .cb-hero-carousel .cb-hero-actions {
+        margin-top: auto;
+    }
 }
 
 .cb-hero-controls {
@@ -832,20 +915,35 @@ main h3 {
     gap: 6px;
 }
 
-.cb-hero-controls .carousel-indicators [data-bs-target] {
-    width: 24px;
+/* Thêm `.cb-hero-carousel` để thắng rule `[data-bs-theme=dark] .carousel .carousel-indicators [data-bs-target]`
+   của Bootstrap (tô đen mọi vạch ở theme tối). */
+.cb-hero-carousel .cb-hero-controls .carousel-indicators [data-bs-target] {
+    width: 20px;
     height: 4px;
     margin: 0;
     border: 0;
-    border-radius: 2px;
+    border-radius: 3px;
     background-color: var(--cb-text);
-    opacity: 0.5;
+    opacity: 0.3;
+    transition: width 0.3s ease, height 0.3s ease, opacity 0.3s ease;
 }
 
-.cb-hero-controls .carousel-indicators .active {
-    width: 40px;
+.cb-hero-carousel .cb-hero-controls .carousel-indicators .active {
+    width: 44px;
+    height: 6px;
     background-color: var(--cb-accent);
+    box-shadow: 0 0 10px rgba(229, 9, 20, 0.6);
     opacity: 1;
+}
+
+.cb-hero-controls .carousel-indicators {
+    align-items: center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .cb-hero-carousel .cb-hero-controls .carousel-indicators [data-bs-target] {
+        transition: none;
+    }
 }
 
 .cb-hero-nav {
