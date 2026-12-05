@@ -45,7 +45,7 @@ final class CheckoutController
         }
 
         return PublicResponses::html('booking.checkout', [
-            'page_title' => 'Xác nhận đặt vé — Cinema Booking',
+            'page_title' => 'Xác nhận đặt vé — CINEVERSE',
             'page_description' => 'Xác nhận ghế, chọn combo và thanh toán.',
             'showtime' => $this->presentShowtime($showtime),
             'payment_providers_json' => json_encode($registry->availableProviders(), JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
@@ -61,14 +61,15 @@ final class CheckoutController
      */
     private function presentShowtime(array $showtime): array
     {
+        $room = trim((string) ($showtime['room_code'] ?? ''));
         $parts = [
             $this->displayTime((string) ($showtime['starts_at'] ?? '')),
             (string) ($showtime['cinema_name'] ?? ''),
-            trim('Phòng ' . (string) ($showtime['room_code'] ?? '')),
+            $room === '' ? '' : __('Phòng :room', ['room' => $room]),
             (string) ($showtime['format'] ?? ''),
             (string) ($showtime['language'] ?? ''),
         ];
-        $parts = array_filter($parts, static fn (string $part): bool => $part !== '' && $part !== 'Phòng');
+        $parts = array_filter($parts, static fn (string $part): bool => $part !== '');
 
         return [
             'id' => (int) ($showtime['id'] ?? 0),

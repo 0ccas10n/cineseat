@@ -18,6 +18,7 @@
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import {inlineTranslations} from './support/blade-translations.mjs';
 
 const here = (relative) => fileURLToPath(new URL(relative, import.meta.url));
 
@@ -43,7 +44,7 @@ function viewHtml(providers = [{code: 'fake', label: 'Thanh toán giả lập (d
     if (!section) {
         throw new Error('View không còn section content.');
     }
-    source = section[1];
+    source = inlineTranslations(section[1]);
     source = source.replace(/\{\{ \$payment_providers_json \}\}/g, JSON.stringify(providers).replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;'));
     const values = { title: 'Phim Test', info_line: '20:00 10/11/2030 · Rạp · Phòng R1', id: '1' };
     source = source.replace(/\{\{ \$showtime\['(\w+)'\] \}\}/g, (match, name) => {
@@ -110,13 +111,13 @@ async function main() {
      * `routes(call)` trả {status,payload}, một Promise (giữ request treo) hoặc ném (mất mạng).
      * `before(window)` chạy SAU khi gắn fetch giả nhưng TRƯỚC khi nạp script (để set sessionStorage).
      */
-    async function boot(routes, { before, providers } = {}) {
+    async function boot(routes, { before, providers, url = 'http://localhost/checkout?showtime_id=1' } = {}) {
         const errors = [];
         const virtualConsole = new VirtualConsole();
         virtualConsole.on('jsdomError', (error) => errors.push(String(error && error.message)));
         const dom = new JSDOM(`<!DOCTYPE html><html><body>${providers ? viewHtml(providers) : html}</body></html>`, {
             runScripts: 'outside-only',
-            url: 'http://localhost/checkout?showtime_id=1',
+            url,
             virtualConsole
         });
         const { window } = dom;
@@ -361,6 +362,28 @@ async function main() {
         check('phục hồi: nút hủy hiện, đặt vé ẩn', [t.$('checkout-cancel').hidden, t.$('checkout-submit').hidden], [false, true]);
         check('phục hồi: hiện đúng tổng tiền từ server', t.$('checkout-summary').textContent.includes('75.000'), true);
         check('phục hồi: KHÔNG tải seats/concessions', [t.gets('/api/showtime-seats').length, t.gets('/api/concessions').length], [0, 0]);
+        t.window.close();
+    }
+
+    // ---------------------------------------------------------------
+    // 11b. Mở từ nút "Tiếp tục thanh toán" (`#booking=<mã>`) ở tab mới chưa có sessionStorage
+    // ---------------------------------------------------------------
+    {
+        const t = await boot(defaultRoutes({
+            holdCurrent: () => holdCurrent(null, Date.now()),
+            bookingCurrent: () => ({ status: 200, payload: { ok: true, booking: bookingJson(), server_now: iso(Date.now()) } })
+        }), { url: 'http://localhost/checkout?showtime_id=1#booking=' + BOOKING_CODE });
+        check('tiếp tục: xin tạo phiên khi tải hold', t.gets('/api/holds/current')[0]?.url.endsWith('&start=1'), true);
+        check('tiếp tục: đọc đúng đơn', t.gets('/api/bookings/current')[0]?.url.includes(BOOKING_CODE), true);
+        check('tiếp tục: hiện nút thanh toán của đơn', [t.$('checkout-cancel').hidden, t.$('checkout-submit').hidden], [false, true]);
+        check('tiếp tục: mã lưu vào sessionStorage', t.window.sessionStorage.getItem('checkout:booking:1'), BOOKING_CODE);
+        check('tiếp tục: fragment bị xóa khỏi URL', t.window.location.href, 'http://localhost/checkout?showtime_id=1');
+        t.window.close();
+    }
+    {
+        const t = await boot(defaultRoutes(), { url: 'http://localhost/checkout?showtime_id=1#booking=xyz' });
+        check('fragment sai dạng: không xin tạo phiên, không đọc đơn',
+            [t.gets('/api/holds/current')[0]?.url.includes('start=1'), t.gets('/api/bookings/current').length], [false, 0]);
         t.window.close();
     }
 

@@ -42,7 +42,7 @@ final class HomeController
         $rows = array_map($withGenres, $rows);
 
         return PublicResponses::html('home.index', [
-            'page_title' => 'Cinema Booking',
+            'page_title' => 'CINEVERSE',
             'page_description' => 'Đặt vé xem phim online — nhanh chóng và dễ dàng.',
             'heroes' => $presenter->heroes($rows),
             'movies' => array_map($presenter->card(...), $rows),

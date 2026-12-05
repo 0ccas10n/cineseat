@@ -7,6 +7,7 @@
 #   - scheduler: cùng image app, chạy `artisan schedule:work` (job mỗi 30 s trong
 #                routes/console.php); healthcheck theo heartbeat.
 # Profile dev thêm Mailpit để nhận thư và worker chạy hàng đợi email (`queue:work`).
+# Profile dbadmin thêm Adminer (giao diện web quản lý database) ở localhost:8081.
 #
 # Quy tắc:
 # - Web chỉ bind localhost:8080 trên host (127.0.0.1:8080:80).
@@ -144,6 +145,20 @@ services:
     image: axllent/mailpit:v1.34.1@sha256:1c0beb8db617aa61841cfcbb166529a6c246f606059038e3b0bf08d609fbfb3d
     ports:
       - "127.0.0.1:8025:8025"
+    networks:
+      - cinema_net
+
+  # Giao diện web xem/sửa database, chỉ chạy khi bật profile `dbadmin` và chỉ bind localhost;
+  # MySQL vẫn không publish cổng ra host. Đăng nhập bằng CINEMA_DB_USER/CINEMA_DB_PASSWORD.
+  adminer:
+    profiles: ["dbadmin"]
+    image: adminer:5.5.1@sha256:4612622919c7026538bb4cc87a10254f96d5a8c254dfcc4d8896064af06c5517
+    depends_on:
+      - db
+    ports:
+      - "127.0.0.1:8081:8080"
+    environment:
+      ADMINER_DEFAULT_SERVER: db
     networks:
       - cinema_net
 

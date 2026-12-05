@@ -163,7 +163,7 @@ Giới hạn MVP được người dùng chấp nhận ngày 04/11/2026: API JSO
 
 ## 5. Thực thể (schema thật, migration 001–007)
 
-Nguồn sự thật: `docs/database-design.md` r2 (dictionary). 28 bảng nghiệp vụ, tên **số nhiều** đúng như migration đã áp:
+Nguồn sự thật: `docs/database-design.md` r2 (dictionary). 27 bảng nghiệp vụ, tên **số nhiều** đúng như migration đã áp:
 
 | Nhóm | Bảng |
 |---|---|
@@ -173,9 +173,9 @@ Nguồn sự thật: `docs/database-design.md` r2 (dictionary). 28 bảng nghi�
 | Giữ ghế & đặt vé | `seat_holds`, `bookings`, `booking_items` (1 hàng = 1 ghế), `concessions`, `booking_concessions` |
 | Thanh toán & hoàn tiền | `payment_transactions`, `payment_notifications`, `payment_reviews`, `refunds` |
 | Vé & truy cập | `tickets`, `booking_access_tokens` |
-| Vận hành | `outbox_messages`, `idempotency_keys`, `audit_logs` |
+| Vận hành | `idempotency_keys`, `audit_logs` |
 
-Bảng kỹ thuật ngoài 28 bảng nghiệp vụ: `schema_migrations` (migrator), `auth_rate_limits` (migration 005).
+Bảng kỹ thuật ngoài 27 bảng nghiệp vụ: `schema_migrations` (lịch sử migrator cũ, `cinema:baseline-mark` còn dùng) và bảng nền Laravel (`migrations`, `sessions`, `cache`, `cache_locks`, `jobs`, `failed_jobs`). Migration `2026_12_04_000005` đã xóa `outbox_messages` (thay bằng hàng đợi `jobs`), `auth_rate_limits` (thay bằng `RateLimiter` trên `cache`) và `job_batches` (không dùng).
 
 *Danh sách dự kiến Phiên 1 dùng tên `booking_seats` và `payments`; tên thật là `booking_items` và `payment_transactions` (ánh xạ chi tiết ở `TASKS.md` Giai đoạn 3). Sửa 04/11/2026.* Mọi thay đổi schema tiếp theo: sửa `database-design.md` trước, rồi migration `{up,down}.sql` có version (dự kiến 008 `idempotency_keys.lease_token`, 009 provider `fake` + `ck_refunds_provider` — mục 7 Q7).
 

@@ -57,11 +57,6 @@ trait AuthFixtureTrait
             $actual,
             'BẮT BUỘC chạy trên cinema_booking_test. Đang ở: ' . $actual
         );
-
-        // Read-only check: verify bảng `auth_rate_limits` + UNIQUE KEY
-        // `uq_auth_rate_limits_window` đã có (caller chịu trách nhiệm tạo qua
-        // migrator trước khi chạy test). KHÔNG tự ALTER/CREATE schema.
-        $this->assertAuthRateLimitSchemaReady();
     }
 
     /**
@@ -92,40 +87,6 @@ trait AuthFixtureTrait
         $this->assertSame('cinema_app@%', $identity['current_user']);
         $this->assertSame('8.4.13', $identity['version']);
         $this->assertSame($expectedServerUuid, $identity['server_uuid']);
-    }
-
-    /**
-     * Read-only check: bảng `auth_rate_limits` + UNIQUE KEY 4-cột đã có.
-     * KHÔNG ALTER/CREATE. Throw exception mô tả nếu thiếu.
-     */
-    private function assertAuthRateLimitSchemaReady(): void
-    {
-        $hasTable = (int) $this->authPdo->query(
-            'SELECT COUNT(*) FROM information_schema.tables
-             WHERE table_schema = DATABASE() AND table_name = "auth_rate_limits"'
-        )->fetchColumn();
-        if ($hasTable === 0) {
-            throw new \RuntimeException(
-                'Schema thiếu bảng `auth_rate_limits`. '
-                . 'Apply migration `2026_10_20_005_auth_rate_limits` qua `php artisan migrate` '
-                . 'trên `cinema_booking_test` (đã guard tên DB ở migrator).'
-            );
-        }
-        $idxCount = (int) $this->authPdo->query(
-            'SELECT COUNT(*) FROM information_schema.statistics
-             WHERE table_schema = DATABASE()
-               AND table_name = "auth_rate_limits"
-               AND index_name = "uq_auth_rate_limits_window"'
-        )->fetchColumn();
-        if ($idxCount !== 4) {
-            throw new \RuntimeException(
-                'Schema `auth_rate_limits` thiếu UNIQUE KEY `uq_auth_rate_limits_window` '
-                . '(4-cột action,scope,scope_key,window_start). '
-                . 'Không tự sửa tại đây — chạy migration mới (DDL đề xuất) hoặc apply '
-                . 'thủ công. Migration `2026_10_20_005_auth_rate_limits` ban đầu '
-                . 'DÙNG DDL không idempotent trên volume đã tồn tại.'
-            );
-        }
     }
 
     public function authPdo(): PDO

@@ -4,15 +4,15 @@
     <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content">
             <div class="modal-header border-0 pb-0">
-                <h2 class="modal-title h4" id="logout-modal-title">Đăng xuất</h2>
-                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
+                <h2 class="modal-title h4" id="logout-modal-title">{{ __('Đăng xuất') }}</h2>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ __('Đóng') }}"></button>
             </div>
             <form method="post" action="/logout">
                 <input type="hidden" name="_token" value="{{ csrf_token() }}">
-                <div class="modal-body">Bạn có chắc muốn đăng xuất khỏi tài khoản?</div>
+                <div class="modal-body">{{ __('Bạn có chắc muốn đăng xuất khỏi tài khoản?') }}</div>
                 <div class="modal-footer border-0 pt-0">
-                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Hủy</button>
-                    <button type="submit" class="btn btn-danger">Đăng xuất</button>
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ __('Hủy') }}</button>
+                    <button type="submit" class="btn btn-danger">{{ __('Đăng xuất') }}</button>
                 </div>
             </form>
         </div>

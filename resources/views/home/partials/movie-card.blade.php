@@ -5,14 +5,14 @@
     <div class="cb-poster">
         @if ($movie['poster_url'] !== null)
             <img src="{{ $movie['poster_url'] }}"
-                 alt="Poster phim {{ $movie['title'] }}"
+                 alt="{{ __('Poster phim :title', ['title' => $movie['title']]) }}"
                  loading="lazy">
         @else
             <div class="cb-poster-empty"
                  role="img"
-                 aria-label="Chưa có poster cho phim {{ $movie['title'] }}">
+                 aria-label="{{ __('Chưa có poster cho phim :title', ['title' => $movie['title']]) }}">
                 <span class="cb-poster-empty-title cb-display">{{ $movie['title'] }}</span>
-                <small>Không có poster</small>
+                <small>{{ __('Không có poster') }}</small>
             </div>
         @endif
         @if ($movie['age_rating'] !== null)
@@ -23,13 +23,13 @@
                 <span class="cb-genres">{{ implode(' · ', $movie['genres']) }}</span>
             @endif
             <ul class="cb-meta">
-                <li><i class="bi bi-clock"></i>{{ $movie['duration_minutes'] }} phút</li>
+                <li><i class="bi bi-clock"></i>{{ __(':minutes phút', ['minutes' => $movie['duration_minutes']]) }}</li>
                 @if ($movie['age_rating'] !== null)
                     <li>{{ $movie['age_rating'] }}</li>
                 @endif
             </ul>
             @if ($movie['slug'] !== null)
-                <span class="cb-poster-cta">{{ $release === null ? 'Đặt vé' : 'Xem chi tiết' }}<i class="bi bi-arrow-right"></i></span>
+                <span class="cb-poster-cta">{{ $release === null ? __('Đặt vé') : __('Xem chi tiết') }}<i class="bi bi-arrow-right"></i></span>
             @endif
         </div>
     </div>
@@ -43,9 +43,9 @@
         </h2>
         <ul class="cb-meta">
             @if ($release !== null)
-                <li class="cb-release">Khởi chiếu {{ $release }}</li>
+                <li class="cb-release">{{ __('Khởi chiếu :date', ['date' => $release]) }}</li>
             @endif
-            <li>{{ $movie['duration_minutes'] }} phút</li>
+            <li>{{ __(':minutes phút', ['minutes' => $movie['duration_minutes']]) }}</li>
             @if ($movie['genres'] !== [])
                 <li>{{ $movie['genres'][0] }}</li>
             @endif

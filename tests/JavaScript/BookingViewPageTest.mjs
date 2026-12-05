@@ -1,6 +1,7 @@
 /** Kiểm hợp đồng trang xem đơn khách bằng view thật và fetch điều khiển được. */
 import fs from 'node:fs';
 import {createRequire} from 'node:module';
+import {inlineTranslations} from './support/blade-translations.mjs';
 
 const viewPath = new URL('../../resources/views/booking/view.blade.php', import.meta.url);
 const scriptPath = process.env.BOOKING_VIEW_JS || new URL('../../public/assets/js/booking-view.js', import.meta.url);
@@ -45,7 +46,7 @@ async function flush() {
 async function main() {
     const {JSDOM} = createRequire(import.meta.url)('jsdom');
     const values = {$view_api: '/api/bookings/view', $csrf_token: 'csrf-fixture', $csrf_header: 'X-CSRF-Token'};
-    const section = fs.readFileSync(viewPath, 'utf8').match(/@section\('content'\)([\s\S]*?)@endsection/)[1];
+    const section = inlineTranslations(fs.readFileSync(viewPath, 'utf8').match(/@section\('content'\)([\s\S]*?)@endsection/)[1]);
     const html = section.replace(/\{\{ (.+?) \}\}/g, (_, key) => {
         if (!(key in values)) {
             throw Error('Biến view chưa có fixture: ' + key);

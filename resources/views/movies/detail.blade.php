@@ -3,7 +3,7 @@
     `movie-detail.js` biến chúng thành bộ lọc một ngày. --}}
 @extends('layouts.main')
 
-@section('title', $page_title)
+@section('title', __($page_title))
 
 @section('content')
 <div class="cb-detail">
@@ -15,8 +15,8 @@
 
     <nav aria-label="breadcrumb">
         <ol class="breadcrumb">
-            <li class="breadcrumb-item"><a href="/">Trang chủ</a></li>
-            <li class="breadcrumb-item active" aria-current="page">Chi tiết phim</li>
+            <li class="breadcrumb-item"><a href="/">{{ __('Trang chủ') }}</a></li>
+            <li class="breadcrumb-item active" aria-current="page">{{ __('Chi tiết phim') }}</li>
         </ol>
     </nav>
 
@@ -26,13 +26,13 @@
                 <div class="cb-poster cb-poster-detail">
                     @if ($movie['poster_url'] !== null)
                         <img src="{{ $movie['poster_url'] }}"
-                             alt="Poster phim {{ $movie['title'] }}">
+                             alt="{{ __('Poster phim :title', ['title' => $movie['title']]) }}">
                     @else
                         <div class="cb-poster-empty"
                              role="img"
-                             aria-label="Chưa có poster cho phim {{ $movie['title'] }}">
+                             aria-label="{{ __('Chưa có poster cho phim :title', ['title' => $movie['title']]) }}">
                             <span class="cb-poster-empty-title cb-display">{{ $movie['title'] }}</span>
-                            <small>Không có poster</small>
+                            <small>{{ __('Không có poster') }}</small>
                         </div>
                     @endif
                 </div>
@@ -40,18 +40,18 @@
                 <div class="cb-detail-head">
                     <h1>{{ $movie['title'] }}</h1>
                     @if ($movie['original_title'] !== null)
-                        <p class="cb-detail-original">Tên gốc: {{ $movie['original_title'] }}</p>
+                        <p class="cb-detail-original">{{ __('Tên gốc: :title', ['title' => $movie['original_title']]) }}</p>
                     @endif
                     <ul class="cb-meta">
                         @if ($movie['age_rating'] !== null)
                             <li>
-                                <span class="visually-hidden">Phân loại tuổi:</span>
+                                <span class="visually-hidden">{{ __('Phân loại tuổi:') }}</span>
                                 <span class="badge cb-age">{{ $movie['age_rating'] }}</span>
                             </li>
                         @endif
                         <li>
                             <i class="bi bi-clock" aria-hidden="true"></i>
-                            <span class="visually-hidden">Thời lượng:</span>{{ $movie['duration_minutes'] }} phút
+                            <span class="visually-hidden">{{ __('Thời lượng:') }}</span>{{ __(':minutes phút', ['minutes' => $movie['duration_minutes']]) }}
                         </li>
                         @if ($movie['release_date'] !== null)
                             <li>
@@ -59,7 +59,7 @@
                                 @php
                                 $release = \DateTimeImmutable::createFromFormat('!Y-m-d', $movie['release_date']);
                                 @endphp
-                                <span class="visually-hidden">Ngày phát hành:</span>{{ $release === false ? $movie['release_date'] : $release->format('d/m/Y') }}
+                                <span class="visually-hidden">{{ __('Ngày phát hành:') }}</span>{{ $release === false ? $movie['release_date'] : $release->format('d/m/Y') }}
                             </li>
                         @endif
                     </ul>
@@ -68,7 +68,7 @@
 
             <div class="cb-detail-body">
                 @if ($movie['genres'] !== [])
-                    <ul class="cb-genre-list" aria-label="Thể loại">
+                    <ul class="cb-genre-list" aria-label="{{ __('Thể loại') }}">
                         @foreach ($movie['genres'] as $genre)
                             <li>{{ $genre }}</li>
                         @endforeach
@@ -76,7 +76,7 @@
                 @endif
 
                 @if ($movie['overview'] !== null)
-                    <h2>Nội dung</h2>
+                    <h2>{{ __('Nội dung') }}</h2>
                     <p class="cb-reading">{{ $movie['overview'] }}</p>
                 @endif
 
@@ -84,29 +84,29 @@
                     <a class="btn btn-secondary mt-2"
                        href="{{ $movie['trailer_url'] }}"
                        target="_blank" rel="noopener noreferrer"
-                       aria-label="Xem trailer phim {{ $movie['title'] }} trên YouTube (mở tab mới)">
-                        <i class="bi bi-play-fill" aria-hidden="true"></i> Xem trailer
+                       aria-label="{{ __('Xem trailer phim :title trên YouTube (mở tab mới)', ['title' => $movie['title']]) }}">
+                        <i class="bi bi-play-fill" aria-hidden="true"></i> {{ __('Xem trailer') }}
                     </a>
                 @endif
             </div>
         </div>
 
         <section class="cb-schedule" aria-labelledby="schedule-title">
-            <h2 class="cb-schedule-title" id="schedule-title">Lịch chiếu</h2>
+            <h2 class="cb-schedule-title" id="schedule-title">{{ __('Lịch chiếu') }}</h2>
 
             @if ($showtime_days === [])
                 <div class="cb-empty" role="status">
                     <i class="bi bi-calendar-x" aria-hidden="true"></i>
-                    Hiện chưa có suất chiếu
+                    {{ __('Hiện chưa có suất chiếu') }}
                 </div>
             @else
                 @if (count($showtime_days) > 1)
-                    <nav class="cb-day-nav" aria-label="Chọn ngày chiếu">
+                    <nav class="cb-day-nav" aria-label="{{ __('Chọn ngày chiếu') }}">
                         <ul>
                             @foreach ($showtime_days as $day)
                                 <li>
                                     <a href="#ngay-{{ $day['key'] }}">
-                                        <span>{{ $day['weekday'] }}</span>
+                                        <span>{{ __($day['weekday']) }}</span>
                                         <span class="cb-day-nav-date">{{ substr($day['date'], 0, 5) }}</span>
                                     </a>
                                 </li>
@@ -116,8 +116,8 @@
                 @endif
 
                 @foreach ($showtime_days as $day)
-                    <section class="cb-day-group" id="ngay-{{ $day['key'] }}" aria-label="Suất chiếu ngày {{ $day['date'] }}">
-                        <h3 class="cb-day-title">{{ $day['weekday'] }}, {{ $day['date'] }}</h3>
+                    <section class="cb-day-group" id="ngay-{{ $day['key'] }}" aria-label="{{ __('Suất chiếu ngày :date', ['date' => $day['date']]) }}">
+                        <h3 class="cb-day-title">{{ __($day['weekday']) }}, {{ $day['date'] }}</h3>
                         @php
                         // Gom suất của ngày theo rạp, giữ thứ tự giờ tăng dần trong mỗi rạp.
                         $cinemas = [];
@@ -144,9 +144,9 @@
                                                         <span>{{ $showtime['format'] }}</span>
                                                         <span>{{ $showtime['language'] }}</span>
                                                     </span>
-                                                    <span class="cb-showtime-venue">Phòng {{ $showtime['room_code'] }}</span>
+                                                    <span class="cb-showtime-venue">{{ __('Phòng :room', ['room' => $showtime['room_code']]) }}</span>
                                             @if ($showtime['id'] > 0)
-                                                    <span class="visually-hidden">, {{ $cinemaName }}. Chọn ghế</span>
+                                                    <span class="visually-hidden">, {{ $cinemaName }}. {{ __('Chọn ghế') }}</span>
                                                 </a>
                                             @else
                                                 </div>

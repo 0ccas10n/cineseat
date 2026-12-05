@@ -113,9 +113,20 @@ const tests = {
         assert.ok(top(bars[6]) < top(bars[1]) && height(bars[6]) > height(bars[1]), 'Cột cao hơn khi tiền nhiều hơn.');
         assert.equal(top(bars[3]), axis, 'Giá trị âm vẽ xuống từ trục 0.');
         assert.equal(height(bars[0]), 0);
+        // Nhãn trên cột luôn tính theo triệu ("tr"); từ 1 tỷ thì ghi "T".
+        assert.deepEqual([...w.document.querySelectorAll('#dashboard-trend .cb-trend-value')].map(node => node.textContent),
+            ['0', '0,12 tr', '0', '-0,05 tr', '0', '0', '1,5 tr']);
         assert.match(bars[6].querySelector('title').textContent, /30\/11: 1\.500\.000 đ, 6 vé/);
         assert.equal($('#dashboard-trend-total').textContent, 'Tổng 1.570.000 đ');
         assert.match($('#dashboard-trend-label').textContent, /^Doanh thu thuần 7 ngày đến 30\/11/);
+    }),
+
+    trendLabelRoundsUpToNextUnit: () => scenario(async ({w, respond}) => {
+        const days = trend().map((day, index) => ({...day,
+            net_vnd: [75000, 999999, 2500000000, 999999999, 5000, 0, 0][index]}));
+        await respond({...payload(), trend: days});
+        assert.deepEqual([...w.document.querySelectorAll('#dashboard-trend .cb-trend-value')].slice(0, 5)
+            .map(node => node.textContent), ['0,075 tr', '1 tr', '2,5 T', '1 T', '0,005 tr']);
     }),
 
     recentBookingsListedSafely: () => scenario(async ({w, $, recent}) => {

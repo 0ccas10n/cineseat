@@ -12,6 +12,7 @@ use App\Http\Middleware\EnsureVisitor;
 use App\Http\Middleware\ExactPath;
 use App\Http\Middleware\HideGatewayReturnQuery;
 use App\Http\Middleware\SecurityHeaders;
+use App\Http\Middleware\SetLocale;
 use App\Http\Middleware\ValidateVisitorSession;
 use App\Http\Middleware\VisitorApiGate;
 use App\Http\Responses\AdminResponses;
@@ -86,6 +87,9 @@ $app = Application::configure(basePath: dirname(__DIR__))
         // Toàn cục, ngoài cùng: trang lỗi, 413/503 của middleware toàn cục khác, IPN và route ngoài nhóm `web`
         // cũng có header.
         $middleware->prepend(SecurityHeaders::class);
+        // Toàn cục nên trang lỗi và route ngoài nhóm `web` cũng theo ngôn ngữ đã chọn; SecurityHeaders vẫn đứng đầu.
+        $middleware->append(SetLocale::class);
+        $middleware->encryptCookies(except: [SetLocale::COOKIE]);
         $middleware->appendToGroup('web', [EnforceAuthAbsoluteLifetime::class, ValidateVisitorSession::class]);
         // Đứng đầu nhóm: tham số cổng bị bỏ trước khi mở phiên hay middleware khác có thể ném lỗi.
         $middleware->prependToGroup('web', HideGatewayReturnQuery::class);
@@ -174,7 +178,7 @@ $app = Application::configure(basePath: dirname(__DIR__))
 
             // Ô bị lỗi để form đăng ký gắn thông báo vào đúng ô. Lỗi đăng nhập (thiếu dữ liệu, sai mật khẩu,
             // tài khoản khóa) là lỗi chung của form nên để null.
-            $data = ['error' => $message, 'error_field' => match (true) {
+            $data = ['error' => __($message), 'error_field' => match (true) {
                 $error instanceof ValidationException && $view === 'auth.register' => $error->field(),
                 $error instanceof EmailTakenException => 'email',
                 default => null,

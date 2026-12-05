@@ -292,11 +292,14 @@ final class SeatMapPresenter
             : $parsed->setTimezone(new DateTimeZone(date_default_timezone_get()))->format('H:i d/m/Y');
     }
 
-    /** @param array<string,mixed> $showtime */
-    public function pageTitle(array $showtime): string
+    /**
+     * @param array<string,mixed> $showtime
+     * @param string $label chữ "Chọn ghế" theo ngôn ngữ trang (presenter không phụ thuộc bộ dịch của Laravel)
+     */
+    public function pageTitle(array $showtime, string $label = 'Chọn ghế'): string
     {
         $title = trim((string) ($showtime['movie_title_snapshot'] ?? ''));
 
-        return ($title === '') ? 'Chọn ghế — Cinema Booking' : "Chọn ghế — {$title}";
+        return ($title === '') ? "{$label} — CINEVERSE" : "{$label} — {$title}";
     }
 }

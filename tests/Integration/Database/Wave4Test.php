@@ -16,9 +16,9 @@ use PHPUnit\Framework\TestCase;
  *
  * Phạm vi (theo docs/plans/2026-10-19-wave4-payments-tickets-operations.md
  * mục "Phạm vi & tiêu chí nghiệm thu", sau khi sửa sai sót cặp cột FK ngược):
- * - 9 bảng nghiệp vụ: payment_transactions, payment_notifications,
+ * - 8 bảng nghiệp vụ: payment_transactions, payment_notifications,
  *   payment_reviews, refunds, tickets, booking_access_tokens,
- *   outbox_messages, idempotency_keys, audit_logs.
+ *   idempotency_keys, audit_logs (outbox_messages đã xóa ở migration 2026_12_04_000005).
  * - 1 composite reverse FK:
  *   fk_bookings_confirmed_payment(confirmed_payment_id,id) →
  *   payment_transactions(id,booking_id). Đã sửa từ bản r2 (trước viết
@@ -26,7 +26,7 @@ use PHPUnit\Framework\TestCase;
  * - Composite FK trên tickets:
  *   fk_tickets_booking_item_composite(booking_item_id,booking_id,
  *   showtime_id,seat_id) → booking_items tương ứng.
- * - Sau đợt 1+2+3+4 = 30 bảng vật lý (28 nghiệp vụ + 1 metadata + 1 auth_rate_limits).
+ * - Sau đợt 1+2+3+4 và migration 000005 = 28 bảng vật lý (27 nghiệp vụ + 1 metadata).
  * - ~15 UQ + ~15 CHECK + 14 FK nghiệp vụ (1 reverse composite + 1 tickets
  *   composite + 12 scalar SET NULL/RESTRICT/CASCADE theo dictionary).
  *
@@ -51,11 +51,11 @@ final class Wave4Test extends TestCase
 {
     private const WAVE4_TABLES = [
         'payment_transactions', 'payment_notifications', 'payment_reviews',
-        'refunds', 'tickets', 'booking_access_tokens', 'outbox_messages',
+        'refunds', 'tickets', 'booking_access_tokens',
         'idempotency_keys', 'audit_logs',
     ];
-    private const EXPECTED_TOTAL_TABLES = 30; // 28 nghiệp vụ + 1 metadata + 1 auth_rate_limits (batch rate limit nền)
-    private const FRAMEWORK_TABLES = ['cache', 'cache_locks', 'failed_jobs', 'job_batches', 'jobs', 'migrations', 'sessions'];
+    private const EXPECTED_TOTAL_TABLES = 28; // 27 nghiệp vụ + 1 metadata (schema_migrations)
+    private const FRAMEWORK_TABLES = ['cache', 'cache_locks', 'failed_jobs', 'jobs', 'migrations', 'sessions'];
 
     private PDO $pdo;
 
@@ -170,13 +170,13 @@ final class Wave4Test extends TestCase
         $this->assertCount(
             self::EXPECTED_TOTAL_TABLES,
             array_diff($actual, self::FRAMEWORK_TABLES),
-            'Sau đợt 1+2+3+4 phải có đúng 30 bảng vật lý (28 nghiệp vụ + 1 metadata + 1 auth_rate_limits). '
+            'Sau đợt 1+2+3+4 và migration 000005 phải có đúng 28 bảng vật lý (27 nghiệp vụ + 1 metadata). '
             . 'Actual: ' . implode(', ', $actual)
         );
         $frameworkTables = array_values(array_intersect(self::FRAMEWORK_TABLES, $actual));
         $this->assertTrue(
             $frameworkTables === [] || $frameworkTables === self::FRAMEWORK_TABLES,
-            'Phải có đủ 7 bảng framework hoặc chưa có bảng framework nào. Actual: ' . implode(', ', $actual)
+            'Phải có đủ 6 bảng framework hoặc chưa có bảng framework nào. Actual: ' . implode(', ', $actual)
         );
         foreach (self::WAVE4_TABLES as $t) {
             $this->assertContains($t, $actual, "Bảng đợt 4 '{$t}' phải có");
@@ -657,30 +657,6 @@ final class Wave4Test extends TestCase
         }
     }
 
-    public function testFailsWhenOutboxMessagesDuplicateDedupeKey(): void
-    {
-        $this->beginTransaction();
-        try {
-            $this->pdo->exec(
-                "INSERT INTO outbox_messages (event_type, aggregate_type, aggregate_id, "
-                . "dedupe_key, payload_ciphertext, key_id, status, attempts, available_at, created_at) "
-                . "VALUES ('w4test.evt', 'w4test.agg', 1, 'w4test-dk-1', 'AAEC', 'k1', "
-                . "'pending', 0, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))"
-            );
-            $this->expectException(PDOException::class);
-            $this->pdo->exec(
-                "INSERT INTO outbox_messages (event_type, aggregate_type, aggregate_id, "
-                . "dedupe_key, payload_ciphertext, key_id, status, attempts, available_at, created_at) "
-                . "VALUES ('w4test.evt', 'w4test.agg', 1, 'w4test-dk-1', 'AAEC', 'k1', "
-                . "'pending', 0, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))"
-            );
-        } finally {
-            if ($this->pdo->inTransaction()) {
-                $this->pdo->rollBack();
-            }
-        }
-    }
-
     public function testFailsWhenPaymentTransactionsDuplicateProviderMerchantRef(): void
     {
         // UQ (provider, merchant_account_code, merchant_ref) — 3 cột NOT NULL.
@@ -1100,14 +1076,6 @@ final class Wave4Test extends TestCase
                 "INSERT INTO booking_access_tokens (booking_id, token_hash, purpose, expires_at) "
                 . "VALUES ({$bkId}, UNHEX(SHA2('w4test-tok-pos',256)), 'view_booking', "
                 . "UTC_TIMESTAMP(6) + INTERVAL 1 HOUR)"
-            );
-
-            // 7) outbox_messages.
-            $this->pdo->exec(
-                "INSERT INTO outbox_messages (event_type, aggregate_type, aggregate_id, "
-                . "dedupe_key, payload_ciphertext, key_id, status, attempts, available_at, created_at) "
-                . "VALUES ('w4test.evt', 'w4test.agg', {$bkId}, 'w4test-dk-pos', 'AAEC', 'k1', "
-                . "'pending', 0, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))"
             );
 
             // 8) idempotency_keys.

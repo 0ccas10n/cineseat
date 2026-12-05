@@ -84,6 +84,16 @@ Chạy SQL bằng lệnh dưới đây (dùng đúng tài khoản và database c
 docker compose exec db sh -c 'MYSQL_PWD="$MYSQL_PASSWORD" mysql -u"$MYSQL_USER" "$MYSQL_DATABASE"'
 ```
 
+Muốn xem bằng giao diện web, bật Adminer (profile `dbadmin`, cần cổng `8081` rảnh). Nó không khởi động lại `db`:
+
+```powershell
+docker compose --profile dbadmin up -d --no-deps adminer
+```
+
+Mở <http://localhost:8081>, chọn hệ MySQL, server `db`, đăng nhập bằng `CINEMA_DB_USER`/`CINEMA_DB_PASSWORD`
+trong `.env`. Sửa dữ liệu tay sẽ bỏ qua ràng buộc của ứng dụng (khóa ghế, trạng thái booking, soft delete), nên
+chủ yếu dùng để xem. Tắt bằng `docker compose --profile dbadmin stop adminer`.
+
 ### Database cũ đã đủ migration 001–009
 
 Database do công cụ `bin/migrate.php` cũ tạo, chưa có bảng `migrations`:

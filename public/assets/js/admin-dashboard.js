@@ -16,7 +16,15 @@
     const numbers = $('dashboard-numbers');
 
     const money = new Intl.NumberFormat('vi-VN');
-    const compact = new Intl.NumberFormat('vi-VN', {notation: 'compact', maximumFractionDigits: 1});
+    const upToThree = new Intl.NumberFormat('vi-VN', {maximumFractionDigits: 3});
+    // Nhãn cột luôn tính theo triệu ("0,075 tr"), từ 1 tỷ ghi "T"; làm tròn ra 1.000 tr thì đã là "1 T".
+    const compact = value => {
+        if (value === 0) {
+            return '0';
+        }
+        const millions = Number((value / 1e6).toFixed(3));
+        return Math.abs(millions) >= 1000 ? upToThree.format(value / 1e9) + ' T' : upToThree.format(millions) + ' tr';
+    };
     const percent = new Intl.NumberFormat('vi-VN', {style: 'percent', maximumFractionDigits: 1});
     const clock = new Intl.DateTimeFormat('vi-VN', {timeZone: 'Asia/Ho_Chi_Minh', dateStyle: 'short', timeStyle: 'short'});
     const vnd = value => money.format(value) + ' đ';
@@ -125,7 +133,7 @@
             bar.append(tip);
             const value = svg('text', {x: x + barWidth / 2, y: Math.min(y(day.net_vnd), y(0)) - 6,
                 class: 'cb-trend-value', 'text-anchor': 'middle'});
-            value.textContent = day.net_vnd === 0 ? '0' : compact.format(day.net_vnd);
+            value.textContent = compact(day.net_vnd);
             const label = svg('text', {x: x + barWidth / 2, y: 212, class: 'cb-trend-label', 'text-anchor': 'middle'});
             label.textContent = dayMonth(day.date);
             if (last) {
