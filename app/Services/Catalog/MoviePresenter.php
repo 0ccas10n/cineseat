@@ -67,15 +67,20 @@ final class MoviePresenter
     }
 
     /**
-     * Phim lên banner trang chủ: dòng đầu tiên có cả backdrop an toàn và slug hợp lệ.
-     * Thiếu một trong hai thì banner không có ảnh hoặc không có nút đặt vé, nên bỏ qua dòng đó.
+     * Phim lên banner trượt trang chủ: tối đa `$limit` dòng đầu có cả backdrop an toàn và slug hợp lệ.
+     * Thiếu một trong hai thì slide không có ảnh hoặc không có nút đặt vé, nên bỏ qua dòng đó.
      *
      * @param list<array<string,mixed>> $rows
-     * @return array<string,mixed>|null
+     * @return list<array<string,mixed>>
      */
-    public function hero(array $rows): ?array
+    public function heroes(array $rows, int $limit = 5): array
     {
+        $heroes = [];
         foreach ($rows as $row) {
+            if (count($heroes) >= $limit) {
+                break;
+            }
+
             $slug = $this->safeSlug($row['slug'] ?? null);
             $backdropUrl = $this->safePosterUrl($row['backdrop_path'] ?? null);
             if ($slug === null || $backdropUrl === null) {
@@ -85,19 +90,20 @@ final class MoviePresenter
             $overview = trim((string) ($row['overview'] ?? ''));
             $card = $this->card($row);
 
-            return [
+            $heroes[] = [
                 'title' => $card['title'],
                 'slug' => $slug,
                 'overview' => ($overview === '') ? null : mb_strimwidth($overview, 0, 220, '…'),
                 'duration_minutes' => $card['duration_minutes'],
                 'age_rating' => $card['age_rating'],
                 'backdrop_url' => $backdropUrl,
+                'poster_url' => $card['poster_url'],
                 'genres' => $card['genres'],
                 'trailer_url' => $this->trailerUrl($row['trailer_key'] ?? null),
             ];
         }
 
-        return null;
+        return $heroes;
     }
 
     /**

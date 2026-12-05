@@ -193,6 +193,26 @@ final class HomePageTest extends ModelTestCase
         $this->assertStringContainsString('class="cb-hero"', $body);
         $this->assertStringContainsString('src="https://cdn.example.com/b.jpg"', $body);
         $this->assertStringContainsString('Đặt vé', $body);
+        // Một phim thì không có nút trượt và không tự chuyển.
+        $this->assertStringNotContainsString('data-bs-slide', $body);
+        $this->assertStringNotContainsString('data-bs-ride', $body);
+    }
+
+    public function testIndexSlidesThroughEveryHeroMovie(): void
+    {
+        foreach (['Phim Trượt Một' => 'https://cdn.example.com/1.jpg', 'Phim Trượt Hai' => 'https://cdn.example.com/2.jpg'] as $title => $url) {
+            $movieId = $this->insertMovie($title, 'published', 100, null);
+            $this->setBackdrop($movieId, $url);
+            $this->insertOpenShowtime($movieId);
+        }
+
+        $body = $this->indexBody();
+
+        $this->assertSame(2, substr_count($body, 'class="cb-hero"'));
+        $this->assertSame(1, substr_count($body, 'carousel-item active'));
+        $this->assertStringContainsString('data-bs-slide="next"', $body);
+        $this->assertStringContainsString('data-bs-slide-to="1"', $body);
+        $this->assertStringContainsString('/assets/js/home-hero.js', $body);
     }
 
     public function testIndexHasNoHeroWithUnsafeBackdrop(): void
