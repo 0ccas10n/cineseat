@@ -303,6 +303,36 @@ async function main() {
         check('422 email: focus vào input email', t.doc.activeElement === t.$('contact-email'), true);
         check('422 email: thông báo nhắc email', t.message().toLowerCase().includes('email'), true);
         check('422: không khoá vĩnh viễn, mở lại nút', t.$('checkout-submit').disabled, false);
+        check('422 email: ô email đánh dấu lỗi', [t.$('contact-email').classList.contains('is-invalid'), t.$('contact-email').getAttribute('aria-invalid')], [true, 'true']);
+        check('422 email: lỗi ngay dưới ô, nối bằng aria-describedby',
+            [t.$('contact-email').getAttribute('aria-describedby'), t.$('contact-email').nextElementSibling?.id, (t.$('contact-email-error')?.textContent || '').includes('email')],
+            ['contact-email-error', 'contact-email-error', true]);
+        t.$('contact-email').value = 'a@b.vn';
+        t.$('contact-email').dispatchEvent(new t.window.Event('input', { bubbles: true }));
+        check('422 email: gõ lại thì bỏ đánh dấu lỗi', [t.$('contact-email').classList.contains('is-invalid'), t.$('contact-email-error'), t.$('contact-email').hasAttribute('aria-describedby')], [false, null, false]);
+        t.window.close();
+    }
+
+    // ---------------------------------------------------------------
+    // 7b. Gửi lại thành công sau lỗi 422: không còn thông báo lỗi cũ
+    // ---------------------------------------------------------------
+    {
+        let attempt = 0;
+        const t = await bootReview({
+            create: () => {
+                attempt += 1;
+                return attempt === 1
+                    ? { status: 422, payload: { ok: false, error: 'invalid_booking', field: 'name' } }
+                    : { status: 201, payload: { ok: true, outcome: 'created', booking: bookingJson(), server_now: iso(Date.now()) } };
+            }
+        });
+        t.$('checkout-submit').click();
+        await t.settle(80);
+        check('422 họ tên: có thông báo và ô bị đánh dấu', [t.message().includes('họ tên'), t.$('contact-name').classList.contains('is-invalid')], [true, true]);
+        t.$('checkout-submit').click();
+        await t.settle(80);
+        check('gửi lại thành công: hết thông báo lỗi cũ', t.message(), '');
+        check('gửi lại thành công: bỏ đánh dấu ô họ tên', [t.$('contact-name').classList.contains('is-invalid'), t.$('contact-name-error')], [false, null]);
         t.window.close();
     }
 
@@ -413,13 +443,42 @@ async function main() {
         });
         t.$('checkout-submit').click();
         await t.settle(80);
+        check('hủy: đang đếm ngược hạn thanh toán', t.$('checkout-countdown').hidden, false);
         t.$('checkout-cancel').click();
         await t.settle(80);
+        check('hủy: bấm Hủy chỉ mở hỏi lại, chưa gửi', [t.$('checkout-cancel-confirm').hidden, t.posts().filter((c) => c.url === '/api/bookings/cancel').length], [false, 0]);
+        check('hủy: nút Hủy báo đang mở hỏi lại', t.$('checkout-cancel').getAttribute('aria-expanded'), 'true');
+        t.$('checkout-cancel-yes').click();
+        await t.settle(80);
+        check('hủy: đồng hồ hạn thanh toán ẩn sau khi hủy', t.$('checkout-countdown').hidden, true);
+        check('hủy: khung hỏi lại đóng', t.$('checkout-cancel-confirm').hidden, true);
         check('hủy: đúng 1 POST /cancel', t.posts().filter((c) => c.url === '/api/bookings/cancel').length, 1);
         check('hủy: báo đã hủy', t.$('checkout-status').textContent.includes('hủy'), true);
         check('hủy: nút hủy ẩn', t.$('checkout-cancel').hidden, true);
         check('hủy: sessionStorage đã xoá', t.window.sessionStorage.getItem('checkout:booking:1'), null);
         check('hủy: không có lỗi JS không bắt', t.errors, []);
+        t.window.close();
+    }
+
+    // ---------------------------------------------------------------
+    // 13b. Bấm Hủy rồi chọn Giữ đơn: không gửi hủy, nút Hủy lấy lại focus
+    // ---------------------------------------------------------------
+    {
+        const t = await bootReview({
+            create: () => ({ status: 201, payload: { ok: true, outcome: 'created', booking: bookingJson(), server_now: iso(Date.now()) } }),
+            cancel: () => ({ status: 200, payload: { ok: true, outcome: 'cancelled', booking: { code: BOOKING_CODE, status: 'cancelled' } } })
+        });
+        t.$('checkout-submit').click();
+        await t.settle(80);
+        t.$('checkout-cancel').click();
+        check('giữ đơn: focus vào nút Giữ đơn', t.doc.activeElement === t.$('checkout-cancel-no'), true);
+        t.$('checkout-cancel-no').click();
+        await t.settle(80);
+        check('giữ đơn: không gửi hủy', t.posts().filter((c) => c.url === '/api/bookings/cancel').length, 0);
+        check('giữ đơn: khung hỏi lại đóng, nút Hủy còn và có focus',
+            [t.$('checkout-cancel-confirm').hidden, t.$('checkout-cancel').hidden, t.doc.activeElement === t.$('checkout-cancel'), t.$('checkout-cancel').getAttribute('aria-expanded')],
+            [true, false, true, 'false']);
+        check('giữ đơn: đơn vẫn chờ thanh toán', t.$('checkout-countdown').hidden, false);
         t.window.close();
     }
 
@@ -435,6 +494,7 @@ async function main() {
         t.$('checkout-submit').click();
         await t.settle(80);
         t.$('checkout-cancel').click();
+        t.$('checkout-cancel-yes').click();
         await t.settle(80);
         check('hủy thất bại: gọi lại current đúng 1 lần', t.gets('/api/bookings/current').length, 1);
         check('hủy thất bại: hiện trạng thái thật (đã hủy)', t.$('checkout-status').textContent.includes('hủy'), true);
@@ -470,7 +530,9 @@ async function main() {
         t.$('checkout-submit').click();
         await t.settle(80);
         t.$('checkout-cancel').click();
+        t.$('checkout-cancel-yes').click();
         t.$('checkout-cancel').click();
+        t.$('checkout-cancel-yes').click();
         await t.settle(80);
         check('double-click hủy: chỉ 1 request', t.posts().filter((c) => c.url === '/api/bookings/cancel').length, 1);
         check('double-click hủy: nút bị khoá', t.$('checkout-cancel').disabled, true);
