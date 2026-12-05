@@ -199,5 +199,11 @@
     "Trả thành công (giả lập)": "Pay successfully (simulated)",
     "Trả thất bại (giả lập)": "Fail payment (simulated)",
     "Không thanh toán, quay lại đơn": "Skip payment, back to booking",
-    "Số tiền: :amount VND": "Amount: :amount VND"
+    "Số tiền: :amount VND": "Amount: :amount VND",
+    "Nội dung phim": "Overview",
+    "payOS VietQR (tiền thật, tối đa :amountđ)": "payOS VietQR (real money, up to :amount VND)",
+    "VNPay (sandbox)": "VNPay (sandbox)",
+    "Hủy đơn này? Ghế đang giữ sẽ được nhả cho người khác.": "Cancel this booking? The seats you are holding will be released to other customers.",
+    "Hủy đơn": "Cancel booking",
+    "Giữ đơn": "Keep booking"
 }

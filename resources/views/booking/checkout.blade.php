@@ -1,7 +1,8 @@
 {{-- Khung trang thanh toán. `checkout.js` dựng ghế, combo, tóm tắt, đếm ngược và đơn vào các container rỗng
     bằng `textContent`/`createElement`. Phần `content` không có điều kiện hay vòng lặp Blade:
     `tests/JavaScript/CheckoutPageTest.mjs` đọc file này bằng cách thay các biểu thức in, không chạy PHP.
-    `maxlength` của ô liên hệ khớp giới hạn ở `BookingService::resolveContact`. --}}
+    `maxlength` của ô liên hệ khớp giới hạn ở `BookingService::resolveContact`.
+    `checkout-cancel-confirm` hỏi lại ngay tại chỗ trước khi hủy, vì hủy là nhả ghế. --}}
 @extends('layouts.main')
 
 @section('title', __($page_title))
@@ -85,7 +86,14 @@
             <div class="cb-summary-actions">
                 <button type="button" class="btn btn-primary btn-lg" id="checkout-submit" hidden>{{ __('Đặt vé') }}</button>
                 <button type="button" class="btn btn-primary btn-lg" id="checkout-pay" hidden>{{ __('Thanh toán') }}</button>
-                <button type="button" class="btn btn-outline-danger" id="checkout-cancel" hidden>{{ __('Hủy đặt vé') }}</button>
+                <button type="button" class="btn btn-outline-danger" id="checkout-cancel" aria-controls="checkout-cancel-confirm" aria-expanded="false" hidden>{{ __('Hủy đặt vé') }}</button>
+            </div>
+            <div id="checkout-cancel-confirm" class="cb-cancel-confirm" role="group" aria-labelledby="checkout-cancel-question" hidden>
+                <p id="checkout-cancel-question" class="mb-2">{{ __('Hủy đơn này? Ghế đang giữ sẽ được nhả cho người khác.') }}</p>
+                <div class="d-flex flex-wrap gap-2">
+                    <button type="button" class="btn btn-danger" id="checkout-cancel-yes">{{ __('Hủy đơn') }}</button>
+                    <button type="button" class="btn btn-outline-secondary" id="checkout-cancel-no">{{ __('Giữ đơn') }}</button>
+                </div>
             </div>
         </div>
     </div>

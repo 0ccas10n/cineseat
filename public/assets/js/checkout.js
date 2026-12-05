@@ -48,6 +48,10 @@
     var paymentBox = document.getElementById('checkout-payment');
     var providersBox = document.getElementById('checkout-providers');
     var paymentMessage = document.getElementById('checkout-payment-message');
+    var cancelConfirm = document.getElementById('checkout-cancel-confirm');
+    var cancelYes = document.getElementById('checkout-cancel-yes');
+    var cancelNo = document.getElementById('checkout-cancel-no');
+    var contactInputs = [nameInput, emailInput, phoneInput].filter(function (input) { return input !== null; });
 
     if (!panel || !messageBox || !statusLine || !countdownLine || !seatsBox
         || !concessionsBox || !summaryBox || !submitButton || !cancelButton) {
@@ -181,6 +185,7 @@
         writeBusy = true;
         providersBox.querySelectorAll('input').forEach(function (input) { input.disabled = true; });
         cancelButton.disabled = true;
+        hideCancelConfirm();
         updatePaymentControls();
         var headers = { Accept: 'application/json', 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8', 'Idempotency-Key': key };
         headers[csrfHeader] = csrfToken;
@@ -281,6 +286,33 @@
             alert.appendChild(anchor);
         }
         messageBox.appendChild(alert);
+    }
+
+    /** Lỗi gắn ngay dưới ô nhập (Bootstrap `is-invalid` + `invalid-feedback`), focus vào ô đó. */
+    function setFieldError(input, text) {
+        var feedbackId = input.id + '-error';
+        var feedback = document.getElementById(feedbackId);
+        if (!feedback) {
+            feedback = document.createElement('div');
+            feedback.id = feedbackId;
+            feedback.className = 'invalid-feedback';
+            input.insertAdjacentElement('afterend', feedback);
+        }
+        feedback.textContent = text;
+        input.classList.add('is-invalid');
+        input.setAttribute('aria-invalid', 'true');
+        input.setAttribute('aria-describedby', feedbackId);
+        input.focus();
+    }
+
+    function clearFieldError(input) {
+        var feedback = document.getElementById(input.id + '-error');
+        if (feedback) {
+            feedback.parentNode.removeChild(feedback);
+        }
+        input.classList.remove('is-invalid');
+        input.removeAttribute('aria-invalid');
+        input.removeAttribute('aria-describedby');
     }
 
     function seatPageLink() {
@@ -552,6 +584,7 @@
         summaryBox.textContent = '';
         submitButton.hidden = true;
         cancelButton.hidden = true;
+        hideCancelConfirm();
         showMessage(text, 'warning', seatPageLink());
     }
 
@@ -716,6 +749,9 @@
         writeBusy = true;
         submitButton.disabled = true;
         panel.setAttribute('aria-busy', 'true');
+        // Gửi lại thì bỏ lỗi của lượt trước, kể cả khi lượt này thành công.
+        showMessage('', 'info');
+        contactInputs.forEach(clearFieldError);
 
         var body = new URLSearchParams();
         body.append('hold_code', hold.code);
@@ -790,15 +826,16 @@
         if (code === 'invalid_booking') {
             clearPendingHoldCode();
             var field = result.payload && result.payload.field;
+            // Câu ở khung thông báo đầu trang vẫn giữ để trình đọc màn hình đọc qua `aria-live`.
             if (field === 'name' && nameInput) {
-                nameInput.focus();
                 showMessage(t('Vui lòng kiểm tra họ tên.'), 'warning');
+                setFieldError(nameInput, t('Vui lòng kiểm tra họ tên.'));
             } else if (field === 'email' && emailInput) {
-                emailInput.focus();
                 showMessage(t('Vui lòng kiểm tra email.'), 'warning');
+                setFieldError(emailInput, t('Vui lòng kiểm tra email.'));
             } else if (field === 'phone' && phoneInput) {
-                phoneInput.focus();
                 showMessage(t('Vui lòng kiểm tra số điện thoại.'), 'warning');
+                setFieldError(phoneInput, t('Vui lòng kiểm tra số điện thoại.'));
             } else {
                 showMessage(t('Lựa chọn đồ ăn không hợp lệ, vui lòng kiểm tra lại.'), 'warning');
             }
@@ -820,6 +857,7 @@
         stopCountdown();
         submitButton.disabled = true;
         cancelButton.disabled = true;
+        hideCancelConfirm();
         showMessage(text, 'danger', { href: window.location.href, label: t('Tải lại trang') });
     }
 
@@ -948,8 +986,29 @@
         var text = labels[bookingJson.status] || t('Đơn hiện ở trạng thái: :status', { status: bookingJson.status });
         setStatus(text);
         cancelButton.hidden = true;
+        hideCancelConfirm();
         clearStoredCode();
         showMessage(text, 'info', seatPageLink());
+    }
+
+    function showCancelConfirm() {
+        if (phase !== 'created' || writeBusy || writeLocked || booking === null) {
+            return;
+        }
+        if (!cancelConfirm || !cancelYes || !cancelNo) {
+            cancelBooking();
+            return;
+        }
+        cancelConfirm.hidden = false;
+        cancelButton.setAttribute('aria-expanded', 'true');
+        cancelNo.focus();
+    }
+
+    function hideCancelConfirm() {
+        if (cancelConfirm) {
+            cancelConfirm.hidden = true;
+        }
+        cancelButton.setAttribute('aria-expanded', 'false');
     }
 
     function clearStoredCode() {
@@ -981,6 +1040,7 @@
             .then(function (result) {
                 if (result.status === 200 && result.payload && result.payload.ok === true) {
                     stopCountdown();
+                    countdownLine.hidden = true;
                     clearStoredCode();
                     booking.status = 'cancelled';
                     updatePaymentControls();
@@ -1033,7 +1093,22 @@
     // ---------------------------------------------------------------
 
     submitButton.addEventListener('click', submitBooking);
-    cancelButton.addEventListener('click', cancelBooking);
+    cancelButton.addEventListener('click', showCancelConfirm);
+    if (cancelYes && cancelNo) {
+        cancelYes.addEventListener('click', function () {
+            hideCancelConfirm();
+            cancelBooking();
+        });
+        cancelNo.addEventListener('click', function () {
+            hideCancelConfirm();
+            cancelButton.focus();
+        });
+    }
+    contactInputs.forEach(function (input) {
+        input.addEventListener('input', function () {
+            clearFieldError(input);
+        });
+    });
     if (payButton) { payButton.addEventListener('click', submitPayment); }
 
     concessionsBox.addEventListener('click', function (event) {
