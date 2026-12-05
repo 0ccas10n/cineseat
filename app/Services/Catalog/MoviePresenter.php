@@ -249,7 +249,7 @@ final class MoviePresenter
     {
         $title = trim((string) ($movie['title'] ?? ''));
 
-        return ($title === '') ? 'Chi tiết phim — Cinema Booking' : "{$title} — Cinema Booking";
+        return ($title === '') ? 'Chi tiết phim — CINEVERSE' : "{$title} — CINEVERSE";
     }
 
     /** @param array<string,mixed> $movie */
@@ -257,7 +257,7 @@ final class MoviePresenter
     {
         $overview = trim((string) ($movie['overview'] ?? ''));
         if ($overview === '') {
-            return 'Thông tin phim và lịch chiếu tại Cinema Booking.';
+            return 'Thông tin phim và lịch chiếu tại CINEVERSE.';
         }
 
         // Cắt bớt: meta description quá dài bị Google bỏ qua.

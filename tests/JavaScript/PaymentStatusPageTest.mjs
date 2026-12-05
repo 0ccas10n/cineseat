@@ -2,13 +2,14 @@
 import fs from 'node:fs';
 import {createRequire} from 'node:module';
 import {fileURLToPath} from 'node:url';
+import {inlineTranslations} from './support/blade-translations.mjs';
 const here = p => fileURLToPath(new URL(p, import.meta.url));
 let checks=0, failures=0;
 function check(name, actual, expected) { checks++; if(JSON.stringify(actual)!==JSON.stringify(expected)){failures++;console.log('FAIL '+name+' expected='+JSON.stringify(expected)+' actual='+JSON.stringify(actual));}else console.log('ok '+name); }
 const flush=async()=>{for(let i=0;i<20;i++)await Promise.resolve();};
 async function main(){
     const {JSDOM}=createRequire(import.meta.url)('jsdom');
-    const view=fs.readFileSync(here('../../resources/views/payments/return.blade.php'),'utf8').match(/@section\('content'\)([\s\S]*?)@endsection/)[1];
+    const view=inlineTranslations(fs.readFileSync(here('../../resources/views/payments/return.blade.php'),'utf8').match(/@section\('content'\)([\s\S]*?)@endsection/)[1]);
     const escape=v=>v.replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
     const render=(transfer,signedIn='')=>{
         const values={"$status['booking']['code']":'b'.repeat(48),'$provider':'fake','$message':'Đang tải…','$transfer':escape(transfer),'$signed_in':signedIn};

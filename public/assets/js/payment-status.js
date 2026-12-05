@@ -1,6 +1,13 @@
 /** Chỉ đọc trạng thái DB, không suy thanh toán từ URL hoặc tự ghi khi hết giờ. */
 (function () {
     'use strict';
+
+    // Dịch qua `window.cbT` (locale.js); thiếu nó (test jsdom) thì giữ tiếng Việt và chỉ thế tham số `:ten`.
+    var t = window.cbT || function (text, params) {
+        return (text == null ? '' : String(text)).replace(/:(\w+)/g, function (match, key) {
+            return params && key in params ? String(params[key]) : match;
+        });
+    };
     var panel = document.getElementById('payment-status-panel');
     if (!panel || !panel.dataset.bookingCode) { return; }
     var state = document.getElementById('payment-state');
@@ -50,7 +57,7 @@
                 var text = document.getElementById(button.dataset.copy).textContent;
                 if (!window.navigator.clipboard) { return; }
                 window.navigator.clipboard.writeText(text).then(function () {
-                    button.textContent = 'Đã chép';
+                    button.textContent = t('Đã chép');
                     window.setTimeout(function () { button.textContent = label; }, 2000);
                 }).catch(function () { /* Trình duyệt chặn clipboard: khách vẫn tự chọn chữ để chép. */ });
             });
@@ -92,7 +99,7 @@
         var left = Math.max(0, expiresMs - (Date.now() + offsetMs));
         countdown.hidden = false;
         var seconds = Math.ceil(left / 1000);
-        countdown.textContent = 'Còn ' + Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
+        countdown.textContent = t('Còn :time', { time: Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0') });
         if (left === 0 && expiryRead !== expiresMs && !busy) {
             expiryRead = expiresMs;
             poll();
@@ -114,7 +121,7 @@
             if (response.status === 401) {
                 stopped = true;
                 if (transfer) { transfer.hidden = true; }
-                state.textContent = 'Bạn đã hết phiên làm việc. Vui lòng đăng nhập lại hoặc về trang chủ.';
+                state.textContent = t('Bạn đã hết phiên làm việc. Vui lòng đăng nhập lại hoặc về trang chủ.');
                 countdown.textContent = '';
                 countdown.hidden = true;
                 if (loginLink) { loginLink.hidden = false; }
@@ -132,12 +139,12 @@
             var unknown = paymentStatus === 'unknown';
             var failed = status === 'pending_payment' && ['failed', 'expired'].indexOf(paymentStatus) !== -1;
             review.hidden = payload.requires_review !== true && (!unknown || terminal);
-            var labels = {confirmed: 'Đặt vé thành công', expired: 'Đơn đã hết hạn thanh toán', cancelled: 'Đơn đã hủy'};
+            var labels = {confirmed: t('Đặt vé thành công'), expired: t('Đơn đã hết hạn thanh toán'), cancelled: t('Đơn đã hủy')};
             state.textContent = terminal ? labels[status]
-                : payload.requires_review === true ? 'Thanh toán cần đối soát'
-                : unknown ? 'Chưa xác định được kết quả thanh toán, hệ thống đang đối soát'
-                : failed ? 'Thanh toán không thành công. Quay lại trang đặt vé để thử lại nếu đơn còn hạn.'
-                : 'Đang chờ kết quả thanh toán';
+                : payload.requires_review === true ? t('Thanh toán cần đối soát')
+                : unknown ? t('Chưa xác định được kết quả thanh toán, hệ thống đang đối soát')
+                : failed ? t('Thanh toán không thành công. Quay lại trang đặt vé để thử lại nếu đơn còn hạn.')
+                : t('Đang chờ kết quả thanh toán');
             stopped = terminal || payload.requires_review === true || failed;
             if (transfer) {
                 transfer.hidden = !hasTransfer || stopped || unknown || paymentStatus !== 'pending';
@@ -155,7 +162,7 @@
             tickCountdown();
         }).catch(function () {
             if (destroyed || stopped) { return; }
-            error.textContent = 'Chưa đọc được trạng thái thanh toán. Vui lòng thử lại.';
+            error.textContent = t('Chưa đọc được trạng thái thanh toán. Vui lòng thử lại.');
             retry.hidden = false;
         }).then(function () {
             busy = false;

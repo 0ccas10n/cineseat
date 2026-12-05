@@ -4,17 +4,17 @@
 --}}
 @extends('layouts.main')
 
-@section('title', $page_title)
+@section('title', __($page_title))
 
 @section('content')
 <div class="row">
     <div class="col-lg-8">
-        <h1 class="h3">Giới thiệu</h1>
-        <p>Cinema Booking là đồ án đặt vé xem phim, chạy thử, phi thương mại.</p>
+        <h1 class="h3">{{ __('Giới thiệu') }}</h1>
+        <p>{{ __('CINEVERSE là đồ án đặt vé xem phim, chạy thử, phi thương mại.') }}</p>
 
         <section aria-labelledby="credits-title" class="mt-4">
-            <h2 class="h5" id="credits-title">Ghi công</h2>
-            <p>Một phần thông tin và hình ảnh phim lấy từ TMDB (The Movie Database).</p>
+            <h2 class="h5" id="credits-title">{{ __('Ghi công') }}</h2>
+            <p>{{ __('Một phần thông tin và hình ảnh phim lấy từ TMDB (The Movie Database).') }}</p>
             <p>
                 <a href="https://www.themoviedb.org/" rel="noopener noreferrer">
                     <img class="cb-tmdb-logo" src="/assets/img/tmdb/tmdb-primary-short-blue.svg"

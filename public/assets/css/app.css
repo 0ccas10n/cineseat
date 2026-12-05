@@ -1,5 +1,5 @@
 /*
- * Giao diện chung của Cinema Booking: token màu, font, base và thành phần dùng chung.
+ * Giao diện chung của CINEVERSE: token màu, font, base và thành phần dùng chung.
  * Hướng "phòng chiếu tắt đèn": nền gần đen, chữ trắng/xám, đỏ #E50914 là màu nhấn duy nhất (nút chính, ghế
  * đang chọn). Poster là điểm nhấn. Bo góc 12px, khoảng cách theo bội số 8px (--cb-space-*).
  * Trang quản trị sáng dùng admin.css. Mã màu chỉ khai báo ở khối token; các file CSS khác dùng biến --cb-*.
@@ -223,6 +223,13 @@ html[data-cb-theme="light"] .form-select {
 
 .cb-theme-toggle:hover {
     background: var(--cb-surface-2);
+}
+
+/* Nút ngôn ngữ dùng khung tròn của nút theme, chữ thay cho icon. */
+.cb-locale-toggle {
+    font-size: .75rem;
+    font-weight: 700;
+    letter-spacing: .04em;
 }
 
 /* Chỉ trong navbar khách: admin cũng nạp app.css và tự ẩn/hiện icon theo `data-bs-theme`. */
@@ -451,14 +458,71 @@ main h3 {
     letter-spacing: -0.02em;
 }
 
-.cb-navbar .navbar-brand .bi {
-    font-size: 1.1rem;
+/* Logo CINEVERSE: dùng cả ở navbar khách và sidebar quản trị. */
+.cb-brand-mark {
+    flex-shrink: 0;
+    color: var(--cb-accent, #e50914);
+    filter: drop-shadow(0 0 6px rgba(229, 9, 20, 0.45));
+}
+
+.cb-brand-word {
+    font-weight: 800;
+    letter-spacing: 0.12em;
+}
+
+.cb-brand-word span {
+    color: var(--cb-accent, #e50914);
+}
+
+.cb-navbar .navbar-brand {
+    gap: 0.5rem;
 }
 
 .cb-navbar .nav-link {
     color: var(--cb-text-muted);
     font-size: 0.9375rem;
     font-weight: 500;
+}
+
+/* Tên người dùng là thông tin, không phải link: tách bằng vạch ngăn và hiển thị dạng chip. */
+.cb-navbar .cb-nav-user {
+    display: flex;
+    align-items: center;
+    padding: var(--bs-nav-link-padding-y) 0;
+}
+
+.cb-navbar-static .cb-nav-user {
+    margin-left: var(--cb-space-1);
+    padding-left: var(--cb-space-2);
+    border-left: 1px solid var(--cb-border-strong);
+}
+
+@media (min-width: 992px) {
+    .cb-navbar .cb-nav-user {
+        margin-left: var(--cb-space-1);
+        padding: 0 0 0 var(--cb-space-2);
+        border-left: 1px solid var(--cb-border-strong);
+    }
+}
+
+.cb-nav-user-name {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 12px 4px 6px;
+    border-radius: var(--cb-radius-pill);
+    background: var(--cb-surface-2);
+    color: var(--cb-text);
+    font-size: 0.875rem;
+    font-weight: 600;
+    line-height: 1.4;
+    white-space: nowrap;
+}
+
+.cb-nav-user-name .bi {
+    color: var(--cb-text-muted);
+    font-size: 1.125rem;
+    line-height: 1;
 }
 
 .cb-navbar .nav-link:hover,

@@ -47,7 +47,7 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>@yield('title', 'Cinema Booking')</title>
+    <title>@yield('title', 'CINEVERSE')</title>
     @include('layouts.partials.assets')
     <link href="/assets/css/admin.css" rel="stylesheet">
     <script src="/assets/js/theme.js" data-attr="data-bs-theme" data-key="cb-admin-theme" data-default="system"></script>
@@ -57,12 +57,12 @@
     <div class="cb-sidebar-column">
     <div class="offcanvas-lg offcanvas-start cb-sidebar" tabindex="-1" id="admin-sidebar" aria-labelledby="admin-sidebar-title">
         <div class="offcanvas-header">
-            <p class="offcanvas-title cb-sidebar-brand" id="admin-sidebar-title">Cinema Booking</p>
+            <p class="offcanvas-title cb-sidebar-brand" id="admin-sidebar-title">CINEVERSE</p>
             <button type="button" class="btn-close" data-bs-dismiss="offcanvas"
                     data-bs-target="#admin-sidebar" aria-label="Đóng menu"></button>
         </div>
         <nav class="offcanvas-body" aria-label="Menu quản trị">
-            <p class="cb-sidebar-brand d-none d-lg-flex" aria-hidden="true"><span class="cb-sidebar-mark"></span>Cinema Booking</p>
+            <p class="cb-sidebar-brand d-none d-lg-flex" aria-hidden="true">@include('layouts.partials.brand')</p>
             @foreach ($menu as $group => $links)
                 @if ($group !== '')
                     <p class="cb-sidebar-group">{{ $group }}</p>
@@ -83,7 +83,7 @@
                     data-bs-target="#admin-sidebar" aria-controls="admin-sidebar">
                 <i class="bi bi-list" aria-hidden="true"></i><span class="visually-hidden">Mở menu</span>
             </button>
-            <span class="cb-topbar-title">@yield('title', 'Cinema Booking')</span>
+            <span class="cb-topbar-title">@yield('title', 'CINEVERSE')</span>
             @if (!empty($admin_nav))
                 <form class="cb-topbar-search" role="search" action="/admin/bookings" method="get">
                     <label class="visually-hidden" for="admin-search">Tìm đơn vé</label>

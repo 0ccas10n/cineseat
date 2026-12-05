@@ -79,9 +79,9 @@ final class SendBookingConfirmedMailTest extends TestCase
         $sent = (new MailpitClient())->search($booking['customer_email']);
         $this->assertCount(1, $sent);
         $expected = app(BookingConfirmedEmail::class)->build((int) $booking['id'], $fixture['payload']);
-        $this->assertSame('Xác nhận đặt vé - Cinema Booking', $sent[0]['Subject']);
+        $this->assertSame('Xác nhận đặt vé - CINEVERSE', $sent[0]['Subject']);
         $this->assertSame(config('cinema.mail.from_email'), $sent[0]['From']['Address']);
-        $this->assertSame('Cinema Booking', $sent[0]['From']['Name']);
+        $this->assertSame('CINEVERSE', $sent[0]['From']['Name']);
         $this->assertCount(1, $sent[0]['To']);
         $this->assertSame($booking['customer_name'], $sent[0]['To'][0]['Name']);
         $this->assertSame($this->lines($expected->htmlBody()), $this->lines($sent[0]['HTML']));

@@ -14,8 +14,8 @@ final class AboutController
     public function __invoke(): Response
     {
         return PublicResponses::html('about', [
-            'page_title' => 'Giới thiệu — Cinema Booking',
-            'page_description' => 'Giới thiệu Cinema Booking và ghi công nguồn dữ liệu phim.',
+            'page_title' => 'Giới thiệu — CINEVERSE',
+            'page_description' => 'Giới thiệu CINEVERSE và ghi công nguồn dữ liệu phim.',
         ]);
     }
 }

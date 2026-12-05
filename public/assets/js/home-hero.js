@@ -11,7 +11,11 @@ document.addEventListener('DOMContentLoaded', () => {
     let paused = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const render = () => {
         button.setAttribute('aria-pressed', String(paused));
-        button.setAttribute('aria-label', paused ? 'Tiếp tục tự chuyển' : 'Tạm dừng tự chuyển');
+        // Trang tiếng Anh đặt <html lang="en"> (SetLocale); chuỗi còn lại của trang đã dịch ở server.
+        const en = document.documentElement.lang === 'en';
+        button.setAttribute('aria-label', paused
+            ? (en ? 'Resume autoplay' : 'Tiếp tục tự chuyển')
+            : (en ? 'Pause autoplay' : 'Tạm dừng tự chuyển'));
     };
     const apply = () => {
         const Carousel = window.bootstrap?.Carousel;

@@ -33,7 +33,10 @@
     }
 
     function syncButtons(theme) {
-        var label = theme === 'dark' ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối';
+        var en = root.lang === 'en';
+        var label = theme === 'dark'
+            ? (en ? 'Switch to light theme' : 'Chuyển sang giao diện sáng')
+            : (en ? 'Switch to dark theme' : 'Chuyển sang giao diện tối');
         Array.prototype.forEach.call(document.querySelectorAll('[data-theme-toggle]'), function (button) {
             button.setAttribute('aria-label', label);
             button.setAttribute('title', label);

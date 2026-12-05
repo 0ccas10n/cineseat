@@ -4,7 +4,7 @@
     Phần tử ẩn bằng `hidden` không mang class `d-*` (Bootstrap `!important` đè `[hidden]`). --}}
 @extends('layouts.main')
 
-@section('title', $page_title)
+@section('title', __($page_title))
 
 @section('container_class', 'container-xxl')
 
@@ -27,26 +27,26 @@ foreach ($seat_groups as $group) {
 @endphp
 <nav aria-label="breadcrumb">
     <ol class="breadcrumb">
-        <li class="breadcrumb-item"><a href="/">Trang chủ</a></li>
-        <li class="breadcrumb-item active" aria-current="page">Chọn ghế</li>
+        <li class="breadcrumb-item"><a href="/">{{ __('Trang chủ') }}</a></li>
+        <li class="breadcrumb-item active" aria-current="page">{{ __('Chọn ghế') }}</li>
     </ol>
 </nav>
 
-<ol class="cb-steps" aria-label="Các bước đặt vé">
-    <li aria-current="step">Chọn ghế</li>
-    <li>Bắp nước</li>
-    <li>Thanh toán</li>
+<ol class="cb-steps" aria-label="{{ __('Các bước đặt vé') }}">
+    <li aria-current="step">{{ __('Chọn ghế') }}</li>
+    <li>{{ __('Bắp nước') }}</li>
+    <li>{{ __('Thanh toán') }}</li>
 </ol>
 
 <header class="cb-booking-head">
-    <h1>Chọn ghế</h1>
+    <h1>{{ __('Chọn ghế') }}</h1>
     <p class="cb-booking-movie">{{ $showtime['title'] }}</p>
     <ul class="cb-chips mb-0">
         @if ($showtime['starts_at_display'] !== '')
             <li>{{ $showtime['starts_at_display'] }}</li>
         @endif
         <li>{{ $showtime['cinema_name'] }}</li>
-        <li>Phòng {{ $showtime['room_code'] }}</li>
+        <li>{{ __('Phòng :room', ['room' => $showtime['room_code']]) }}</li>
         @if ($showtime['format'] !== '')
             <li>{{ $showtime['format'] }}</li>
         @endif
@@ -57,13 +57,13 @@ foreach ($seat_groups as $group) {
 </header>
 
 <div class="seat-toolbar">
-    <span class="seat-toolbar-status" id="seat-status">Đang tải trạng thái ghế…</span>
+    <span class="seat-toolbar-status" id="seat-status">{{ __('Đang tải trạng thái ghế…') }}</span>
     <button type="button"
             class="btn btn-outline-secondary btn-sm"
             id="seat-reload"
             data-seat-map
             data-showtime-id="{{ $showtime['id'] }}">
-        <i class="bi bi-arrow-clockwise" aria-hidden="true"></i> Tải lại
+        <i class="bi bi-arrow-clockwise" aria-hidden="true"></i> {{ __('Tải lại') }}
     </button>
 </div>
 
@@ -71,26 +71,26 @@ foreach ($seat_groups as $group) {
 
 @if ($seat_groups === [])
     <div class="alert alert-info" role="status">
-        Chưa có dữ liệu ghế cho suất này
+        {{ __('Chưa có dữ liệu ghế cho suất này') }}
     </div>
 @else
-    <a class="visually-hidden-focusable" href="#hold-panel">Bỏ qua sơ đồ, tới phần giữ ghế</a>
+    <a class="visually-hidden-focusable" href="#hold-panel">{{ __('Bỏ qua sơ đồ, tới phần giữ ghế') }}</a>
 
     <div class="seat-stage">
-        <div class="seat-zoom" role="group" aria-label="Phóng to sơ đồ ghế">
-            <button type="button" class="seat-zoom-btn" id="seat-zoom-out" aria-label="Thu nhỏ sơ đồ" hidden>
+        <div class="seat-zoom" role="group" aria-label="{{ __('Phóng to sơ đồ ghế') }}">
+            <button type="button" class="seat-zoom-btn" id="seat-zoom-out" aria-label="{{ __('Thu nhỏ sơ đồ') }}" hidden>
                 <i class="bi bi-dash-lg" aria-hidden="true"></i>
             </button>
             <output class="seat-zoom-level" id="seat-zoom-level" hidden>100%</output>
-            <button type="button" class="seat-zoom-btn" id="seat-zoom-in" aria-label="Phóng to sơ đồ" hidden>
+            <button type="button" class="seat-zoom-btn" id="seat-zoom-in" aria-label="{{ __('Phóng to sơ đồ') }}" hidden>
                 <i class="bi bi-plus-lg" aria-hidden="true"></i>
             </button>
-            <button type="button" class="seat-zoom-btn" id="seat-zoom-fit" aria-label="Vừa khung" hidden>
+            <button type="button" class="seat-zoom-btn" id="seat-zoom-fit" aria-label="{{ __('Vừa khung') }}" hidden>
                 <i class="bi bi-arrows-angle-contract" aria-hidden="true"></i>
             </button>
         </div>
 
-        <div class="seat-screen" aria-hidden="true"><span>Màn hình</span></div>
+        <div class="seat-screen" aria-hidden="true"><span>{{ __('Màn hình') }}</span></div>
 
         {{-- Nhãn hàng đứng ngoài khung cuộn để luôn thấy; tên hàng cho trình đọc nằm ở `role="group"`. --}}
         <div class="seat-map-frame">
@@ -104,7 +104,7 @@ foreach ($seat_groups as $group) {
                     @foreach ($seat_groups as $group)
                         <div class="seat-row">
                             <div class="seat-row-seats" role="group"
-                                 aria-label="Hàng ghế {{ $group['row_label'] }}">
+                                 aria-label="{{ __('Hàng ghế :row', ['row' => $group['row_label']]) }}">
                                 @foreach ($group['seats'] as $seat)
                                     @php
                                     $status = (string) $seat['status'];
@@ -112,14 +112,13 @@ foreach ($seat_groups as $group) {
                                     $colIndex = (int) $seat['col_index'];
                                     // Dấu chấm phân tách nghìn kiểu Việt Nam, không phụ thuộc locale của server.
                                     $price = str_replace(',', '.', number_format((int) $seat['price_vnd']));
-                                    $label = sprintf(
-                                        'Hàng %s, ghế %s, %s, %s đồng, %s',
-                                        $group['row_label'],
-                                        $seat['code'],
-                                        $seat['seat_type'],
-                                        $price,
-                                        $seat['status_label']
-                                    );
+                                    $label = __('Hàng :row, ghế :seat, :type, :price đồng, :status', [
+                                        'row' => $group['row_label'],
+                                        'seat' => $seat['code'],
+                                        'type' => __((string) $seat['seat_type']),
+                                        'price' => $price,
+                                        'status' => __((string) $seat['status_label']),
+                                    ]);
                                     @endphp
                                     <button type="button"
                                             class="seat seat-status-{{ $status }}{{ $seat['selectable'] ? '' : ' seat-locked' }}"
@@ -147,42 +146,42 @@ foreach ($seat_groups as $group) {
             </div>
         </div>
 
-        <ul class="seat-legend" aria-label="Chú thích sơ đồ ghế">
-            <li><span class="seat" data-seat-kind="standard" aria-hidden="true"></span> Ghế thường</li>
+        <ul class="seat-legend" aria-label="{{ __('Chú thích sơ đồ ghế') }}">
+            <li><span class="seat" data-seat-kind="standard" aria-hidden="true"></span> {{ __('Ghế thường') }}</li>
             @if (isset($kindsPresent['vip']))
-                <li><span class="seat" data-seat-kind="vip" aria-hidden="true"></span> Ghế VIP</li>
+                <li><span class="seat" data-seat-kind="vip" aria-hidden="true"></span> {{ __('Ghế VIP') }}</li>
             @endif
             @if (isset($kindsPresent['couple']))
-                <li><span class="seat" data-seat-kind="couple" aria-hidden="true"></span> Ghế đôi</li>
+                <li><span class="seat" data-seat-kind="couple" aria-hidden="true"></span> {{ __('Ghế đôi') }}</li>
             @endif
-            <li><span class="seat seat-sample-chosen" aria-hidden="true"></span> Đang chọn</li>
-            <li><span class="seat seat-mine" aria-hidden="true"></span> Bạn đang giữ</li>
-            <li><span class="seat seat-status-sold" aria-hidden="true"></span> Đã bán / không bán</li>
+            <li><span class="seat seat-sample-chosen" aria-hidden="true"></span> {{ __('Đang chọn') }}</li>
+            <li><span class="seat seat-mine" aria-hidden="true"></span> {{ __('Bạn đang giữ') }}</li>
+            <li><span class="seat seat-status-sold" aria-hidden="true"></span> {{ __('Đã bán / không bán') }}</li>
         </ul>
 
         <p class="seat-help">
-            Chọn bằng chuột hoặc phím <kbd>Tab</kbd> rồi <kbd>Enter</kbd>/<kbd>Space</kbd>, phím mũi tên để chuyển ghế.
-            Trên điện thoại, chụm hai ngón hoặc dùng nút <i class="bi bi-plus-lg" aria-hidden="true"></i> để phóng to,
-            kéo ngang để xem hết hàng. Mỗi lần giữ tối đa 8 ghế trong 5 phút; đổi ghế không kéo dài thời gian.
+            {{ __('Chọn bằng chuột hoặc phím') }} <kbd>Tab</kbd> {{ __('rồi') }} <kbd>Enter</kbd>/<kbd>Space</kbd>, {{ __('phím mũi tên để chuyển ghế.') }}
+            {{ __('Trên điện thoại, chụm hai ngón hoặc dùng nút') }} <i class="bi bi-plus-lg" aria-hidden="true"></i> {{ __('để phóng to,') }}
+            {{ __('kéo ngang để xem hết hàng. Mỗi lần giữ tối đa 8 ghế trong 5 phút; đổi ghế không kéo dài thời gian.') }}
         </p>
     </div>
 
     {{-- Thanh tóm tắt dính đáy: ghế đã chọn, tổng tiền, đồng hồ giữ ghế, nút giữ ghế/tiếp tục. --}}
     <div class="seat-bar">
         <div class="seat-bar-inner">
-            <ul class="seat-selection" id="seat-selection" aria-label="Ghế đã chọn"></ul>
+            <ul class="seat-selection" id="seat-selection" aria-label="{{ __('Ghế đã chọn') }}"></ul>
 
             <section id="hold-panel" class="seat-hold-panel" aria-labelledby="hold-heading"
                      data-showtime-id="{{ $showtime['id'] }}"
                      data-hold-api="/api/holds">
-                <h2 class="visually-hidden" id="hold-heading">Giữ ghế</h2>
+                <h2 class="visually-hidden" id="hold-heading">{{ __('Giữ ghế') }}</h2>
                 <div class="seat-hold-info">
-                    <p id="hold-state">Bạn chưa giữ ghế nào.</p>
+                    <p id="hold-state">{{ __('Bạn chưa giữ ghế nào.') }}</p>
                     <p id="hold-countdown" hidden></p>
                 </div>
                 <div class="seat-bar-actions">
-                    <button type="button" class="btn btn-primary" id="hold-submit">Giữ ghế đã chọn</button>
-                    <button type="button" class="btn btn-outline-danger" id="hold-release" hidden>Bỏ giữ</button>
+                    <button type="button" class="btn btn-primary" id="hold-submit">{{ __('Giữ ghế đã chọn') }}</button>
+                    <button type="button" class="btn btn-outline-danger" id="hold-release" hidden>{{ __('Bỏ giữ') }}</button>
                 </div>
             </section>
         </div>

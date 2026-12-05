@@ -1,6 +1,13 @@
 (() => {
     'use strict';
 
+    // Dịch qua `window.cbT` (locale.js); thiếu nó (test jsdom) thì giữ tiếng Việt và chỉ thế tham số `:ten`.
+    var t = window.cbT || function (text, params) {
+        return (text == null ? '' : String(text)).replace(/:(\w+)/g, function (match, key) {
+            return params && key in params ? String(params[key]) : match;
+        });
+    };
+
     const root = document.getElementById('guest-booking');
     if (!root) {
         return;
@@ -16,9 +23,9 @@
     const concessionSection = document.getElementById('guest-booking-concession-section');
     const ticketSection = document.getElementById('guest-booking-ticket-section');
     const movie = detail.querySelector('[data-booking-field="movieTitle"]');
-    const invalidLink = 'Liên kết không hợp lệ hoặc đã hết hạn.';
-    const expiredSession = 'Phiên làm việc đã hết. Vui lòng mở lại liên kết trong email.';
-    const loadError = 'Chưa thể tải đơn đặt vé. Vui lòng thử lại.';
+    const invalidLink = t('Liên kết không hợp lệ hoặc đã hết hạn.');
+    const expiredSession = t('Phiên làm việc đã hết. Vui lòng mở lại liên kết trong email.');
+    const loadError = t('Chưa thể tải đơn đặt vé. Vui lòng thử lại.');
     const fields = ['code', 'statusLabel', 'createdAtLocal', 'customerName', 'startsAtLocal', 'totalText'];
     let pending = false;
 
@@ -30,7 +37,7 @@
         }
     } catch {
         // Chỉ dùng liên kết khi đã xóa được fragment khỏi địa chỉ trang.
-        showError('Vui lòng mở lại liên kết trong email.');
+        showError(t('Vui lòng mở lại liên kết trong email.'));
         return;
     }
     if (token === null || token.length !== 43 || !/^[A-Za-z0-9_-]+$/.test(token)) {
@@ -65,22 +72,22 @@
         card.className = 'cb-ticket cb-ticket-info h-100';
         const heading = document.createElement('h3');
         heading.className = 'h4 cb-display mb-1';
-        heading.textContent = 'Ghế ' + ticket.seatCode;
+        heading.textContent = t('Ghế :seat', { seat: ticket.seatCode });
         const status = document.createElement('p');
-        status.textContent = ticket.stateLabel;
+        status.textContent = t(ticket.stateLabel);
         status.className = 'cb-ticket-tear';
         card.append(heading, status);
         if (typeof ticket.qrDataUri === 'string' && ticket.qrDataUri.startsWith('data:image/svg+xml;base64,')) {
             const image = document.createElement('img');
             image.src = ticket.qrDataUri;
-            image.alt = 'Mã QR vé ghế ' + ticket.seatCode;
+            image.alt = t('Mã QR vé ghế :seat', { seat: ticket.seatCode });
             image.width = 200;
             image.height = 200;
             image.className = 'img-fluid cb-qr d-block mx-auto';
             card.append(image);
         } else {
             const fallback = document.createElement('p');
-            fallback.textContent = 'Mã QR tạm thời không hiển thị được';
+            fallback.textContent = t('Mã QR tạm thời không hiển thị được');
             card.append(fallback);
         }
         item.append(card);
@@ -91,16 +98,17 @@
         const textFields = [...fields, 'movieTitle', 'cinemaName', 'roomCode'];
         if (!booking || !textFields.every(key => typeof booking[key] === 'string')
             || !Array.isArray(booking.seats) || !Array.isArray(booking.concessions) || !Array.isArray(booking.tickets)) {
-            throw new TypeError('Dữ liệu đơn không hợp lệ.');
+            throw new TypeError(t('Dữ liệu đơn không hợp lệ.'));
         }
         for (const key of fields) {
-            detail.querySelector('[data-booking-field="' + key + '"]').textContent = booking[key];
+            // Nhãn trạng thái là chuỗi tiếng Việt của server; các trường khác là dữ liệu, t() trả nguyên.
+            detail.querySelector('[data-booking-field="' + key + '"]').textContent = key === 'statusLabel' ? t(booking[key]) : booking[key];
         }
         // Màu theo mã trạng thái (CSS `.cb-status-*`); chữ vẫn là nguồn thông tin.
         detail.querySelector('[data-booking-field="statusLabel"]').className = 'cb-status cb-status-' + booking.status;
         movie.textContent = booking.movieTitle;
         detail.querySelector('[data-booking-field="venue"]').textContent = booking.cinemaName + ' · ' + booking.roomCode;
-        seats.replaceChildren(...booking.seats.map(seat => listItem(seat.seatCode + ' · ' + seat.seatType, seat.priceText)));
+        seats.replaceChildren(...booking.seats.map(seat => listItem(seat.seatCode + ' · ' + t(seat.seatType), seat.priceText)));
         concessions.replaceChildren(...booking.concessions.map(line => listItem(line.name + ' × ' + line.quantity, line.lineTotalText)));
         tickets.replaceChildren(...booking.tickets.map(ticketItem));
         concessionSection.hidden = booking.concessions.length === 0;

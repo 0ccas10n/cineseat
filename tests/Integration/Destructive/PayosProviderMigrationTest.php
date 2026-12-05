@@ -24,7 +24,8 @@ final class PayosProviderMigrationTest extends TestCase
         $this->artisanOk('migrate');
         $this->assertProviders(self::WITH_PAYOS);
 
-        $this->artisanOk('migrate:rollback', ['--step=1', '--force']);
+        // Hai bước: gỡ migration xóa bảng cũ (chạy sau) rồi tới payos.
+        $this->artisanOk('migrate:rollback', ['--step=2', '--force']);
         $this->assertProviders(self::WITHOUT_PAYOS);
 
         $this->artisanOk('migrate');
@@ -55,7 +56,7 @@ final class PayosProviderMigrationTest extends TestCase
         $this->assertSame(1, $this->pdo()->exec($insert));
         $this->pdo()->exec('SET FOREIGN_KEY_CHECKS=1');
 
-        $run = $this->artisan('migrate:rollback', ['--step=1', '--force']);
+        $run = $this->artisan('migrate:rollback', ['--step=2', '--force']);
 
         $this->assertNotSame(0, $run['exit'], $this->describe($run));
         $this->assertStringContainsString('provider=payos', $run['stdout'] . $run['stderr']);

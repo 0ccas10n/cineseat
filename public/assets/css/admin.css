@@ -228,13 +228,6 @@
     border: 0;
 }
 
-.cb-sidebar-mark {
-    width: 20px;
-    height: 20px;
-    border-radius: 5px;
-    background: var(--ad-text);
-}
-
 .cb-sidebar-group {
     margin: 16px 0 4px;
     padding: 0 8px;

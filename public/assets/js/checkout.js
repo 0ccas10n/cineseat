@@ -16,12 +16,21 @@
  *                chỉ còn liên kết quay lại trang chọn ghế.
  *
  * `sessionStorage` lưu `checkout:booking:<showtimeId> = <bookingCode>` để tải lại trang
- * vẫn thấy đúng đơn (client-only, không PII/giá — xem D2 trong plan).
+ * vẫn thấy đúng đơn (client-only, không PII/giá — xem D2 trong plan). Nút "Tiếp tục thanh toán"
+ * ở trang "Vé của tôi" mở `/checkout?showtime_id=…#booking=<bookingCode>`: mã trong fragment được
+ * ghi vào `sessionStorage` rồi bỏ khỏi URL; server vẫn kiểm quyền qua `/api/bookings/current`.
  *
  * Dữ liệu API vào DOM bằng `textContent`/`createElement`, KHÔNG ghép chuỗi HTML.
  */
 (function () {
     'use strict';
+
+    // Dịch qua `window.cbT` (locale.js); thiếu nó (test jsdom) thì giữ tiếng Việt và chỉ thế tham số `:ten`.
+    var t = window.cbT || function (text, params) {
+        return (text == null ? '' : String(text)).replace(/:(\w+)/g, function (match, key) {
+            return params && key in params ? String(params[key]) : match;
+        });
+    };
 
     var panel = document.getElementById('checkout-panel');
     var messageBox = document.getElementById('checkout-message');
@@ -93,11 +102,11 @@
             radio.checked = index === 0;
             radio.className = 'form-check-input';
             label.appendChild(radio);
-            label.appendChild(document.createTextNode(provider.label));
+            label.appendChild(document.createTextNode(t(provider.label)));
             providersBox.appendChild(label);
         });
         if (providers.length === 0) {
-            paymentMessage.textContent = 'Chưa có cổng thanh toán khả dụng. Vui lòng quay lại sau.';
+            paymentMessage.textContent = t('Chưa có cổng thanh toán khả dụng. Vui lòng quay lại sau.');
         }
     }
 
@@ -132,7 +141,7 @@
         var left = booking && booking.expiresMs !== null ? booking.expiresMs - (Date.now() + booking.offsetMs) : 0;
         payButton.disabled = !pending || left < 120000 || writeBusy || writeLocked || csrfToken === null;
         if (pending && left < 120000 && providers.length > 0) {
-            paymentMessage.textContent = 'Còn dưới 120 giây, không thể mở thanh toán mới.';
+            paymentMessage.textContent = t('Còn dưới 120 giây, không thể mở thanh toán mới.');
         }
     }
 
@@ -194,7 +203,7 @@
                         }
                         // Lượt đã đóng: khách được chọn lại cổng (ví dụ đơn vượt trần của cổng vừa chọn).
                         providersBox.querySelectorAll('input').forEach(function (input) { input.disabled = false; });
-                        showMessage('Lượt thanh toán trước không thành công. Bấm Thanh toán để thử lượt mới.', 'warning');
+                        showMessage(t('Lượt thanh toán trước không thành công. Bấm Thanh toán để thử lượt mới.'), 'warning');
                         return;
                     }
                     var url = payload.payment.redirect_url;
@@ -207,16 +216,16 @@
                     return;
                 }
                 if (result.status === 401 || result.status === 403) {
-                    lockWrites('Phiên làm việc đã hết hạn hoặc thay đổi. Vui lòng đăng nhập lại.');
+                    lockWrites(t('Phiên làm việc đã hết hạn hoặc thay đổi. Vui lòng đăng nhập lại.'));
                 } else if (result.status === 409) {
-                    showMessage('Thanh toán đang xử lý hoặc đơn không còn đủ điều kiện. Hãy tải lại trạng thái; không đổi cổng thanh toán.', 'warning');
+                    showMessage(t('Thanh toán đang xử lý hoặc đơn không còn đủ điều kiện. Hãy tải lại trạng thái; không đổi cổng thanh toán.'), 'warning');
                 } else if (result.status === 429) {
-                    showMessage('Bạn thao tác quá nhiều lần. Vui lòng thử lại sau ít phút.', 'warning');
+                    showMessage(t('Bạn thao tác quá nhiều lần. Vui lòng thử lại sau ít phút.'), 'warning');
                 } else {
-                    showMessage('Chưa gửi được thanh toán. Vui lòng thử lại với cùng thao tác.', 'danger');
+                    showMessage(t('Chưa gửi được thanh toán. Vui lòng thử lại với cùng thao tác.'), 'danger');
                 }
             }).catch(function () {
-                showMessage('Mất kết nối. Chưa rõ kết quả thanh toán; thử lại sẽ dùng cùng mã yêu cầu.', 'danger');
+                showMessage(t('Mất kết nối. Chưa rõ kết quả thanh toán; thử lại sẽ dùng cùng mã yêu cầu.'), 'danger');
             }).then(function () {
                 writeBusy = false;
                 if (!writeLocked) { cancelButton.disabled = false; }
@@ -275,7 +284,7 @@
     }
 
     function seatPageLink() {
-        return { href: '/showtimes/seats?showtime_id=' + encodeURIComponent(showtimeId), label: 'Chọn ghế' };
+        return { href: '/showtimes/seats?showtime_id=' + encodeURIComponent(showtimeId), label: t('Chọn ghế') };
     }
 
     function stopCountdown() {
@@ -296,27 +305,48 @@
         var mm = Math.floor(seconds / 60);
         var ss = seconds % 60;
         countdownLine.hidden = false;
-        countdownLine.textContent = label + (mm < 10 ? '0' : '') + mm + ':' + (ss < 10 ? '0' : '') + ss;
+        // `label` đã dịch, còn chỗ `:time`.
+        countdownLine.textContent = label.replace(':time', (mm < 10 ? '0' : '') + mm + ':' + (ss < 10 ? '0' : '') + ss);
     }
 
     // ---------------------------------------------------------------
     // Bước 1: tải hold hiện tại (lấy CSRF token) + phục hồi đơn đã tạo
     // ---------------------------------------------------------------
 
+    /** Mã đơn từ `#booking=<mã>` (nút tiếp tục thanh toán), xóa khỏi URL để không còn trong lịch sử. */
+    function takeResumeCode() {
+        var match = /^#booking=([0-9a-f]{48})$/.exec(window.location.hash);
+        if (!match) {
+            return null;
+        }
+        try {
+            window.history.replaceState(null, '', window.location.pathname + window.location.search);
+        } catch (e) {
+            // Không xóa được fragment thì vẫn tiếp tục: mã chỉ nằm ở phía trình duyệt.
+        }
+        return match[1];
+    }
+
     function boot() {
-        setStatus('Đang tải…');
+        setStatus(t('Đang tải…'));
+        var resumeCode = takeResumeCode();
         var storedCode = null;
         try {
+            if (resumeCode !== null) {
+                window.sessionStorage.setItem(storageKey, resumeCode);
+            }
             storedCode = window.sessionStorage.getItem(storageKey);
         } catch (e) {
             storedCode = null;
         }
+        storedCode = storedCode || resumeCode;
 
-        return fetchHoldCurrent().then(function (holdPayload) {
+        // Mở từ trình duyệt/tab khác có thể chưa có phiên khách: xin tạo phiên để có CSRF token đọc đơn.
+        return fetchHoldCurrent(resumeCode !== null).then(function (holdPayload) {
             csrfToken = holdPayload.csrf_token;
             if (holdPayload.error) {
-                setStatus('Không tải được trạng thái giữ ghế.');
-                showMessage('Không tải được trạng thái giữ ghế. Hãy tải lại trang.', 'danger', { href: window.location.href, label: 'Tải lại trang' });
+                setStatus(t('Không tải được trạng thái giữ ghế.'));
+                showMessage(t('Không tải được trạng thái giữ ghế. Hãy tải lại trang.'), 'danger', { href: window.location.href, label: t('Tải lại trang') });
                 return null;
             }
 
@@ -326,7 +356,7 @@
             }
 
             if (csrfToken === null) {
-                enterNoHold('Bạn chưa giữ ghế nào cho suất này.');
+                enterNoHold(t('Bạn chưa giữ ghế nào cho suất này.'));
                 return null;
             }
 
@@ -353,8 +383,8 @@
     }
 
     function showBookingFetchFailed() {
-        setStatus('Không tải được trạng thái đơn.');
-        showMessage('Không tải được trạng thái đơn đã đặt. Hãy tải lại trang để thử lại.', 'danger', { href: window.location.href, label: 'Tải lại trang' });
+        setStatus(t('Không tải được trạng thái đơn.'));
+        showMessage(t('Không tải được trạng thái đơn đã đặt. Hãy tải lại trang để thử lại.'), 'danger', { href: window.location.href, label: t('Tải lại trang') });
         return null;
     }
 
@@ -369,7 +399,7 @@
             if (pendingCode) {
                 return recoverPendingHold(pendingCode);
             }
-            enterNoHold('Lượt giữ ghế đã hết hoặc không có.');
+            enterNoHold(t('Lượt giữ ghế đã hết hoặc không có.'));
             return null;
         }
         setHold(holdPayload.hold, holdPayload.server_now);
@@ -395,19 +425,19 @@
                     enterCreated(result.payload);
                     return null;
                 }
-                enterNoHold('Lượt giữ ghế đã hết hoặc không có.');
+                enterNoHold(t('Lượt giữ ghế đã hết hoặc không có.'));
                 return null;
             })
             .catch(function () {
                 // Vẫn chưa rõ — GIỮ pending-hold để lần tải trang kế tiếp thử lại, không tự lặp lại ngay.
-                setStatus('Không kiểm tra được trạng thái giữ ghế trước đó.');
-                showMessage('Không kiểm tra được trạng thái giữ ghế trước đó. Hãy tải lại trang để thử lại.', 'danger', { href: window.location.href, label: 'Tải lại trang' });
+                setStatus(t('Không kiểm tra được trạng thái giữ ghế trước đó.'));
+                showMessage(t('Không kiểm tra được trạng thái giữ ghế trước đó. Hãy tải lại trang để thử lại.'), 'danger', { href: window.location.href, label: t('Tải lại trang') });
                 return null;
             });
     }
 
-    function fetchHoldCurrent() {
-        var url = holdsApi + '/current?showtime_id=' + encodeURIComponent(showtimeId);
+    function fetchHoldCurrent(start) {
+        var url = holdsApi + '/current?showtime_id=' + encodeURIComponent(showtimeId) + (start ? '&start=1' : '');
         return fetch(url, { headers: { Accept: 'application/json' }, credentials: 'same-origin' })
             .then(readJson)
             .then(function (result) {
@@ -532,7 +562,7 @@
     function enterReview() {
         phase = 'review';
         syncSteps();
-        setStatus('Xác nhận ghế, chọn combo rồi bấm Đặt vé.');
+        setStatus(t('Xác nhận ghế, chọn combo rồi bấm Đặt vé.'));
         renderSeatsPreview();
         renderConcessionPicker();
         renderSummaryPreview();
@@ -552,10 +582,10 @@
         if (left <= 0) {
             stopCountdown();
             countdownLine.hidden = true;
-            enterNoHold('Hết giờ giữ ghế.');
+            enterNoHold(t('Hết giờ giữ ghế.'));
             return;
         }
-        renderCountdown('Còn ', left);
+        renderCountdown(t('Còn :time'), left);
     }
 
     function renderSeatsPreview() {
@@ -564,7 +594,7 @@
         list.className = 'list-unstyled mb-0';
         holdSeats.forEach(function (seat) {
             var item = document.createElement('li');
-            item.textContent = seat.code + ' — ' + formatPrice(seat.priceVnd) + ' đồng';
+            item.textContent = seat.code + ' — ' + t(':price đồng', { price: formatPrice(seat.priceVnd) });
             list.appendChild(item);
         });
         seatsBox.appendChild(list);
@@ -584,7 +614,7 @@
 
             var label = document.createElement('span');
             label.className = 'flex-grow-1';
-            label.textContent = item.name + ' — ' + formatPrice(item.priceVnd) + ' đồng';
+            label.textContent = item.name + ' — ' + t(':price đồng', { price: formatPrice(item.priceVnd) });
 
             var minus = document.createElement('button');
             minus.type = 'button';
@@ -653,8 +683,9 @@
         var combosTotal = concessionLines().reduce(function (sum, line) {
             return sum + line.priceVnd * line.quantity;
         }, 0);
-        summaryBox.textContent = 'Tạm tính: ' + formatPrice(seatSubtotal() + combosTotal)
-            + ' đồng (giá tạm tính, xác nhận ở bước tiếp theo)';
+        summaryBox.textContent = t('Tạm tính: :price đồng (giá tạm tính, xác nhận ở bước tiếp theo)', {
+            price: formatPrice(seatSubtotal() + combosTotal)
+        });
     }
 
     // ---------------------------------------------------------------
@@ -719,7 +750,7 @@
             })
             .catch(function () {
                 // Chưa rõ kết quả thật: GIỮ pending-hold để còn phục hồi được, không xoá ở đây.
-                lockWrites('Mất kết nối khi gửi. Chưa rõ thao tác đã được ghi hay chưa. Đừng bấm lại; tải lại trang để xem trạng thái thật.');
+                lockWrites(t('Mất kết nối khi gửi. Chưa rõ thao tác đã được ghi hay chưa. Đừng bấm lại; tải lại trang để xem trạng thái thật.'));
             })
             .then(function () {
                 writeBusy = false;
@@ -739,21 +770,21 @@
         if (status === 401 || status === 403) {
             clearPendingHoldCode();
             csrfToken = null;
-            lockWrites('Phiên làm việc đã thay đổi hoặc hết hạn nên thao tác bị từ chối. Hãy tải lại trang.');
+            lockWrites(t('Phiên làm việc đã thay đổi hoặc hết hạn nên thao tác bị từ chối. Hãy tải lại trang.'));
             return;
         }
         if (code === 'commit_outcome_unknown') {
-            lockWrites('Chưa rõ thao tác đã được ghi hay chưa. Đừng bấm lại; tải lại trang để xem trạng thái thật.');
+            lockWrites(t('Chưa rõ thao tác đã được ghi hay chưa. Đừng bấm lại; tải lại trang để xem trạng thái thật.'));
             return;
         }
         if (code === 'hold_not_found' || code === 'hold_not_active' || code === 'hold_expired') {
             clearPendingHoldCode();
-            enterNoHold('Lượt giữ ghế không còn hiệu lực. Hãy chọn ghế lại.');
+            enterNoHold(t('Lượt giữ ghế không còn hiệu lực. Hãy chọn ghế lại.'));
             return;
         }
         if (code === 'showtime_not_on_sale') {
             clearPendingHoldCode();
-            lockWrites('Suất chiếu không còn mở bán.');
+            lockWrites(t('Suất chiếu không còn mở bán.'));
             return;
         }
         if (code === 'invalid_booking') {
@@ -761,25 +792,25 @@
             var field = result.payload && result.payload.field;
             if (field === 'name' && nameInput) {
                 nameInput.focus();
-                showMessage('Vui lòng kiểm tra họ tên.', 'warning');
+                showMessage(t('Vui lòng kiểm tra họ tên.'), 'warning');
             } else if (field === 'email' && emailInput) {
                 emailInput.focus();
-                showMessage('Vui lòng kiểm tra email.', 'warning');
+                showMessage(t('Vui lòng kiểm tra email.'), 'warning');
             } else if (field === 'phone' && phoneInput) {
                 phoneInput.focus();
-                showMessage('Vui lòng kiểm tra số điện thoại.', 'warning');
+                showMessage(t('Vui lòng kiểm tra số điện thoại.'), 'warning');
             } else {
-                showMessage('Lựa chọn đồ ăn không hợp lệ, vui lòng kiểm tra lại.', 'warning');
+                showMessage(t('Lựa chọn đồ ăn không hợp lệ, vui lòng kiểm tra lại.'), 'warning');
             }
             return;
         }
         if (status === 429) {
             clearPendingHoldCode();
-            showMessage('Bạn thao tác quá nhiều lần. Vui lòng thử lại sau ít phút.', 'warning');
+            showMessage(t('Bạn thao tác quá nhiều lần. Vui lòng thử lại sau ít phút.'), 'warning');
             return;
         }
         clearPendingHoldCode();
-        showMessage('Hệ thống đang bận, chưa đặt được vé. Vui lòng thử lại.', 'danger');
+        showMessage(t('Hệ thống đang bận, chưa đặt được vé. Vui lòng thử lại.'), 'danger');
     }
 
     /** Khoá vĩnh viễn: dừng LUÔN đếm ngược hold — không để nó tự đổi thông báo khoá này sau đó. */
@@ -789,7 +820,7 @@
         stopCountdown();
         submitButton.disabled = true;
         cancelButton.disabled = true;
-        showMessage(text, 'danger', { href: window.location.href, label: 'Tải lại trang' });
+        showMessage(text, 'danger', { href: window.location.href, label: t('Tải lại trang') });
     }
 
     // ---------------------------------------------------------------
@@ -833,19 +864,19 @@
         list.className = 'list-unstyled mb-2';
         (bookingJson.items || []).forEach(function (item) {
             var row = document.createElement('li');
-            row.textContent = item.seat_code + ' (' + item.seat_type + ') — ' + formatPrice(item.price_vnd) + ' đồng';
+            row.textContent = item.seat_code + ' (' + t(item.seat_type) + ') — ' + t(':price đồng', { price: formatPrice(item.price_vnd) });
             list.appendChild(row);
         });
         (bookingJson.concessions || []).forEach(function (row) {
             var li = document.createElement('li');
-            li.textContent = row.name + ' x' + row.quantity + ' — ' + formatPrice(row.line_total_vnd) + ' đồng';
+            li.textContent = row.name + ' x' + row.quantity + ' — ' + t(':price đồng', { price: formatPrice(row.line_total_vnd) });
             list.appendChild(li);
         });
         summaryBox.appendChild(list);
 
         var total = document.createElement('p');
         total.className = 'fw-semibold mb-0';
-        total.textContent = 'Tổng: ' + formatPrice(bookingJson.total_vnd) + ' đồng';
+        total.textContent = t('Tổng: :price đồng', { price: formatPrice(bookingJson.total_vnd) });
         summaryBox.appendChild(total);
     }
 
@@ -862,7 +893,7 @@
             refreshBookingStatus();
             return;
         }
-        renderCountdown('Hết hạn thanh toán trong ', left);
+        renderCountdown(t('Hết hạn thanh toán trong :time'), left);
     }
 
     function refreshBookingStatus() {
@@ -872,7 +903,7 @@
         fetchBookingCurrent(booking.code).then(function (result) {
             if (result.status === 404) {
                 clearStoredCode();
-                enterNoHold('Đơn không còn tồn tại.');
+                enterNoHold(t('Đơn không còn tồn tại.'));
                 return;
             }
             if (result.status === 200 && result.payload && result.payload.ok === true) {
@@ -883,9 +914,9 @@
                 return;
             }
             // Lỗi tạm thời: KHÔNG xoá mã lưu, chỉ báo chưa đọc được — đơn có thể vẫn còn hiệu lực.
-            showMessage('Không kiểm tra được trạng thái đơn. Hãy tải lại trang.', 'danger', { href: window.location.href, label: 'Tải lại trang' });
+            showMessage(t('Không kiểm tra được trạng thái đơn. Hãy tải lại trang.'), 'danger', { href: window.location.href, label: t('Tải lại trang') });
         }).catch(function () {
-            showMessage('Không kiểm tra được trạng thái đơn. Hãy tải lại trang.', 'danger', { href: window.location.href, label: 'Tải lại trang' });
+            showMessage(t('Không kiểm tra được trạng thái đơn. Hãy tải lại trang.'), 'danger', { href: window.location.href, label: t('Tải lại trang') });
         });
     }
 
@@ -900,7 +931,7 @@
             } catch (e) {
                 // xem enterCreated()/clearStoredCode().
             }
-            setStatus('Đơn ' + bookingJson.code + ' — chờ thanh toán.');
+            setStatus(t('Đơn :code — chờ thanh toán.', { code: bookingJson.code }));
             cancelButton.hidden = false;
             if (booking !== null && booking.expiresMs !== null) {
                 startCountdown(function () {
@@ -913,8 +944,8 @@
         }
         stopCountdown();
         countdownLine.hidden = true;
-        var labels = { cancelled: 'Đơn đã bị hủy.', expired: 'Đơn đã hết hạn thanh toán.' };
-        var text = labels[bookingJson.status] || ('Đơn hiện ở trạng thái: ' + bookingJson.status);
+        var labels = { cancelled: t('Đơn đã bị hủy.'), expired: t('Đơn đã hết hạn thanh toán.') };
+        var text = labels[bookingJson.status] || t('Đơn hiện ở trạng thái: :status', { status: bookingJson.status });
         setStatus(text);
         cancelButton.hidden = true;
         clearStoredCode();
@@ -953,15 +984,15 @@
                     clearStoredCode();
                     booking.status = 'cancelled';
                     updatePaymentControls();
-                    setStatus('Đã hủy đặt vé.');
+                    setStatus(t('Đã hủy đặt vé.'));
                     cancelButton.hidden = true;
-                    showMessage('Đã hủy đặt vé.', 'info', seatPageLink());
+                    showMessage(t('Đã hủy đặt vé.'), 'info', seatPageLink());
                     return;
                 }
                 handleCancelFailure(result);
             })
             .catch(function () {
-                lockWrites('Mất kết nối khi gửi. Chưa rõ thao tác đã được ghi hay chưa. Đừng bấm lại; tải lại trang để xem trạng thái thật.');
+                lockWrites(t('Mất kết nối khi gửi. Chưa rõ thao tác đã được ghi hay chưa. Đừng bấm lại; tải lại trang để xem trạng thái thật.'));
             })
             .then(function () {
                 writeBusy = false;
@@ -978,23 +1009,23 @@
 
         if (status === 401 || status === 403) {
             csrfToken = null;
-            lockWrites('Phiên làm việc đã thay đổi hoặc hết hạn nên thao tác bị từ chối. Hãy tải lại trang.');
+            lockWrites(t('Phiên làm việc đã thay đổi hoặc hết hạn nên thao tác bị từ chối. Hãy tải lại trang.'));
             return;
         }
         if (code === 'commit_outcome_unknown') {
-            lockWrites('Chưa rõ thao tác đã được ghi hay chưa. Đừng bấm lại; tải lại trang để xem trạng thái thật.');
+            lockWrites(t('Chưa rõ thao tác đã được ghi hay chưa. Đừng bấm lại; tải lại trang để xem trạng thái thật.'));
             return;
         }
         if (code === 'booking_not_found') {
             clearStoredCode();
-            enterNoHold('Đơn không còn tồn tại.');
+            enterNoHold(t('Đơn không còn tồn tại.'));
             return;
         }
         if (code === 'booking_not_cancellable' || code === 'booking_expired') {
             refreshBookingStatus();
             return;
         }
-        showMessage('Hệ thống đang bận, chưa hủy được đơn. Vui lòng thử lại.', 'danger');
+        showMessage(t('Hệ thống đang bận, chưa hủy được đơn. Vui lòng thử lại.'), 'danger');
     }
 
     // ---------------------------------------------------------------

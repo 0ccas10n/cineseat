@@ -44,7 +44,7 @@ final class GuestBookingController
         }
 
         return PublicResponses::html('booking.view', [
-            'page_title' => 'Chi tiết đơn đặt vé — Cinema Booking',
+            'page_title' => 'Chi tiết đơn đặt vé — CINEVERSE',
             'csrf_token' => $request->session()->token(),
             'csrf_header' => 'X-CSRF-Token',
             'view_api' => '/api/bookings/view',

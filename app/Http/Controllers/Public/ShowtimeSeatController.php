@@ -48,8 +48,8 @@ final class ShowtimeSeatController
         $rows = $this->presenter->withEffectiveStatus($rows, $asOf);
 
         return PublicResponses::html('showtimes.seats', [
-            'page_title' => $this->presenter->pageTitle($showtime),
-            'page_description' => 'Chọn ghế cho suất chiếu tại Cinema Booking.',
+            'page_title' => $this->presenter->pageTitle($showtime, __('Chọn ghế')),
+            'page_description' => 'Chọn ghế cho suất chiếu tại CINEVERSE.',
             'showtime' => $this->presenter->showtime($showtime),
             // Nạp sẵn ghế để trang có nội dung ngay; JS chỉ cập nhật trạng thái khi tải lại.
             'seat_groups' => $this->presenter->groups($rows, $this->presenter->useSnapshotRowIndex($rows)),

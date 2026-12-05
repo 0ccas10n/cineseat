@@ -198,10 +198,10 @@ final class MoviePresenterTest extends TestCase
 
     public function testDetailTitleAndDescription(): void
     {
-        $this->assertSame('Phim A — Cinema Booking', $this->presenter->detailTitle(['title' => ' Phim A ']));
-        $this->assertSame('Chi tiết phim — Cinema Booking', $this->presenter->detailTitle(['title' => ' ']));
+        $this->assertSame('Phim A — CINEVERSE', $this->presenter->detailTitle(['title' => ' Phim A ']));
+        $this->assertSame('Chi tiết phim — CINEVERSE', $this->presenter->detailTitle(['title' => ' ']));
         $this->assertSame(
-            'Thông tin phim và lịch chiếu tại Cinema Booking.',
+            'Thông tin phim và lịch chiếu tại CINEVERSE.',
             $this->presenter->detailDescription(['overview' => null])
         );
         $this->assertSame('Ngắn', $this->presenter->detailDescription(['overview' => ' Ngắn ']));

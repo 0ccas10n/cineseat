@@ -30,7 +30,7 @@ final class BookingConfirmedEmailTest extends TestCase
         $this->builder = new BookingConfirmedEmail(
             LaravelConnection::on($this->pdo),
             self::APP_URL . '/',
-            'Cinema Booking',
+            'CINEVERSE',
             self::TIMEZONE
         );
     }
@@ -86,7 +86,7 @@ final class BookingConfirmedEmailTest extends TestCase
             "Tổng cộng: {$total}",
             'Xem đơn đặt vé: ' . self::APP_URL . '/bookings/view#token=' . $payload['accessToken'],
             '',
-            'Cinema Booking',
+            'CINEVERSE',
         ]) . "\n", $text);
     }
 
@@ -120,7 +120,7 @@ final class BookingConfirmedEmailTest extends TestCase
         ['booking' => $booking, 'payload' => $payload] = $this->confirmedBooking(seatCount: 2);
         $email = $this->builder->build((int) $booking['id'], $payload);
         $subject = $email->envelope()->subject;
-        $this->assertSame('Xác nhận đặt vé - Cinema Booking', $subject);
+        $this->assertSame('Xác nhận đặt vé - CINEVERSE', $subject);
         $this->assertCount(2, $payload['tickets']);
         foreach ($payload['tickets'] as $ticket) {
             $this->assertFalse(str_contains($email->htmlBody(), $ticket['rawToken']), 'HTML chứa raw ticket token.');

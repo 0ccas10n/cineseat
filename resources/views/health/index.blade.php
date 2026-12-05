@@ -1,6 +1,6 @@
 @extends('layouts.main')
 
-@section('title', $page_title)
+@section('title', __($page_title))
 
 @section('content')
 <div class="row mb-4">
