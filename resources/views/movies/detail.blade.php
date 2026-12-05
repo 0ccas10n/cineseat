@@ -76,7 +76,7 @@
                 @endif
 
                 @if ($movie['overview'] !== null)
-                    <h2>{{ __('Nội dung') }}</h2>
+                    <h2>{{ __('Nội dung phim') }}</h2>
                     <p class="cb-reading">{{ $movie['overview'] }}</p>
                 @endif
 

@@ -155,7 +155,7 @@ final class PublicCatalogService
         $query = self::withRoomAndCinema(Showtime::query())
             ->join('movies', 'movies.id', '=', 'showtimes.movie_id')
             ->select([
-                'showtimes.id', 'showtimes.movie_title_snapshot', 'showtimes.starts_at',
+                'showtimes.id', 'showtimes.movie_title_snapshot', 'movies.title_en as movie_title_en', 'showtimes.starts_at',
                 'showtimes.format', 'showtimes.language', 'showtimes.duration_minutes_snapshot',
                 'rooms.code as room_code', 'rooms.name as room_name',
                 'cinemas.name as cinema_name',

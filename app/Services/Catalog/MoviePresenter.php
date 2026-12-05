@@ -76,6 +76,23 @@ final class MoviePresenter
     }
 
     /**
+     * Suất chiếu từ `PublicCatalogService::bookableShowtime()`: khi người xem chọn `en` và phim có `movie_title_en`,
+     * thay tên hiển thị (`movie_title_snapshot`) bằng bản tiếng Anh. Chỉ đổi bản sao để hiển thị, không ghi DB.
+     *
+     * @param array<string,mixed> $row
+     * @return array<string,mixed>
+     */
+    public function localizeShowtime(array $row, string $locale): array
+    {
+        $english = $row['movie_title_en'] ?? null;
+        if ($locale === 'en' && is_string($english) && trim($english) !== '') {
+            $row['movie_title_snapshot'] = $english;
+        }
+
+        return $row;
+    }
+
+    /**
      * Thẻ phim sắp chiếu: như `card()` kèm ngày khởi chiếu `d/m/Y` (null khi DB không có hoặc sai định dạng).
      *
      * @param array<string,mixed> $row

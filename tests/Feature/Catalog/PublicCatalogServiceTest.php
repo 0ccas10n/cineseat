@@ -538,7 +538,7 @@ final class PublicCatalogServiceTest extends ModelTestCase
         if ($row !== null) {
             // Trang sơ đồ ghế và `/checkout` đọc đúng các cột này; không lộ cột giữ ghế/đơn.
             $this->assertSame([
-                'id', 'movie_title_snapshot', 'starts_at', 'format', 'language',
+                'id', 'movie_title_snapshot', 'movie_title_en', 'starts_at', 'format', 'language',
                 'duration_minutes_snapshot', 'room_code', 'room_name', 'cinema_name',
             ], array_keys($row));
             $this->assertSame($id, (int) $row['id']);

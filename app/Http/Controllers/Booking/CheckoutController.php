@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Booking;
 
 use App\Http\Requests\Public\ShowtimeIdRequest;
 use App\Http\Responses\PublicResponses;
+use App\Services\Catalog\MoviePresenter;
 use App\Services\Catalog\PublicCatalogService;
 use App\Services\Payment\PaymentGatewayRegistry;
 use DateTimeImmutable;
@@ -20,8 +21,10 @@ use Throwable;
  */
 final class CheckoutController
 {
-    public function __construct(private readonly PublicCatalogService $catalog)
-    {
+    public function __construct(
+        private readonly PublicCatalogService $catalog,
+        private readonly MoviePresenter $moviePresenter
+    ) {
     }
 
     public function show(ShowtimeIdRequest $request): Response
@@ -47,9 +50,25 @@ final class CheckoutController
         return PublicResponses::html('booking.checkout', [
             'page_title' => 'Xác nhận đặt vé — CINEVERSE',
             'page_description' => 'Xác nhận ghế, chọn combo và thanh toán.',
-            'showtime' => $this->presentShowtime($showtime),
-            'payment_providers_json' => json_encode($registry->availableProviders(), JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
+            'showtime' => $this->presentShowtime($this->moviePresenter->localizeShowtime($showtime, app()->getLocale())),
+            'payment_providers_json' => json_encode($this->translatedProviders($registry), JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
         ]);
+    }
+
+    /**
+     * Nhãn cổng theo ngôn ngữ người xem. Nhãn payOS có hạn mức nên dịch từ mẫu, không dịch chuỗi đã ghép số.
+     *
+     * @return list<array<string,string>>
+     */
+    private function translatedProviders(PaymentGatewayRegistry $registry): array
+    {
+        return array_map(static function (array $provider) use ($registry): array {
+            $provider['label'] = $provider['code'] === 'payos'
+                ? __(PaymentGatewayRegistry::PAYOS_LABEL, ['amount' => $registry->payosMaxAmountDisplay()])
+                : __($provider['label']);
+
+            return $provider;
+        }, $registry->availableProviders());
     }
 
     /**
