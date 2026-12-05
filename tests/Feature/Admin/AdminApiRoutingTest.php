@@ -187,8 +187,9 @@ final class AdminApiRoutingTest extends TestCase
 
     public static function jsonWrites(): iterable
     {
-        $fields = ['title' => 'Phim JSON', 'original_title' => '', 'overview' => '', 'duration_minutes' => '0',
-            'release_date' => '', 'age_rating' => '', 'poster_path' => '', 'status' => 'draft'];
+        $fields = ['title' => 'Phim JSON', 'title_en' => '', 'original_title' => '', 'overview' => '',
+            'overview_en' => '', 'duration_minutes' => '0', 'release_date' => '', 'age_rating' => '',
+            'poster_path' => '', 'poster_path_en' => '', 'status' => 'draft'];
         $missing = ['movie_id' => (string) PHP_INT_MAX, 'expected_updated_at' => ''];
 
         yield 'movie create' => ['/api/admin/movies', $fields];

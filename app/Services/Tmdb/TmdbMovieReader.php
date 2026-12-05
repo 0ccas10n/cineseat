@@ -17,6 +17,8 @@ final class TmdbMovieReader
 
     /** Bản xem trước được giữ để bước xác nhận ghi đúng dữ liệu đã xem. */
     private const CACHE_SECONDS = 600;
+    /** Tăng khi đổi các khóa `read()` trả về. v3: thêm bản tiếng Anh (`_en`) và `fallback_fields`. */
+    private const CACHE_VERSION = 'v3';
     private const MAX_SEARCH_PAGES = 500;
     private const MAX_SEARCH_OVERVIEW = 300;
     private const MAX_TITLE_LENGTH = 200;
@@ -34,24 +36,28 @@ final class TmdbMovieReader
         private readonly TmdbImageConfig $images,
         private readonly Repository $cache,
         private readonly string $language,
-        private readonly string $fallbackLanguage,
-        /** Ngôn ngữ lấy poster; null = cùng `$language`. Nội dung còn lại vẫn theo `$language`. */
-        private readonly ?string $posterLanguage = null
+        private readonly string $fallbackLanguage
     ) {
     }
 
     /**
+     * Khóa `_en` là bản `fallbackLanguage` (tiếng Anh) để trang chọn `en` hiển thị; khóa còn lại là bản `language`.
      * `fingerprint` đại diện cho toàn bộ dữ liệu còn lại, để bước xác nhận biết dữ liệu có đổi so với bản đã xem.
      *
-     * @return array{tmdb_id:int,title:string,original_title:?string,overview:?string,duration_minutes:?int,
-     *               release_date:?string,age_rating:?string,poster_path:?string,backdrop_path:?string,
-     *               trailer_key:?string,metadata_locale:string,genres:list<array{tmdb_id:int,name:string}>,
-     *               adult:bool,fingerprint:string}
+     * @return array{tmdb_id:int,title:string,title_en:?string,original_title:?string,overview:?string,
+     *               overview_en:?string,duration_minutes:?int,release_date:?string,age_rating:?string,
+     *               poster_path:?string,poster_path_en:?string,backdrop_path:?string,trailer_key:?string,
+     *               metadata_locale:string,genres:list<array{tmdb_id:int,name:string,name_en:?string}>,
+     *               adult:bool,fallback_fields:list<'title'|'overview'|'poster_path'>,fingerprint:string}
+     *         `fallback_fields`: trường bản `language` trống nên đã bù bằng bản `fallbackLanguage` (hoặc tên gốc).
      * @throws TmdbException
      */
     public function read(int $tmdbId): array
     {
-        return $this->cache->remember('tmdb.movie.' . $tmdbId, self::CACHE_SECONDS, fn (): array => $this->fetch($tmdbId));
+        // Khóa gồm phiên bản cấu trúc và cặp ngôn ngữ: đổi một trong hai thì bản cache cũ không được dùng lại.
+        $key = 'tmdb.movie.' . self::CACHE_VERSION . '.' . $this->language . '.' . $this->fallbackLanguage . '.' . $tmdbId;
+
+        return $this->cache->remember($key, self::CACHE_SECONDS, fn (): array => $this->fetch($tmdbId));
     }
 
     /**
@@ -97,34 +103,29 @@ final class TmdbMovieReader
         $original = $this->line($document['original_title'] ?? null, self::MAX_ORIGINAL_TITLE_LENGTH);
         $overview = $this->overview($document['overview'] ?? null);
         $poster = $this->images->posterUrl($document['poster_path'] ?? null);
-        $fallback = null;
-        $posterLanguage = $this->posterLanguage ?? $this->language;
-        if ($posterLanguage !== $this->language) {
-            // Bản poster trùng ngôn ngữ dự phòng thì dùng lại cho phần bù, khỏi gọi thêm lần nữa.
-            $posterDocument = $posterLanguage === $this->fallbackLanguage
-                ? $fallback = $this->document($tmdbId, $this->fallbackLanguage, ['videos'])
-                : $this->document($tmdbId, $posterLanguage, []);
-            $poster = $this->images->posterUrl($posterDocument['poster_path'] ?? null) ?? $poster;
-        }
+        // Bản ngôn ngữ dự phòng (en-US) luôn được đọc: vừa lưu làm bản tiếng Anh, vừa bù trường bản chính còn trống.
+        $fallback = $this->fallbackLanguage === $this->language
+            ? $document
+            : $this->document($tmdbId, $this->fallbackLanguage, ['videos']);
         $trailer = $this->trailerKey($document['videos'] ?? null);
         $duration = $this->duration($document['runtime'] ?? null);
         $backdrop = $this->images->backdropUrl($document['backdrop_path'] ?? null);
         $locale = $this->language;
 
-        // Tài liệu TMDB không nói thiếu bản dịch thì trả gì, nên bù từng trường còn trống.
-        // Ảnh nền không đủ lý do để gọi thêm; chỉ bù khi đã gọi.
-        if (in_array(null, [$title, $overview, $poster, $trailer, $duration], true)) {
-            $fallback ??= $this->document($tmdbId, $this->fallbackLanguage, ['videos']);
-            $title ??= $this->line($fallback['title'] ?? null, self::MAX_TITLE_LENGTH);
-            if ($overview === null) {
-                $overview = $this->overview($fallback['overview'] ?? null);
-                $locale = $overview === null ? $locale : $this->fallbackLanguage;
-            }
-            $poster ??= $this->images->posterUrl($fallback['poster_path'] ?? null);
-            $trailer ??= $this->trailerKey($fallback['videos'] ?? null);
-            $duration ??= $this->duration($fallback['runtime'] ?? null);
-            $backdrop ??= $this->images->backdropUrl($fallback['backdrop_path'] ?? null);
+        // Tài liệu TMDB không nói thiếu bản dịch thì trả gì, nên bù từng trường còn trống. Ghi lại trường chữ/poster
+        // bản chính phải bù để đồng bộ lại không lấy giá trị bù (không phải bản `language`) đè lên giá trị đang có.
+        $fallbackFields = array_keys(array_filter(
+            ['title' => $title === null, 'overview' => $overview === null, 'poster_path' => $poster === null]
+        ));
+        $title ??= $this->line($fallback['title'] ?? null, self::MAX_TITLE_LENGTH);
+        if ($overview === null) {
+            $overview = $this->overview($fallback['overview'] ?? null);
+            $locale = $overview === null ? $locale : $this->fallbackLanguage;
         }
+        $poster ??= $this->images->posterUrl($fallback['poster_path'] ?? null);
+        $trailer ??= $this->trailerKey($fallback['videos'] ?? null);
+        $duration ??= $this->duration($fallback['runtime'] ?? null);
+        $backdrop ??= $this->images->backdropUrl($fallback['backdrop_path'] ?? null);
         $title ??= $original === null ? null : mb_substr($original, 0, self::MAX_TITLE_LENGTH);
         if ($title === null) {
             throw TmdbException::of(TmdbException::UNAVAILABLE);
@@ -132,17 +133,21 @@ final class TmdbMovieReader
         $movie = [
             'tmdb_id' => $tmdbId,
             'title' => $title,
+            'title_en' => $this->line($fallback['title'] ?? null, self::MAX_TITLE_LENGTH),
             'original_title' => $original,
             'overview' => $overview,
+            'overview_en' => $this->overview($fallback['overview'] ?? null),
             'duration_minutes' => $duration,
             'release_date' => $this->date($document['release_date'] ?? null),
             'age_rating' => $this->ageRating($document['release_dates'] ?? null),
             'poster_path' => $poster,
+            'poster_path_en' => $this->images->posterUrl($fallback['poster_path'] ?? null),
             'backdrop_path' => $backdrop,
             'trailer_key' => $trailer,
             'metadata_locale' => $locale,
-            'genres' => $this->genres($document['genres'] ?? null),
+            'genres' => $this->genres($document['genres'] ?? null, $fallback['genres'] ?? null),
             'adult' => $adult,
+            'fallback_fields' => $fallbackFields,
         ];
 
         return $movie + ['fingerprint' => hash('sha256', json_encode($movie, JSON_THROW_ON_ERROR))];
@@ -251,20 +256,36 @@ final class TmdbMovieReader
         return $unofficial;
     }
 
-    /** @return list<array{tmdb_id:int,name:string}> theo `tmdb_id` tăng dần */
-    private function genres(mixed $value): array
+    /**
+     * `name_en` lấy từ thể loại cùng `tmdb_id` trong bản tiếng Anh; thể loại chỉ có ở bản tiếng Anh thì bỏ.
+     *
+     * @return list<array{tmdb_id:int,name:string,name_en:?string}> theo `tmdb_id` tăng dần
+     */
+    private function genres(mixed $value, mixed $englishValue): array
     {
+        $english = $this->genreNames($englishValue);
         $genres = [];
+        foreach ($this->genreNames($value) as $id => $name) {
+            $genres[] = ['tmdb_id' => $id, 'name' => $name, 'name_en' => $english[$id] ?? null];
+        }
+
+        return $genres;
+    }
+
+    /** @return array<int,string> tên hợp lệ theo `tmdb_id` tăng dần; trùng id thì giữ tên đầu */
+    private function genreNames(mixed $value): array
+    {
+        $names = [];
         foreach ($this->rows($value) as $row) {
             $id = $row['id'] ?? null;
             $name = $this->line($row['name'] ?? null, self::MAX_GENRE_NAME_LENGTH + 1);
             if (!$this->isId($id) || $name === null || mb_strlen($name) > self::MAX_GENRE_NAME_LENGTH) {
                 continue;
             }
-            $genres[$id] ??= ['tmdb_id' => $id, 'name' => $name];
+            $names[$id] ??= $name;
         }
-        ksort($genres);
+        ksort($names);
 
-        return array_values($genres);
+        return $names;
     }
 }

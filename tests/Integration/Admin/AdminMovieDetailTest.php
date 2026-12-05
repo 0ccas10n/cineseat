@@ -18,8 +18,8 @@ final class AdminMovieDetailTest extends TestCase
 
     private const PATH = '/api/admin/movies/detail';
     private const DETAIL_KEYS = [
-        'id', 'slug', 'title', 'original_title', 'overview', 'duration_minutes',
-        'release_date', 'age_rating', 'poster_path', 'status', 'created_at', 'updated_at',
+        'id', 'slug', 'title', 'title_en', 'original_title', 'overview', 'overview_en', 'duration_minutes',
+        'release_date', 'age_rating', 'poster_path', 'poster_path_en', 'status', 'created_at', 'updated_at',
     ];
 
     protected function setUp(): void
@@ -59,6 +59,8 @@ final class AdminMovieDetailTest extends TestCase
     {
         $movieId = $this->insertMovie([
             'title' => '<b>Phim</b> & "trích dẫn" <script>x</script>',
+            'title_en' => 'English <b>title</b>',
+            'overview_en' => "English\noverview",
             'status' => 'archived',
         ]);
         $row = $this->movieRow($movieId);
@@ -74,12 +76,15 @@ final class AdminMovieDetailTest extends TestCase
                 'id' => $movieId,
                 'slug' => $row['slug'],
                 'title' => '<b>Phim</b> & "trích dẫn" <script>x</script>',
+                'title_en' => 'English <b>title</b>',
                 'original_title' => 'Fixture Original',
                 'overview' => "Dòng 1\nDòng 2",
+                'overview_en' => "English\noverview",
                 'duration_minutes' => 118,
                 'release_date' => '2031-04-05',
                 'age_rating' => 'T13',
                 'poster_path' => $row['poster_path'],
+                'poster_path_en' => null,
                 'status' => 'archived',
                 'created_at' => '2030-01-01T00:00:00.000001Z',
                 'updated_at' => '2030-01-02T03:04:05.654321Z',
@@ -115,7 +120,7 @@ final class AdminMovieDetailTest extends TestCase
         $this->assertSame(200, $response->getStatus());
         $movie = $this->jsonBody($response)['movie'];
         $this->assertSame(self::DETAIL_KEYS, array_keys($movie));
-        foreach (['original_title', 'overview', 'release_date', 'age_rating', 'poster_path', 'created_at', 'updated_at'] as $key) {
+        foreach (['title_en', 'original_title', 'overview', 'overview_en', 'release_date', 'age_rating', 'poster_path', 'poster_path_en', 'created_at', 'updated_at'] as $key) {
             $this->assertNull($movie[$key], "{$key} phải là null.");
         }
         $this->assertSame('draft', $movie['status']);
@@ -198,7 +203,7 @@ final class AdminMovieDetailFailingPdo extends PDO
     public function prepare(string $query, array $options = []): PDOStatement|false
     {
         $sql = strtolower(preg_replace('/\s+/', ' ', trim($query)) ?? $query);
-        if (str_starts_with($sql, 'select `id`, `slug`, `title`, `original_title`, `overview`')) {
+        if (str_starts_with($sql, 'select `id`, `slug`, `title`, `title_en`, `original_title`, `overview`')) {
             $this->triggerCount++;
             throw new PDOException(self::MESSAGE_MARKER . ': SELECT movies');
         }

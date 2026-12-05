@@ -26,6 +26,7 @@ final class HomeController
         $asOf = new DateTimeImmutable('now', new DateTimeZone('UTC'));
 
         $today = $asOf->setTimezone(new DateTimeZone(date_default_timezone_get()))->format('Y-m-d');
+        $locale = app()->getLocale();
 
         try {
             $rows = $catalog->nowShowing($asOf);
@@ -33,12 +34,13 @@ final class HomeController
             $genres = $catalog->genreNamesByMovie(array_map(
                 static fn (array $row): int => (int) $row['id'],
                 [...$rows, ...$upcoming]
-            ));
+            ), $locale);
         } catch (Throwable $e) {
             return PublicResponses::unavailable('home', $e);
         }
 
-        $withGenres = static fn (array $row): array => $row + ['genres' => $genres[(int) $row['id']] ?? []];
+        $withGenres = static fn (array $row): array => $presenter->localize($row, $locale)
+            + ['genres' => $genres[(int) $row['id']] ?? []];
         $rows = array_map($withGenres, $rows);
 
         return PublicResponses::html('home.index', [
@@ -67,12 +69,14 @@ final class HomeController
             return PublicResponses::notFound();
         }
 
+        $locale = app()->getLocale();
         try {
             $showtimes = $catalog->bookableShowtimesOfMovie((int) $movie['id'], $asOf);
-            $movie['genres'] = $catalog->genreNamesByMovie([(int) $movie['id']])[(int) $movie['id']] ?? [];
+            $movie['genres'] = $catalog->genreNamesByMovie([(int) $movie['id']], $locale)[(int) $movie['id']] ?? [];
         } catch (Throwable $e) {
             return PublicResponses::unavailable('movies.detail', $e);
         }
+        $movie = $presenter->localize($movie, $locale);
 
         return PublicResponses::html('movies.detail', [
             'page_title' => $presenter->detailTitle($movie),

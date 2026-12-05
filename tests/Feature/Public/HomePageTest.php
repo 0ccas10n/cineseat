@@ -58,6 +58,40 @@ final class HomePageTest extends ModelTestCase
         $this->assertStringContainsString('Phim đang chiếu', $body);
     }
 
+    public function test_english_cookie_shows_english_title_and_unknown_cookie_shows_vietnamese(): void
+    {
+        $movieId = $this->insertMovie('Ma Trận Kiểm Chứng', 'published', 120, null, '/assets/posters/vi-check.jpg',
+            'Mô tả tiếng Việt');
+        $this->pdo->prepare('UPDATE movies SET title_en = ?, overview_en = ?, poster_path_en = ? WHERE id = ?')
+            ->execute(['The Matrix Check', 'English overview', '/assets/posters/en-check.jpg', $movieId]);
+        // Có ảnh nền thì phim lên hero: hero cũng phải đổi tên, mô tả, poster theo ngôn ngữ.
+        $this->setBackdrop($movieId, '/assets/backdrops/check.jpg');
+        $this->insertOpenShowtime($movieId);
+        $detail = '/movies?slug=' . rawurlencode($this->slugOf($movieId));
+        $english = (string) $this->withUnencryptedCookie('cb_locale', 'en')->get('/')->assertOk()->getContent();
+        $this->assertStringContainsString('cb-hero-overview">English overview', $english);
+        $this->assertStringNotContainsString('Mô tả tiếng Việt', $english);
+
+        $home = (string) $this->withUnencryptedCookie('cb_locale', 'en')->get('/')->assertOk()->getContent();
+        $page = (string) $this->withUnencryptedCookie('cb_locale', 'en')->get($detail)->assertOk()->getContent();
+        $this->assertStringContainsString('The Matrix Check', $home);
+        $this->assertStringNotContainsString('Ma Trận Kiểm Chứng', $home);
+        $this->assertStringContainsString('/assets/posters/en-check.jpg', $home);
+        $this->assertStringNotContainsString('/assets/posters/vi-check.jpg', $home);
+        $this->assertStringContainsString('/assets/posters/en-check.jpg', $page);
+        $this->assertStringContainsString('<title>The Matrix Check', $page);
+        $this->assertStringContainsString('<meta name="description" content="English overview">', $page);
+        $this->assertStringContainsString('<p class="cb-reading">English overview</p>', $page);
+        $this->assertStringNotContainsString('Mô tả tiếng Việt', $page);
+
+        $page = (string) $this->withUnencryptedCookie('cb_locale', 'xx')->get($detail)->assertOk()->getContent();
+        $this->assertStringContainsString('<title>Ma Trận Kiểm Chứng', $page);
+        $this->assertStringContainsString('Mô tả tiếng Việt', $page);
+        $this->assertStringNotContainsString('The Matrix Check', $page);
+        $this->assertStringContainsString('/assets/posters/vi-check.jpg', $page);
+        $this->assertStringNotContainsString('/assets/posters/en-check.jpg', $page);
+    }
+
     public function testIndexShowsEmptyStateWhenNoMovieIsNowShowing(): void
     {
         $movieId = $this->insertMovie('Phim Chưa Bán', 'published', 90, null);

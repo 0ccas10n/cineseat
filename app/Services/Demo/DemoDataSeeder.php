@@ -194,12 +194,15 @@ final class DemoDataSeeder
             }
             $service->create([
                 'title' => $title,
+                'title_en' => '',
                 'original_title' => $original,
                 'overview' => "Phim demo \"{$title}\" dùng cho buổi nghiệm thu.",
+                'overview_en' => '',
                 'duration_minutes' => (string) $minutes,
                 'release_date' => $release,
                 'age_rating' => $rating,
                 'poster_path' => '',
+                'poster_path_en' => '',
                 'status' => 'published',
             ]);
             $count++;

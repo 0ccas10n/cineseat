@@ -308,12 +308,15 @@ final class PublicCatalogServiceTest extends ModelTestCase
                 'id',
                 'slug',
                 'title',
+                'title_en',
                 'original_title',
                 'overview',
+                'overview_en',
                 'duration_minutes',
                 'release_date',
                 'age_rating',
                 'poster_path',
+                'poster_path_en',
                 'backdrop_path',
                 'trailer_key',
             ],
@@ -658,6 +661,28 @@ final class PublicCatalogServiceTest extends ModelTestCase
             $second => ['Hài ' . $this->runSuffix],
         ], $names);
         $this->assertSame([], $this->service->genreNamesByMovie([]));
+    }
+
+    public function test_genre_names_in_english_fall_back_to_vietnamese(): void
+    {
+        $movie = $this->createMovie(self::PREFIX . 'genre-en', 'published', '2026-01-15');
+        $action = $this->createGenre('Hành động ' . $this->runSuffix);
+        $comedy = $this->createGenre('Hài ' . $this->runSuffix);
+        $drama = $this->createGenre('Chính kịch ' . $this->runSuffix);
+        $this->pdo->prepare('UPDATE genres SET name_en = ? WHERE id = ?')->execute(['Action ' . $this->runSuffix, $action]);
+        $this->pdo->prepare('UPDATE genres SET name_en = ? WHERE id = ?')->execute(['  ', $drama]);
+        foreach ([$action, $comedy, $drama] as $genre) {
+            $this->linkGenre($movie, $genre);
+        }
+
+        $this->assertSame(
+            [$movie => ['Action ' . $this->runSuffix, 'Chính kịch ' . $this->runSuffix, 'Hài ' . $this->runSuffix]],
+            $this->service->genreNamesByMovie([$movie], 'en')
+        );
+        $this->assertSame(
+            [$movie => ['Chính kịch ' . $this->runSuffix, 'Hài ' . $this->runSuffix, 'Hành động ' . $this->runSuffix]],
+            $this->service->genreNamesByMovie([$movie], 'vi')
+        );
     }
 
     // ==============================================================

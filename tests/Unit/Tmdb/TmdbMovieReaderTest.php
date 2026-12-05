@@ -33,6 +33,9 @@ final class TmdbMovieReaderTest extends TestCase
     public function test_maps_full_vietnamese_movie(): void
     {
         $this->tmdb->movie(603, TmdbFake::fullMovie(603));
+        $this->tmdb->movie(603, ['title' => 'The Matrix', 'overview' => 'English overview',
+            'genres' => [['id' => 878, 'name' => 'Science Fiction'], ['id' => 28, 'name' => 'Action']]]
+            + TmdbFake::fullMovie(603), 'en-US');
 
         $movie = $this->reader()->read(603);
 
@@ -41,19 +44,26 @@ final class TmdbMovieReaderTest extends TestCase
         $this->assertSame([
             'tmdb_id' => 603,
             'title' => 'Ma Trận',
+            'title_en' => 'The Matrix',
             'original_title' => 'The Matrix',
             'overview' => "Dòng một.\nDòng hai.",
+            'overview_en' => 'English overview',
             'duration_minutes' => 136,
             'release_date' => '1999-03-31',
             'age_rating' => 'T16',
             'poster_path' => TmdbFake::IMAGE_BASE . 'w500/poster603.jpg',
+            'poster_path_en' => TmdbFake::IMAGE_BASE . 'w500/poster603.jpg',
             'backdrop_path' => TmdbFake::IMAGE_BASE . 'w1280/backdrop603.jpg',
             'trailer_key' => 'official_key-1',
             'metadata_locale' => 'vi-VN',
-            'genres' => [['tmdb_id' => 28, 'name' => 'Phim Hành Động'], ['tmdb_id' => 878, 'name' => 'Phim Giả Tượng']],
+            'genres' => [
+                ['tmdb_id' => 28, 'name' => 'Phim Hành Động', 'name_en' => 'Action'],
+                ['tmdb_id' => 878, 'name' => 'Phim Giả Tượng', 'name_en' => 'Science Fiction'],
+            ],
             'adult' => false,
+            'fallback_fields' => [],
         ], $movie);
-        $this->assertSame(['vi-VN'], $this->movieLanguages());
+        $this->assertSame(['vi-VN', 'en-US'], $this->movieLanguages());
     }
 
     public function test_fills_blank_fields_from_fallback_language(): void
@@ -69,6 +79,8 @@ final class TmdbMovieReaderTest extends TestCase
             ['English title', 'English overview', 'en-US', TmdbFake::IMAGE_BASE . 'w500/poster7.jpg', 'official_key-1'],
             [$movie['title'], $movie['overview'], $movie['metadata_locale'], $movie['poster_path'], $movie['trailer_key']]
         );
+        // Đồng bộ lại dựa vào danh sách này để không ghi bản tiếng Anh đè lên bản tiếng Việt đang có.
+        $this->assertSame(['title', 'overview', 'poster_path'], $movie['fallback_fields']);
         $this->assertSame(['vi-VN', 'en-US'], $this->movieLanguages());
     }
 
@@ -102,38 +114,75 @@ final class TmdbMovieReaderTest extends TestCase
         );
     }
 
-    public function test_poster_language_takes_poster_from_that_language_and_keeps_vietnamese_content(): void
+    public function test_reads_vietnamese_and_english_posters_separately(): void
     {
         $this->tmdb->movie(21, TmdbFake::fullMovie(21));
-        $this->tmdb->movie(21, ['title' => 'The Matrix', 'overview' => 'English', 'poster_path' => '/poster-en21.jpg']
-            + TmdbFake::fullMovie(21), 'en-US');
+        $this->tmdb->movie(21, ['poster_path' => '/poster-en21.jpg'] + TmdbFake::fullMovie(21), 'en-US');
 
-        $movie = $this->reader('en-US')->read(21);
+        $movie = $this->reader()->read(21);
 
         $this->assertSame(
-            [TmdbFake::IMAGE_BASE . 'w500/poster-en21.jpg', 'Ma Trận', "Dòng một.
-Dòng hai.", 'vi-VN'],
-            [$movie['poster_path'], $movie['title'], $movie['overview'], $movie['metadata_locale']]
+            [TmdbFake::IMAGE_BASE . 'w500/poster21.jpg', TmdbFake::IMAGE_BASE . 'w500/poster-en21.jpg'],
+            [$movie['poster_path'], $movie['poster_path_en']]
         );
-        // Bản en-US dùng chung cho poster và phần bù, không gọi lần thứ ba.
         $this->assertSame(['vi-VN', 'en-US'], $this->movieLanguages());
     }
 
-    public function test_poster_language_without_poster_keeps_the_vietnamese_poster(): void
+    public function test_reads_english_title_overview_and_genre_names(): void
+    {
+        $this->tmdb->movie(23, TmdbFake::fullMovie(23));
+        $this->tmdb->movie(23, ['title' => 'The Matrix', 'overview' => "English\r\noverview",
+            'genres' => [['id' => 28, 'name' => 'Action'], ['id' => 99, 'name' => 'Lạc loài']]]
+            + TmdbFake::fullMovie(23), 'en-US');
+
+        $movie = $this->reader()->read(23);
+
+        $this->assertSame(['The Matrix', "English\noverview"], [$movie['title_en'], $movie['overview_en']]);
+        $this->assertSame([
+            ['tmdb_id' => 28, 'name' => 'Phim Hành Động', 'name_en' => 'Action'],
+            ['tmdb_id' => 878, 'name' => 'Phim Giả Tượng', 'name_en' => null],
+        ], $movie['genres']);
+        $this->assertSame(['vi-VN', 'en-US'], $this->movieLanguages());
+    }
+
+    public function test_english_fields_are_stored_even_when_same_as_vietnamese(): void
+    {
+        $this->tmdb->movie(24, ['title' => 'The Matrix'] + TmdbFake::fullMovie(24));
+        $this->tmdb->movie(24, ['title' => 'The Matrix'] + TmdbFake::fullMovie(24), 'en-US');
+
+        $movie = $this->reader()->read(24);
+
+        $this->assertSame(['The Matrix', 'The Matrix'], [$movie['title'], $movie['title_en']]);
+    }
+
+    public function test_english_fields_null_when_english_document_blank(): void
+    {
+        $this->tmdb->movie(25, TmdbFake::fullMovie(25));
+        $this->tmdb->movie(25, ['title' => ' ', 'overview' => '', 'genres' => []] + TmdbFake::fullMovie(25), 'en-US');
+
+        $movie = $this->reader()->read(25);
+
+        $this->assertSame([null, null], [$movie['title_en'], $movie['overview_en']]);
+        $this->assertSame([null, null], array_column($movie['genres'], 'name_en'));
+    }
+
+    public function test_english_poster_null_when_english_document_has_none(): void
     {
         $this->tmdb->movie(22, TmdbFake::fullMovie(22));
         $this->tmdb->movie(22, ['poster_path' => null] + TmdbFake::fullMovie(22), 'en-US');
 
-        $this->assertSame(TmdbFake::IMAGE_BASE . 'w500/poster22.jpg', $this->reader('en-US')->read(22)['poster_path']);
+        $movie = $this->reader()->read(22);
+
+        $this->assertSame([TmdbFake::IMAGE_BASE . 'w500/poster22.jpg', null],
+            [$movie['poster_path'], $movie['poster_path_en']]);
     }
 
-    /** Ảnh nền không bắt buộc: thiếu riêng nó thì không gọi thêm, nên lỗi lần gọi đó không chặn việc nhập. */
-    public function test_missing_backdrop_alone_does_not_need_the_fallback(): void
+    public function test_missing_backdrop_in_both_languages_is_null(): void
     {
         $this->tmdb->movie(16, ['backdrop_path' => null] + TmdbFake::fullMovie(16));
+        $this->tmdb->movie(16, ['backdrop_path' => null] + TmdbFake::fullMovie(16), 'en-US');
 
         $this->assertNull($this->reader()->read(16)['backdrop_path']);
-        $this->assertSame(['vi-VN'], $this->movieLanguages());
     }
 
     /** @return array<string,array{0:array<string,mixed>}> */
@@ -150,6 +199,7 @@ Dòng hai.", 'vi-VN'],
         $document = TmdbFake::fullMovie(15);
         unset($document['adult']);
         $this->tmdb->movie(15, $flag + $document);
+        $this->tmdb->movie(15, TmdbFake::fullMovie(15), 'en-US');
         try {
             $this->reader()->read(15);
             $this->fail('Phải ném TmdbException.');
@@ -182,6 +232,7 @@ Dòng hai.", 'vi-VN'],
                 ['certification' => str_repeat('x', 17), 'type' => 3], ['certification' => 'T13', 'type' => 2],
             ]],
         ]]] + TmdbFake::fullMovie(11));
+        $this->tmdb->movie(11, TmdbFake::fullMovie(11), 'en-US');
 
         $this->assertSame('T13', $this->reader()->read(11)['age_rating']);
     }
@@ -213,7 +264,7 @@ Dòng hai.", 'vi-VN'],
         $this->assertTrue(mb_check_encoding($movie['overview'], 'UTF-8'));
         $this->assertSame([null, null, null, 'fan'],
             [$movie['duration_minutes'], $movie['release_date'], $movie['poster_path'], $movie['trailer_key']]);
-        $this->assertSame([['tmdb_id' => 4, 'name' => 'Kịch']], $movie['genres']);
+        $this->assertSame([['tmdb_id' => 4, 'name' => 'Kịch', 'name_en' => null]], $movie['genres']);
     }
 
     /** @return array<string,array{0:array<string,mixed>}> */
@@ -235,14 +286,56 @@ Dòng hai.", 'vi-VN'],
     public function test_second_read_uses_cache_and_same_fingerprint(): void
     {
         $this->tmdb->movie(603, TmdbFake::fullMovie(603));
+        $this->tmdb->movie(603, TmdbFake::fullMovie(603), 'en-US');
         $first = $this->reader()->read(603);
         $this->tmdb->movie(603, ['title' => 'Đổi'] + TmdbFake::fullMovie(603));
 
         $this->assertSame($first, $this->reader()->read(603));
-        $this->assertSame(['vi-VN'], $this->movieLanguages());
+        $this->assertSame(['vi-VN', 'en-US'], $this->movieLanguages());
 
         $this->cache->clear();
         $this->assertNotSame($first['fingerprint'], $this->reader()->read(603)['fingerprint']);
+    }
+
+    /** Bản xem trước cache trước khi đổi cấu trúc dữ liệu (chưa có khóa `_en`) không được dùng lại. */
+    public function test_original_title_used_as_title_is_marked_as_fallback(): void
+    {
+        $this->tmdb->movie(9, ['title' => '', 'original_title' => 'Gốc'] + TmdbFake::fullMovie(9));
+        $this->tmdb->movie(9, ['title' => ''] + TmdbFake::fullMovie(9), 'en-US');
+
+        $this->assertSame(['title'], $this->reader()->read(9)['fallback_fields']);
+    }
+
+    public function test_fingerprint_changes_when_a_field_switches_to_the_fallback(): void
+    {
+        $this->tmdb->movie(26, TmdbFake::fullMovie(26));
+        $this->tmdb->movie(26, ['title' => 'The Matrix'] + TmdbFake::fullMovie(26), 'en-US');
+        $first = $this->reader()->read(26);
+
+        $this->cache->clear();
+        // Cùng tên cuối cùng nhưng nay lấy từ bản en-US vì bản vi-VN trống: fingerprint phải khác.
+        $this->tmdb->movie(26, ['title' => 'The Matrix'] + TmdbFake::fullMovie(26));
+        $this->tmdb->movie(26, ['title' => 'The Matrix'] + TmdbFake::fullMovie(26), 'en-US');
+        $same = $this->reader()->read(26);
+        $this->cache->clear();
+        $this->tmdb->movie(26, ['title' => ' '] + TmdbFake::fullMovie(26));
+        $fallback = $this->reader()->read(26);
+
+        $this->assertSame([], $same['fallback_fields']);
+        $this->assertSame(['title'], $fallback['fallback_fields']);
+        $this->assertNotSame($same['fingerprint'], $fallback['fingerprint']);
+        $this->assertNotSame($first['fingerprint'], $same['fingerprint']);
+    }
+
+    public function test_ignores_preview_cached_under_the_old_key(): void
+    {
+        $this->cache->put('tmdb.movie.603', ['tmdb_id' => 603, 'title' => 'Bản cache cũ'], 600);
+        $this->tmdb->movie(603, TmdbFake::fullMovie(603));
+        $this->tmdb->movie(603, ['title' => 'The Matrix'] + TmdbFake::fullMovie(603), 'en-US');
+
+        $movie = $this->reader()->read(603);
+
+        $this->assertSame(['Ma Trận', 'The Matrix'], [$movie['title'], $movie['title_en']]);
     }
 
     public function test_search_drops_adult_results_and_maps_items(): void
@@ -287,11 +380,11 @@ Dòng hai.", 'vi-VN'],
         return $languages;
     }
 
-    private function reader(?string $posterLanguage = null): TmdbMovieReader
+    private function reader(): TmdbMovieReader
     {
         $client = new TmdbClient('fixture-token', $this->http);
 
         return new TmdbMovieReader($client, new TmdbImageConfig($client, $this->cache, 500, 1280), $this->cache,
-            'vi-VN', 'en-US', $posterLanguage);
+            'vi-VN', 'en-US');
     }
 }

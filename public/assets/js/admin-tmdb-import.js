@@ -61,9 +61,11 @@
     const RELOAD = ['already_imported', 'stale', 'preview_changed'];
     // Trường so sánh: khóa dữ liệu, nhãn, kiểu hiển thị.
     const FIELDS = [
-        ['title', 'Tên phim'], ['original_title', 'Tên gốc'], ['overview', 'Mô tả'],
+        ['title', 'Tên phim'], ['title_en', 'Tên tiếng Anh'], ['original_title', 'Tên gốc'], ['overview', 'Mô tả'],
+        ['overview_en', 'Mô tả tiếng Anh'],
         ['duration_minutes', 'Thời lượng (phút)'], ['release_date', 'Ngày phát hành'],
-        ['age_rating', 'Phân loại độ tuổi'], ['poster_path', 'Poster', 'image'], ['backdrop_path', 'Ảnh nền', 'image'],
+        ['age_rating', 'Phân loại độ tuổi'], ['poster_path', 'Poster', 'image'],
+        ['poster_path_en', 'Poster tiếng Anh', 'image'], ['backdrop_path', 'Ảnh nền', 'image'],
         ['trailer_key', 'Trailer (mã YouTube)'], ['genres', 'Thể loại', 'genres'],
     ];
 
@@ -221,13 +223,15 @@
     function value(data, key, kind, local, title) {
         const raw = data[key];
         if (kind === 'genres') {
-            return element('span', raw && raw.length > 0 ? raw.map(genre => genre.name).join(', ') : '—');
+            const label = genre => genre.name + (genre.name_en ? ' / ' + genre.name_en : '');
+
+            return element('span', raw && raw.length > 0 ? raw.map(label).join(', ') : '—');
         }
         if (kind === 'image') {
             const source = safeImage(raw, local);
 
             return source === null ? element('span', '—')
-                : image(source, (key === 'poster_path' ? 'Poster ' : 'Ảnh nền ') + title, 120);
+                : image(source, (key === 'backdrop_path' ? 'Ảnh nền ' : 'Poster ') + title, 120);
         }
         const empty = raw === null || raw === undefined || raw === '';
 
@@ -236,10 +240,19 @@
 
     /** TMDB trống thì giữ giá trị đang có nên không tính là đổi. */
     function changes(current, next, key, kind) {
+        // Trường bù từ bản tiếng Anh chỉ lấp chỗ trống: bản đang có được giữ nên không tính là đổi.
+        // Cùng tiêu chí "trống" với máy chủ (null hoặc chuỗi chỉ có khoảng trắng).
+        const hasValue = current[key] !== null && current[key] !== undefined && String(current[key]).trim() !== '';
+        if ((next.fallback_fields || []).includes(key) && hasValue) {
+            return false;
+        }
         if (kind === 'genres') {
-            const shape = list => JSON.stringify(list.map(genre => [genre.tmdb_id, genre.name]));
+            // Máy chủ giữ tên tiếng Anh đang có khi TMDB trả trống, nên so với giá trị sẽ được lưu.
+            const currentEnglish = new Map(current[key].map(genre => [genre.tmdb_id, genre.name_en ?? null]));
+            const shape = (list, fallback) => JSON.stringify(list.map(genre => [genre.tmdb_id, genre.name,
+                genre.name_en ?? (fallback ? currentEnglish.get(genre.tmdb_id) ?? null : null)]));
 
-            return next[key].length > 0 && shape(next[key]) !== shape(current[key]);
+            return next[key].length > 0 && shape(next[key], true) !== shape(current[key], false);
         }
 
         return next[key] !== null && next[key] !== current[key];

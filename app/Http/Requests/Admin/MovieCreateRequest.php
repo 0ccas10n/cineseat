@@ -6,7 +6,7 @@ namespace App\Http\Requests\Admin;
 
 use App\Services\AdminMovieService;
 
-/** Form tạo phim: không nhận trường được bảo vệ, đủ tám trường dạng chuỗi. */
+/** Form tạo phim: không nhận trường được bảo vệ, đủ mười một trường dạng chuỗi. */
 final class MovieCreateRequest extends AdminFormRequest
 {
     /** Cột không ghi được qua API quản trị. */

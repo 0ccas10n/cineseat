@@ -212,6 +212,123 @@ final class CatalogImportServiceTest extends TestCase
         $this->assertSame($this->title, $row['title']);
     }
 
+    public function testImportStoresEnglishColumns(): void
+    {
+        $this->publish([], ['title' => 'English ' . $this->title, 'overview' => 'English overview',
+            'poster_path' => '/poster-en.jpg',
+            'genres' => [['id' => $this->genre, 'name' => 'Action'], ['id' => $this->genre + 1, 'name' => 'Drama']]]);
+
+        $movieId = $this->import()['movie_id'];
+
+        $row = $this->movieRow($movieId);
+        $this->assertSame([$this->title, 'English ' . $this->title, 'English overview'],
+            [$row['title'], $row['title_en'], $row['overview_en']]);
+        $this->assertSame(
+            [TmdbFake::IMAGE_BASE . 'w500/poster' . $this->tmdbId . '.jpg', TmdbFake::IMAGE_BASE . 'w500/poster-en.jpg'],
+            [$row['poster_path'], $row['poster_path_en']]
+        );
+        $this->assertSame(['Action', 'Drama'], $this->tmdbGenreEnglishNames($movieId));
+    }
+
+    /** Phim nhập lúc cấu hình còn lấy tiếng Anh làm bản chính: đồng bộ lại đưa bản tiếng Anh sang cột `_en`. */
+    public function testRefreshMovesEnglishMetadataIntoEnColumns(): void
+    {
+        $this->publish(['title' => 'English ' . $this->title, 'overview' => 'English overview']);
+        $movieId = $this->import()['movie_id'];
+        $this->authPdo()->prepare('UPDATE movies SET title_en = NULL, overview_en = NULL WHERE id = ?')
+            ->execute([$movieId]);
+        $this->publish([], ['title' => 'English ' . $this->title, 'overview' => 'English overview']);
+
+        $this->assertSame('updated', $this->import()['outcome']);
+
+        $row = $this->movieRow($movieId);
+        $this->assertSame([$this->title, "Dòng một.\nDòng hai.", 'English ' . $this->title, 'English overview'],
+            [$row['title'], $row['overview'], $row['title_en'], $row['overview_en']]);
+    }
+
+    public function testRefreshKeepsEnglishColumnsWhenTmdbEnglishBlank(): void
+    {
+        $this->publish([], ['title' => 'English ' . $this->title, 'overview' => 'English overview',
+            'poster_path' => '/poster-en.jpg',
+            'genres' => [['id' => $this->genre, 'name' => 'Action'], ['id' => $this->genre + 1, 'name' => 'Drama']]]);
+        $movieId = $this->import()['movie_id'];
+        $this->publish([], ['title' => ' ', 'overview' => '', 'poster_path' => null, 'genres' => []]);
+
+        $this->assertSame('unchanged', $this->import()['outcome']);
+
+        $row = $this->movieRow($movieId);
+        $this->assertSame(['English ' . $this->title, 'English overview', TmdbFake::IMAGE_BASE . 'w500/poster-en.jpg'],
+            [$row['title_en'], $row['overview_en'], $row['poster_path_en']]);
+        $this->assertSame(TmdbFake::IMAGE_BASE . 'w500/poster' . $this->tmdbId . '.jpg', $row['poster_path']);
+        $this->assertSame(['Action', 'Drama'], $this->tmdbGenreEnglishNames($movieId));
+    }
+
+    /** TMDB vi-VN mất bản dịch: đồng bộ lại giữ bản Việt đang có, không lấy bản Anh đè lên (Codex #2). */
+    public function testRefreshKeepsVietnameseWhenOnlyEnglishHasValue(): void
+    {
+        $this->publish([], ['title' => 'English ' . $this->title, 'poster_path' => '/poster-en.jpg']);
+        $movieId = $this->import()['movie_id'];
+        $before = $this->movieRow($movieId);
+        $this->publish(['title' => ' ', 'overview' => '', 'poster_path' => null],
+            ['title' => 'English new ' . $this->title, 'overview' => 'English overview', 'poster_path' => '/poster-en.jpg']);
+
+        $this->assertSame('updated', $this->import()['outcome']);
+
+        $row = $this->movieRow($movieId);
+        foreach (['title', 'overview', 'poster_path', 'metadata_locale'] as $column) {
+            $this->assertSame($before[$column], $row[$column], $column);
+        }
+        $this->assertSame(['English new ' . $this->title, 'English overview'], [$row['title_en'], $row['overview_en']]);
+    }
+
+    /** Cột bản Việt đang trống (hoặc chỉ có khoảng trắng) thì vẫn được bù bằng bản Anh khi đồng bộ lại. */
+    public function testRefreshFillsBlankVietnameseColumnsFromEnglish(): void
+    {
+        $this->publish();
+        $movieId = $this->import()['movie_id'];
+        $this->authPdo()->prepare('UPDATE movies SET overview = ?, poster_path = NULL WHERE id = ?')
+            ->execute(['   ', $movieId]);
+        $this->publish(['overview' => '', 'poster_path' => null],
+            ['overview' => 'English overview', 'poster_path' => '/poster-en.jpg']);
+
+        $this->assertSame('updated', $this->import()['outcome']);
+
+        $row = $this->movieRow($movieId);
+        $this->assertSame(['English overview', TmdbFake::IMAGE_BASE . 'w500/poster-en.jpg', 'en-US'],
+            [$row['overview'], $row['poster_path'], $row['metadata_locale']]);
+    }
+
+    /** Phim mới chưa có bản Việt thì vẫn bù bằng bản Anh như trước. */
+    public function testCreateStillFillsBlankVietnameseFromEnglish(): void
+    {
+        $this->publish(['title' => ' ', 'overview' => '', 'poster_path' => null],
+            ['title' => 'English ' . $this->title, 'overview' => 'English overview', 'poster_path' => '/poster-en.jpg']);
+
+        $row = $this->movieRow($this->import()['movie_id']);
+
+        $this->assertSame(
+            ['English ' . $this->title, 'English overview', TmdbFake::IMAGE_BASE . 'w500/poster-en.jpg', 'en-US'],
+            [$row['title'], $row['overview'], $row['poster_path'], $row['metadata_locale']]
+        );
+    }
+
+    public function testEnglishGenreNameAloneCountsAsChange(): void
+    {
+        $this->publish([], ['genres' => [['id' => $this->genre, 'name' => 'Action'],
+            ['id' => $this->genre + 1, 'name' => 'Drama']]]);
+        $movieId = $this->import()['movie_id'];
+        $before = $this->service->preview($this->tmdbId)['tmdb']['fingerprint'];
+
+        $this->publish([], ['genres' => [['id' => $this->genre, 'name' => 'Action & Adventure'],
+            ['id' => $this->genre + 1, 'name' => 'Drama']]]);
+
+        $this->assertNotSame($before, $this->service->preview($this->tmdbId)['tmdb']['fingerprint']);
+        $this->assertSame('updated', $this->import()['outcome']);
+        $this->assertSame(['Action & Adventure', 'Drama'], $this->tmdbGenreEnglishNames($movieId));
+        $this->assertSame([[$this->genre, 'Hành động'], [$this->genre + 1, 'Kịch']], $this->tmdbGenres($movieId));
+        $this->assertSame('unchanged', $this->import()['outcome']);
+    }
+
     public function testReimportKeepsManualGenreAndReplacesTmdbGenres(): void
     {
         $this->publish();
@@ -331,7 +448,8 @@ final class CatalogImportServiceTest extends TestCase
         $this->assertNull($preview['same_title_movie_id']);
         $this->assertSame(
             [$movieId, 'draft', $row['updated_at'], $row['metadata_synced_at'], $this->title, 136,
-                [['tmdb_id' => $this->genre, 'name' => 'Hành động'], ['tmdb_id' => $this->genre + 1, 'name' => 'Kịch']]],
+                [['tmdb_id' => $this->genre, 'name' => 'Hành động', 'name_en' => 'Hành động'],
+                    ['tmdb_id' => $this->genre + 1, 'name' => 'Kịch', 'name_en' => 'Kịch']]],
             array_map(static fn (string $key): mixed => $preview['existing'][$key], [
                 'movie_id', 'status', 'updated_at', 'metadata_synced_at', 'title', 'duration_minutes', 'genres',
             ])
@@ -465,15 +583,18 @@ final class CatalogImportServiceTest extends TestCase
         $this->assertSame(1, $items->rowCount());
     }
 
-    /** @param array<string,mixed> $override phim TMDB hiện tại của ca, cả hai ngôn ngữ */
-    private function publish(array $override = []): void
+    /**
+     * @param array<string,mixed> $override phim TMDB hiện tại của ca, cả hai ngôn ngữ
+     * @param array<string,mixed> $english đè thêm riêng bản en-US
+     */
+    private function publish(array $override = [], array $english = []): void
     {
         $document = $override + [
             'title' => $this->title,
             'genres' => [['id' => $this->genre, 'name' => 'Hành động'], ['id' => $this->genre + 1, 'name' => 'Kịch']],
         ] + TmdbFake::fullMovie($this->tmdbId);
         $this->tmdb->movie($this->tmdbId, $document, 'vi-VN');
-        $this->tmdb->movie($this->tmdbId, $document, 'en-US');
+        $this->tmdb->movie($this->tmdbId, $english + $document, 'en-US');
         $this->cache->clear();
     }
 
@@ -522,6 +643,18 @@ final class CatalogImportServiceTest extends TestCase
 
         return array_map(static fn (array $row): array => [(int) $row['tmdb_id'], $row['name']],
             $statement->fetchAll(PDO::FETCH_ASSOC));
+    }
+
+    /** @return list<?string> `genres.name_en` của thể loại TMDB gắn với phim, theo `tmdb_id` */
+    private function tmdbGenreEnglishNames(int $movieId): array
+    {
+        $statement = $this->authPdo()->prepare(
+            'SELECT g.name_en FROM movie_genres mg JOIN genres g ON g.id = mg.genre_id
+             WHERE mg.movie_id = ? AND g.tmdb_id IS NOT NULL ORDER BY g.tmdb_id'
+        );
+        $statement->execute([$movieId]);
+
+        return $statement->fetchAll(PDO::FETCH_COLUMN);
     }
 
     private function waitUntil(callable $done, string $message): void

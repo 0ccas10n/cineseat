@@ -6,7 +6,7 @@ namespace App\Http\Requests\Admin;
 
 use App\Services\AdminMovieService;
 
-/** Form sửa phim: id, token chống ghi đè và tám trường. */
+/** Form sửa phim: id, token chống ghi đè và mười một trường. */
 final class MovieUpdateRequest extends AdminFormRequest
 {
     protected function parse(): array
