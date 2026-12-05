@@ -47,13 +47,13 @@
                     @if ($nav_checkin)
                     <li class="nav-item"><a class="nav-link{{ $current_path === '/staff/checkin' ? ' active' : '' }}"@if ($current_path === '/staff/checkin') aria-current="page"@endif href="/staff/checkin">Check-in</a></li>
                     @endif
-                    <li class="nav-item d-flex align-items-center">
+                    <li class="nav-item cb-nav-tool d-flex align-items-center">
                         <button class="cb-theme-toggle" type="button" data-theme-toggle aria-label="{{ __('Đổi giao diện sáng/tối') }}">
                             <i class="bi bi-moon" aria-hidden="true"></i><i class="bi bi-sun" aria-hidden="true"></i>
                         </button>
                     </li>
                     {{-- Nút ghi bằng ngôn ngữ đích để người không đọc được ngôn ngữ hiện tại vẫn tìm thấy. --}}
-                    <li class="nav-item d-flex align-items-center">
+                    <li class="nav-item cb-nav-tool d-flex align-items-center">
                         @if (app()->getLocale() === 'en')
                         <button class="cb-theme-toggle cb-locale-toggle" type="button" data-locale-switch="vi" lang="vi" title="Tiếng Việt" aria-label="Chuyển sang tiếng Việt">VI</button>
                         @else
