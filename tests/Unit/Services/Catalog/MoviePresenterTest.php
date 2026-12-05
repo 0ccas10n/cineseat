@@ -102,9 +102,9 @@ final class MoviePresenterTest extends TestCase
         $this->assertSame(' T13 ', $this->presenter->detail(['age_rating' => ' T13 '])['age_rating']);
     }
 
-    public function testHeroPicksFirstRowWithSafeBackdropAndSlug(): void
+    public function testHeroesSkipRowsWithoutSafeBackdropOrSlug(): void
     {
-        $hero = $this->presenter->hero([
+        $heroes = $this->presenter->heroes([
             ['title' => 'Không ảnh', 'slug' => 'khong-anh', 'backdrop_path' => null],
             ['title' => 'Ảnh xấu', 'slug' => 'anh-xau', 'backdrop_path' => '//evil.test/a.jpg'],
             ['title' => 'Slug xấu', 'slug' => 'Sai Slug', 'backdrop_path' => '/b.jpg'],
@@ -112,12 +112,23 @@ final class MoviePresenterTest extends TestCase
                 'overview' => ' ', 'duration_minutes' => '100', 'age_rating' => null],
         ]);
 
-        $this->assertSame([
+        $this->assertSame([[
             'title' => 'Phim B', 'slug' => 'phim-b', 'overview' => null, 'duration_minutes' => 100,
             'age_rating' => null, 'backdrop_url' => 'https://cdn.example.com/b.jpg',
-            'genres' => [], 'trailer_url' => null,
-        ], $hero);
-        $this->assertNull($this->presenter->hero([]));
+            'poster_url' => null, 'genres' => [], 'trailer_url' => null,
+        ]], $heroes);
+        $this->assertSame([], $this->presenter->heroes([]));
+    }
+
+    public function testHeroesKeepOrderAndStopAtLimit(): void
+    {
+        $rows = array_map(
+            static fn (int $i): array => ['title' => "Phim $i", 'slug' => "phim-$i", 'backdrop_path' => "/$i.jpg"],
+            range(1, 7)
+        );
+
+        $this->assertSame(['Phim 1', 'Phim 2', 'Phim 3', 'Phim 4', 'Phim 5'], array_column($this->presenter->heroes($rows), 'title'));
+        $this->assertSame(['Phim 1', 'Phim 2'], array_column($this->presenter->heroes($rows, 2), 'title'));
     }
 
     public function testCardKeepsFirstThreeDistinctGenreNames(): void
@@ -143,7 +154,7 @@ final class MoviePresenterTest extends TestCase
         $this->assertNull($this->presenter->trailerUrl(null));
         $this->assertSame(
             'https://www.youtube.com/watch?v=k-1_Z',
-            $this->presenter->hero([['slug' => 'phim-t', 'backdrop_path' => '/t.jpg', 'trailer_key' => 'k-1_Z']])['trailer_url']
+            $this->presenter->heroes([['slug' => 'phim-t', 'backdrop_path' => '/t.jpg', 'trailer_key' => 'k-1_Z']])[0]['trailer_url']
         );
     }
 
@@ -156,7 +167,7 @@ final class MoviePresenterTest extends TestCase
 
     public function testHeroShortensLongOverview(): void
     {
-        $hero = $this->presenter->hero([
+        [$hero] = $this->presenter->heroes([
             ['slug' => 'phim-c', 'backdrop_path' => '/c.jpg', 'overview' => str_repeat('ạ', 300), 'age_rating' => ' T13 '],
         ]);
 

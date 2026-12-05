@@ -171,7 +171,7 @@ html[data-cb-theme="light"] {
 }
 
 /* Vùng chữ nằm trên ảnh: luôn dùng token tối. */
-html[data-cb-theme="light"] :is(.cb-hero, .cb-poster-info) {
+html[data-cb-theme="light"] :is(.cb-hero-carousel, .cb-hero, .cb-poster-info) {
     --cb-bg: #0b0b0f;
     --cb-surface: #141419;
     --cb-border: #2a2a33;
@@ -657,6 +657,11 @@ main h3 {
     gap: var(--cb-space-1);
 }
 
+/* Poster dọc nhỏ: màn hẹp ẩn (ảnh nền đã ở trên chữ), từ 768 px nằm cột trái cạnh chữ. */
+.cb-hero-poster {
+    display: none;
+}
+
 @media (min-width: 768px) {
     .cb-hero {
         justify-content: flex-end;
@@ -686,6 +691,138 @@ main h3 {
 
     .cb-hero-body > * {
         max-width: 40rem;
+    }
+
+    /* Có poster: lưới 2 cột, poster chiếm mọi hàng bên trái, chữ ở cột phải. */
+    .cb-hero-body--poster {
+        display: grid;
+        grid-template-columns: clamp(140px, 15vw, 220px) minmax(0, 40rem);
+        grid-template-rows: repeat(5, auto);
+        align-content: end;
+        justify-content: start;
+        justify-items: start;
+        gap: var(--cb-space-2) var(--cb-space-5);
+    }
+
+    .cb-hero-body--poster > :not(.cb-hero-poster) {
+        grid-column: 2;
+    }
+
+    .cb-hero-poster {
+        display: block;
+        grid-column: 1;
+        grid-row: 1 / -1;
+        align-self: end;
+        width: 100%;
+        height: auto;
+        aspect-ratio: 2 / 3;
+        object-fit: cover;
+        border: 1px solid var(--cb-border-strong);
+        border-radius: 12px;
+        box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
+    }
+}
+
+/* ---------- Banner trượt ---------- */
+
+/* Carousel nhận phần kéo ra sát mép; `.cb-hero` bên trong chỉ lấp đầy carousel. */
+.cb-hero-carousel {
+    width: 100vw;
+    margin: calc(-1 * var(--cb-space-3)) 0 var(--cb-space-5) calc(50% - 50vw);
+    background: var(--cb-bg);
+}
+
+/* Xếp chồng mọi slide vào một ô grid: banner cao bằng slide cao nhất, nội dung bên dưới không nhảy khi chuyển. */
+.cb-hero-carousel .carousel-inner {
+    display: grid;
+}
+
+.cb-hero-carousel .carousel-item {
+    display: block;
+    grid-area: 1 / 1;
+    float: none;
+    margin-right: 0;
+    visibility: hidden;
+}
+
+.cb-hero-carousel :is(.carousel-item.active, .carousel-item-next, .carousel-item-prev) {
+    visibility: visible;
+}
+
+.cb-hero-carousel .cb-hero {
+    width: 100%;
+    margin: 0;
+}
+
+.cb-hero-controls {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--cb-space-1);
+    padding-top: var(--cb-space-3);
+}
+
+.cb-hero-controls .carousel-indicators {
+    position: static;
+    margin: 0 var(--cb-space-1);
+    gap: 6px;
+}
+
+.cb-hero-controls .carousel-indicators [data-bs-target] {
+    width: 24px;
+    height: 4px;
+    margin: 0;
+    border: 0;
+    border-radius: 2px;
+    background-color: var(--cb-text);
+    opacity: 0.5;
+}
+
+.cb-hero-controls .carousel-indicators .active {
+    width: 40px;
+    background-color: var(--cb-accent);
+    opacity: 1;
+}
+
+.cb-hero-nav {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    border: 1px solid var(--cb-border-strong);
+    border-radius: 50%;
+    background: rgba(var(--cb-bg-rgb), 0.6);
+    color: var(--cb-text);
+}
+
+.cb-hero-nav:hover {
+    border-color: var(--cb-text-muted);
+    background: rgba(var(--cb-bg-rgb), 0.85);
+}
+
+.cb-hero-nav:focus-visible {
+    outline: 2px solid var(--cb-focus);
+    outline-offset: 2px;
+}
+
+.cb-hero-nav[aria-pressed="false"] .bi-play-fill,
+.cb-hero-nav[aria-pressed="true"] .bi-pause-fill {
+    display: none;
+}
+
+@media (min-width: 768px) {
+    .cb-hero-carousel {
+        position: relative;
+    }
+
+    /* Góc phải dưới, ngoài cột chữ bên trái. */
+    .cb-hero-controls {
+        position: absolute;
+        right: max(var(--cb-space-3), calc(50vw - 660px));
+        bottom: var(--cb-space-5);
+        z-index: 2;
+        padding: 0;
     }
 }
 

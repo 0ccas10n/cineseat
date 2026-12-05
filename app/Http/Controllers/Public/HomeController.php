@@ -44,7 +44,7 @@ final class HomeController
         return PublicResponses::html('home.index', [
             'page_title' => 'Cinema Booking',
             'page_description' => 'Đặt vé xem phim online — nhanh chóng và dễ dàng.',
-            'hero' => $presenter->hero($rows),
+            'heroes' => $presenter->heroes($rows),
             'movies' => array_map($presenter->card(...), $rows),
             'upcoming' => array_map($presenter->upcomingCard(...), array_map($withGenres, $upcoming)),
         ]);
