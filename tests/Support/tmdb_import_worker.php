@@ -39,7 +39,9 @@ try {
     );
     $http = new Factory();
     $document = ['title' => 'Phim TMDB đua ' . $tmdbId, 'genres' => []] + TmdbFake::fullMovie((int) $tmdbId);
-    TmdbFake::attach($http)->movie((int) $tmdbId, $document);
+    $tmdb = TmdbFake::attach($http);
+    $tmdb->movie((int) $tmdbId, $document);
+    $tmdb->movie((int) $tmdbId, $document, 'en-US');
     $cache = new Repository(new ArrayStore());
     $client = new TmdbClient('fixture-token', $http);
     $service = new CatalogImportService(LaravelConnection::on($pdo), new TmdbMovieReader(

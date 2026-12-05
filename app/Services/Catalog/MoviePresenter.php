@@ -54,6 +54,28 @@ final class MoviePresenter
     }
 
     /**
+     * Đổi `title`, `overview`, `poster_path` sang bản tiếng Anh khi người xem chọn `en` và bản đó có nội dung; trống
+     * thì giữ bản tiếng Việt. Gọi trước `card()`, `heroes()`, `detail()` (poster vẫn qua `safePosterUrl()` ở đó).
+     *
+     * @param array<string,mixed> $row
+     * @return array<string,mixed>
+     */
+    public function localize(array $row, string $locale): array
+    {
+        if ($locale !== 'en') {
+            return $row;
+        }
+        foreach (['title' => 'title_en', 'overview' => 'overview_en', 'poster_path' => 'poster_path_en'] as $field => $english) {
+            $value = $row[$english] ?? null;
+            if (is_string($value) && trim($value) !== '') {
+                $row[$field] = $value;
+            }
+        }
+
+        return $row;
+    }
+
+    /**
      * Thẻ phim sắp chiếu: như `card()` kèm ngày khởi chiếu `d/m/Y` (null khi DB không có hoặc sai định dạng).
      *
      * @param array<string,mixed> $row

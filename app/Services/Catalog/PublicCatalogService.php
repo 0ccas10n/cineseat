@@ -25,9 +25,10 @@ use Illuminate\Database\Query\Builder;
 final class PublicCatalogService
 {
     private const MOVIE_COLUMNS = [
-        'movies.id', 'movies.slug', 'movies.title', 'movies.original_title', 'movies.overview',
+        'movies.id', 'movies.slug', 'movies.title', 'movies.title_en', 'movies.original_title', 'movies.overview',
+        'movies.overview_en',
         'movies.duration_minutes', 'movies.release_date', 'movies.age_rating',
-        'movies.poster_path', 'movies.backdrop_path', 'movies.trailer_key',
+        'movies.poster_path', 'movies.poster_path_en', 'movies.backdrop_path', 'movies.trailer_key',
     ];
 
     /**
@@ -89,23 +90,26 @@ final class PublicCatalogService
     }
 
     /**
-     * Tên thể loại theo phim, xếp theo tên.
+     * Tên thể loại theo phim, xếp theo tên. `en`: tên tiếng Anh, thiếu thì dùng tên tiếng Việt.
      *
      * @param list<int> $movieIds
      * @return array<int,list<string>>
      */
-    public function genreNamesByMovie(array $movieIds): array
+    public function genreNamesByMovie(array $movieIds, string $locale = 'vi'): array
     {
         if ($movieIds === []) {
             return [];
         }
 
+        // Biểu thức hằng, không chứa dữ liệu người dùng.
+        $name = $locale === 'en' ? "COALESCE(NULLIF(TRIM(genres.name_en), ''), genres.name)" : 'genres.name';
         $names = [];
         $rows = Movie::query()->getConnection()->table('movie_genres')
             ->join('genres', 'genres.id', '=', 'movie_genres.genre_id')
             ->whereIn('movie_genres.movie_id', $movieIds)
-            ->orderBy('genres.name')
-            ->get(['movie_genres.movie_id', 'genres.name']);
+            ->selectRaw("movie_genres.movie_id, {$name} AS name")
+            ->orderByRaw($name)
+            ->get();
         foreach ($rows as $row) {
             $names[(int) $row->movie_id][] = (string) $row->name;
         }

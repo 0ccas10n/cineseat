@@ -34,7 +34,7 @@ function check(label, actual, expected) {
 
 const XSS = '<img src=x onerror="window.__xss=1"><script>window.__xss=2</script>';
 const TOKEN = '2031-01-02T03:04:05.654321Z';
-const FORM_FIELDS = ['title', 'original_title', 'overview', 'duration_minutes', 'release_date', 'age_rating', 'poster_path', 'status'];
+const FORM_FIELDS = ['title', 'title_en', 'original_title', 'overview', 'overview_en', 'duration_minutes', 'release_date', 'age_rating', 'poster_path', 'poster_path_en', 'status'];
 
 function viewHtml() {
     const blade = fs.readFileSync(here('../../resources/views/admin/movies/index.blade.php'), 'utf8');
@@ -72,7 +72,7 @@ function detailResponse(overrides = {}) {
         payload: {
             ok: true,
             movie: {
-                id: 7, slug: 'phim-7', title: 'Phim 7', original_title: null, overview: 'Tóm tắt\n' + XSS,
+                id: 7, slug: 'phim-7', title: 'Phim 7', title_en: 'Movie 7', overview_en: null, poster_path_en: null, original_title: null, overview: 'Tóm tắt\n' + XSS,
                 duration_minutes: 120, release_date: null, age_rating: 'T13', poster_path: '/assets/img/p7.jpg',
                 status: 'published', created_at: '2031-01-01T00:00:00.000001Z', updated_at: TOKEN, ...overrides
             }
@@ -212,8 +212,9 @@ async function main() {
         t.click('admin-movie-new');
         check('create form opens', t.$('admin-movie-form').hidden, false);
         const values = {
-            title: 'Phim mới <b>x</b>', original_title: '', overview: 'Dòng 1\nDòng 2', duration_minutes: '95',
-            release_date: '2031-07-08', age_rating: 'P', poster_path: 'https://cdn.example.com/n.jpg', status: 'published'
+            title: 'Phim mới <b>x</b>', title_en: 'New <b>x</b>', original_title: '', overview: 'Dòng 1\nDòng 2',
+            overview_en: 'Line 1\nLine 2', duration_minutes: '95',
+            release_date: '2031-07-08', age_rating: 'P', poster_path: 'https://cdn.example.com/n.jpg', poster_path_en: '/assets/img/en.jpg', status: 'published'
         };
         for (const [name, value] of Object.entries(values)) {
             t.$('admin-movie-form').elements.namedItem(name).value = value;
@@ -247,15 +248,15 @@ async function main() {
         t.click('admin-movie-edit');
         const form = t.$('admin-movie-form');
         check('edit prefill', FORM_FIELDS.map((n) => form.elements.namedItem(n).value),
-            ['Phim 7', '', 'Tóm tắt\n' + XSS, '120', '', 'T13', '/assets/img/p7.jpg', 'published']);
+            ['Phim 7', 'Movie 7', '', 'Tóm tắt\n' + XSS, '', '120', '', 'T13', '/assets/img/p7.jpg', '', 'published']);
         form.elements.namedItem('duration_minutes').value = '130';
         t.submit();
         await t.settle();
         const post = t.posts()[0];
         check('update url', post.url, '/api/admin/movies/update');
         check('update body', post.body, {
-            title: 'Phim 7', original_title: '', overview: 'Tóm tắt\n' + XSS, duration_minutes: '130', release_date: '',
-            age_rating: 'T13', poster_path: '/assets/img/p7.jpg', status: 'published', movie_id: '7', expected_updated_at: TOKEN
+            title: 'Phim 7', title_en: 'Movie 7', original_title: '', overview: 'Tóm tắt\n' + XSS, overview_en: '', duration_minutes: '130', release_date: '',
+            age_rating: 'T13', poster_path: '/assets/img/p7.jpg', poster_path_en: '', status: 'published', movie_id: '7', expected_updated_at: TOKEN
         });
         check('update success message', t.message(), 'Đã lưu thay đổi.');
     }

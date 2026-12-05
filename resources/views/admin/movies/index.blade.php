@@ -62,6 +62,12 @@
             <label for="mv-original-title" class="form-label">Tên gốc</label>
             <input type="text" class="form-control" id="mv-original-title" name="original_title" maxlength="255">
         </div>
+        <div class="col-md-4">
+            <label for="mv-title-en" class="form-label">Tên tiếng Anh</label>
+            <input type="text" class="form-control" id="mv-title-en" name="title_en" maxlength="200"
+                   aria-describedby="mv-title-en-help">
+            <div class="form-text" id="mv-title-en-help">Để trống thì trang tiếng Anh hiện tên tiếng Việt.</div>
+        </div>
         </fieldset>
         <fieldset class="cb-field-group row g-3">
         <legend>Thời lượng và phát hành</legend>
@@ -86,8 +92,18 @@
                    placeholder="/assets/img/... hoặc https://...">
         </div>
         <div class="col-12">
+            <label for="mv-poster-path-en" class="form-label">Ảnh poster tiếng Anh (đường dẫn/URL)</label>
+            <input type="text" class="form-control" id="mv-poster-path-en" name="poster_path_en" maxlength="500"
+                   placeholder="/assets/img/... hoặc https://..." aria-describedby="mv-poster-path-en-help">
+            <div class="form-text" id="mv-poster-path-en-help">Để trống thì trang tiếng Anh dùng poster tiếng Việt.</div>
+        </div>
+        <div class="col-12">
             <label for="mv-overview" class="form-label">Tóm tắt</label>
             <textarea class="form-control" id="mv-overview" name="overview" rows="4"></textarea>
+        </div>
+        <div class="col-12">
+            <label for="mv-overview-en" class="form-label">Tóm tắt tiếng Anh</label>
+            <textarea class="form-control" id="mv-overview-en" name="overview_en" rows="4"></textarea>
         </div>
         </fieldset>
         <div class="cb-drawer-foot">

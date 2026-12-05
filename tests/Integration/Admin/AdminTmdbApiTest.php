@@ -45,7 +45,7 @@ final class AdminTmdbApiTest extends TestCase
         $this->ownsTmdbKey = true;
         $document = ['title' => 'API TMDB ' . $this->tmdbId, 'genres' => []] + TmdbFake::fullMovie($this->tmdbId);
         $this->tmdb->movie($this->tmdbId, $document);
-        $this->tmdb->movie($this->tmdbId, $document, 'en-US'); // poster lấy theo `cinema.tmdb.poster_language`
+        $this->tmdb->movie($this->tmdbId, $document, 'en-US');
         $this->tmdb->search(['total_pages' => 3, 'results' => [
             ['id' => $this->tmdbId, 'title' => 'API TMDB', 'poster_path' => '/p.jpg', 'adult' => false],
         ]]);

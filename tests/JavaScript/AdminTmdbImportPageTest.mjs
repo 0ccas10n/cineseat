@@ -195,6 +195,20 @@ const tests = {
         assert.match($('#tmdb-message').textContent, /không có thay đổi/);
     }),
 
+    existingShowsEnglishRows: () => scenario(async ({w, open}) => {
+        await open(preview({
+            existing: existing({title_en: null, overview_en: 'Mô tả EN cũ'}),
+            tmdb: tmdb({title_en: '<b>The Matrix</b>', overview_en: null}),
+        }));
+        const rows = [...w.document.querySelectorAll('#tmdb-preview-rows tr')];
+        const row = label => rows.find(node => node.querySelector('th').textContent.startsWith(label));
+        assert.ok(row('Tên tiếng Anh').textContent.includes('<b>The Matrix</b>'));
+        assert.equal(row('Tên tiếng Anh').querySelector('b'), null);
+        assert.ok(row('Tên tiếng Anh').textContent.includes('Sẽ đổi'));
+        assert.ok(row('Mô tả tiếng Anh').textContent.includes('Mô tả EN cũ'));
+        assert.ok(row('Mô tả tiếng Anh').textContent.includes('giữ giá trị đang có'));
+    }),
+
     archivedCannotSync: () => scenario(async ({$, posts, open, click}) => {
         await open(preview({existing: existing({status: 'archived'})}));
         assert.equal($('#tmdb-confirm').disabled, true);
@@ -313,6 +327,46 @@ const tests = {
         const row = [...w.document.querySelectorAll('#tmdb-preview-rows tr')]
             .find(node => node.querySelector('th').textContent.startsWith('Thể loại'));
         assert.ok(row.textContent.includes('Sẽ đổi'));
+    }),
+
+    fallbackFilledFieldKeepsExistingValue: () => scenario(async ({w, open}) => {
+        await open(preview({
+            existing: existing({title: 'Tên Việt cũ'}),
+            tmdb: tmdb({title: 'English fallback', fallback_fields: ['title']}),
+        }));
+        const row = [...w.document.querySelectorAll('#tmdb-preview-rows tr')]
+            .find(node => node.querySelector('th').textContent.startsWith('Tên phim'));
+        assert.ok(!row.textContent.includes('Sẽ đổi'));
+    }),
+
+    fallbackFilledFieldOverwritesBlankExistingValue: () => scenario(async ({w, open}) => {
+        const titleRow = () => [...w.document.querySelectorAll('#tmdb-preview-rows tr')]
+            .find(node => node.querySelector('th').textContent.startsWith('Tên phim'));
+        for (const blank of ['   ', '']) {
+            await open(preview({
+                existing: existing({title: blank}),
+                tmdb: tmdb({title: 'English fallback', fallback_fields: ['title']}),
+            }));
+            assert.ok(titleRow().textContent.includes('Sẽ đổi'), JSON.stringify(blank));
+        }
+    }),
+
+    englishGenreNameChangeIsMarked: () => scenario(async ({w, open}) => {
+        const genreRow = () => [...w.document.querySelectorAll('#tmdb-preview-rows tr')]
+            .find(node => node.querySelector('th').textContent.startsWith('Thể loại'));
+        await open(preview({
+            existing: existing({genres: [{tmdb_id: 28, name: 'Hành động', name_en: 'Action'}]}),
+            tmdb: tmdb({genres: [{tmdb_id: 28, name: 'Hành động', name_en: 'Action & Adventure'}]}),
+        }));
+        assert.ok(genreRow().textContent.includes('Action & Adventure'));
+        assert.ok(genreRow().textContent.includes('Sẽ đổi'));
+
+        // TMDB thiếu tên tiếng Anh thì máy chủ giữ tên đang có: không tính là đổi.
+        await open(preview({
+            existing: existing({genres: [{tmdb_id: 28, name: 'Hành động', name_en: 'Action'}]}),
+            tmdb: tmdb({genres: [{tmdb_id: 28, name: 'Hành động', name_en: null}]}),
+        }));
+        assert.ok(!genreRow().textContent.includes('Sẽ đổi'));
     }),
 
     unknownOutcomeIsNotResent: () => scenario(async ({$, requests, posts, open, click, respond}) => {

@@ -17,8 +17,8 @@ use Throwable;
 /**
  * AdminMovieService — tạo, sửa và lưu trữ (xóa mềm) phim từ form quản trị (Task 5.2).
  *
- * Form chỉ ghi tám trường: title, original_title, overview, duration_minutes,
- * release_date, age_rating, poster_path, status (`draft`/`published`). Slug sinh
+ * Form chỉ ghi mười một trường: title, title_en, original_title, overview, overview_en, duration_minutes,
+ * release_date, age_rating, poster_path, poster_path_en, status (`draft`/`published`). Slug sinh
  * một lần lúc tạo và không bao giờ sửa; cột ngoài form (tmdb_id, metadata_*,
  * backdrop_path, trailer_key) không nằm trong câu ghi nên giữ nguyên.
  * `archived` chỉ ghi qua `archive()`; `restore()` đưa phim đã lưu trữ về `draft`.
@@ -51,8 +51,8 @@ final class AdminMovieService
 
     /** Các trường form, đúng thứ tự cột ghi. */
     public const FORM_FIELDS = [
-        'title', 'original_title', 'overview', 'duration_minutes',
-        'release_date', 'age_rating', 'poster_path', 'status',
+        'title', 'title_en', 'original_title', 'overview', 'overview_en', 'duration_minutes',
+        'release_date', 'age_rating', 'poster_path', 'poster_path_en', 'status',
     ];
 
     private const SQL_DATETIME = 'Y-m-d H:i:s.u';
@@ -76,8 +76,8 @@ final class AdminMovieService
 
     /** Cột chi tiết quản trị: đủ cho form + token `updated_at`, không có tmdb_id/metadata/backdrop/trailer. */
     private const ADMIN_DETAIL_COLUMNS = [
-        'id', 'slug', 'title', 'original_title', 'overview', 'duration_minutes',
-        'release_date', 'age_rating', 'poster_path', 'status', 'created_at', 'updated_at',
+        'id', 'slug', 'title', 'title_en', 'original_title', 'overview', 'overview_en', 'duration_minutes',
+        'release_date', 'age_rating', 'poster_path', 'poster_path_en', 'status', 'created_at', 'updated_at',
     ];
 
     /** Cột danh sách quản trị; không đọc overview, ảnh, trailer, metadata. */
@@ -133,7 +133,7 @@ final class AdminMovieService
     }
 
     /**
-     * @param array<string,string> $fields Tám trường form dạng chuỗi.
+     * @param array<string,string> $fields Mười một trường form dạng chuỗi.
      * @return array{outcome:string,movieId:int,slug:string,updatedAt:string}
      *
      * @throws MovieException Từ chối nghiệp vụ hoặc kết quả transaction không xác nhận được.
@@ -201,7 +201,7 @@ final class AdminMovieService
     }
 
     /**
-     * @param array<string,string> $fields Tám trường form dạng chuỗi.
+     * @param array<string,string> $fields Mười một trường form dạng chuỗi.
      * @return array{outcome:string,movieId:int,updatedAt:?string} `updatedAt` chỉ null khi `unchanged`
      *         trên dòng legacy chưa có updated_at.
      *
@@ -408,7 +408,7 @@ final class AdminMovieService
     }
 
     /**
-     * Tám trường của dòng đã khóa, cùng dạng với kết quả `normalize()`.
+     * Mười một trường của dòng đã khóa, cùng dạng với kết quả `normalize()`.
      *
      * @param array<string,mixed> $current
      * @return array<string,string|int|null>
@@ -420,12 +420,15 @@ final class AdminMovieService
 
         return [
             'title' => (string) $current['title'],
+            'title_en' => $nullable($current['title_en']),
             'original_title' => $nullable($current['original_title']),
             'overview' => $nullable($current['overview']),
+            'overview_en' => $nullable($current['overview_en']),
             'duration_minutes' => (int) $current['duration_minutes'],
             'release_date' => $nullable($current['release_date']),
             'age_rating' => $nullable($current['age_rating']),
             'poster_path' => $nullable($current['poster_path']),
+            'poster_path_en' => $nullable($current['poster_path_en']),
             'status' => (string) $current['status'],
         ];
     }
@@ -462,7 +465,7 @@ final class AdminMovieService
     }
 
     /**
-     * Ghi các cột cho trước (tám trường form, hoặc chỉ `status` khi archive); slug và cột ngoài form
+     * Ghi các cột cho trước (mười một trường form, hoặc chỉ `status` khi archive); slug và cột ngoài form
      * giữ nguyên. Ràng `updated_at <=> token` và `status <> 'archived'` để writer ngoài protocol khóa
      * cũng không lọt. Token mới luôn lớn hơn token cũ (kể cả khi đồng hồ DB lùi).
      *
@@ -500,8 +503,9 @@ final class AdminMovieService
 
     /**
      * @param array<string,string> $fields
-     * @return array{title:string,original_title:?string,overview:?string,duration_minutes:int,
-     *               release_date:?string,age_rating:?string,poster_path:?string,status:string}
+     * @return array{title:string,title_en:?string,original_title:?string,overview:?string,overview_en:?string,
+     *               duration_minutes:int,release_date:?string,age_rating:?string,poster_path:?string,
+     *               poster_path_en:?string,status:string}
      */
     private function normalize(array $fields): array
     {
@@ -527,12 +531,15 @@ final class AdminMovieService
 
         return [
             'title' => $title,
+            'title_en' => $this->optionalLine('title_en', $fields['title_en'], self::MAX_NEW_TITLE_LENGTH),
             'original_title' => $this->optionalLine('original_title', $fields['original_title'], self::MAX_ORIGINAL_TITLE_LENGTH),
-            'overview' => $this->optionalOverview($fields['overview']),
+            'overview' => $this->optionalOverview('overview', $fields['overview']),
+            'overview_en' => $this->optionalOverview('overview_en', $fields['overview_en']),
             'duration_minutes' => $this->durationMinutes($fields['duration_minutes']),
             'release_date' => $this->optionalDate($fields['release_date']),
             'age_rating' => $this->optionalLine('age_rating', $fields['age_rating'], self::MAX_AGE_RATING_LENGTH),
-            'poster_path' => $this->optionalPosterPath($fields['poster_path']),
+            'poster_path' => $this->optionalPosterPath('poster_path', $fields['poster_path']),
+            'poster_path_en' => $this->optionalPosterPath('poster_path_en', $fields['poster_path_en']),
             'status' => $status,
         ];
     }
@@ -556,13 +563,13 @@ final class AdminMovieService
         return $value;
     }
 
-    private function optionalOverview(string $value): ?string
+    private function optionalOverview(string $field, string $value): ?string
     {
         if (trim($value) === '') {
             return null;
         }
         if ($this->hasControlCharacters($value, true) || strlen($value) > self::MAX_OVERVIEW_BYTES) {
-            throw $this->invalid('overview', 'overview tối đa ' . self::MAX_OVERVIEW_BYTES . ' byte, chỉ cho xuống dòng/tab.');
+            throw $this->invalid($field, "{$field} tối đa " . self::MAX_OVERVIEW_BYTES . ' byte, chỉ cho xuống dòng/tab.');
         }
         return $value;
     }
@@ -596,7 +603,7 @@ final class AdminMovieService
      * Đường dẫn tương đối của site (`/…`, không `//`) hoặc URL http(s) tuyệt đối. Không fetch,
      * không kiểm ảnh tồn tại; mọi scheme khác (javascript:, data:, …) bị từ chối.
      */
-    private function optionalPosterPath(string $value): ?string
+    private function optionalPosterPath(string $field, string $value): ?string
     {
         if ($value === '') {
             return null;
@@ -605,7 +612,7 @@ final class AdminMovieService
             && preg_match('/[\s\\\\\x00-\x1F\x7F]/u', $value) !== 1
             && (preg_match('#\A/(?!/)#', $value) === 1 || $this->isHttpUrl($value));
         if (!$valid) {
-            throw $this->invalid('poster_path', 'poster_path phải là đường dẫn bắt đầu bằng / hoặc URL http(s), tối đa '
+            throw $this->invalid($field, "{$field} phải là đường dẫn bắt đầu bằng / hoặc URL http(s), tối đa "
                 . self::MAX_POSTER_PATH_LENGTH . ' ký tự.');
         }
         return $value;

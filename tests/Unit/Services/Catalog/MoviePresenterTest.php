@@ -71,6 +71,34 @@ final class MoviePresenterTest extends TestCase
         $this->assertSame($expected, $this->presenter->safeSlug($input));
     }
 
+    public function test_localize_en_uses_english_title_overview_and_poster(): void
+    {
+        $row = ['title' => 'Ma Trận', 'title_en' => 'The Matrix', 'overview' => 'Mô tả', 'overview_en' => 'Overview',
+            'poster_path' => '/vi.jpg', 'poster_path_en' => '/en.jpg'];
+
+        $this->assertSame(['title' => 'The Matrix', 'title_en' => 'The Matrix', 'overview' => 'Overview',
+            'overview_en' => 'Overview', 'poster_path' => '/en.jpg', 'poster_path_en' => '/en.jpg'],
+            $this->presenter->localize($row, 'en'));
+    }
+
+    public function test_localize_en_falls_back_to_vietnamese_when_english_blank(): void
+    {
+        foreach ([null, '  '] as $blank) {
+            $row = ['title' => 'Ma Trận', 'title_en' => $blank, 'overview' => 'Mô tả', 'overview_en' => $blank,
+                'poster_path' => '/vi.jpg', 'poster_path_en' => $blank];
+
+            $this->assertSame($row, $this->presenter->localize($row, 'en'));
+        }
+        $this->assertSame(['title' => 'Ma Trận'], $this->presenter->localize(['title' => 'Ma Trận'], 'en'));
+    }
+
+    public function test_localize_vi_returns_row_unchanged(): void
+    {
+        $row = ['title' => 'Ma Trận', 'title_en' => 'The Matrix', 'overview' => 'Mô tả', 'overview_en' => 'Overview'];
+
+        $this->assertSame($row, $this->presenter->localize($row, 'vi'));
+    }
+
     public function testCardKeepsOnlyDisplayedFields(): void
     {
         $card = $this->presenter->card([

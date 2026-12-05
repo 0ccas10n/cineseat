@@ -88,6 +88,27 @@ final class AdminMovieUpdateTest extends TestCase
         $this->assertSame('draft', $after['status']);
     }
 
+    public function test_update_blank_english_fields_store_null(): void
+    {
+        $movieId = $this->insertMovie(['title_en' => 'Old English', 'overview_en' => 'Old overview']);
+        $auth = $this->authenticatedFixture('admin');
+
+        $first = $this->dispatch($this->post(self::PATH, $this->payload($movieId, ['title_en' => 'New English']), $auth));
+        $this->assertSame(200, $first->getStatus(), $first->getBody());
+        $this->assertSame(['New English', 'Old overview'],
+            [$this->movieRow($movieId)['title_en'], $this->movieRow($movieId)['overview_en']]);
+
+        $response = $this->dispatch($this->post(self::PATH, $this->payload($movieId, [
+            'title_en' => '  ',
+            'overview_en' => '',
+        ]), $auth));
+
+        $this->assertSame(200, $response->getStatus(), $response->getBody());
+        $this->assertSame('updated', $this->jsonBody($response)['outcome']);
+        $row = $this->movieRow($movieId);
+        $this->assertSame([null, null], [$row['title_en'], $row['overview_en']]);
+    }
+
     public function testNoOpKeepsTokenAndRow(): void
     {
         $movieId = $this->insertMovie();
@@ -371,12 +392,15 @@ final class AdminMovieUpdateTest extends TestCase
             'movie_id' => (string) $movieId,
             'expected_updated_at' => $this->apiToken($row['updated_at'] ?? null),
             'title' => $text($row['title'] ?? 'Phim'),
+            'title_en' => $text($row['title_en'] ?? null),
             'original_title' => $text($row['original_title'] ?? null),
             'overview' => $text($row['overview'] ?? null),
+            'overview_en' => $text($row['overview_en'] ?? null),
             'duration_minutes' => $text($row['duration_minutes'] ?? '100'),
             'release_date' => $text($row['release_date'] ?? null),
             'age_rating' => $text($row['age_rating'] ?? null),
             'poster_path' => $text($row['poster_path'] ?? null),
+            'poster_path_en' => $text($row['poster_path_en'] ?? null),
             'status' => $text($row['status'] ?? 'draft'),
         ], $overrides);
     }
