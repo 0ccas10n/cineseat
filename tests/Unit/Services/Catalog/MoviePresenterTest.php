@@ -99,6 +99,19 @@ final class MoviePresenterTest extends TestCase
         $this->assertSame($row, $this->presenter->localize($row, 'vi'));
     }
 
+    public function test_localize_showtime_uses_english_title_only_for_en(): void
+    {
+        $row = ['id' => 7, 'movie_title_snapshot' => 'Ma Trận', 'movie_title_en' => 'The Matrix'];
+
+        $this->assertSame('The Matrix', $this->presenter->localizeShowtime($row, 'en')['movie_title_snapshot']);
+        $this->assertSame($row, $this->presenter->localizeShowtime($row, 'vi'));
+        foreach ([null, '  '] as $blank) {
+            $blankRow = ['movie_title_snapshot' => 'Ma Trận', 'movie_title_en' => $blank];
+            $this->assertSame($blankRow, $this->presenter->localizeShowtime($blankRow, 'en'));
+        }
+        $this->assertSame(['movie_title_snapshot' => 'Ma Trận'], $this->presenter->localizeShowtime(['movie_title_snapshot' => 'Ma Trận'], 'en'));
+    }
+
     public function testCardKeepsOnlyDisplayedFields(): void
     {
         $card = $this->presenter->card([

@@ -8,6 +8,7 @@ namespace App\Http\Controllers\Public;
 
 use App\Http\Requests\Public\ShowtimeIdRequest;
 use App\Http\Responses\PublicResponses;
+use App\Services\Catalog\MoviePresenter;
 use App\Services\Catalog\PublicCatalogService;
 use App\Services\Catalog\SeatMapPresenter;
 use DateTimeImmutable;
@@ -25,7 +26,8 @@ final class ShowtimeSeatController
 
     public function __construct(
         private readonly PublicCatalogService $catalog,
-        private readonly SeatMapPresenter $presenter
+        private readonly SeatMapPresenter $presenter,
+        private readonly MoviePresenter $moviePresenter
     ) {
     }
 
@@ -46,6 +48,7 @@ final class ShowtimeSeatController
         }
 
         $rows = $this->presenter->withEffectiveStatus($rows, $asOf);
+        $showtime = $this->moviePresenter->localizeShowtime($showtime, app()->getLocale());
 
         return PublicResponses::html('showtimes.seats', [
             'page_title' => $this->presenter->pageTitle($showtime, __('Chọn ghế')),

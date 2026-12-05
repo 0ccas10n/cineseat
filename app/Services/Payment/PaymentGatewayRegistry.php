@@ -20,6 +20,9 @@ use RuntimeException;
  */
 final class PaymentGatewayRegistry
 {
+    /** Nhãn cổng payOS; `:amount` là hạn mức đã định dạng. Trang checkout dịch nhãn này theo ngôn ngữ người xem. */
+    public const PAYOS_LABEL = 'payOS VietQR (tiền thật, tối đa :amountđ)';
+
     /** @var list<string> */
     private readonly array $enabledProviders;
 
@@ -148,12 +151,17 @@ final class PaymentGatewayRegistry
             $providers[] = ['code' => 'vnpay', 'label' => 'VNPay (sandbox)', 'redirect_prefix' => VnpayGateway::PAY_URL];
         }
         if ($this->isEnabled('payos')) {
-            $cap = number_format((int) $this->payosConfig['max_amount_vnd'], 0, ',', '.');
             // Không khai báo `redirect_prefix`: checkout đưa khách tới trang chờ của web, nơi tự hiện QR chuyển khoản.
-            $providers[] = ['code' => 'payos', 'label' => "payOS VietQR (tiền thật, tối đa {$cap}đ)"];
+            $providers[] = ['code' => 'payos', 'label' => strtr(self::PAYOS_LABEL, [':amount' => $this->payosMaxAmountDisplay()])];
         }
 
         return $providers;
+    }
+
+    /** Hạn mức payOS dạng `1.500.000` (dấu chấm ngăn nghìn), dùng cho nhãn cổng. */
+    public function payosMaxAmountDisplay(): string
+    {
+        return number_format((int) ($this->payosConfig['max_amount_vnd'] ?? 0), 0, ',', '.');
     }
 
     /** Ký payload từ cấu hình tin cậy sau khi đã kiểm quyền đọc attempt. */
