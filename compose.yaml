@@ -60,6 +60,9 @@ services:
       CINEMA_APP_URL: ${CINEMA_APP_URL:-}
       # Chỉ web admin gọi TMDB nên chỉ `app` nhận token.
       CINEMA_TMDB_READ_TOKEN: ${CINEMA_TMDB_READ_TOKEN:-}
+      # Đăng nhập Google (Q21): chỉ web `app` dùng; trống thì nút Google ẩn.
+      CINEMA_GOOGLE_CLIENT_ID: ${CINEMA_GOOGLE_CLIENT_ID:-}
+      CINEMA_GOOGLE_CLIENT_SECRET: ${CINEMA_GOOGLE_CLIENT_SECRET:-}
       # Mật khẩu chung (tối thiểu 12 ký tự) của tài khoản demo cho `cinema:demo-seed` (chỉ `app`, chỉ dev; để trống thì lệnh từ chối).
       CINEMA_DEMO_PASSWORD: ${CINEMA_DEMO_PASSWORD:-}
       # Cache cấu hình riêng của container: bind mount chung không mang env của service này sang service khác.
