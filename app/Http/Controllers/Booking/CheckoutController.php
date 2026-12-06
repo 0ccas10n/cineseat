@@ -62,9 +62,11 @@ final class CheckoutController
      */
     private function translatedProviders(PaymentGatewayRegistry $registry): array
     {
-        return array_map(static function (array $provider) use ($registry): array {
+        $locale = app()->getLocale();
+
+        return array_map(static function (array $provider) use ($registry, $locale): array {
             $provider['label'] = $provider['code'] === 'payos'
-                ? __(PaymentGatewayRegistry::PAYOS_LABEL, ['amount' => $registry->payosMaxAmountDisplay()])
+                ? __(PaymentGatewayRegistry::PAYOS_LABEL, ['amount' => $registry->payosMaxAmountDisplay($locale)])
                 : __($provider['label']);
 
             return $provider;

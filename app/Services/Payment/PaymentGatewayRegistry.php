@@ -158,10 +158,12 @@ final class PaymentGatewayRegistry
         return $providers;
     }
 
-    /** Hạn mức payOS dạng `1.500.000` (dấu chấm ngăn nghìn), dùng cho nhãn cổng. */
-    public function payosMaxAmountDisplay(): string
+    /** Hạn mức payOS cho nhãn cổng: `1.500.000` (tiếng Việt), `1,500,000` (`en`, tránh đọc nhầm thành 1,5). */
+    public function payosMaxAmountDisplay(string $locale = 'vi'): string
     {
-        return number_format((int) ($this->payosConfig['max_amount_vnd'] ?? 0), 0, ',', '.');
+        $thousands = $locale === 'en' ? ',' : '.';
+
+        return number_format((int) ($this->payosConfig['max_amount_vnd'] ?? 0), 0, '', $thousands);
     }
 
     /** Ký payload từ cấu hình tin cậy sau khi đã kiểm quyền đọc attempt. */
