@@ -14,7 +14,7 @@ final class User extends Model implements AuthenticatableContract
 {
     use Authenticatable;
 
-    protected $hidden = ['password_hash'];
+    protected $hidden = ['password_hash', 'google_sub'];
 
     public function getAuthPasswordName(): string
     {
