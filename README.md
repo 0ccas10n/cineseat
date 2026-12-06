@@ -346,6 +346,33 @@ Chỉ dùng cho mục đích **phi thương mại**. Bán vé thật cho khách 
 - Poster hiển thị thẳng từ máy chủ ảnh TMDB (không tải về). Trang `/about` (link ở chân trang) ghi công TMDB.
 - Không cấu hình token thì chỉ trang nhập báo lỗi; phần còn lại của ứng dụng chạy bình thường.
 
+## Đăng nhập bằng Google (tùy chọn)
+
+Khách bấm **Đăng nhập với Google** ở `/login` hoặc `/register`. Lần đầu hệ thống tự tạo tài khoản khách hàng (không
+mật khẩu); các lần sau nhận ra tài khoản theo định danh Google, kể cả khi email Google đổi.
+
+1. Vào [Google Cloud Console](https://console.cloud.google.com/), tạo project, cấu hình **OAuth consent screen**
+   (loại External; khi còn ở chế độ Testing thì thêm Gmail của người thử vào **Test users**).
+2. **Credentials → Create credentials → OAuth client ID**, loại **Web application**. Ở **Authorized redirect URIs**
+   ghi đúng `CINEMA_APP_URL` + `/auth/google/callback`; dev: `http://localhost:8080/auth/google/callback`.
+3. Ghi vào `.env`: `CINEMA_GOOGLE_CLIENT_ID=<client id>`, `CINEMA_GOOGLE_CLIENT_SECRET=<client secret>`. Không commit,
+   không gửi qua chat.
+4. Chạy migration thêm cột `users.google_sub` (một lần) và nạp biến vào container web:
+
+   ```powershell
+   docker compose exec app php artisan migrate
+   ```
+
+   ```powershell
+   docker compose up -d --no-deps app
+   ```
+
+- Email Google trùng một tài khoản đã đăng ký bằng mật khẩu thì **không** tự liên kết: khách được báo đăng nhập bằng
+  mật khẩu (đăng ký không xác minh email nên tự liên kết có thể bị lợi dụng chiếm tài khoản).
+- Chỉ nhận email Google đã xác minh. Tài khoản tạo qua Google luôn là khách hàng; admin/staff vẫn dùng mật khẩu.
+- Tài khoản tạo qua Google không đăng nhập được bằng form mật khẩu (báo "Email hoặc mật khẩu không đúng").
+- Không cấu hình thì nút ẩn và `/auth/google` trả 404; phần còn lại chạy bình thường.
+
 ## Dữ liệu demo
 
 Lệnh `cinema:demo-seed` và `cinema:demo-scenarios` nạp phim, rạp, suất 7 ngày, tài khoản và vài đơn mẫu cho buổi demo
