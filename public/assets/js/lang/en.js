@@ -51,6 +51,7 @@ window.CB_LANG = {
     "Lựa chọn ghế không hợp lệ (tối đa :max ghế). Hãy chọn lại.": "Invalid seat selection (at most :max seats). Please select again.",
     "Hệ thống đang bận, chưa giữ được ghế. Vui lòng thử lại.": "The system is busy and could not hold your seats. Please try again.",
     "Tải lại trang": "Reload page",
+    "Trang chưa tải đủ để hủy đơn. Hãy tải lại trang.": "The page did not load completely, so the booking cannot be cancelled here. Please reload the page.",
     "Chưa kiểm tra được ghế bạn đang giữ. Bấm \"Tải lại trạng thái ghế\" để thử lại.": "Could not check the seats you are holding. Press \"Reload\" to try again.",
     "Chưa có cổng thanh toán khả dụng. Vui lòng quay lại sau.": "No payment method is available. Please come back later.",
     "Còn dưới 120 giây, không thể mở thanh toán mới.": "Less than 120 seconds left; a new payment cannot be started.",

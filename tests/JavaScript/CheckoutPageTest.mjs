@@ -191,14 +191,14 @@ async function main() {
     ];
 
     /** Boot thẳng vào Phase A (review) với 2 ghế + 2 combo, sẵn sàng đặt vé. */
-    async function bootReview(extraOverrides = {}) {
+    async function bootReview({ before, ...extraOverrides } = {}) {
         const serverNow = Date.now();
         return boot(defaultRoutes({
             holdCurrent: () => holdCurrent(holdJson([11, 12], serverNow), serverNow),
             seats: () => seatsPayload(seats),
             concessions: () => concessionsPayload(combos),
             ...extraOverrides
-        }));
+        }), { before });
     }
 
     // ---------------------------------------------------------------
@@ -310,6 +310,7 @@ async function main() {
         t.$('contact-email').value = 'a@b.vn';
         t.$('contact-email').dispatchEvent(new t.window.Event('input', { bubbles: true }));
         check('422 email: gõ lại thì bỏ đánh dấu lỗi', [t.$('contact-email').classList.contains('is-invalid'), t.$('contact-email-error'), t.$('contact-email').hasAttribute('aria-describedby')], [false, null, false]);
+        check('422 email: gõ lại thì xóa luôn cảnh báo đầu trang', t.message(), '');
         t.window.close();
     }
 
@@ -448,8 +449,10 @@ async function main() {
         await t.settle(80);
         check('hủy: bấm Hủy chỉ mở hỏi lại, chưa gửi', [t.$('checkout-cancel-confirm').hidden, t.posts().filter((c) => c.url === '/api/bookings/cancel').length], [false, 0]);
         check('hủy: nút Hủy báo đang mở hỏi lại', t.$('checkout-cancel').getAttribute('aria-expanded'), 'true');
+        t.$('checkout-cancel-yes').focus();
         t.$('checkout-cancel-yes').click();
         await t.settle(80);
+        check('hủy: focus về khung thông báo (nút Hủy đã ẩn)', t.doc.activeElement === t.$('checkout-message'), true);
         check('hủy: đồng hồ hạn thanh toán ẩn sau khi hủy', t.$('checkout-countdown').hidden, true);
         check('hủy: khung hỏi lại đóng', t.$('checkout-cancel-confirm').hidden, true);
         check('hủy: đúng 1 POST /cancel', t.posts().filter((c) => c.url === '/api/bookings/cancel').length, 1);
@@ -479,6 +482,43 @@ async function main() {
             [t.$('checkout-cancel-confirm').hidden, t.$('checkout-cancel').hidden, t.doc.activeElement === t.$('checkout-cancel'), t.$('checkout-cancel').getAttribute('aria-expanded')],
             [true, false, true, 'false']);
         check('giữ đơn: đơn vẫn chờ thanh toán', t.$('checkout-countdown').hidden, false);
+        t.window.close();
+    }
+
+    // ---------------------------------------------------------------
+    // 13c. Hủy lỗi tạm thời (503): nút Hủy bật lại và lấy lại focus để thử lại
+    // ---------------------------------------------------------------
+    {
+        const t = await bootReview({
+            create: () => ({ status: 201, payload: { ok: true, outcome: 'created', booking: bookingJson(), server_now: iso(Date.now()) } }),
+            cancel: () => ({ status: 503, payload: { ok: false, error: 'service_unavailable' } })
+        });
+        t.$('checkout-submit').click();
+        await t.settle(80);
+        t.$('checkout-cancel').click();
+        t.$('checkout-cancel-yes').focus();
+        t.$('checkout-cancel-yes').click();
+        await t.settle(80);
+        check('hủy 503: báo chưa hủy được', t.message().includes('chưa hủy được'), true);
+        check('hủy 503: nút Hủy bật lại và có focus', [t.$('checkout-cancel').disabled, t.doc.activeElement === t.$('checkout-cancel')], [false, true]);
+        t.window.close();
+    }
+
+    // ---------------------------------------------------------------
+    // 13d. Trang thiếu khung xác nhận (HTML cũ): bấm Hủy không gửi gì, gợi ý tải lại
+    // ---------------------------------------------------------------
+    {
+        const t = await bootReview({
+            create: () => ({ status: 201, payload: { ok: true, outcome: 'created', booking: bookingJson(), server_now: iso(Date.now()) } }),
+            cancel: () => ({ status: 200, payload: { ok: true, outcome: 'cancelled', booking: { code: BOOKING_CODE, status: 'cancelled' } } }),
+            before: (window) => window.document.getElementById('checkout-cancel-confirm').remove()
+        });
+        t.$('checkout-submit').click();
+        await t.settle(80);
+        t.$('checkout-cancel').click();
+        await t.settle(80);
+        check('thiếu khung hỏi lại: không gửi hủy', t.posts().filter((c) => c.url === '/api/bookings/cancel').length, 0);
+        check('thiếu khung hỏi lại: gợi ý tải lại', t.message().toLowerCase().includes('tải lại'), true);
         t.window.close();
     }
 
@@ -516,6 +556,30 @@ async function main() {
         check('hết hạn booking: gọi current đúng 1 lần', t.gets('/api/bookings/current').length, 1);
         check('hết hạn booking: hiện đã hết hạn', t.$('checkout-status').textContent.includes('hết hạn'), true);
         check('hết hạn booking: nút hủy ẩn', t.$('checkout-cancel').hidden, true);
+        t.window.close();
+    }
+
+    // ---------------------------------------------------------------
+    // 15b. Đồng hồ về 0 khi khung hỏi lại đang mở: đóng khung, khóa hủy trong lúc đọc lại đơn
+    // ---------------------------------------------------------------
+    {
+        const t = await bootReview({
+            create: () => ({ status: 201, payload: { ok: true, outcome: 'created', booking: bookingJson({ expires_at: iso(Date.now() + 1200) }), server_now: iso(Date.now()) } }),
+            cancel: () => ({ status: 200, payload: { ok: true, outcome: 'cancelled', booking: { code: BOOKING_CODE, status: 'cancelled' } } }),
+            bookingCurrent: () => new Promise(() => {})
+        });
+        t.$('checkout-submit').click();
+        await t.settle(80);
+        t.$('checkout-cancel').click();
+        t.$('checkout-cancel-no').focus();
+        await t.settle(2600);
+        check('hết giờ khi đang hỏi lại: khung đóng, nút Hủy bị khóa',
+            [t.$('checkout-cancel-confirm').hidden, t.$('checkout-cancel').disabled, t.$('checkout-cancel').getAttribute('aria-expanded')],
+            [true, true, 'false']);
+        check('hết giờ khi đang hỏi lại: focus không rơi về body', t.doc.activeElement === t.$('checkout-message'), true);
+        t.$('checkout-cancel-yes').click();
+        await t.settle(80);
+        check('hết giờ khi đang hỏi lại: bấm xác nhận cũng không gửi hủy', t.posts().filter((c) => c.url === '/api/bookings/cancel').length, 0);
         t.window.close();
     }
 

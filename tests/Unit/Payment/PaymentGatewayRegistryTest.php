@@ -81,6 +81,7 @@ final class PaymentGatewayRegistryTest extends TestCase
             'code' => 'payos',
             'label' => 'payOS VietQR (tiền thật, tối đa 1.500.000đ)',
         ]], $registry->availableProviders());
+        $this->assertSame(['1.500.000', '1,500,000'], [$registry->payosMaxAmountDisplay('vi'), $registry->payosMaxAmountDisplay('en')]);
     }
 
     /** @return array<string,array{0:array<string,string>,1:string}> */

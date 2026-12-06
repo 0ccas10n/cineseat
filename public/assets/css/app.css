@@ -249,6 +249,13 @@ html {
     overflow-x: clip;
 }
 
+/* Vì `html` không còn `visible`, `overflow: hidden` đặt trên body (modal/offcanvas Bootstrap gắn inline, drawer admin
+   gắn class) không được đẩy lên viewport nữa và nền vẫn cuộn. Khóa cuộn ngay trên `html`. */
+html:has(> body.cb-drawer-open),
+html:has(> body[style*="overflow: hidden"]) {
+    overflow: hidden;
+}
+
 body {
     overflow-x: clip;
     background: var(--cb-bg);
@@ -546,9 +553,10 @@ main h3 {
     border-radius: var(--cb-radius-sm);
 }
 
-/* Menu thu gọn (dưới 992 px): nút giao diện và ngôn ngữ đứng cạnh nhau trên một hàng, link mỗi cái một hàng. */
+/* Menu thu gọn (dưới 992 px): nút giao diện và ngôn ngữ đứng cạnh nhau trên một hàng, link mỗi cái một hàng. Chỉ menu
+   `navbar-expand-lg`: menu luôn mở của trang vé (`cb-navbar-static`) giữ kiểu xuống dòng riêng ở dưới. */
 @media (max-width: 991.98px) {
-    .cb-navbar .navbar-collapse .navbar-nav {
+    .cb-navbar.navbar-expand-lg .navbar-collapse .navbar-nav {
         flex-direction: row;
         flex-wrap: wrap;
         align-items: center;
@@ -558,32 +566,32 @@ main h3 {
         border-top: 1px solid var(--cb-border);
     }
 
-    .cb-navbar .navbar-collapse .navbar-nav > .nav-item {
+    .cb-navbar.navbar-expand-lg .navbar-collapse .navbar-nav > .nav-item {
         flex: 0 0 100%;
     }
 
-    .cb-navbar .navbar-collapse .navbar-nav > .cb-nav-tool {
+    .cb-navbar.navbar-expand-lg .navbar-collapse .navbar-nav > .cb-nav-tool {
         flex: 0 0 auto;
         padding-block: var(--cb-space-1);
     }
 
     /* Mỗi link là một hàng bấm được hết chiều ngang, có vạch ngăn: không còn khoảng trống "chết" bên phải. */
-    .cb-navbar .navbar-collapse .navbar-nav > .nav-item:not(.cb-nav-tool) {
+    .cb-navbar.navbar-expand-lg .navbar-collapse .navbar-nav > .nav-item:not(.cb-nav-tool) {
         border-bottom: 1px solid var(--cb-border);
     }
 
-    .cb-navbar .navbar-collapse .navbar-nav > .nav-item > .nav-link {
+    .cb-navbar.navbar-expand-lg .navbar-collapse .navbar-nav > .nav-item > .nav-link {
         display: flex;
         width: 100%;
         padding-inline: var(--cb-space-1);
         border-radius: var(--cb-radius-sm);
     }
 
-    .cb-navbar .navbar-collapse .navbar-nav > .nav-item > .nav-link:hover {
+    .cb-navbar.navbar-expand-lg .navbar-collapse .navbar-nav > .nav-item > .nav-link:hover {
         background: var(--cb-surface-2);
     }
 
-    .cb-navbar .navbar-collapse .cb-nav-user {
+    .cb-navbar.navbar-expand-lg .navbar-collapse .cb-nav-user {
         padding-inline: var(--cb-space-1);
     }
 }

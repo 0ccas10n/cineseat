@@ -51,6 +51,8 @@
     var cancelConfirm = document.getElementById('checkout-cancel-confirm');
     var cancelYes = document.getElementById('checkout-cancel-yes');
     var cancelNo = document.getElementById('checkout-cancel-no');
+    // Ô có câu cảnh báo đang hiện ở đầu trang; sửa ô đó thì xóa luôn câu cảnh báo.
+    var fieldMessageInput = null;
     var contactInputs = [nameInput, emailInput, phoneInput].filter(function (input) { return input !== null; });
 
     if (!panel || !messageBox || !statusLine || !countdownLine || !seatsBox
@@ -269,6 +271,7 @@
 
     /** Thông báo dùng textContent — không chèn HTML từ server. */
     function showMessage(text, variant, link) {
+        fieldMessageInput = null;
         messageBox.textContent = '';
         if (text === '') {
             return;
@@ -290,6 +293,7 @@
 
     /** Lỗi gắn ngay dưới ô nhập (Bootstrap `is-invalid` + `invalid-feedback`), focus vào ô đó. */
     function setFieldError(input, text) {
+        fieldMessageInput = input;
         var feedbackId = input.id + '-error';
         var feedback = document.getElementById(feedbackId);
         if (!feedback) {
@@ -306,6 +310,10 @@
     }
 
     function clearFieldError(input) {
+        if (fieldMessageInput === input) {
+            fieldMessageInput = null;
+            showMessage('', 'info');
+        }
         var feedback = document.getElementById(input.id + '-error');
         if (feedback) {
             feedback.parentNode.removeChild(feedback);
@@ -928,6 +936,8 @@
         if (left <= 0) {
             stopCountdown();
             countdownLine.hidden = true;
+            cancelButton.disabled = true;
+            hideCancelConfirm();
             refreshBookingStatus();
             return;
         }
@@ -971,6 +981,7 @@
             }
             setStatus(t('Đơn :code — chờ thanh toán.', { code: bookingJson.code }));
             cancelButton.hidden = false;
+            cancelButton.disabled = writeLocked;
             if (booking !== null && booking.expiresMs !== null) {
                 startCountdown(function () {
                     tickBookingCountdown();
@@ -996,7 +1007,8 @@
             return;
         }
         if (!cancelConfirm || !cancelYes || !cancelNo) {
-            cancelBooking();
+            // Thiếu khung xác nhận (HTML cũ trong cache): không hủy khi chưa hỏi lại.
+            showMessage(t('Trang chưa tải đủ để hủy đơn. Hãy tải lại trang.'), 'warning', { href: window.location.href, label: t('Tải lại trang') });
             return;
         }
         cancelConfirm.hidden = false;
@@ -1005,10 +1017,24 @@
     }
 
     function hideCancelConfirm() {
+        var hadFocus = cancelConfirm !== null && !cancelConfirm.hidden && cancelConfirm.contains(document.activeElement);
         if (cancelConfirm) {
             cancelConfirm.hidden = true;
         }
         cancelButton.setAttribute('aria-expanded', 'false');
+        if (hadFocus) {
+            focusAfterConfirm();
+        }
+    }
+
+    /** Focus đang ở khung xác nhận mà khung đóng: về nút Hủy nếu còn bấm được, không thì về khung thông báo. */
+    function focusAfterConfirm() {
+        if (!cancelButton.hidden && !cancelButton.disabled) {
+            cancelButton.focus();
+            return;
+        }
+        messageBox.setAttribute('tabindex', '-1');
+        messageBox.focus();
     }
 
     function clearStoredCode() {
@@ -1019,8 +1045,9 @@
         }
     }
 
-    function cancelBooking() {
-        if (phase !== 'created' || writeBusy || writeLocked || booking === null) {
+    function cancelBooking(restoreFocus) {
+        // Nút Hủy bị khóa (đang đọc lại đơn sau khi đồng hồ về 0) thì nút xác nhận cũng không được gửi.
+        if (phase !== 'created' || writeBusy || writeLocked || booking === null || cancelButton.disabled) {
             return;
         }
         writeBusy = true;
@@ -1060,6 +1087,9 @@
                 if (!writeLocked && phase === 'created') {
                     cancelButton.disabled = false;
                 }
+                if (restoreFocus === true) {
+                    focusAfterConfirm();
+                }
             });
     }
 
@@ -1097,7 +1127,7 @@
     if (cancelYes && cancelNo) {
         cancelYes.addEventListener('click', function () {
             hideCancelConfirm();
-            cancelBooking();
+            cancelBooking(true);
         });
         cancelNo.addEventListener('click', function () {
             hideCancelConfirm();
