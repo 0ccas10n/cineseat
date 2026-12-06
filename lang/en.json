@@ -205,5 +205,12 @@
     "VNPay (sandbox)": "VNPay (sandbox)",
     "Hủy đơn này? Ghế đang giữ sẽ được nhả cho người khác.": "Cancel this booking? The seats you are holding will be released to other customers.",
     "Hủy đơn": "Cancel booking",
-    "Giữ đơn": "Keep booking"
+    "Giữ đơn": "Keep booking",
+    "hoặc": "or",
+    "Đăng nhập với Google": "Sign in with Google",
+    "Bạn đã hủy đăng nhập bằng Google.": "You cancelled signing in with Google.",
+    "Phiên đăng nhập Google đã hết hạn, hãy thử lại.": "Your Google sign-in session expired. Please try again.",
+    "Không kết nối được Google, hãy thử lại.": "Could not reach Google. Please try again.",
+    "Email này đã đăng ký bằng mật khẩu. Hãy đăng nhập bằng mật khẩu.": "This email is already registered with a password. Please sign in with your password.",
+    "Email Google chưa được xác minh.": "Your Google email address is not verified."
 }

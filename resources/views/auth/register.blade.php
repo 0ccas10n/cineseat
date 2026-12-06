@@ -65,6 +65,8 @@
             <button type="submit" class="btn btn-primary w-100">{{ __('Đăng ký') }}</button>
         </form>
 
+        @include('auth._google-button')
+
         <p class="mt-3 mb-0 text-center">
             {{ __('Đã có tài khoản?') }}
             <a href="/login">{{ __('Đăng nhập') }}</a>

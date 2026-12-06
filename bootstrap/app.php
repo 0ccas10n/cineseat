@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Http\Controllers\Auth\GoogleLoginController;
 use App\Http\Controllers\Auth\LoginController;
 use App\Http\Controllers\UnmatchedController;
 use App\Http\Middleware\AccountGate;
@@ -21,6 +22,7 @@ use App\Services\Auth\AccountLockedException;
 use App\Services\Auth\AlreadyAuthenticatedException;
 use App\Services\Auth\AuthException;
 use App\Services\Auth\EmailTakenException;
+use App\Services\Auth\GoogleOAuthClient;
 use App\Services\Auth\InvalidCredentialsException;
 use App\Services\Auth\ServiceUnavailableException;
 use App\Services\Auth\ValidationException;
@@ -188,6 +190,10 @@ $app = Application::configure(basePath: dirname(__DIR__))
                 $data[$field] = is_scalar($value) ? (string) $value : '';
             }
             $data['return_to'] = LoginController::safeReturnPath($request->post('return_to')) ?? '';
+            $data['google_url'] = GoogleLoginController::startUrl(
+                app(GoogleOAuthClient::class),
+                $view === 'auth.login' ? $data['return_to'] : '',
+            );
 
             return response()->view($view, $data, $error->statusCode());
         });
