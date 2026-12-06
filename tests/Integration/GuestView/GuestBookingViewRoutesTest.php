@@ -74,10 +74,14 @@ final class GuestBookingViewRoutesTest extends TestCase
         $page = $this->dispatch('GET', self::PAGE, $this->session());
 
         $html = $this->assertPinnedLayoutAssets($page);
-        $scripts = $html->query('//script');
-        $this->assertSame(1, $scripts->length);
-        $this->assertSame('/assets/js/booking-view.js', $scripts->item(0)->getAttribute('src'));
-        $this->assertTrue($scripts->item(0)->hasAttribute('defer'));
+        // Layout luôn nạp theme.js và locale.js (cùng origin); ngoài ra trang chỉ nạp booking-view.js.
+        $sources = [];
+        foreach ($html->query('//script') as $script) {
+            $sources[] = $script->getAttribute('src');
+        }
+        $this->assertSame(['/assets/js/theme.js', '/assets/js/locale.js', '/assets/js/booking-view.js'], $sources);
+        $this->assertSame(0, $html->query('//script[not(@src)]')->length, 'Không có script inline.');
+        $this->assertTrue($html->query('//script[@src="/assets/js/booking-view.js"]')->item(0)->hasAttribute('defer'));
     }
 
     public function testAccountDetailLoadsNoRemoteScriptsAndPinsBootstrapCss(): void

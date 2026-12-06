@@ -49,7 +49,8 @@ final class AuthSessionBehaviourTest extends TestCase
 
     private const PASSWORD = 'Test1234?';
     private const COOKIE = 'cinema_session';
-    private const LOGOUT_LINK = '<a class="nav-link" href="/logout">Đăng xuất</a>';
+    // Không chốt phần đuôi thẻ: trang khách thêm thuộc tính mở popup xác nhận đăng xuất.
+    private const LOGOUT_LINK = '<a class="nav-link" href="/logout"';
 
     private string $cachePrefix;
     /** @var array<string,int> */

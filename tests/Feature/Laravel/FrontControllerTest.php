@@ -104,7 +104,7 @@ final class FrontControllerTest extends TestCase
 
     public function test_root_path_serves_home(): void
     {
-        $this->get('/')->assertOk()->assertSee('Chào mừng đến CINEVERSE');
+        $this->get('/')->assertOk()->assertSee('<h1 class="visually-hidden">Phim đang chiếu</h1>', false);
     }
 
     public function test_method_override_field_is_ignored(): void
