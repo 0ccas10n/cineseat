@@ -9,6 +9,7 @@ use App\Console\Commands\GuardedMigrateCommand;
 use App\Database\AppendLegacyMigrationRows;
 use App\Database\UtcMySqlConnection;
 use App\Queue\DurableDatabaseConnector;
+use App\Services\Auth\GoogleOAuthClient;
 use App\Services\Crypto\TokenVault;
 use App\Services\Mail\MailSettings;
 use App\Services\Mail\MailWorker;
@@ -49,6 +50,12 @@ class AppServiceProvider extends ServiceProvider
             (string) config('cinema.app.app_env', 'development'),
             [],
             $app->make(HttpFactory::class)
+        ));
+
+        // Đăng nhập Google; test thay `HttpFactory` bằng bản giả như TMDB.
+        $this->app->bind(GoogleOAuthClient::class, static fn ($app) => new GoogleOAuthClient(
+            $app->make(HttpFactory::class),
+            (array) config('cinema.google')
         ));
 
         // Test nhập phim thay `HttpFactory` bằng bản giả trong container.
