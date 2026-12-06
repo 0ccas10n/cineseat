@@ -81,14 +81,17 @@ final class AdminMoviePageTest extends TestCase
         $this->assertSame(1, $xpath->query('//script[@src="/assets/js/admin-movies.js"]')->length);
         $this->assertSame(1, $xpath->query('//nav//a[@href="/admin"]')->length, 'Layout có link Quản trị.');
 
-        // Form có đủ 8 trường MVP; không có input cho slug hay cột ngoài form.
+        // Form có 8 trường MVP và 3 trường tiếng Anh; không có input cho slug hay cột ngoài form.
         $names = [];
         foreach ($xpath->query('//form[@id="admin-movie-form"]//*[@name]') as $node) {
             $names[] = $node->getAttribute('name');
         }
         sort($names);
         $this->assertSame(
-            ['age_rating', 'duration_minutes', 'original_title', 'overview', 'poster_path', 'release_date', 'status', 'title'],
+            [
+                'age_rating', 'duration_minutes', 'original_title', 'overview', 'overview_en', 'poster_path',
+                'poster_path_en', 'release_date', 'status', 'title', 'title_en',
+            ],
             $names
         );
         $statusOptions = [];
