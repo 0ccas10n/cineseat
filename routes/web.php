@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Http\Controllers\Auth\GoogleLoginController;
 use App\Http\Controllers\Auth\LoginController;
 use App\Http\Controllers\Auth\LogoutController;
 use App\Http\Controllers\Auth\RegisterController;
@@ -33,5 +34,9 @@ Route::post('/login', [LoginController::class, 'store'])
 Route::get('/register', [RegisterController::class, 'show'])->name('register');
 Route::post('/register', [RegisterController::class, 'store'])
     ->middleware('auth.throttle:register')->name('identity.register.submit');
+// Đăng nhập Google (Q21); chưa cấu hình client thì controller trả 404.
+Route::get('/auth/google', [GoogleLoginController::class, 'redirect'])->name('identity.google.redirect');
+Route::get('/auth/google/callback', [GoogleLoginController::class, 'callback'])
+    ->middleware('auth.throttle:login')->name('identity.google.callback');
 Route::get('/logout', [LogoutController::class, 'show'])->name('logout');
 Route::post('/logout', [LogoutController::class, 'destroy']);

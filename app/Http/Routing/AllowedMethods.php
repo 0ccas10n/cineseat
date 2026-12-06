@@ -18,6 +18,8 @@ final class AllowedMethods
         '/movies' => ['GET'],
         '/showtimes/seats' => ['GET'],
         '/checkout' => ['GET'],
+        '/auth/google' => ['GET'],
+        '/auth/google/callback' => ['GET'],
         '/api/showtime-seats' => ['GET'],
         '/api/concessions' => ['GET'],
         '/admin/movies' => ['GET'],

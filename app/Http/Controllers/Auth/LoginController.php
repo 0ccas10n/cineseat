@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Auth;
 
 use App\Http\Requests\Auth\LoginRequest;
 use App\Models\User;
+use App\Services\Auth\GoogleOAuthClient;
 use App\Services\AuthService;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
@@ -23,13 +24,22 @@ final class LoginController
 {
     private const NO_RETURN_PATHS = ['/', '/login', '/register', '/logout'];
 
-    public function show(Request $request): View|RedirectResponse
+    public function show(Request $request, GoogleOAuthClient $google): View|RedirectResponse
     {
         if (Auth::check()) {
             return redirect()->away('/');
         }
+        $returnTo = self::returnFromReferer($request) ?? '';
+        // Lỗi đăng nhập Google được flash khi callback đưa khách về đây.
+        $error = $request->session()->get(GoogleLoginController::FLASH_ERROR);
+        $email = $request->session()->get(GoogleLoginController::FLASH_EMAIL);
 
-        return view('auth.login', ['return_to' => self::returnFromReferer($request) ?? '']);
+        return view('auth.login', [
+            'return_to' => $returnTo,
+            'google_url' => GoogleLoginController::startUrl($google, $returnTo),
+            'error' => is_string($error) ? __($error) : null,
+            'email' => is_string($email) ? $email : '',
+        ]);
     }
 
     public function store(LoginRequest $request, AuthService $auth): RedirectResponse
@@ -54,7 +64,7 @@ final class LoginController
         return is_string($path) && !in_array($path, self::NO_RETURN_PATHS, true) ? $value : null;
     }
 
-    private static function homeFor(User $user): string
+    public static function homeFor(User $user): string
     {
         $gate = Gate::forUser($user);
 
