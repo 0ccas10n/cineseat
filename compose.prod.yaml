@@ -1,0 +1,64 @@
+# Override production, dùng chồng lên compose.yaml trên VM:
+#   docker compose -f compose.yaml -f compose.prod.yaml up -d --build
+#
+# Khác với dev:
+#   - CINEMA_APP_ENV cố định là production (bắt buộc CINEMA_APP_KEYS, cookie Secure, chặn cổng `fake`).
+#   - `app` không publish cổng ra host; chỉ `caddy` nhận 80/443 và kết thúc TLS.
+#   - `worker` (gửi email) chạy thường trực, không cần profile `dev`; Mailpit và Adminer không chạy.
+#   - Apache nạp docker/apache/remoteip-prod.conf để lấy IP thật của client từ caddy.
+# Cú pháp `!reset`/`!override` cần Docker Compose v2.24.4 trở lên.
+#
+# shortcut: source vẫn đi qua bind mount như dev (git clone trên VM), xem lại khi có image production COPY source.
+
+services:
+  app:
+    ports: !reset []
+    environment:
+      CINEMA_APP_ENV: production
+    volumes:
+      - ./docker/apache/remoteip-prod.conf:/etc/apache2/conf-enabled/zz-remoteip-prod.conf:ro
+
+  scheduler:
+    environment:
+      CINEMA_APP_ENV: production
+
+  worker:
+    profiles: !reset []
+    depends_on: !override
+      db:
+        condition: service_healthy
+    environment:
+      CINEMA_APP_ENV: production
+
+  caddy:
+    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    restart: unless-stopped
+    depends_on:
+      - app
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      CINEMA_DOMAIN: ${CINEMA_DOMAIN:?CINEMA_DOMAIN is required}
+    volumes:
+      - ./docker/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      # Chứng chỉ và khóa ACME: mất volume thì Caddy xin lại, dễ chạm rate limit của Let's Encrypt.
+      - cinema_booking_caddy_data:/data
+      - cinema_booking_caddy_config:/config
+    networks:
+      cinema_net:
+        # Phải khớp RemoteIPTrustedProxy trong docker/apache/remoteip-prod.conf.
+        ipv4_address: 172.30.250.10
+
+networks:
+  cinema_net:
+    ipam:
+      config:
+        - subnet: 172.30.250.0/24
+
+volumes:
+  cinema_booking_caddy_data:
+    name: cinema_booking_caddy_data
+  cinema_booking_caddy_config:
+    name: cinema_booking_caddy_config
