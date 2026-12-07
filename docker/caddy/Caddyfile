@@ -1,0 +1,14 @@
+# Reverse proxy production (compose.prod.yaml): tự xin và gia hạn chứng chỉ Let's Encrypt cho CINEMA_DOMAIN,
+# chuyển http → https, rồi chuyển tiếp tới Apache trong service `app`.
+# Caddy mặc định không tin X-Forwarded-* do client gửi lên nên tự đặt lại hai header này bằng giá trị thật;
+# Apache chỉ tin header đó khi kết nối đến từ IP của caddy (docker/apache/remoteip-prod.conf).
+
+{$CINEMA_DOMAIN} {
+	encode zstd gzip
+	reverse_proxy app:80
+}
+
+# www chuyển về tên chính để cookie phiên và redirect URI của Google chỉ có một host.
+www.{$CINEMA_DOMAIN} {
+	redir https://{$CINEMA_DOMAIN}{uri} permanent
+}
