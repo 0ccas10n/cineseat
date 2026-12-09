@@ -84,6 +84,7 @@
                 <li><a href="/account/bookings">{{ __('Vé của tôi') }}</a></li>
                 @endif
                 <li><a href="/about">{{ __('Giới thiệu') }}</a></li>
+                <li><a href="/privacy">{{ __('Quyền riêng tư') }}</a></li>
             </ul>
         </div>
     </footer>

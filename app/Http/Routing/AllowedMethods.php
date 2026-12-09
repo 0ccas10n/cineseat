@@ -15,6 +15,7 @@ final class AllowedMethods
         '/health' => ['GET'],
         '/' => ['GET'],
         '/about' => ['GET'],
+        '/privacy' => ['GET'],
         '/movies' => ['GET'],
         '/showtimes/seats' => ['GET'],
         '/checkout' => ['GET'],
