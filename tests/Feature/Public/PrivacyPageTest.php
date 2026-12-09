@@ -16,11 +16,30 @@ final class PrivacyPageTest extends ModelTestCase
         $response = $this->get('/privacy')->assertOk()->assertHeader('Content-Type', 'text/html; charset=utf-8');
         $page = $this->page((string) $response->getContent());
         $this->assertSame('Chính sách quyền riêng tư', trim($page->query('//main//h1')->item(0)->textContent));
-        $this->assertSame(5, $page->query('//main//section/h2')->length);
+        $this->assertSame(7, $page->query('//main//section/h2')->length);
+        $this->assertSame(1, $page->query('//main//a[@href="mailto:support@cine-verse.app"]')->length);
+        $this->assertSame(
+            1,
+            $page->query('//main//a[@href="https://developers.google.com/terms/api-services-user-data-policy"]')->length
+        );
 
-        $english = (string) $this->withUnencryptedCookie('cb_locale', 'en')->get('/privacy')->assertOk()->getContent();
+        // Người duyệt Google không có cookie ngôn ngữ: link `?lang=en` phải ra bản tiếng Anh.
+        $english = (string) $this->get('/privacy?lang=en')->assertOk()->getContent();
         $this->assertStringContainsString('<h1 class="h3">Privacy policy</h1>', $english);
-        $this->assertStringContainsString('The site does not store card numbers or bank details.', $english);
+        $this->assertStringContainsString('Data from your Google account', $english);
+        $this->assertStringContainsString('does not use it to train AI models.', $english);
+        $this->assertStringNotContainsString('Chính sách quyền riêng tư</h1>', $english);
+    }
+
+    /** Trang chủ nói rõ web làm gì và trỏ tới chính sách, kể cả khi chưa có phim (yêu cầu duyệt Google OAuth). */
+    public function test_home_page_states_its_purpose_and_links_the_policy(): void
+    {
+        $page = $this->page((string) $this->get('/?lang=en')->assertOk()->getContent());
+
+        $about = $page->query('//main//section[@aria-labelledby="home-about"]');
+        $this->assertSame(1, $about->length);
+        $this->assertStringContainsString('online movie ticket booking site', $about->item(0)->textContent);
+        $this->assertSame(1, $page->query('//main//section[@aria-labelledby="home-about"]//a[@href="/privacy"]')->length);
     }
 
     public function test_footer_links_to_privacy_on_public_and_token_pages(): void
