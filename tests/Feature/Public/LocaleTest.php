@@ -59,6 +59,22 @@ final class LocaleTest extends ModelTestCase
         $this->assertStringNotContainsString('/assets/js/lang/en.js', $vietnamese);
     }
 
+    /** `?lang=` thắng cookie cho riêng request đó; giá trị lạ thì về cookie, không có cookie thì về tiếng Việt. */
+    public function test_lang_query_overrides_the_cookie_for_one_request(): void
+    {
+        $english = $this->get('/privacy?lang=en')->assertOk();
+        $this->assertStringContainsString('<html lang="en"', (string) $english->getContent());
+        $english->assertCookieMissing('cb_locale');
+
+        $vietnamese = (string) $this->withUnencryptedCookie('cb_locale', 'en')->get('/privacy?lang=vi')
+            ->assertOk()->getContent();
+        $this->assertStringContainsString('<html lang="vi"', $vietnamese);
+
+        $cookie = (string) $this->withUnencryptedCookie('cb_locale', 'en')->get('/privacy?lang=fr')
+            ->assertOk()->getContent();
+        $this->assertStringContainsString('<html lang="en"', $cookie);
+    }
+
     public function test_unknown_locale_falls_back_to_vietnamese(): void
     {
         $body = (string) $this->withUnencryptedCookie('cb_locale', 'fr')->get('/login')->assertOk()->getContent();
