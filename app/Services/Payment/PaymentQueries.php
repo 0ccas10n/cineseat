@@ -31,7 +31,7 @@ final class PaymentQueries
     public function statusSnapshot(string $bookingCode): ?array
     {
         return self::row($this->connection->selectOne(
-            "SELECT b.public_code AS booking_code,b.user_id,b.session_id,b.status AS booking_status,
+            "SELECT b.public_code AS booking_code,b.user_id,b.session_id,b.status AS booking_status,b.showtime_id,
                     b.expires_at,UTC_TIMESTAMP(6) AS server_now,p.public_code AS payment_code,
                     p.status AS payment_status,p.provider,p.reconciliation_state,
                     EXISTS(SELECT 1 FROM payment_reviews r JOIN payment_transactions rp ON rp.id=r.transaction_id

@@ -50,6 +50,8 @@ final class PaymentReadServiceTest extends TestCase
         $view = $reads->status($customer['userId'], $customer['sessionId'], $booking['public_code']);
         $this->assertIsArray($view);
         $this->assertSame($attempt['paymentCode'], $view['payment']['code']);
+        // Trang QR cần mã suất để đưa khách về trang chọn ghế sau khi hủy đơn.
+        $this->assertSame((int) $booking['showtime_id'], $view['booking']['showtime_id']);
         $this->assertFalse($view['requires_review']);
         $this->assertSame($before, $this->databaseState());
         $row = $this->attemptRow($attempt['paymentCode']);

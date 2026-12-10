@@ -8,11 +8,11 @@ let checks=0, failures=0;
 function check(name, actual, expected) { checks++; if(JSON.stringify(actual)!==JSON.stringify(expected)){failures++;console.log('FAIL '+name+' expected='+JSON.stringify(expected)+' actual='+JSON.stringify(actual));}else console.log('ok '+name); }
 const flush=async()=>{for(let i=0;i<20;i++)await Promise.resolve();};
 async function main(){
-    const {JSDOM}=createRequire(import.meta.url)('jsdom');
+    const {JSDOM,VirtualConsole}=createRequire(import.meta.url)('jsdom');
     const view=inlineTranslations(fs.readFileSync(here('../../resources/views/payments/return.blade.php'),'utf8').match(/@section\('content'\)([\s\S]*?)@endsection/)[1]);
     const escape=v=>v.replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
-    const render=(transfer,signedIn='')=>{
-        const values={"$status['booking']['code']":'b'.repeat(48),'$provider':'fake','$message':'Đang tải…','$transfer':escape(transfer),'$signed_in':signedIn};
+    const render=(transfer,signedIn='',csrf='tok123')=>{
+        const values={"$status['booking']['code']":'b'.repeat(48),'$provider':'fake','$message':'Đang tải…','$transfer':escape(transfer),'$signed_in':signedIn,'$showtime_id':'7','$csrf_token':csrf};
         const out=view.replace(/\{\{ (.+?) \}\}/g,(_,key)=>{if(!(key in values))throw Error('Unknown view variable '+key);return values[key];});
         if(/\{\{|\{!!|@\w/.test(out))throw Error('Blade control flow remains in return view');
         return out;
@@ -20,8 +20,10 @@ async function main(){
     let html=render('');
     const path=process.env.PAYMENT_STATUS_JS||here('../../public/assets/js/payment-status.js');
     const source=fs.existsSync(path)?fs.readFileSync(path,'utf8'):'';
-    async function boot(transfer='',signedIn=''){
-        const dom=new JSDOM(transfer===''&&signedIn===''?html:render(transfer,signedIn),{url:'http://localhost/payments/return',runScripts:'outside-only'}),w=dom.window;
+    async function boot(transfer='',signedIn='',csrf='tok123'){
+        // jsdom không điều hướng thật: đếm lỗi "Not implemented: navigation" để biết trang có chuyển đi hay không.
+        const navs=[],virtualConsole=new VirtualConsole();virtualConsole.on('jsdomError',e=>{if(/navigation/.test(e.message))navs.push(e.message);});
+        const dom=new JSDOM(render(transfer,signedIn,csrf),{url:'http://localhost/payments/return',runScripts:'outside-only',virtualConsole}),w=dom.window;
         let now=Date.parse('2030-01-01T00:00:00Z'), seq=0; const timers=new Map(),requests=[];
         w.Date.now=()=>now;
         w.setTimeout=(fn,delay)=>{const id=++seq;timers.set(id,{fn,delay});return id;};
@@ -34,7 +36,7 @@ async function main(){
             requests[index]?.resolve({status,ok:status>=200&&status<300,json:async()=>payload}); await flush();
         }
         async function tick(delay){const timer=[...timers].find(([,v])=>v.delay===delay);if(timer){timers.delete(timer[0]);now+=delay;timer[1].fn();await flush();}return !!timer;}
-        return {w,$,requests,timers,respond,tick,close:()=>w.close()};
+        return {w,$,requests,timers,navs,respond,tick,close:()=>w.close()};
     }
     {
         const t=await boot();check('initial read',t.requests.length,1);
@@ -127,6 +129,48 @@ async function main(){
         check('oldAttemptWithoutQrShowsOnlyLink',!t.$('payment-transfer').hidden&&t.$('payment-transfer-body').classList.contains('d-none')&&t.$('payment-transfer-hint').hidden,true);t.close();
         const bad=await boot(JSON.stringify({checkout_url:'javascript:alert(1)',qr:'data:image/svg+xml;base64,PHN2Zy8+'}));await bad.respond();
         check('nonHttpsLinkRejected',[bad.$('payment-transfer').hidden,bad.$('payment-transfer-link').getAttribute('href')],[true,null]);bad.close();
+    }
+    {
+        const t=await boot();
+        check('cancel button hidden before first read',t.$('payment-cancel').hidden,true);
+        await t.respond();
+        check('cancel button shown while pending',[t.$('payment-cancel').hidden,t.$('payment-cancel-confirm').hidden],[false,true]);
+        t.$('payment-cancel').click();
+        check('cancel asks for confirmation first',[t.$('payment-cancel-confirm').hidden,t.$('payment-cancel').getAttribute('aria-expanded'),t.requests.length],[false,'true',1]);
+        t.$('payment-cancel-no').click();
+        check('keep order closes confirmation without POST',[t.$('payment-cancel-confirm').hidden,t.requests.length],[true,1]);
+        t.$('payment-cancel').click();t.$('payment-cancel-yes').click();await flush();
+        const post=t.requests.at(-1);
+        check('cancel posts code with CSRF header to the cancel API',[post.url,post.init.method,post.init.headers['X-CSRF-Token'],post.init.body],['/api/bookings/cancel','POST','tok123','code='+'b'.repeat(48)]);
+        await t.respond(200,{ok:true,outcome:'cancelled'});
+        check('cancelled stops polling hides QR and leaves for seat page',[t.timers.size,t.$('payment-cancel').hidden,t.$('payment-transfer').hidden,t.navs.length,t.$('payment-state').textContent],[0,true,true,1,'Đã hủy đặt vé. Đang quay lại trang chọn ghế…']);t.close();
+    }
+    for(const [name,body] of [['unknown payment',{payment:{status:'unknown'}}],['review',{requires_review:true}],['confirmed',{booking:{status:'confirmed'}}],['expired',{booking:{status:'expired'}}]]){
+        const t=await boot();await t.respond(200,body);
+        check('cancel hidden for '+name,t.$('payment-cancel').hidden,true);t.close();
+    }
+    {
+        const t=await boot('','','');await t.respond();
+        check('cancel hidden without CSRF token',t.$('payment-cancel').hidden,true);t.close();
+    }
+    {
+        const t=await boot();await t.respond(200,{payment:{status:'failed'}});
+        check('cancel still offered after failed attempt',t.$('payment-cancel').hidden,false);t.close();
+    }
+    {
+        const t=await boot();await t.respond();t.$('payment-cancel').click();t.$('payment-cancel-yes').click();await flush();
+        await t.respond(409,{ok:false,error:'booking_not_cancellable'});
+        check('not cancellable re-reads status instead of leaving',[t.requests.length,t.navs.length],[3,0]);
+        await t.respond(200,{booking:{status:'confirmed'}});
+        check('re-read shows paid order',[t.$('payment-state').textContent,t.$('payment-cancel').hidden],['Đặt vé thành công',true]);t.close();
+    }
+    {
+        const t=await boot();await t.respond();t.$('payment-cancel').click();t.$('payment-cancel-yes').click();await flush();
+        await t.respond(403,{ok:false,error:'csrf_invalid'});
+        check('403 asks to reload and does not leave',[t.$('payment-error').textContent,t.navs.length],['Phiên làm việc đã hết hạn nên chưa hủy được đơn. Hãy tải lại trang.',0]);t.close();
+        const busy=await boot();await busy.respond();busy.$('payment-cancel').click();busy.$('payment-cancel-yes').click();await flush();
+        await busy.respond(503,{ok:false,error:'unavailable'});
+        check('busy server shows retry text and keeps button',[busy.$('payment-error').textContent,busy.$('payment-cancel').hidden,busy.navs.length],['Chưa hủy được đơn. Vui lòng thử lại.',false,0]);busy.close();
     }
     {
         const t=await boot();
