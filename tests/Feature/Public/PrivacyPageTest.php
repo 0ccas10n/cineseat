@@ -45,7 +45,12 @@ final class PrivacyPageTest extends ModelTestCase
             1,
             $page->query('//section[@aria-labelledby="home-about"]/following-sibling::div[@class="tab-content"]')->length
         );
-        $this->assertSame(1, $page->query('//main//section[@aria-labelledby="home-about"]//a[@href="/privacy"]')->length);
+        // Google đòi link chính sách trên trang chủ trùng link khai ở consent screen (`/privacy?lang=en`).
+        $this->assertSame(2, $page->query('//a[@href="/privacy?lang=en"]')->length);
+        $this->assertSame(0, $page->query('//a[@href="/privacy"]')->length);
+
+        $invalid = $this->page((string) $this->get('/?lang=fr')->assertOk()->getContent());
+        $this->assertSame(2, $invalid->query('//a[@href="/privacy"]')->length);
     }
 
     public function test_footer_links_to_privacy_on_public_and_token_pages(): void

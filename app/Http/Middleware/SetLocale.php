@@ -28,4 +28,12 @@ final class SetLocale
 
         return $next($request);
     }
+
+    /** Gắn lại `?lang=` hợp lệ của request hiện tại vào path nội bộ; không có thì trả path nguyên vẹn. */
+    public static function keepQuery(string $path): string
+    {
+        $query = request()->query(self::QUERY);
+
+        return in_array($query, self::SUPPORTED, true) ? $path . '?' . self::QUERY . '=' . $query : $path;
+    }
 }
