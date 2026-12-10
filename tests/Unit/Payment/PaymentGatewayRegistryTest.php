@@ -84,6 +84,26 @@ final class PaymentGatewayRegistryTest extends TestCase
         $this->assertSame(['1.500.000', '1,500,000'], [$registry->payosMaxAmountDisplay('vi'), $registry->payosMaxAmountDisplay('en')]);
     }
 
+    /** Q22: công tắc chỉ mở payOS; `fake` và `vnpay` vẫn bị chặn ở production. */
+    public function testProductionSwitchOpensPayosOnly(): void
+    {
+        $payos = ['allow_production' => '1'] + self::PAYOS_CONFIG;
+        $registry = PaymentGatewayRegistry::fromConfig(['enabled_providers' => ['payos'], 'payos' => $payos], 'production');
+        $this->assertSame('payos', $registry->forProvider('payos')->provider());
+
+        foreach (['fake', 'vnpay'] as $blocked) {
+            try {
+                PaymentGatewayRegistry::fromConfig([
+                    'enabled_providers' => ['payos', $blocked], 'payos' => $payos,
+                    'fake' => self::FAKE_CONFIG, 'vnpay' => self::VNPAY_CONFIG,
+                ], 'production');
+                $this->fail("Công tắc payOS không được mở {$blocked}.");
+            } catch (RuntimeException $e) {
+                $this->assertStringContainsString($blocked, $e->getMessage());
+            }
+        }
+    }
+
     /** @return array<string,array{0:array<string,string>,1:string}> */
     public static function rejectedPayosConfigs(): array
     {
@@ -99,6 +119,9 @@ final class PaymentGatewayRegistryTest extends TestCase
             'trần âm' => [['max_amount_vnd' => '-1'] + self::PAYOS_CONFIG, 'test'],
             'trần chữ' => [['max_amount_vnd' => '10k'] + self::PAYOS_CONFIG, 'test'],
             'production' => [self::PAYOS_CONFIG, 'production'],
+            'production công tắc 0' => [['allow_production' => '0'] + self::PAYOS_CONFIG, 'production'],
+            'production công tắc true' => [['allow_production' => 'true'] + self::PAYOS_CONFIG, 'production'],
+            'production bật nhưng thiếu khóa' => [['allow_production' => '1', 'api_key' => ''] + self::PAYOS_CONFIG, 'production'],
         ];
     }
 

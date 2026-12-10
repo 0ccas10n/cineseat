@@ -202,6 +202,7 @@
     "Số tiền: :amount VND": "Amount: :amount VND",
     "Nội dung phim": "Overview",
     "payOS VietQR (tiền thật, tối đa :amountđ)": "payOS VietQR (real money, up to :amount VND)",
+    "Đồ án sinh viên, không có rạp thật: chuyển khoản là tiền thật và vé không dùng để xem phim được. Chỉ thanh toán nếu bạn muốn thử nghiệm.": "Student project with no real cinema: the transfer is real money and tickets cannot be used to watch a movie. Pay only if you want to test it.",
     "VNPay (sandbox)": "VNPay (sandbox)",
     "Hủy đơn này? Ghế đang giữ sẽ được nhả cho người khác.": "Cancel this booking? The seats you are holding will be released to other customers.",
     "Hủy đơn": "Cancel booking",

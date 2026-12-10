@@ -52,12 +52,24 @@ final class AllowedMethodsTest extends TestCase
         }
     }
 
-    public function test_payos_webhook_path_needs_enabled_non_production(): void
+    public function test_payos_webhook_path_needs_enabled_and_allowed(): void
     {
-        foreach ([['test', ['payos'], true], ['test', ['fake'], false], ['production', ['payos'], false]] as [$env, $on, $listed]) {
-            config(['cinema.app.app_env' => $env, 'cinema.app.payment.enabled_providers' => $on]);
+        $cases = [
+            ['test', ['payos'], '', true], ['test', ['fake'], '', false], ['production', ['payos'], '', false],
+            ['production', ['payos'], '1', true], ['production', [], '1', false],
+        ];
+        foreach ($cases as [$env, $on, $allow, $listed]) {
+            config([
+                'cinema.app.app_env' => $env,
+                'cinema.app.payment.enabled_providers' => $on,
+                'cinema.app.payment.payos.allow_production' => $allow,
+            ]);
 
-            $this->assertSame($listed ? ['POST'] : [], AllowedMethods::for('/api/payments/payos/webhook'), "$env " . implode(',', $on));
+            $this->assertSame(
+                $listed ? ['POST'] : [],
+                AllowedMethods::for('/api/payments/payos/webhook'),
+                "$env " . implode(',', $on) . " allow=$allow"
+            );
         }
     }
 

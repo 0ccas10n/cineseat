@@ -15,13 +15,16 @@ use RuntimeException;
  * Production guard lớp 1 (Q7): production liệt kê `fake` ⇒ constructor ném ngay (boot
  * fail-closed, không lọc âm thầm); ngoài danh sách đã bật ⇒ `UnsupportedProvider`. Lớp 3
  * (allowlist trong `PaymentService::startAttempt`) chặn độc lập, không dựa vào lớp này.
- * `vnpay` chỉ sandbox: bật ở production hoặc thiếu cấu hình cũng ném ngay. `payos` (tiền thật, chỉ để demo —
- * Q17) cũng vậy. Cổng chưa có adapter (MoMo) luôn `UnsupportedProvider` kể cả khi đã bật.
+ * `vnpay` chỉ sandbox: bật ở production hoặc thiếu cấu hình cũng ném ngay. `payos` (tiền thật,
+ * chỉ để demo — Q17) cũng vậy, trừ khi production bật tay `allow_production` (Q22). Cổng chưa có adapter (MoMo) luôn `UnsupportedProvider` kể cả khi đã bật.
  */
 final class PaymentGatewayRegistry
 {
     /** Nhãn cổng payOS; `:amount` là hạn mức đã định dạng. Trang checkout dịch nhãn này theo ngôn ngữ người xem. */
     public const PAYOS_LABEL = 'payOS VietQR (tiền thật, tối đa :amountđ)';
+
+    /** Cảnh báo khách thấy trước khi trả: web công khai nhưng không có rạp thật (Q22). */
+    public const PAYOS_NOTICE = 'Đồ án sinh viên, không có rạp thật: chuyển khoản là tiền thật và vé không dùng để xem phim được. Chỉ thanh toán nếu bạn muốn thử nghiệm.';
 
     /** @var list<string> */
     private readonly array $enabledProviders;
@@ -34,7 +37,7 @@ final class PaymentGatewayRegistry
      *        giả lập outcome unknown/exception). Không bỏ qua guard `isEnabled`.
      * @param array{tmn_code?:string,hash_secret?:string,return_base_url?:string} $vnpayConfig
      * @param array{client_id?:string,api_key?:string,checksum_key?:string,return_base_url?:string,
-     *              max_amount_vnd?:string} $payosConfig
+     *              max_amount_vnd?:string,allow_production?:string} $payosConfig
      */
     public function __construct(
         array $enabledProviders,
@@ -71,8 +74,8 @@ final class PaymentGatewayRegistry
             }
         }
         if (in_array('payos', $providers, true)) {
-            if ($appEnv === 'production') {
-                throw new RuntimeException('Provider payos chỉ để demo, không được bật ở production.');
+            if (!self::payosAllowed($appEnv, $payosConfig)) {
+                throw new RuntimeException('Provider payos ở production cần bật tay payment.payos.allow_production.');
             }
             // Thông báo không chứa giá trị cấu hình.
             if (
@@ -111,6 +114,16 @@ final class PaymentGatewayRegistry
             $http,
             $paymentConfig['payos'] ?? []
         );
+    }
+
+    /**
+     * payOS là tiền thật nên production phải bật tay bằng đúng giá trị `1`; giá trị khác coi như tắt.
+     *
+     * @param array<string,mixed> $payosConfig
+     */
+    public static function payosAllowed(string $appEnv, array $payosConfig): bool
+    {
+        return $appEnv !== 'production' || ($payosConfig['allow_production'] ?? '') === '1';
     }
 
     /** `http(s)://host[:port][/path]`: không tài khoản, query hay fragment; tối đa 170 byte. */

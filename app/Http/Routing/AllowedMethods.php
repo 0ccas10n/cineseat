@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Http\Routing;
 
+use App\Services\Payment\PaymentGatewayRegistry;
+
 /**
  * Path thô → method khai báo, để request sai method nhận 405 kèm `Allow`. Mỗi path liệt kê đủ method, GET trước
  * POST. Route đăng nhập (`/login`, `/register`, `/logout`) cố ý vắng mặt: sai method ở đó là 404.
@@ -108,7 +110,7 @@ final class AllowedMethods
         '/api/payments/vnpay/ipn' => ['GET'],
     ];
 
-    /** Chỉ có khi payOS được bật ngoài production. */
+    /** Chỉ có khi payOS được bật; production còn cần `allow_production` (Q22). */
     private const PAYOS_ROUTES = [
         '/api/payments/payos/webhook' => ['POST'],
     ];
@@ -137,7 +139,11 @@ final class AllowedMethods
 
     public static function payosEnabled(): bool
     {
-        return self::sandboxProviderEnabled('payos');
+        return in_array('payos', (array) config('cinema.app.payment.enabled_providers'), true)
+            && PaymentGatewayRegistry::payosAllowed(
+                (string) config('cinema.app.app_env'),
+                (array) config('cinema.app.payment.payos')
+            );
     }
 
     private static function sandboxProviderEnabled(string $provider): bool
