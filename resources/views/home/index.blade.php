@@ -94,7 +94,7 @@
     <p class="small text-body-secondary mb-0">
         {{ __('Xem phim và suất chiếu không cần đăng nhập. Có thể đăng nhập bằng tài khoản Google để xem lại vé đã đặt. Đây là đồ án phi thương mại.') }}
         <a href="/about">{{ __('Giới thiệu') }}</a> ·
-        <a href="/privacy">{{ __('Chính sách quyền riêng tư') }}</a>
+        <a href="{{ \App\Http\Middleware\SetLocale::keepQuery('/privacy') }}">{{ __('Chính sách quyền riêng tư') }}</a>
     </p>
 </section>
 

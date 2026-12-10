@@ -9,6 +9,8 @@
     $nav_admin = !empty($admin_nav) || ($nav_gate?->allows('bookings.view') ?? false);
     $nav_checkin = $nav_admin || !empty($staff_nav) || ($nav_gate?->allows('checkin.perform') ?? false);
     $current_path = '/' . ltrim(request()->path(), '/');
+    // Mở bằng `?lang=` thì link chính sách giữ ngôn ngữ đó: Google OAuth đòi link trên trang chủ trùng link đã khai.
+    $privacy_url = \App\Http\Middleware\SetLocale::keepQuery('/privacy');
     // Trang giữ token hoặc mã QR khai báo `local_scripts_only`: không script từ xa, menu luôn mở.
     $local_scripts_only = $__env->hasSection('local_scripts_only');
     // Popup đăng xuất cần Bootstrap JS; trang `/logout` đã là trang xác nhận.
@@ -84,7 +86,7 @@
                 <li><a href="/account/bookings">{{ __('Vé của tôi') }}</a></li>
                 @endif
                 <li><a href="/about">{{ __('Giới thiệu') }}</a></li>
-                <li><a href="/privacy">{{ __('Quyền riêng tư') }}</a></li>
+                <li><a href="{{ $privacy_url }}">{{ __('Quyền riêng tư') }}</a></li>
             </ul>
         </div>
     </footer>
