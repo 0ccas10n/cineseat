@@ -794,6 +794,7 @@
     --bs-pagination-border-color: var(--ad-border-strong);
     --bs-pagination-hover-bg: var(--ad-subtle);
     --bs-pagination-hover-color: var(--ad-text);
+    --bs-pagination-active-color: var(--ad-on-strong);
     --bs-pagination-active-bg: var(--ad-text);
     --bs-pagination-active-border-color: var(--ad-text);
     --bs-pagination-font-size: 0.8125rem;
