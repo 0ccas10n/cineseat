@@ -30,8 +30,8 @@ const payload = (items, extra = {}) => ({
 
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
-async function scenario(run) {
-    const dom = new JSDOM(html, {url: 'http://localhost/admin/showtimes', runScripts: 'outside-only'});
+async function scenario(run, query = '') {
+    const dom = new JSDOM(html, {url: 'http://localhost/admin/showtimes' + query, runScripts: 'outside-only'});
     const w = dom.window;
     const $ = selector => w.document.querySelector(selector);
     const requests = [];
@@ -167,6 +167,22 @@ const tests = {
         assert.equal($('#showtime-calendar').hidden, false);
         assert.equal($('#showtime-list-view').hidden, true);
     }),
+
+    // Link phân trang và nút "Quay lại danh sách" mang `?page=`; không có thì mặc định là lịch.
+    pageQueryOpensTheList: async () => {
+        await scenario(async ({$}) => {
+            assert.equal($('#showtime-calendar').hidden, true);
+            assert.equal($('#showtime-list-view').hidden, false);
+            assert.equal($('[data-showtimes-view="list"]').getAttribute('aria-pressed'), 'true');
+            assert.equal($('[data-showtimes-view="calendar"]').getAttribute('aria-pressed'), 'false');
+        }, '?page=2');
+        await scenario(async ({$}) => {
+            assert.equal($('#showtime-calendar').hidden, false);
+            assert.equal($('#showtime-list-view').hidden, true);
+        });
+        const detail = fs.readFileSync(new URL('../../resources/views/admin/showtimes/detail.blade.php', import.meta.url), 'utf8');
+        assert.match(detail, /href="\/admin\/showtimes\?page=1"[^>]*>Quay lại danh sách</);
+    },
 };
 
 let failed = 0;

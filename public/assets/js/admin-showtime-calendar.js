@@ -270,15 +270,21 @@
     // Chuyển "Lịch | Danh sách"; bảng cũ vẫn tải như trước, chỉ bị ẩn.
     const list = $('showtime-list-view');
     const switches = [...document.querySelectorAll('[data-showtimes-view]')];
-    switches.forEach(button => button.addEventListener('click', () => {
-        const calendar = button.dataset.showtimesView === 'calendar';
+    const showView = name => {
+        const calendar = name === 'calendar';
         root.hidden = !calendar;
         list.hidden = calendar;
         switches.forEach(other => {
-            other.classList.toggle('active', other === button);
-            other.setAttribute('aria-pressed', String(other === button));
+            const selected = other.dataset.showtimesView === name;
+            other.classList.toggle('active', selected);
+            other.setAttribute('aria-pressed', String(selected));
         });
-    }));
+    };
+    switches.forEach(button => button.addEventListener('click', () => showView(button.dataset.showtimesView)));
+    // `?page=` chỉ có ở link phân trang và nút "Quay lại danh sách", nên mở thẳng danh sách.
+    if (new URLSearchParams(window.location.search).has('page')) {
+        showView('list');
+    }
 
     load();
 })();
