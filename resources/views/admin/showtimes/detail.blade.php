@@ -91,7 +91,7 @@
         </form>
     </div>
 
-    <a href="/admin/showtimes" class="btn btn-outline-secondary btn-sm">Quay lại danh sách</a>
+    <a href="/admin/showtimes?page=1" class="btn btn-outline-secondary btn-sm">Quay lại danh sách</a>
 </div>
 
 <noscript>
