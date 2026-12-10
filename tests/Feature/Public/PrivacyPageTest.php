@@ -39,6 +39,12 @@ final class PrivacyPageTest extends ModelTestCase
         $about = $page->query('//main//section[@aria-labelledby="home-about"]');
         $this->assertSame(1, $about->length);
         $this->assertStringContainsString('online movie ticket booking site', $about->item(0)->textContent);
+        $this->assertStringContainsString('without signing in', $about->item(0)->textContent);
+        // Đứng trước lưới phim, nên trang chủ trống phim vẫn mở đầu bằng tên app và mục đích.
+        $this->assertSame(
+            1,
+            $page->query('//section[@aria-labelledby="home-about"]/following-sibling::div[@class="tab-content"]')->length
+        );
         $this->assertSame(1, $page->query('//main//section[@aria-labelledby="home-about"]//a[@href="/privacy"]')->length);
     }
 
