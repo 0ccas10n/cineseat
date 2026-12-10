@@ -1,12 +1,12 @@
 {{-- Trang chờ chỉ đọc; trạng thái và đếm ngược do `payment-status.js` tải qua API. Phần `content` không có
     điều kiện hay vòng lặp Blade: `tests/JavaScript/PaymentStatusPageTest.mjs` đọc file này bằng cách thay
-    các biểu thức in, không chạy PHP. --}}
+    các biểu thức in, không chạy PHP. Nút hủy luôn ẩn trong Blade; `payment-status.js` quyết định khi nào hiện. --}}
 @extends('layouts.main')
 
 @section('title', $page_title ?? 'CINEVERSE')
 
 @section('content')
-<section id="payment-status-panel" data-status-api="/api/bookings/payment-status" data-booking-code="{{ $status['booking']['code'] }}" data-provider="{{ $provider }}" data-signed-in="{{ $signed_in }}">
+<section id="payment-status-panel" data-status-api="/api/bookings/payment-status" data-booking-code="{{ $status['booking']['code'] }}" data-provider="{{ $provider }}" data-signed-in="{{ $signed_in }}" data-showtime-id="{{ $showtime_id }}" data-csrf-token="{{ $csrf_token }}" data-cancel-api="/api/bookings/cancel">
     <h1 class="h2 mb-3">{{ __('Trạng thái thanh toán') }}</h1>
     <ol class="cb-steps" aria-label="{{ __('Các bước đặt vé') }}">
         <li data-step-done>{{ __('Chọn ghế') }}</li>
@@ -41,6 +41,14 @@
     <p id="payment-review" class="alert alert-warning" role="status" hidden>{{ __('Thanh toán cần đối soát') }}</p>
     <p id="payment-error" class="text-danger" role="alert"></p>
     <button id="payment-retry" type="button" class="btn btn-primary" hidden>{{ __('Thử lại') }}</button>
+    <button id="payment-cancel" type="button" class="btn btn-outline-danger mb-3" aria-controls="payment-cancel-confirm" aria-expanded="false" hidden>{{ __('Hủy đặt vé') }}</button>
+    <div id="payment-cancel-confirm" class="cb-cancel-confirm mb-3" role="group" aria-labelledby="payment-cancel-question" hidden>
+        <p id="payment-cancel-question" class="mb-2">{{ __('Hủy đơn này? Nếu bạn đã chuyển khoản thì đừng hủy, tiền sẽ cần đối soát. Ghế đang giữ sẽ được nhả cho người khác.') }}</p>
+        <div class="d-flex flex-wrap gap-2">
+            <button type="button" class="btn btn-danger" id="payment-cancel-yes">{{ __('Hủy đơn') }}</button>
+            <button type="button" class="btn btn-outline-secondary" id="payment-cancel-no">{{ __('Giữ đơn') }}</button>
+        </div>
+    </div>
     <p id="payment-ticket-note" hidden>{{ __('Vé đã được gửi tới email của bạn.') }}</p>
     <div class="d-flex flex-wrap gap-4">
         <a id="payment-ticket-link" class="btn btn-primary" hidden>{{ __('Xem vé') }}</a>

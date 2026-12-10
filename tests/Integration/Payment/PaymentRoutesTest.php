@@ -152,6 +152,10 @@ final class PaymentRoutesTest extends TestCase
             $page = $this->dispatch($this->get($path, $params, $session));
             $this->assertSame(200, $page->getStatus());
             $this->assertStringContainsString('/assets/js/' . $script . '.js', $page->getBody());
+            if ($script === 'payment-status') {
+                // Nút hủy trên trang QR: mã suất và token CSRF của phiên được nhúng vào panel.
+                $this->assertMatchesRegularExpression('/data-showtime-id="[1-9][0-9]*" data-csrf-token="[^"]{10,}" data-cancel-api="\/api\/bookings\/cancel"/', $page->getBody());
+            }
             $missing = $this->dispatch($this->get($path, $params));
             $this->assertSame(401, $missing->getStatus());
             $this->assertStringContainsString('<!DOCTYPE html>', $missing->getBody());

@@ -103,6 +103,8 @@ trait PaymentResponses
                 'provider' => '',
                 'transfer' => '',
                 'signed_in' => '',
+                'showtime_id' => '',
+                'csrf_token' => '',
                 'message' => 'Bạn đã hết phiên làm việc. Vui lòng đăng nhập lại hoặc về trang chủ.',
             ], 401);
         }

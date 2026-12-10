@@ -19,6 +19,12 @@
     var signedIn = panel.dataset.signedIn === '1';
     var loginLink = document.getElementById('payment-login');
     if (loginLink) { loginLink.hidden = signedIn; }
+    var cancelButton = document.getElementById('payment-cancel');
+    var cancelConfirm = document.getElementById('payment-cancel-confirm');
+    var cancelYes = document.getElementById('payment-cancel-yes');
+    var cancelNo = document.getElementById('payment-cancel-no');
+    var csrfToken = panel.dataset.csrfToken || '';
+    var cancelling = false;
     var hasTransfer = fillTransfer();
     var timer = null;
     var countdownTimer = null;
@@ -83,6 +89,66 @@
         }
     }
 
+    /** Hiện nút hủy khi đơn còn chờ trả và kết quả thanh toán không mờ: lượt chưa rõ có thể đã được trả. */
+    function setCancelVisible(visible) {
+        if (!cancelButton) { return; }
+        var show = visible && csrfToken !== '' && !cancelling;
+        cancelButton.hidden = !show;
+        if (!show && cancelConfirm) {
+            cancelConfirm.hidden = true;
+            cancelButton.setAttribute('aria-expanded', 'false');
+        }
+    }
+
+    /** Hủy đơn qua API sẵn có (đóng lượt thanh toán, nhả ghế); xong thì đưa khách về trang chọn ghế của suất. */
+    function cancelBooking() {
+        if (cancelling || destroyed || csrfToken === '') { return; }
+        cancelling = true;
+        cancelYes.disabled = true;
+        error.textContent = '';
+        var body = new URLSearchParams();
+        body.append('code', panel.dataset.bookingCode);
+        fetch(panel.dataset.cancelApi, {
+            method: 'POST', credentials: 'same-origin',
+            headers: {Accept: 'application/json', 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8', 'X-CSRF-Token': csrfToken},
+            body: body.toString()
+        }).then(function (response) {
+            return response.json().catch(function () { return null; }).then(function (payload) {
+                return {status: response.status, payload: payload};
+            });
+        }).then(function (result) {
+            if (destroyed) { return; }
+            if (result.status === 200 && result.payload && result.payload.ok === true) {
+                stopped = true;
+                clearTimers();
+                if (controller) { controller.abort(); }
+                if (transfer) { transfer.hidden = true; }
+                countdown.hidden = true;
+                setCancelVisible(false);
+                state.textContent = t('Đã hủy đặt vé. Đang quay lại trang chọn ghế…');
+                var showtimeId = panel.dataset.showtimeId || '';
+                window.location.assign(/^[1-9][0-9]{0,18}$/.test(showtimeId)
+                    ? '/showtimes/seats?showtime_id=' + showtimeId : '/');
+                return;
+            }
+            var code = result.payload && typeof result.payload.error === 'string' ? result.payload.error : '';
+            if (result.status === 401 || result.status === 403) {
+                error.textContent = t('Phiên làm việc đã hết hạn nên chưa hủy được đơn. Hãy tải lại trang.');
+            } else if (code === 'booking_not_cancellable' || code === 'booking_expired') {
+                // Đơn đã xác nhận hoặc hết hạn trong lúc khách bấm: đọc lại trạng thái thật thay vì báo suông.
+                busy = false;
+                poll();
+            } else {
+                error.textContent = t('Chưa hủy được đơn. Vui lòng thử lại.');
+            }
+        }).catch(function () {
+            if (!destroyed) { error.textContent = t('Chưa hủy được đơn. Vui lòng thử lại.'); }
+        }).then(function () {
+            cancelling = false;
+            cancelYes.disabled = false;
+        });
+    }
+
     function clearTimers() {
         window.clearTimeout(timer);
         window.clearTimeout(countdownTimer);
@@ -121,6 +187,7 @@
             if (response.status === 401) {
                 stopped = true;
                 if (transfer) { transfer.hidden = true; }
+                setCancelVisible(false);
                 state.textContent = t('Bạn đã hết phiên làm việc. Vui lòng đăng nhập lại hoặc về trang chủ.');
                 countdown.textContent = '';
                 countdown.hidden = true;
@@ -149,6 +216,7 @@
             if (transfer) {
                 transfer.hidden = !hasTransfer || stopped || unknown || paymentStatus !== 'pending';
             }
+            setCancelVisible(status === 'pending_payment' && !unknown && payload.requires_review !== true);
             if (status === 'confirmed') { showTicket(); }
             if (stopped) {
                 clearTimers();
@@ -174,6 +242,23 @@
     }
 
     retry.addEventListener('click', poll);
+    if (cancelButton && cancelConfirm && cancelYes && cancelNo) {
+        cancelButton.addEventListener('click', function () {
+            cancelConfirm.hidden = false;
+            cancelButton.setAttribute('aria-expanded', 'true');
+            cancelNo.focus();
+        });
+        cancelNo.addEventListener('click', function () {
+            cancelConfirm.hidden = true;
+            cancelButton.setAttribute('aria-expanded', 'false');
+            cancelButton.focus();
+        });
+        cancelYes.addEventListener('click', function () {
+            cancelConfirm.hidden = true;
+            cancelButton.setAttribute('aria-expanded', 'false');
+            cancelBooking();
+        });
+    }
     window.addEventListener('pagehide', function () {
         destroyed = true;
         clearTimers();

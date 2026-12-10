@@ -184,6 +184,9 @@ final class PaymentController
             return $this->htmlPage('payments.return', [
                 'status' => $status, 'provider' => $provider, 'message' => 'Đang tải…',
                 'signed_in' => $userId === null ? '' : '1',
+                // Nút hủy trên trang QR cần token CSRF của phiên và suất để đưa khách về trang chọn ghế.
+                'showtime_id' => (string) $status['booking']['showtime_id'],
+                'csrf_token' => (string) $request->session()->token(),
                 'transfer' => $transfer === null ? '' : json_encode($transfer, JSON_THROW_ON_ERROR),
             ], 200);
         }));

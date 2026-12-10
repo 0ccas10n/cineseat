@@ -34,7 +34,10 @@ final class PaymentReadService
         return [
             'ok' => true,
             'server_now' => $this->rfc3339($row['server_now']),
-            'booking' => ['code' => $row['booking_code'], 'status' => $status, 'expires_at' => $this->rfc3339($row['expires_at'])],
+            'booking' => [
+                'code' => $row['booking_code'], 'status' => $status, 'expires_at' => $this->rfc3339($row['expires_at']),
+                'showtime_id' => (int) $row['showtime_id'],
+            ],
             'payment' => $row['payment_code'] === null ? null : [
                 'code' => $row['payment_code'], 'status' => $row['payment_status'], 'provider' => $row['provider'],
             ],
