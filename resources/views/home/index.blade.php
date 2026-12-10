@@ -86,6 +86,18 @@
     </section>
 @endif
 
+{{-- Tên app và mục đích web, đặt trước lưới phim: người duyệt Google OAuth phải thấy ngay mà không cần đăng nhập,
+    kể cả khi chưa có phim. Tên ở đây phải trùng App name trên OAuth consent screen. --}}
+<section class="mb-4" aria-labelledby="home-about">
+    <h2 class="h4" id="home-about">{{ __('CINEVERSE — Đặt vé xem phim trực tuyến') }}</h2>
+    <p class="mb-2">{{ __('CINEVERSE là web đặt vé xem phim trực tuyến: xem phim đang chiếu, chọn suất chiếu, chọn ghế, mua bắp nước và thanh toán online, rồi nhận vé qua email.') }}</p>
+    <p class="small text-body-secondary mb-0">
+        {{ __('Xem phim và suất chiếu không cần đăng nhập. Có thể đăng nhập bằng tài khoản Google để xem lại vé đã đặt. Đây là đồ án phi thương mại.') }}
+        <a href="/about">{{ __('Giới thiệu') }}</a> ·
+        <a href="/privacy">{{ __('Chính sách quyền riêng tư') }}</a>
+    </p>
+</section>
+
 <div class="cb-section-head">
     <ul class="nav cb-tabs" id="movie-tabs" role="tablist">
         <li class="nav-item" role="presentation">
@@ -136,14 +148,4 @@
         @endif
     </section>
 </div>
-
-{{-- Mô tả mục đích web: người duyệt Google OAuth đọc trang chủ để xác định app làm gì (kể cả khi chưa có phim). --}}
-<section class="mt-5 text-body-secondary" aria-labelledby="home-about">
-    <h2 class="h6" id="home-about">{{ __('Về CINEVERSE') }}</h2>
-    <p class="small mb-0">
-        {{ __('CINEVERSE là web đặt vé xem phim trực tuyến: xem phim đang chiếu, chọn suất chiếu, chọn ghế, mua bắp nước và thanh toán online, rồi nhận vé qua email. Có thể đăng nhập bằng tài khoản Google. Đây là đồ án phi thương mại.') }}
-        <a href="/about">{{ __('Giới thiệu') }}</a> ·
-        <a href="/privacy">{{ __('Chính sách quyền riêng tư') }}</a>
-    </p>
-</section>
 @endsection
