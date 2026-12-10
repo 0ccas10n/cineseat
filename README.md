@@ -289,8 +289,10 @@ docker compose --profile dev build app
 ## Thanh toán payOS VietQR (tùy chọn, TIỀN THẬT)
 
 payOS **không có sandbox**: mọi giao dịch là chuyển khoản thật vào tài khoản đã liên kết với kênh thanh toán. Chỉ dùng
-để demo với số tiền nhỏ vào tài khoản của chính bạn; **tắt khi demo công khai hoặc cho người ngoài dùng**. Không bật được ở
-production.
+để demo với số tiền nhỏ vào tài khoản của chính bạn; **tắt khi demo công khai hoặc cho người ngoài dùng**.
+Production chỉ bật được khi đặt thêm `CINEMA_PAYOS_ALLOW_PRODUCTION=1` (Q22); thiếu công tắc mà vẫn khai `payos` thì cả
+ứng dụng trả 503. Trang thanh toán báo trước cho khách rằng đây là tiền thật và không có rạp thật. Tắt nhanh: để
+`CINEMA_PAYMENT_PROVIDERS=` rỗng rồi tạo lại `app` và `scheduler`.
 
 1. Trên my.payos.vn tạo kênh thanh toán, rồi tự ghi vào `.env`: `CINEMA_PAYOS_CLIENT_ID`, `CINEMA_PAYOS_API_KEY`,
    `CINEMA_PAYOS_CHECKSUM_KEY`. Không commit, không gửi qua chat; khóa lộ thì tạo lại.

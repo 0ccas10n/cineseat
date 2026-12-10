@@ -713,6 +713,12 @@ async function main() {
         const t = await bootPay({}, {providers: [{code: 'test-adapter', label: '<img src=x> Server label'}]});
         check('payUsesServerEnabledProvidersOnly', [...t.doc.querySelectorAll('[name="payment-provider"]')].map(r => r.value), ['test-adapter']);
         check('provider label escaped as text', t.$('checkout-providers').querySelector('img'), null);
+        check('no notice without server text', t.$('checkout-providers').querySelector('.alert'), null);
+        const warned = await bootPay({}, {providers: [{code: 'payos', label: 'payOS', notice: '<img src=x> tiền thật'}]});
+        const notice = warned.$('checkout-providers').querySelector('.alert');
+        check('notice shown as text', [notice?.textContent, warned.$('checkout-providers').querySelector('img')], ['<img src=x> tiền thật', null]);
+        check('notice linked to its radio', warned.doc.querySelector('[value="payos"]').getAttribute('aria-describedby'), notice?.id);
+        warned.window.close();
         check('payment button after recovery', t.$('checkout-pay').hidden, false);
         check('created: thanh bước ở Thanh toán', [...t.doc.querySelectorAll('#checkout-steps li')].map(li => (li.getAttribute('aria-current') === 'step' ? 'current' : li.hasAttribute('data-step-done') ? 'done' : 'todo')), ['done', 'done', 'current']);
         t.window.close();

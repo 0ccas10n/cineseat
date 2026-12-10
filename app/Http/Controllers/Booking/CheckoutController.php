@@ -65,11 +65,14 @@ final class CheckoutController
         $locale = app()->getLocale();
 
         return array_map(static function (array $provider) use ($registry, $locale): array {
-            $provider['label'] = $provider['code'] === 'payos'
-                ? __(PaymentGatewayRegistry::PAYOS_LABEL, ['amount' => $registry->payosMaxAmountDisplay($locale)])
-                : __($provider['label']);
+            if ($provider['code'] !== 'payos') {
+                return array_replace($provider, ['label' => __($provider['label'])]);
+            }
 
-            return $provider;
+            return array_replace($provider, [
+                'label' => __(PaymentGatewayRegistry::PAYOS_LABEL, ['amount' => $registry->payosMaxAmountDisplay($locale)]),
+                'notice' => __(PaymentGatewayRegistry::PAYOS_NOTICE),
+            ]);
         }, $registry->availableProviders());
     }
 

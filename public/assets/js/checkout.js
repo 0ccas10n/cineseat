@@ -110,6 +110,14 @@
             label.appendChild(radio);
             label.appendChild(document.createTextNode(t(provider.label)));
             providersBox.appendChild(label);
+            if (typeof provider.notice === 'string' && provider.notice !== '') {
+                var notice = document.createElement('p');
+                notice.id = 'payment-notice-' + index;
+                notice.className = 'alert alert-warning small mb-2';
+                notice.textContent = provider.notice;
+                radio.setAttribute('aria-describedby', notice.id);
+                providersBox.appendChild(notice);
+            }
         });
         if (providers.length === 0) {
             paymentMessage.textContent = t('Chưa có cổng thanh toán khả dụng. Vui lòng quay lại sau.');
