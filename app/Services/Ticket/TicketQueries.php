@@ -59,9 +59,10 @@ final class TicketQueries
 
         return array_map(static fn (object $row): array => (array) $row, $this->connection->select(
             'SELECT b.public_code, b.status, b.total_vnd, b.created_at,
-                    s.movie_title_snapshot AS movie_title, s.starts_at
+                    s.movie_title_snapshot AS movie_title, m.title_en AS movie_title_en, s.starts_at
              FROM bookings b
              JOIN showtimes s ON s.id = b.showtime_id
+             LEFT JOIN movies m ON m.id = s.movie_id
              WHERE b.user_id = ?
              ORDER BY b.created_at DESC, b.id DESC
              LIMIT ? OFFSET ?',

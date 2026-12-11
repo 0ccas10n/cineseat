@@ -48,9 +48,13 @@ final class BookingController
         }
 
         $timezone = $this->displayTimezone();
+        $english = app()->getLocale() === 'en';
         $bookings = array_map(static fn (array $row): array => [
             'code' => $row['public_code'],
-            'movieTitle' => $row['movie_title'],
+            // Tên tiếng Anh chỉ để hiển thị; snapshot trong DB giữ nguyên.
+            'movieTitle' => ($english && trim((string) ($row['movie_title_en'] ?? '')) !== '')
+                ? $row['movie_title_en']
+                : $row['movie_title'],
             'startsAtLocal' => BookingTicketReadService::formatLocalTime($row['starts_at'], $timezone),
             'status' => $row['status'],
             'statusLabel' => BookingTicketReadService::BOOKING_STATUS_LABELS[$row['status']],
