@@ -25,6 +25,29 @@
         }
         var locale = button.getAttribute('data-locale-switch') === 'en' ? 'en' : 'vi';
         document.cookie = 'cb_locale=' + locale + '; path=/; max-age=31536000; SameSite=Lax';
+        // Nhớ tab đang mở (Đang chiếu / Sắp chiếu) để dựng lại đúng tab sau khi tải lại.
+        var activeTab = document.querySelector('#movie-tabs .nav-link.active');
+        try {
+            if (activeTab && activeTab.id) {
+                sessionStorage.setItem('cb_tab', activeTab.id);
+            }
+        } catch (error) {
+            // sessionStorage bị chặn: chấp nhận về tab mặc định.
+        }
         window.location.reload();
+    });
+
+    window.addEventListener('load', function () {
+        var id = null;
+        try {
+            id = sessionStorage.getItem('cb_tab');
+            sessionStorage.removeItem('cb_tab');
+        } catch (error) {
+            return;
+        }
+        var tab = id ? document.getElementById(id) : null;
+        if (tab && !tab.classList.contains('active') && tab.closest('#movie-tabs')) {
+            tab.click();
+        }
     });
 }());
