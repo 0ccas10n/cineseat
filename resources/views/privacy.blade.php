@@ -11,7 +11,7 @@
 <div class="row">
     <div class="col-lg-8">
         <h1 class="h3">{{ __('Chính sách quyền riêng tư') }}</h1>
-        <p class="text-body-secondary small">{{ __('Cập nhật lần cuối: :date', ['date' => '09/12/2026']) }}</p>
+        <p class="text-body-secondary small">{{ __('Cập nhật lần cuối: :date', ['date' => '13/12/2026']) }}</p>
         <p>{{ __('CINEVERSE (cine-verse.app) là đồ án đặt vé xem phim, chạy thử, phi thương mại. Trang này cho biết web thu thập dữ liệu gì và dùng vào việc gì.') }}</p>
 
         <section aria-labelledby="privacy-data" class="mt-4">
@@ -54,6 +54,16 @@
         <section aria-labelledby="privacy-cookies" class="mt-4">
             <h2 class="h5" id="privacy-cookies">{{ __('Cookie') }}</h2>
             <p>{{ __('Web chỉ dùng cookie cần thiết cho phiên đăng nhập, chống giả mạo yêu cầu và ngôn ngữ đã chọn; lựa chọn giao diện sáng/tối lưu trong trình duyệt. Không có cookie quảng cáo hay theo dõi.') }}</p>
+        </section>
+
+        <section aria-labelledby="privacy-protection" class="mt-4">
+            <h2 class="h5" id="privacy-protection">{{ __('Bảo vệ dữ liệu') }}</h2>
+            <ul>
+                <li>{{ __('Kết nối giữa trình duyệt và web được mã hóa bằng HTTPS.') }}</li>
+                <li>{{ __('Mật khẩu chỉ lưu dạng băm; cookie phiên được mã hóa và script trên trang không đọc được.') }}</li>
+                <li>{{ __('Cơ sở dữ liệu không mở ra Internet.') }}</li>
+                <li>{{ __('Chỉ tài khoản quản trị và nhân viên được phân quyền mới xem được dữ liệu đặt vé, theo đúng phần việc của họ.') }}</li>
+            </ul>
         </section>
 
         <section aria-labelledby="privacy-retention" class="mt-4">

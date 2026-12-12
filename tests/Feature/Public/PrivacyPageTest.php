@@ -16,7 +16,7 @@ final class PrivacyPageTest extends ModelTestCase
         $response = $this->get('/privacy')->assertOk()->assertHeader('Content-Type', 'text/html; charset=utf-8');
         $page = $this->page((string) $response->getContent());
         $this->assertSame('Chính sách quyền riêng tư', trim($page->query('//main//h1')->item(0)->textContent));
-        $this->assertSame(7, $page->query('//main//section/h2')->length);
+        $this->assertSame(8, $page->query('//main//section/h2')->length);
         $this->assertSame(1, $page->query('//main//a[@href="mailto:support@cine-verse.app"]')->length);
         $this->assertSame(
             1,
@@ -28,6 +28,8 @@ final class PrivacyPageTest extends ModelTestCase
         $this->assertStringContainsString('<h1 class="h3">Privacy policy</h1>', $english);
         $this->assertStringContainsString('Data from your Google account', $english);
         $this->assertStringContainsString('does not use it to train AI models.', $english);
+        $this->assertStringContainsString('How we protect your data', $english);
+        $this->assertStringContainsString('The database is not reachable from the Internet.', $english);
         $this->assertStringNotContainsString('Chính sách quyền riêng tư</h1>', $english);
     }
 
@@ -40,6 +42,8 @@ final class PrivacyPageTest extends ModelTestCase
         $this->assertSame(1, $about->length);
         $this->assertStringContainsString('online movie ticket booking site', $about->item(0)->textContent);
         $this->assertStringContainsString('without signing in', $about->item(0)->textContent);
+        // Đứng trên banner phim: người duyệt thấy tên app và mục đích ngay khi mở trang.
+        $this->assertSame(0, $page->query('//section[@aria-labelledby="home-about"]/preceding-sibling::section')->length);
         // Đứng trước lưới phim, nên trang chủ trống phim vẫn mở đầu bằng tên app và mục đích.
         $this->assertSame(
             1,
