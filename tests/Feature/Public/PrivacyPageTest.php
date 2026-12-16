@@ -42,12 +42,10 @@ final class PrivacyPageTest extends ModelTestCase
         $this->assertSame(1, $about->length);
         $this->assertStringContainsString('online movie ticket booking site', $about->item(0)->textContent);
         $this->assertStringContainsString('without signing in', $about->item(0)->textContent);
-        // Đứng trên banner phim: người duyệt thấy tên app và mục đích ngay khi mở trang.
-        $this->assertSame(0, $page->query('//section[@aria-labelledby="home-about"]/preceding-sibling::section')->length);
-        // Đứng trước lưới phim, nên trang chủ trống phim vẫn mở đầu bằng tên app và mục đích.
+        // Đứng sau lưới phim để banner mở đầu trang; không phụ thuộc có phim hay không.
         $this->assertSame(
             1,
-            $page->query('//section[@aria-labelledby="home-about"]/following-sibling::div[@class="tab-content"]')->length
+            $page->query('//section[@aria-labelledby="home-about"]/preceding-sibling::div[@class="tab-content"]')->length
         );
         // Google đòi link chính sách trên trang chủ trùng link khai ở consent screen (`/privacy?lang=en`).
         $this->assertSame(2, $page->query('//a[@href="/privacy?lang=en"]')->length);

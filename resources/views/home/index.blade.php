@@ -8,18 +8,6 @@
 @section('content')
 <h1 class="visually-hidden">{{ __('Phim đang chiếu') }}</h1>
 
-{{-- Tên app và mục đích web, đặt trên banner phim: người duyệt Google OAuth phải thấy ngay mà không cần đăng nhập,
-    kể cả khi chưa có phim. Tên ở đây phải trùng App name trên OAuth consent screen. --}}
-<section class="mb-4" aria-labelledby="home-about">
-    <h2 class="h4" id="home-about">{{ __('CINEVERSE — Đặt vé xem phim trực tuyến') }}</h2>
-    <p class="mb-2">{{ __('CINEVERSE là web đặt vé xem phim trực tuyến: xem phim đang chiếu, chọn suất chiếu, chọn ghế, mua bắp nước và thanh toán online, rồi nhận vé qua email.') }}</p>
-    <p class="small text-body-secondary mb-0">
-        {{ __('Xem phim và suất chiếu không cần đăng nhập. Có thể đăng nhập bằng tài khoản Google để xem lại vé đã đặt. Đây là đồ án phi thương mại.') }}
-        <a href="/about">{{ __('Giới thiệu') }}</a> ·
-        <a href="{{ \App\Http\Middleware\SetLocale::keepQuery('/privacy') }}">{{ __('Chính sách quyền riêng tư') }}</a>
-    </p>
-</section>
-
 @if ($heroes !== [])
     {{-- Banner trượt (Bootstrap carousel, tự chuyển 7 giây, dừng khi rê chuột hoặc bấm nút tạm dừng).
         Ảnh chỉ trang trí; chữ nằm trên lớp tối đặc nên tương phản không phụ thuộc ảnh. --}}
@@ -148,4 +136,16 @@
         @endif
     </section>
 </div>
+
+{{-- Tên app và mục đích web, đặt cuối trang chủ (vẫn thấy khi chưa đăng nhập và chưa có phim), cùng link chính sách
+    cho Google OAuth. Tên ở đây phải trùng App name trên OAuth consent screen. --}}
+<section class="mt-5 pt-3 border-top small text-body-secondary" aria-labelledby="home-about">
+    <h2 class="h6" id="home-about">{{ __('CINEVERSE — Đặt vé xem phim trực tuyến') }}</h2>
+    <p class="mb-2">{{ __('CINEVERSE là web đặt vé xem phim trực tuyến: xem phim đang chiếu, chọn suất chiếu, chọn ghế, mua bắp nước và thanh toán online, rồi nhận vé qua email.') }}</p>
+    <p class="mb-0">
+        {{ __('Xem phim và suất chiếu không cần đăng nhập. Có thể đăng nhập bằng tài khoản Google để xem lại vé đã đặt. Đây là đồ án phi thương mại.') }}
+        <a href="/about">{{ __('Giới thiệu') }}</a> ·
+        <a href="{{ \App\Http\Middleware\SetLocale::keepQuery('/privacy') }}">{{ __('Chính sách quyền riêng tư') }}</a>
+    </p>
+</section>
 @endsection
