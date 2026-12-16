@@ -49,6 +49,8 @@ final class GuestBookingViewRoutesTest extends TestCase
 
         $this->assertSame(200, $page->getStatus());
         $this->assertPrivate($page, 'text/html');
+        // Trang giữ token trong fragment: không chạy script từ xa.
+        $this->assertStringContainsString("script-src 'self';", $page->getHeaders()['Content-Security-Policy'] ?? '');
         $this->assertSame($before + 1, $this->sessionCount());
         $this->assertSame($session['csrf'], $this->pageCsrf($page));
         $this->assertStringContainsString('data-view-api="/api/bookings/view"', $page->getBody());
@@ -72,10 +74,14 @@ final class GuestBookingViewRoutesTest extends TestCase
         $page = $this->dispatch('GET', self::PAGE, $this->session());
 
         $html = $this->assertPinnedLayoutAssets($page);
-        $scripts = $html->query('//script');
-        $this->assertSame(1, $scripts->length);
-        $this->assertSame('/assets/js/booking-view.js', $scripts->item(0)->getAttribute('src'));
-        $this->assertTrue($scripts->item(0)->hasAttribute('defer'));
+        // Layout luôn nạp theme.js và locale.js (cùng origin); ngoài ra trang chỉ nạp booking-view.js.
+        $sources = [];
+        foreach ($html->query('//script') as $script) {
+            $sources[] = $script->getAttribute('src');
+        }
+        $this->assertSame(['/assets/js/theme.js', '/assets/js/locale.js', '/assets/js/booking-view.js'], $sources);
+        $this->assertSame(0, $html->query('//script[not(@src)]')->length, 'Không có script inline.');
+        $this->assertTrue($html->query('//script[@src="/assets/js/booking-view.js"]')->item(0)->hasAttribute('defer'));
     }
 
     public function testAccountDetailLoadsNoRemoteScriptsAndPinsBootstrapCss(): void
@@ -129,6 +135,31 @@ final class GuestBookingViewRoutesTest extends TestCase
 
         $this->assertSame(0, $fault->executeCount(self::TOKEN_LOOKUP));
         $this->assertLookupIsObserved($fault, $session, $post);
+    }
+
+    /** Ca E04: token xem đơn chỉ để đọc; không mở được hủy đơn hay check-in, dù gửi kèm ở body. */
+    public function testViewTokenCannotCancelOrCheckIn(): void
+    {
+        $fixture = $this->confirmedBooking();
+        $token = $fixture['payload']['accessToken'];
+        $bookingId = (int) $fixture['booking']['id'];
+        $session = $this->session();
+        $state = fn (): array => [
+            $this->pdo->query("SELECT status FROM bookings WHERE id = {$bookingId}")->fetchColumn(),
+            $this->pdo->query("SELECT GROUP_CONCAT(state ORDER BY id) FROM tickets WHERE booking_id = {$bookingId}")->fetchColumn(),
+        ];
+        $before = $state();
+        $this->assertSame('confirmed', $before[0]);
+
+        foreach ([['code' => $fixture['booking']['public_code'], 'token' => $token], ['code' => $token]] as $post) {
+            $cancel = $this->dispatch('POST', '/api/bookings/cancel', $session, $post);
+            $this->assertSame(404, $cancel->getStatus());
+            $this->assertSame('{"ok":false,"error":"booking_not_found"}', $cancel->getBody());
+        }
+        $checkin = $this->dispatch('POST', '/api/staff/checkins', $session, ['token' => $token]);
+        $this->assertSame([401, '{"ok":false,"error":"unauthenticated"}'], [$checkin->getStatus(), $checkin->getBody()]);
+
+        $this->assertSame($before, $state(), 'Đơn và vé không được đổi.');
     }
 
     public function testPostTokenInQueryIsIgnored(): void
@@ -505,7 +536,7 @@ final class GuestBookingViewRoutesTest extends TestCase
             $config['password']
         );
         $this->assertSame(
-            ['cinema_booking_test', 'cinema_app@%', '8.4.11', getenv('CINEMA_VERIFY_SERVER_UUID')],
+            ['cinema_booking_test', 'cinema_app@%', '8.4.13', getenv('CINEMA_VERIFY_SERVER_UUID')],
             $pdo->query('SELECT DATABASE(), CURRENT_USER(), VERSION(), @@server_uuid')->fetch(PDO::FETCH_NUM)
         );
         return $pdo;

@@ -6,11 +6,14 @@ namespace App\Http\Controllers\Payment;
 
 use App\Support\ExceptionSummary;
 use App\Http\Controllers\UnmatchedController;
+use App\Http\Middleware\VisitorApiGate;
 use App\Http\Requests\Admin\FormBody;
+use App\Services\AttemptLimiter;
 use App\Services\IdempotencyClaim;
 use App\Services\IdempotencyService;
 use App\Services\Payment\PaymentException;
 use App\Services\StaleIdempotencyLease;
+use App\Services\Ticket\TicketQrRenderer;
 use App\Services\VisitorService;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -22,8 +25,8 @@ use UnexpectedValueException;
 /**
  * Tạo attempt thanh toán, đọc trạng thái và trang chờ kết quả; quyền sở hữu và dữ liệu nằm trong service.
  *
- * `pay` giữ thứ tự kiểm cũ: phiên → CSRF → field → cổng → mã đơn → key → khóa mã hóa → gia hạn phiên →
- * claim. CSRF của framework không dùng vì nó cho qua request `same-origin` không có token.
+ * `pay` giữ thứ tự kiểm cũ: phiên → CSRF → field → cổng → mã đơn → key → khóa mã hóa → rate limit (M8a) →
+ * gia hạn phiên → claim. CSRF của framework không dùng vì nó cho qua request `same-origin` không có token.
  */
 final class PaymentController
 {
@@ -33,8 +36,24 @@ final class PaymentController
 
     private const FIELDS = ['booking_code', 'provider', '_token'];
 
-    public function pay(Request $request, VisitorService $visitors, IdempotencyService $idempotency): Response
-    {
+    /** Tên ngân hàng theo mã BIN Napas cho phần chuyển khoản tay; mã lạ thì hiện mã. */
+    private const BANKS = [
+        '970422' => 'MB Bank (Ngân hàng TMCP Quân đội)',
+        '970436' => 'Vietcombank',
+        '970407' => 'Techcombank',
+        '970416' => 'ACB',
+        '970418' => 'BIDV',
+        '970415' => 'VietinBank',
+        '970432' => 'VPBank',
+        '970423' => 'TPBank',
+    ];
+
+    public function pay(
+        Request $request,
+        VisitorService $visitors,
+        IdempotencyService $idempotency,
+        AttemptLimiter $limiter
+    ): Response {
         $claim = null;
         try {
             [$userId, $sessionId] = $this->owner();
@@ -63,6 +82,10 @@ final class PaymentController
             $visitor = $visitors->current();
             if ($visitor === null || !$visitors->isActive($visitor)) {
                 return $this->error(401, 'no_session');
+            }
+            $limited = VisitorApiGate::limit($limiter, $request, (int) $visitor->id, 'payment_start');
+            if ($limited !== null) {
+                return $limited;
             }
             $visitors->touch($visitor);
             if ($key !== null) {
@@ -156,8 +179,16 @@ final class PaymentController
                 return $this->error(422, 'invalid_request');
             }
             $status = $this->reads()->status($userId, $sessionId, $code);
+            $transfer = $provider === 'payos' ? $this->transferView($userId, $sessionId, $code) : null;
 
-            return $this->htmlPage('payments.return', ['status' => $status, 'provider' => $provider, 'message' => 'Đang tải…'], 200);
+            return $this->htmlPage('payments.return', [
+                'status' => $status, 'provider' => $provider, 'message' => 'Đang tải…',
+                'signed_in' => $userId === null ? '' : '1',
+                // Nút hủy trên trang QR cần token CSRF của phiên và suất để đưa khách về trang chọn ghế.
+                'showtime_id' => (string) $status['booking']['showtime_id'],
+                'csrf_token' => (string) $request->session()->token(),
+                'transfer' => $transfer === null ? '' : json_encode($transfer, JSON_THROW_ON_ERROR),
+            ], 200);
         }));
         // URL quay về từ cổng mang chữ ký và mã giao dịch: không gửi sang trang khác, kể cả trang lỗi.
         $response->headers->set('Referrer-Policy', 'no-referrer');
@@ -176,6 +207,34 @@ final class PaymentController
         $expected = $request->session()->token();
 
         return is_string($expected) && $expected !== '' && is_string($token) && hash_equals($expected, $token);
+    }
+
+    /**
+     * QR và thông tin chuyển khoản payOS để khách trả ngay trên trang chờ. Không có thông tin chuyển khoản (lượt cũ)
+     * thì chỉ còn link sang trang payOS.
+     *
+     * @return array<string,string>|null
+     */
+    private function transferView(?int $userId, int $sessionId, string $bookingCode): ?array
+    {
+        $link = $this->payments()->openPaymentLink($userId, $sessionId, $bookingCode);
+        if ($link === null) {
+            return null;
+        }
+        $transfer = $link['transfer'];
+        if ($transfer === null) {
+            return ['checkout_url' => $link['url']];
+        }
+
+        return [
+            'checkout_url' => $link['url'],
+            'qr' => (new TicketQrRenderer())->dataUri((string) $transfer['qrCode']),
+            'bank' => self::BANKS[$transfer['bin']] ?? 'Mã ngân hàng ' . $transfer['bin'],
+            'account_name' => (string) $transfer['accountName'],
+            'account_number' => (string) $transfer['accountNumber'],
+            'amount' => number_format((int) $transfer['amount'], 0, ',', '.') . ' đồng',
+            'description' => (string) $transfer['description'],
+        ];
     }
 
     /** @param array<string,mixed> $payment */

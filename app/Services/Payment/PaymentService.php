@@ -138,18 +138,49 @@ final class PaymentService
         if ($attempt === null || !BookingAccessPolicy::canAccess($attempt, $userId, $sessionId)) {
             throw $this->notFound();
         }
-        $url = null;
-        // Còn khoản thu chưa xác định trên đơn thì không đưa khách sang cổng nữa.
-        if ($attempt['status'] === 'pending' && $attempt['booking_status'] === 'pending_payment' && !$attempt['unresolved_review']
-            && $attempt['booking_expires_at'] > $attempt['server_now'] && $attempt['sales_close_at'] > $attempt['server_now']
-            && ($attempt['gateway_expires_at'] === null || $attempt['gateway_expires_at'] > $attempt['server_now'])
-            && $attempt['payment_url_ciphertext'] !== null && $this->registry->serves($attempt)) {
-            $url = $this->tokenVault->decrypt($attempt['payment_url_ciphertext'], $attempt['encryption_key_id']);
-        }
         return [
             'outcome' => $attempt['status'], 'paymentCode' => $attempt['public_code'],
-            'redirectUrl' => $url, 'status' => $attempt['status'],
+            'redirectUrl' => $this->openLink($attempt)['url'] ?? null, 'status' => $attempt['status'],
         ];
+    }
+
+    /**
+     * Link và thông tin chuyển khoản của lượt đang chờ trả của đơn, cho trang chờ tự hiện QR. Null khi khách không
+     * sở hữu đơn hoặc lượt không còn được trả (cùng điều kiện với replay).
+     *
+     * @return array{url:string, transfer:?array<string,mixed>}|null
+     */
+    public function openPaymentLink(?int $userId, int $sessionId, string $bookingCode): ?array
+    {
+        $attempt = OwnedTransaction::read(fn (): ?array => $this->payments->activeSnapshot($bookingCode));
+        if ($attempt === null || !BookingAccessPolicy::canAccess($attempt, $userId, $sessionId)) {
+            return null;
+        }
+
+        return $this->openLink($attempt);
+    }
+
+    /**
+     * @param array<string,mixed> $attempt dòng từ `replaySnapshot`/`activeSnapshot`
+     * @return array{url:string, transfer:?array<string,mixed>}|null
+     */
+    private function openLink(array $attempt): ?array
+    {
+        // Còn khoản thu chưa xác định trên đơn thì không đưa khách sang cổng nữa.
+        if (!($attempt['status'] === 'pending' && $attempt['booking_status'] === 'pending_payment' && !$attempt['unresolved_review']
+            && $attempt['booking_expires_at'] > $attempt['server_now'] && $attempt['sales_close_at'] > $attempt['server_now']
+            && ($attempt['gateway_expires_at'] === null || $attempt['gateway_expires_at'] > $attempt['server_now'])
+            && $attempt['payment_url_ciphertext'] !== null && $this->registry->serves($attempt))) {
+            return null;
+        }
+        $plain = $this->tokenVault->decrypt($attempt['payment_url_ciphertext'], $attempt['encryption_key_id']);
+        // Lượt có thông tin chuyển khoản lưu JSON; lượt cũ chỉ lưu URL.
+        $decoded = str_starts_with($plain, '{') ? json_decode($plain, true, 4) : null;
+        if (is_array($decoded) && is_string($decoded['url'] ?? null)) {
+            return ['url' => $decoded['url'], 'transfer' => is_array($decoded['transfer'] ?? null) ? $decoded['transfer'] : null];
+        }
+
+        return ['url' => $plain, 'transfer' => null];
     }
 
     /**
@@ -1111,7 +1142,9 @@ final class PaymentService
                 } elseif ($result->outcome === CreateResult::REJECTED) {
                     $changed = $this->payments->markFailed($attemptId, $now);
                 } else {
-                    ['ciphertext' => $ciphertext, 'keyId' => $keyId] = $this->tokenVault->encrypt($result->redirectUrl);
+                    ['ciphertext' => $ciphertext, 'keyId' => $keyId] = $this->tokenVault->encrypt($result->transfer === null
+                        ? $result->redirectUrl
+                        : json_encode(['url' => $result->redirectUrl, 'transfer' => $result->transfer], JSON_THROW_ON_ERROR));
                     $changed = $this->payments->markPending($attemptId, $ciphertext, $keyId, $result->gatewayTransactionId, $now);
                     // Như nhánh replay: URL quá hạn gửi cho cổng, hoặc đơn còn khoản thu chưa xác định, thì không trả.
                     if (!$this->records->hasUnresolvedCaptureReview($bookingId) && ($attempt['gateway_expires_at'] === null

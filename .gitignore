@@ -71,21 +71,13 @@ public/uploads/*
 # graphify (knowledge graph sinh tự động, không commit)
 graphify-out/
 
-# ===== Công cụ AI (chỉ dùng trên máy, không đưa lên GitHub) =====
-# File vẫn nằm trên máy để agent dùng; chỉ không commit/push.
-.agents/
-.claude/
-.cursor/
-.codex/
-.gemini/
-.windsurf/
-.cursorrules
-.aider*
-AGENTS.md
-CLAUDE.md
-GEMINI.md
-HANDOFF.md
-docs/ai-tooling.md
-RATE_LIMIT_BATCH_REPORT.md
-TASKS.md
-docs/plans/
+# Công cụ AI và ghi chép phiên làm việc (giữ trên máy, không đưa vào repo)
+/.agents/
+/.claude/
+/AGENTS.md
+/CLAUDE.md
+/HANDOFF.md
+/TASKS.md
+/docs/ai-tooling.md
+/docs/handoff-lich-su.md
+/.tutor/

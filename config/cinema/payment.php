@@ -16,7 +16,7 @@ declare(strict_types=1);
  * là địa chỉ khách dùng để mở ứng dụng.
  *
  * `payos` không có sandbox (tiền thật): không mặc định cho ba khóa; trần mỗi lượt mặc định 10.000 VND, giá trị sai
- * bị registry từ chối.
+ * bị registry từ chối. Production chỉ bật được khi `CINEMA_PAYOS_ALLOW_PRODUCTION=1` (Q22).
  */
 $configuredProviders = getenv('CINEMA_PAYMENT_PROVIDERS');
 $defaultProviders = (getenv('CINEMA_APP_ENV') ?: 'development') === 'production' ? '' : 'fake';
@@ -46,5 +46,6 @@ return [
         'checksum_key' => getenv('CINEMA_PAYOS_CHECKSUM_KEY') ?: '',
         'return_base_url' => $returnBaseUrl,
         'max_amount_vnd' => $payosMax !== '' ? $payosMax : '10000',
+        'allow_production' => (string) getenv('CINEMA_PAYOS_ALLOW_PRODUCTION'),
     ],
 ];

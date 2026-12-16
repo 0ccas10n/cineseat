@@ -58,6 +58,40 @@ final class HomePageTest extends ModelTestCase
         $this->assertStringContainsString('Phim đang chiếu', $body);
     }
 
+    public function test_english_cookie_shows_english_title_and_unknown_cookie_shows_vietnamese(): void
+    {
+        $movieId = $this->insertMovie('Ma Trận Kiểm Chứng', 'published', 120, null, '/assets/posters/vi-check.jpg',
+            'Mô tả tiếng Việt');
+        $this->pdo->prepare('UPDATE movies SET title_en = ?, overview_en = ?, poster_path_en = ? WHERE id = ?')
+            ->execute(['The Matrix Check', 'English overview', '/assets/posters/en-check.jpg', $movieId]);
+        // Có ảnh nền thì phim lên hero: hero cũng phải đổi tên, mô tả, poster theo ngôn ngữ.
+        $this->setBackdrop($movieId, '/assets/backdrops/check.jpg');
+        $this->insertOpenShowtime($movieId);
+        $detail = '/movies?slug=' . rawurlencode($this->slugOf($movieId));
+        $english = (string) $this->withUnencryptedCookie('cb_locale', 'en')->get('/')->assertOk()->getContent();
+        $this->assertStringContainsString('cb-hero-overview">English overview', $english);
+        $this->assertStringNotContainsString('Mô tả tiếng Việt', $english);
+
+        $home = (string) $this->withUnencryptedCookie('cb_locale', 'en')->get('/')->assertOk()->getContent();
+        $page = (string) $this->withUnencryptedCookie('cb_locale', 'en')->get($detail)->assertOk()->getContent();
+        $this->assertStringContainsString('The Matrix Check', $home);
+        $this->assertStringNotContainsString('Ma Trận Kiểm Chứng', $home);
+        $this->assertStringContainsString('/assets/posters/en-check.jpg', $home);
+        $this->assertStringNotContainsString('/assets/posters/vi-check.jpg', $home);
+        $this->assertStringContainsString('/assets/posters/en-check.jpg', $page);
+        $this->assertStringContainsString('<title>The Matrix Check', $page);
+        $this->assertStringContainsString('<meta name="description" content="English overview">', $page);
+        $this->assertStringContainsString('<p class="cb-reading">English overview</p>', $page);
+        $this->assertStringNotContainsString('Mô tả tiếng Việt', $page);
+
+        $page = (string) $this->withUnencryptedCookie('cb_locale', 'xx')->get($detail)->assertOk()->getContent();
+        $this->assertStringContainsString('<title>Ma Trận Kiểm Chứng', $page);
+        $this->assertStringContainsString('Mô tả tiếng Việt', $page);
+        $this->assertStringNotContainsString('The Matrix Check', $page);
+        $this->assertStringContainsString('/assets/posters/vi-check.jpg', $page);
+        $this->assertStringNotContainsString('/assets/posters/en-check.jpg', $page);
+    }
+
     public function testIndexShowsEmptyStateWhenNoMovieIsNowShowing(): void
     {
         $movieId = $this->insertMovie('Phim Chưa Bán', 'published', 90, null);
@@ -193,6 +227,26 @@ final class HomePageTest extends ModelTestCase
         $this->assertStringContainsString('class="cb-hero"', $body);
         $this->assertStringContainsString('src="https://cdn.example.com/b.jpg"', $body);
         $this->assertStringContainsString('Đặt vé', $body);
+        // Một phim thì không có nút trượt và không tự chuyển.
+        $this->assertStringNotContainsString('data-bs-slide', $body);
+        $this->assertStringNotContainsString('data-bs-ride', $body);
+    }
+
+    public function testIndexSlidesThroughEveryHeroMovie(): void
+    {
+        foreach (['Phim Trượt Một' => 'https://cdn.example.com/1.jpg', 'Phim Trượt Hai' => 'https://cdn.example.com/2.jpg'] as $title => $url) {
+            $movieId = $this->insertMovie($title, 'published', 100, null);
+            $this->setBackdrop($movieId, $url);
+            $this->insertOpenShowtime($movieId);
+        }
+
+        $body = $this->indexBody();
+
+        $this->assertSame(2, substr_count($body, 'class="cb-hero"'));
+        $this->assertSame(1, substr_count($body, 'carousel-item active'));
+        $this->assertStringContainsString('data-bs-slide="next"', $body);
+        $this->assertStringContainsString('data-bs-slide-to="1"', $body);
+        $this->assertStringContainsString('/assets/js/home-hero.js', $body);
     }
 
     public function testIndexHasNoHeroWithUnsafeBackdrop(): void
@@ -272,10 +326,10 @@ final class HomePageTest extends ModelTestCase
 
         $this->assertStringContainsString('cb-day-nav', $twoDays);
         preg_match_all('/href="#(ngay-\d{4}-\d{2}-\d{2})"/', $twoDays, $links);
-        $this->assertCount(2, $links[1]);
-        foreach ($links[1] as $target) {
-            $this->assertStringContainsString('id="' . $target . '"', $twoDays);
-        }
+        preg_match_all('/<section class="cb-day-group" id="(ngay-\d{4}-\d{2}-\d{2})"/', $twoDays, $groups);
+        $this->assertCount(2, array_unique($groups[1]));
+        // Mỗi nút trỏ đúng một nhóm ngày, cùng thứ tự.
+        $this->assertSame($groups[1], $links[1]);
     }
 
     public function testDetailShowsEmptyScheduleMessageWhenMovieHasNoBookableShowtime(): void

@@ -328,12 +328,15 @@ final class AdminMovieServiceTransactionTest extends TestCase
     {
         return array_merge([
             'title' => 'Phim fixture',
+            'title_en' => '',
             'original_title' => 'Fixture Original',
             'overview' => 'Tóm tắt',
+            'overview_en' => '',
             'duration_minutes' => '118',
             'release_date' => '2031-04-05',
             'age_rating' => 'T13',
             'poster_path' => '/assets/img/fixture.jpg',
+            'poster_path_en' => '',
             'status' => 'published',
         ], $overrides);
     }

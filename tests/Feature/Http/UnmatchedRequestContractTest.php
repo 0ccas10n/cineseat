@@ -24,6 +24,9 @@ final class UnmatchedRequestContractTest extends TestCase
 
     private const GUEST_NAV = ['/', '/login', '/register'];
     private const MEMBER_NAV = ['/', '/account/bookings', '/logout'];
+    // Menu trang khách hiện link theo quyền thật của tài khoản, kể cả trên trang lỗi.
+    private const ADMIN_NAV = ['/', '/admin', '/staff/checkin', '/account/bookings', '/logout'];
+    private const STAFF_NAV = ['/', '/staff/checkin', '/account/bookings', '/logout'];
 
     private const FRAGMENT_403 = '<div class="text-center py-5"><h1 class="display-1 text-danger">403</h1>'
         . '<h2>Không có quyền truy cập</h2><p class="text-muted">Tài khoản của bạn không được phép xem trang này.</p>'
@@ -105,8 +108,8 @@ final class UnmatchedRequestContractTest extends TestCase
             // Trang quản trị.
             ['GET', '/admin', 'anon', false, self::toLogin()],
             ['GET', '/admin/x', 'customer', false, self::page403(self::MEMBER_NAV)],
-            ['GET', '/admin/x', 'admin', false, self::page403(self::MEMBER_NAV)],
-            ['GET', '/admin/movies/', 'admin', false, self::page403(self::MEMBER_NAV)],
+            ['GET', '/admin/x', 'admin', false, self::page403(self::ADMIN_NAV)],
+            ['GET', '/admin/movies/', 'admin', false, self::page403(self::ADMIN_NAV)],
             ['POST', '/admin/movies', 'anon', false, self::toLogin()],
             // Trang chặn của method ghi hiện menu khách kể cả khi đã đăng nhập.
             ['POST', '/admin/movies', 'admin', false, self::page403(self::GUEST_NAV)],
@@ -122,7 +125,7 @@ final class UnmatchedRequestContractTest extends TestCase
             ['GET', '/api/staff/nope', 'anon', false, self::guard(401, 'unauthenticated')],
             ['GET', '/api/staff/nope', 'staff', false, self::guard(403, 'forbidden')],
             ['GET', '/staff', 'anon', false, self::toLogin()],
-            ['GET', '/staff/x', 'staff', false, self::page403(self::MEMBER_NAV)],
+            ['GET', '/staff/x', 'staff', false, self::page403(self::STAFF_NAV)],
             ['POST', '/staff/checkin', 'staff', false, self::page403(self::GUEST_NAV)],
             ['POST', '/staff/checkin', 'staff', true, self::fragment405('POST', '/staff/checkin', 'GET')],
 
@@ -413,7 +416,12 @@ final class UnmatchedRequestContractTest extends TestCase
         $cache = $cache === 'no-cache, private' ? null : preg_replace('/, private\z/', '', $cache);
         $this->assertSame($expected['cache'] ?? null, $cache, 'Cache-Control');
         $this->assertSame($expected['location'] ?? null, $response->headers->get('Location'), 'Location');
-        $this->assertSame($expected['referrer'] ?? null, $response->headers->get('Referrer-Policy'), 'Referrer-Policy');
+        // Controller không đặt thì SecurityHeaders đặt mặc định.
+        $this->assertSame(
+            $expected['referrer'] ?? 'strict-origin-when-cross-origin',
+            $response->headers->get('Referrer-Policy'),
+            'Referrer-Policy'
+        );
         // 405 của trang HTML ngoài `/account` đặt `Allow` qua SAPI ở code cũ nên kernel không thấy: không kiểm ở đây.
         if (isset($expected['allow'])) {
             $this->assertSame($expected['allow'], $response->headers->get('Allow'), 'Allow');

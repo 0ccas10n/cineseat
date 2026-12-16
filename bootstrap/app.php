@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+use App\Http\Controllers\Auth\GoogleLoginController;
+use App\Http\Controllers\Auth\LoginController;
 use App\Http\Controllers\UnmatchedController;
 use App\Http\Middleware\AccountGate;
 use App\Http\Middleware\AdminGate;
@@ -10,6 +12,8 @@ use App\Http\Middleware\EnforceAuthAbsoluteLifetime;
 use App\Http\Middleware\EnsureVisitor;
 use App\Http\Middleware\ExactPath;
 use App\Http\Middleware\HideGatewayReturnQuery;
+use App\Http\Middleware\SecurityHeaders;
+use App\Http\Middleware\SetLocale;
 use App\Http\Middleware\ValidateVisitorSession;
 use App\Http\Middleware\VisitorApiGate;
 use App\Http\Responses\AdminResponses;
@@ -18,6 +22,7 @@ use App\Services\Auth\AccountLockedException;
 use App\Services\Auth\AlreadyAuthenticatedException;
 use App\Services\Auth\AuthException;
 use App\Services\Auth\EmailTakenException;
+use App\Services\Auth\GoogleOAuthClient;
 use App\Services\Auth\InvalidCredentialsException;
 use App\Services\Auth\ServiceUnavailableException;
 use App\Services\Auth\ValidationException;
@@ -81,6 +86,12 @@ $app = Application::configure(basePath: dirname(__DIR__))
     )
     ->withMiddleware(static function (Middleware $middleware): void {
         $middleware->alias(['visitor' => EnsureVisitor::class, 'auth.throttle' => AuthRateLimit::class]);
+        // Toàn cục, ngoài cùng: trang lỗi, 413/503 của middleware toàn cục khác, IPN và route ngoài nhóm `web`
+        // cũng có header.
+        $middleware->prepend(SecurityHeaders::class);
+        // Toàn cục nên trang lỗi và route ngoài nhóm `web` cũng theo ngôn ngữ đã chọn; SecurityHeaders vẫn đứng đầu.
+        $middleware->append(SetLocale::class);
+        $middleware->encryptCookies(except: [SetLocale::COOKIE]);
         $middleware->appendToGroup('web', [EnforceAuthAbsoluteLifetime::class, ValidateVisitorSession::class]);
         // Đứng đầu nhóm: tham số cổng bị bỏ trước khi mở phiên hay middleware khác có thể ném lỗi.
         $middleware->prependToGroup('web', HideGatewayReturnQuery::class);
@@ -169,7 +180,7 @@ $app = Application::configure(basePath: dirname(__DIR__))
 
             // Ô bị lỗi để form đăng ký gắn thông báo vào đúng ô. Lỗi đăng nhập (thiếu dữ liệu, sai mật khẩu,
             // tài khoản khóa) là lỗi chung của form nên để null.
-            $data = ['error' => $message, 'error_field' => match (true) {
+            $data = ['error' => __($message), 'error_field' => match (true) {
                 $error instanceof ValidationException && $view === 'auth.register' => $error->field(),
                 $error instanceof EmailTakenException => 'email',
                 default => null,
@@ -178,6 +189,11 @@ $app = Application::configure(basePath: dirname(__DIR__))
                 $value = $request->post($field);
                 $data[$field] = is_scalar($value) ? (string) $value : '';
             }
+            $data['return_to'] = LoginController::safeReturnPath($request->post('return_to')) ?? '';
+            $data['google_url'] = GoogleLoginController::startUrl(
+                app(GoogleOAuthClient::class),
+                $view === 'auth.login' ? $data['return_to'] : '',
+            );
 
             return response()->view($view, $data, $error->statusCode());
         });

@@ -233,7 +233,11 @@ final class SeatMapPresenterTest extends TestCase
             date_default_timezone_set($previous);
         }
         $this->assertSame('Chọn ghế — Phim A', $this->presenter->pageTitle(['movie_title_snapshot' => ' Phim A ']));
-        $this->assertSame('Chọn ghế — Cinema Booking', $this->presenter->pageTitle(['movie_title_snapshot' => ' ']));
+        $this->assertSame('Chọn ghế — CINEVERSE', $this->presenter->pageTitle(['movie_title_snapshot' => ' ']));
+        $this->assertSame(
+            'Choose seats — Phim A',
+            $this->presenter->pageTitle(['movie_title_snapshot' => 'Phim A'], 'Choose seats')
+        );
     }
 
     /** @return array<string,mixed> */

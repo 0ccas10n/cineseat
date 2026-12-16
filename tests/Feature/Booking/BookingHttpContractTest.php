@@ -337,6 +337,83 @@ final class BookingHttpContractTest extends TestCase
         }
     }
 
+    public function test_booking_create_is_limited_per_session_after_csrf(): void
+    {
+        $guest = $this->guest();
+        $limit = (int) (require dirname(__DIR__, 3) . '/config/cinema/app.php')['rate_limit']['booking_create']['per_session'];
+        $headers = ['HTTP_X_CSRF_TOKEN' => $guest['token']];
+
+        for ($i = 0; $i <= $limit; $i++) {
+            $this->assertSame(403, $this->send('POST', '/api/bookings', cookie: $guest['cookie'])->getStatusCode());
+        }
+        for ($i = 1; $i <= $limit; $i++) {
+            $status = $this->send('POST', '/api/bookings', server: $headers, cookie: $guest['cookie'])->getStatusCode();
+            $this->assertSame(422, $status, "Request {$i} còn trong hạn mức.");
+        }
+        // Request bị chặn không được claim key idempotency (rowCounts kiểm ở tearDown).
+        $blocked = $this->send(
+            'POST',
+            '/api/bookings',
+            server: $headers + ['HTTP_IDEMPOTENCY_KEY' => 'm8a-' . bin2hex(random_bytes(8))],
+            cookie: $guest['cookie']
+        );
+
+        $this->assertSame(429, $blocked->getStatusCode());
+        $this->assertSame(self::JSON, $blocked->headers->get('Content-Type'));
+        $retryAfter = (int) $blocked->headers->get('Retry-After');
+        $this->assertGreaterThan(0, $retryAfter);
+        $this->assertSame('{"error":"too_many_requests","retry_after":' . $retryAfter . '}', $blocked->getContent());
+        // Bucket riêng: giữ ghế và hủy đơn không bị ảnh hưởng.
+        foreach (['/api/holds', '/api/bookings/cancel'] as $path) {
+            $this->assertSame(422, $this->send('POST', $path, server: $headers, cookie: $guest['cookie'])->getStatusCode(), $path);
+        }
+    }
+
+    public function test_booking_create_is_limited_per_ip_across_sessions(): void
+    {
+        $config = [
+            'cinema.app.rate_limit.booking_create.per_session' => 100,
+            'cinema.app.rate_limit.booking_create.per_ip' => 2,
+        ];
+        $send = function (array $guest, string $ip) use ($config): int {
+            return $this->send(
+                'POST',
+                '/api/bookings',
+                server: ['HTTP_X_CSRF_TOKEN' => $guest['token'], 'REMOTE_ADDR' => $ip],
+                cookie: $guest['cookie'],
+                config: $config
+            )->getStatusCode();
+        };
+        $first = $this->guest();
+        $second = $this->guest();
+
+        $this->assertSame([422, 422], [$send($first, '192.0.2.31'), $send($second, '192.0.2.31')]);
+        $this->assertSame(429, $send($this->guest(), '192.0.2.31'));
+        $this->assertSame(422, $send($first, '192.0.2.32'), 'IP khác có bucket riêng.');
+    }
+
+    public function test_booking_create_rate_limit_storage_failure_is_json_503(): void
+    {
+        $guest = $this->guest();
+        $fault = $this->faultPdo();
+        $fault->failExecute('/`cache`/', 1, 2013);
+
+        $response = $this->quietly(fn (): Response => $this->send(
+            'POST',
+            '/api/bookings',
+            server: ['HTTP_X_CSRF_TOKEN' => $guest['token']],
+            cookie: $guest['cookie'],
+            pdo: $fault
+        ));
+
+        $this->assertGreaterThan(0, $fault->executeCount('/`cache`/'), 'Lỗi phải thật sự được tiêm.');
+        $this->assertSame(503, $response->getStatusCode());
+        $this->assertSame(
+            '{"error":"service_unavailable","message":"Rate limit service unavailable"}',
+            $response->getContent()
+        );
+    }
+
     public function test_rate_limit_storage_failure_is_json_503(): void
     {
         $guest = $this->guest();
@@ -417,9 +494,13 @@ final class BookingHttpContractTest extends TestCase
         array $server = [],
         ?string $cookie = null,
         ?string $content = null,
-        ?PDO $pdo = null
+        ?PDO $pdo = null,
+        array $config = []
     ): Response {
         $app = $this->bootLegacyApp($pdo ?? $this->authPdo());
+        foreach ($config as $key => $value) {
+            $app['config']->set($key, $value);
+        }
         // Dựng như front controller (`Request::capture()`): body JSON được nạp vào bag input của Laravel.
         $request = Request::createFromBase(SymfonyRequest::create(
             $uri,

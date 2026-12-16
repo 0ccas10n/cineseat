@@ -21,6 +21,13 @@
 (function () {
     'use strict';
 
+    // Dịch qua `window.cbT` (locale.js); thiếu nó (test jsdom) thì giữ tiếng Việt và chỉ thế tham số `:ten`.
+    var t = window.cbT || function (text, params) {
+        return (text == null ? '' : String(text)).replace(/:(\w+)/g, function (match, key) {
+            return params && key in params ? String(params[key]) : match;
+        });
+    };
+
     var reloadButton = document.getElementById('seat-reload');
     var statusLine = document.getElementById('seat-status');
     var messageBox = document.getElementById('seat-message');
@@ -70,6 +77,8 @@
     var countdownTimer = null;
     /** Link "Tiếp tục thanh toán" (Task 8.3) — dựng động, view không có sẵn. */
     var holdContinueLink = null;
+    /** Ghế đang focus thì bị khóa trong lúc tải: trả focus vào lưới khi mở lại. */
+    var focusWasInGrid = false;
 
     // ---------------------------------------------------------------
     // Tải trạng thái
@@ -77,7 +86,7 @@
 
     function loadSeats() {
         if (!showtimeId) {
-            setStatus('Không xác định được suất chiếu.');
+            setStatus(t('Không xác định được suất chiếu.'));
             return Promise.resolve();
         }
 
@@ -85,7 +94,7 @@
         var myRequestId = requestId;
         loading = true;
         setInteractionEnabled(false);
-        setStatus('Đang tải trạng thái ghế…');
+        setStatus(t('Đang tải trạng thái ghế…'));
 
         return fetch('/api/showtime-seats?showtime_id=' + encodeURIComponent(showtimeId), {
             headers: { Accept: 'application/json' },
@@ -110,10 +119,14 @@
                 if (result.status !== 200 || !result.payload || result.payload.ok !== true) {
                     throw { kind: 'api', code: (result.payload && result.payload.error) || '' };
                 }
+                // `ok:true` mà thiếu danh sách ghế là phản hồi hỏng, không phải "hết ghế".
+                if (!Array.isArray(result.payload.seats)) {
+                    throw { kind: 'bad-body' };
+                }
 
-                applySeats(result.payload.seats || []);
+                applySeats(result.payload.seats);
                 stale = false;
-                setStatus('Đã cập nhật ' + new Date().toLocaleTimeString('vi-VN') + '.');
+                setStatus(t('Đã cập nhật :time.', { time: new Date().toLocaleTimeString(document.documentElement.lang === 'en' ? 'en-GB' : 'vi-VN') }));
             })
             .catch(function (error) {
                 if (myRequestId !== requestId) {
@@ -136,21 +149,29 @@
      */
     function handleLoadError(error) {
         stale = true;
+        if (focusWasInGrid) {
+            // Lưới còn khóa vì dữ liệu cũ: đưa focus tới nút tải lại thay vì để nó rơi mất.
+            focusWasInGrid = false;
+            var now = document.activeElement;
+            if (!now || now === document.body || now.disabled) {
+                reloadButton.focus();
+            }
+        }
 
         var message;
         var code = error && error.kind === 'api' ? error.code : '';
 
         if (code === 'showtime_unavailable') {
-            message = 'Suất chiếu không còn bán được. Sơ đồ dưới đây có thể đã cũ.';
+            message = t('Suất chiếu không còn bán được. Sơ đồ dưới đây có thể đã cũ.');
         } else if (code === 'invalid_request') {
-            message = 'Địa chỉ yêu cầu không hợp lệ.';
+            message = t('Địa chỉ yêu cầu không hợp lệ.');
         } else if (error && error.kind === 'bad-body') {
-            message = 'Máy chủ trả về dữ liệu không đọc được. Sơ đồ dưới đây có thể đã cũ.';
+            message = t('Máy chủ trả về dữ liệu không đọc được. Sơ đồ dưới đây có thể đã cũ.');
         } else {
-            message = 'Không tải được trạng thái ghế. Sơ đồ dưới đây có thể đã cũ.';
+            message = t('Không tải được trạng thái ghế. Sơ đồ dưới đây có thể đã cũ.');
         }
 
-        setStatus('Dữ liệu chưa được cập nhật.');
+        setStatus(t('Dữ liệu chưa được cập nhật.'));
         showMessage(message, 'danger');
     }
 
@@ -194,7 +215,7 @@
 
         refreshButtons();
 
-        var lostText = lost.length > 0 ? 'Ghế không còn khả dụng và đã bỏ chọn: ' + lost.join(', ') + '.' : '';
+        var lostText = lost.length > 0 ? t('Ghế không còn khả dụng và đã bỏ chọn: :seats.', { seats: lost.join(', ') }) : '';
         if (pendingNotice !== null) {
             showMessage(pendingNotice.text + (lostText !== '' ? ' ' + lostText : ''), pendingNotice.variant, pendingNotice.link);
             pendingNotice = null;
@@ -239,6 +260,7 @@
                 applySeatState(buttons[k], current);
             }
         }
+        syncRovingStop();
     }
 
     /** Đồng bộ 1 button với trạng thái hiệu lực. Ghế không `selectable` bị `disabled`. */
@@ -267,18 +289,18 @@
      */
     function seatLabel(seat, isSelected) {
         var parts = [
-            'Hàng ' + seat.row_label,
-            'ghế ' + seat.code,
-            seat.seat_type,
-            formatPrice(seat.price_vnd) + ' đồng',
-            seat.mine ? 'bạn đang giữ' : seat.status_label
+            t('Hàng :row', { row: seat.row_label }),
+            t('ghế :seat', { seat: seat.code }),
+            t(seat.seat_type),
+            t(':price đồng', { price: formatPrice(seat.price_vnd) }),
+            seat.mine ? t('bạn đang giữ') : t(seat.status_label)
         ];
 
         if (isSelected) {
-            parts.push('đã chọn');
+            parts.push(t('đã chọn'));
         }
         if (seat.selectable !== true) {
-            parts.push('không thể chọn');
+            parts.push(t('không thể chọn'));
         }
 
         return parts.join(', ');
@@ -359,7 +381,7 @@
         if (selection.length === 0) {
             var empty = document.createElement('li');
             empty.className = 'text-muted';
-            empty.textContent = 'Chưa chọn ghế nào.';
+            empty.textContent = t('Chưa chọn ghế nào.');
             selectionList.appendChild(empty);
             return;
         }
@@ -375,14 +397,14 @@
 
             var price = document.createElement('span');
             price.className = 'text-muted';
-            price.textContent = ' — ' + formatPrice(selection[i].price) + ' đồng';
+            price.textContent = ' — ' + t(':price đồng', { price: formatPrice(selection[i].price) });
 
             var remove = document.createElement('button');
             remove.type = 'button';
             remove.className = 'btn btn-link btn-sm p-0 ms-2';
             remove.setAttribute('data-seat-remove', String(selection[i].seatId));
-            remove.textContent = 'Bỏ chọn';
-            remove.setAttribute('aria-label', 'Bỏ chọn ghế ' + selection[i].code);
+            remove.textContent = t('Bỏ chọn');
+            remove.setAttribute('aria-label', t('Bỏ chọn ghế :seat', { seat: selection[i].code }));
 
             item.appendChild(code);
             item.appendChild(price);
@@ -392,17 +414,17 @@
 
         var note;
         if (selectionMatchesHold()) {
-            note = '(đang giữ)';
+            note = t('(đang giữ)');
         } else if (hold !== null) {
-            note = '(khác ghế đang giữ — bấm cập nhật để đổi)';
+            note = t('(khác ghế đang giữ — bấm cập nhật để đổi)');
         } else {
-            note = '(chưa giữ chỗ)';
+            note = t('(chưa giữ chỗ)');
         }
 
         var summary = document.createElement('li');
         summary.className = 'fw-semibold';
         summary.textContent =
-            'Tổng ' + selection.length + ' ghế: ' + formatPrice(total) + ' đồng ' + note;
+            t('Tổng :count ghế: :price đồng', { count: selection.length, price: formatPrice(total) }) + ' ' + note;
         selectionList.appendChild(summary);
     }
 
@@ -471,7 +493,7 @@
         var seconds = Math.ceil(left / 1000);
         var mm = Math.floor(seconds / 60);
         var ss = seconds % 60;
-        holdCountdown.textContent = 'Còn ' + (mm < 10 ? '0' : '') + mm + ':' + (ss < 10 ? '0' : '') + ss;
+        holdCountdown.textContent = t('Còn :time', { time: (mm < 10 ? '0' : '') + mm + ':' + (ss < 10 ? '0' : '') + ss });
     }
 
     /**
@@ -481,7 +503,7 @@
      */
     function onCountdownEnded() {
         clearHold();
-        pendingNotice = { text: 'Đã hết thời gian giữ ghế. Hãy chọn và giữ lại nếu còn trống.', variant: 'warning' };
+        pendingNotice = { text: t('Đã hết thời gian giữ ghế. Hãy chọn và giữ lại nếu còn trống.'), variant: 'warning' };
         loadCurrent(false)
             .catch(function () {
                 return null;
@@ -495,11 +517,13 @@
         }
         ensureHoldContinueLink();
         if (hold === null) {
-            holdState.textContent = 'Bạn chưa giữ ghế nào.';
+            holdState.textContent = t('Bạn chưa giữ ghế nào.');
             holdCountdown.textContent = '';
         } else {
-            holdState.textContent = 'Bạn đang giữ ' + hold.seatIds.length + ' ghế: '
-                + hold.seatIds.map(seatCode).join(', ') + '.';
+            holdState.textContent = t('Bạn đang giữ :count ghế: :seats.', {
+                count: hold.seatIds.length,
+                seats: hold.seatIds.map(seatCode).join(', ')
+            });
         }
         holdCountdown.hidden = hold === null;
         holdRelease.hidden = hold === null;
@@ -509,7 +533,7 @@
                 holdContinueLink.href = '/checkout?showtime_id=' + encodeURIComponent(showtimeId);
             }
         }
-        holdSubmit.textContent = hold === null ? 'Giữ ghế đã chọn' : 'Cập nhật ghế đang giữ';
+        holdSubmit.textContent = hold === null ? t('Giữ ghế đã chọn') : t('Cập nhật ghế đang giữ');
         // Một nút chính mỗi lúc: đang giữ thì bước tiếp theo là thanh toán.
         holdSubmit.className = hold === null ? 'btn btn-primary' : 'btn btn-outline-primary';
         holdSubmit.disabled = writeBusy || writeLocked;
@@ -524,7 +548,7 @@
         holdContinueLink = document.createElement('a');
         holdContinueLink.id = 'hold-continue';
         holdContinueLink.className = 'btn btn-primary';
-        holdContinueLink.textContent = 'Tiếp tục thanh toán';
+        holdContinueLink.textContent = t('Tiếp tục thanh toán');
         holdContinueLink.hidden = true;
         holdRelease.parentNode.appendChild(holdContinueLink);
     }
@@ -611,7 +635,7 @@
                 if (error && error.kind === 'api') {
                     handleWriteFailure({ status: error.status, payload: null });
                 } else {
-                    lockWrites('Mất kết nối khi gửi. Chưa rõ thao tác đã được ghi hay chưa. Đừng bấm lại; tải lại trang để xem trạng thái thật.');
+                    lockWrites(t('Mất kết nối khi gửi. Chưa rõ thao tác đã được ghi hay chưa. Đừng bấm lại; tải lại trang để xem trạng thái thật.'));
                 }
             })
             .then(function () {
@@ -628,12 +652,12 @@
         var ids = selectionIds();
         if (ids.length === 0) {
             showMessage(hold !== null
-                ? 'Chọn ít nhất 1 ghế để cập nhật. Muốn trả hết ghế, bấm "Bỏ giữ".'
-                : 'Chọn ít nhất 1 ghế trống rồi bấm giữ.', 'warning');
+                ? t('Chọn ít nhất 1 ghế để cập nhật. Muốn trả hết ghế, bấm "Bỏ giữ".')
+                : t('Chọn ít nhất 1 ghế trống rồi bấm giữ.'), 'warning');
             return;
         }
         if (ids.length > MAX_SEATS) {
-            showMessage('Mỗi lần giữ tối đa ' + MAX_SEATS + ' ghế.', 'warning');
+            showMessage(t('Mỗi lần giữ tối đa :max ghế.', { max: MAX_SEATS }), 'warning');
             return;
         }
 
@@ -645,7 +669,7 @@
             }).then(function (result) {
                 if ((result.status === 200 || result.status === 201) && result.payload && result.payload.ok === true) {
                     setHold(result.payload.hold, result.payload.server_now);
-                    pendingNotice = { text: 'Đã giữ ' + ids.length + ' ghế. Hãy hoàn tất trước khi hết giờ.', variant: 'success' };
+                    pendingNotice = { text: t('Đã giữ :count ghế. Hãy hoàn tất trước khi hết giờ.', { count: ids.length }), variant: 'success' };
                     return loadSeats();
                 }
                 return handleWriteFailure(result);
@@ -664,7 +688,7 @@
             }).then(function (result) {
                 if (result.status === 200 && result.payload && result.payload.ok === true) {
                     clearHold();
-                    pendingNotice = { text: 'Đã bỏ giữ ghế.', variant: 'info' };
+                    pendingNotice = { text: t('Đã bỏ giữ ghế.'), variant: 'info' };
                     return loadSeats();
                 }
                 return handleWriteFailure(result);
@@ -678,29 +702,31 @@
 
         if (status === 401 || status === 403) {
             csrfToken = null;
-            lockWrites('Phiên làm việc đã thay đổi hoặc hết hạn nên thao tác bị từ chối.');
+            lockWrites(t('Phiên làm việc đã thay đổi hoặc hết hạn nên thao tác bị từ chối.'));
             return Promise.resolve();
         }
         if (code === 'commit_outcome_unknown') {
-            lockWrites('Chưa rõ thao tác đã được ghi hay chưa. Đừng bấm lại; tải lại trang để xem trạng thái thật.');
+            lockWrites(t('Chưa rõ thao tác đã được ghi hay chưa. Đừng bấm lại; tải lại trang để xem trạng thái thật.'));
             return Promise.resolve();
         }
         if (code === 'seats_unavailable') {
             var taken = Array.isArray(result.payload.seat_ids) ? result.payload.seat_ids.map(seatCode).join(', ') : '';
-            pendingNotice = { text: 'Ghế đã có người khác giữ' + (taken ? ': ' + taken : '') + '. Đã tải lại sơ đồ.', variant: 'warning' };
+            pendingNotice = { text: taken
+                ? t('Ghế đã có người khác giữ: :seats. Đã tải lại sơ đồ.', { seats: taken })
+                : t('Ghế đã có người khác giữ. Đã tải lại sơ đồ.'), variant: 'warning' };
             return loadSeats();
         }
         if (code === 'hold_expired') {
             clearHold();
-            pendingNotice = { text: 'Lượt giữ ghế đã hết hạn. Hãy chọn và giữ lại nếu còn trống.', variant: 'warning' };
+            pendingNotice = { text: t('Lượt giữ ghế đã hết hạn. Hãy chọn và giữ lại nếu còn trống.'), variant: 'warning' };
             return loadSeats();
         }
         if (code === 'hold_not_found' || code === 'hold_not_active' || code === 'active_hold_exists') {
             clearHold();
             pendingNotice = {
                 text: code === 'active_hold_exists'
-                    ? 'Bạn đã có lượt giữ ghế khác cho suất này (có thể ở tab khác). Đã tải lại.'
-                    : 'Lượt giữ ghế không còn hiệu lực. Đã tải lại.',
+                    ? t('Bạn đã có lượt giữ ghế khác cho suất này (có thể ở tab khác). Đã tải lại.')
+                    : t('Lượt giữ ghế không còn hiệu lực. Đã tải lại.'),
                 variant: 'warning'
             };
             return loadCurrent(false).catch(function () {
@@ -708,27 +734,27 @@
             }).then(loadSeats);
         }
         if (code === 'showtime_not_on_sale') {
-            lockWrites('Suất chiếu không còn mở bán.');
+            lockWrites(t('Suất chiếu không còn mở bán.'));
             return Promise.resolve();
         }
         if (status === 429) {
-            showMessage('Bạn thao tác quá nhiều lần. Vui lòng thử lại sau ít phút.', 'warning');
+            showMessage(t('Bạn thao tác quá nhiều lần. Vui lòng thử lại sau ít phút.'), 'warning');
         } else if (code === 'invalid_seats' || code === 'invalid_request') {
-            showMessage('Lựa chọn ghế không hợp lệ (tối đa ' + MAX_SEATS + ' ghế). Hãy chọn lại.', 'warning');
+            showMessage(t('Lựa chọn ghế không hợp lệ (tối đa :max ghế). Hãy chọn lại.', { max: MAX_SEATS }), 'warning');
         } else {
-            showMessage('Hệ thống đang bận, chưa giữ được ghế. Vui lòng thử lại.', 'danger');
+            showMessage(t('Hệ thống đang bận, chưa giữ được ghế. Vui lòng thử lại.'), 'danger');
         }
         return Promise.resolve();
     }
 
     function lockWrites(text) {
         writeLocked = true;
-        showMessage(text, 'danger', { href: window.location.href, label: 'Tải lại trang' });
+        showMessage(text, 'danger', { href: window.location.href, label: t('Tải lại trang') });
         renderHold();
     }
 
     // ---------------------------------------------------------------
-    // Bàn phím: mũi tên chuyển ghế kề (button KHÔNG tự có)
+    // Bàn phím: một điểm dừng Tab cho cả lưới, mũi tên chuyển ghế kề
     // ---------------------------------------------------------------
 
     function onKeydown(event) {
@@ -764,25 +790,12 @@
                 return;
         }
 
-        var target;
+        // Bỏ qua ghế khóa và cột trống: đi tiếp theo hướng phím tới ghế bật kế tiếp, để mọi ghế còn trống đều tới được
+        // bằng bàn phím khi lưới chỉ có một điểm dừng Tab.
+        var target = offsetY !== 0 ? nearestInNextRows(row.parentNode, column, offsetY) : nextInRow(row, column, offsetX);
 
-        if (offsetY !== 0) {
-            var rows = Array.prototype.slice.call(document.querySelectorAll('.seat-row'));
-            var index = rows.indexOf(row.parentNode);
-            var targetRow = rows[index + offsetY];
-            if (!targetRow) {
-                return;
-            }
-            // Ưu tiên ghế cùng cột, không có thì lấy ghế đầu hàng kế.
-            target =
-                seatAtColumn(targetRow, column) ||
-                targetRow.querySelector('button[data-seat-id]');
-        } else {
-            target = seatAtColumn(row, column + offsetX);
-        }
-
-        if (!target || target.disabled) {
-            // Tới mép lưới hoặc ghế bị khoá: giữ focus tại chỗ, không nhảy.
+        if (!target) {
+            // Tới mép lưới hoặc không còn ghế bật theo hướng đó: giữ focus tại chỗ.
             return;
         }
 
@@ -790,11 +803,71 @@
         target.focus();
     }
 
-    function seatAtColumn(scope, column) {
-        var buttons = scope.querySelectorAll('button[data-seat-id]');
+    /**
+     * Roving tabindex: cả lưới chỉ có MỘT điểm dừng Tab (ghế `tabindex=0`), các ghế còn lại `-1` và đi tới bằng mũi
+     * tên. Giữ điểm dừng hiện tại nếu ghế đó còn bật, không thì lấy ghế bật đầu tiên. Không ghế nào bật (đang tải)
+     * thì giữ nguyên, vì nút `disabled` không nhận focus.
+     */
+    function syncRovingStop() {
+        var buttons = document.querySelectorAll('button[data-seat-id]');
+        var stop = null;
+        var first = null;
         for (var i = 0; i < buttons.length; i += 1) {
-            if (parseInt(buttons[i].style.gridColumn, 10) === column) {
-                return buttons[i];
+            if (buttons[i].disabled) {
+                continue;
+            }
+            if (first === null) {
+                first = buttons[i];
+            }
+            if (stop === null && buttons[i].getAttribute('tabindex') === '0') {
+                stop = buttons[i];
+            }
+        }
+        stop = stop || first;
+        if (stop !== null) {
+            setRovingStop(stop, buttons);
+        }
+    }
+
+    function setRovingStop(stop, buttons) {
+        var all = buttons || document.querySelectorAll('button[data-seat-id]');
+        for (var i = 0; i < all.length; i += 1) {
+            all[i].setAttribute('tabindex', all[i] === stop ? '0' : '-1');
+        }
+    }
+
+    function nextInRow(row, column, step) {
+        var best = null;
+        var buttons = row.querySelectorAll('button[data-seat-id]');
+        for (var i = 0; i < buttons.length; i += 1) {
+            var col = parseInt(buttons[i].style.gridColumn, 10);
+            if (buttons[i].disabled || Number.isNaN(col) || (col - column) * step <= 0) {
+                continue;
+            }
+            if (best === null || Math.abs(col - column) < Math.abs(parseInt(best.style.gridColumn, 10) - column)) {
+                best = buttons[i];
+            }
+        }
+        return best;
+    }
+
+    /** Hàng kế theo hướng có ít nhất một ghế bật; lấy ghế bật gần cột hiện tại nhất. */
+    function nearestInNextRows(rowElement, column, step) {
+        var rows = Array.prototype.slice.call(document.querySelectorAll('.seat-row'));
+        for (var r = rows.indexOf(rowElement) + step; r >= 0 && r < rows.length; r += step) {
+            var best = null;
+            var buttons = rows[r].querySelectorAll('button[data-seat-id]');
+            for (var i = 0; i < buttons.length; i += 1) {
+                var col = parseInt(buttons[i].style.gridColumn, 10);
+                if (buttons[i].disabled || Number.isNaN(col)) {
+                    continue;
+                }
+                if (best === null || Math.abs(col - column) < Math.abs(parseInt(best.style.gridColumn, 10) - column)) {
+                    best = buttons[i];
+                }
+            }
+            if (best !== null) {
+                return best;
             }
         }
         return null;
@@ -836,11 +909,26 @@
      * để người dùng thoát được trạng thái kẹt.
      */
     function setInteractionEnabled(enabled) {
+        var active = document.activeElement;
+        if (!enabled && active && active.tagName === 'BUTTON' && active.hasAttribute('data-seat-id')) {
+            // Khóa nút đang focus làm focus rơi về body; nhớ để trả lại khi lưới mở lại.
+            focusWasInGrid = true;
+        }
         var buttons = document.querySelectorAll('button[data-seat-id]');
         for (var i = 0; i < buttons.length; i += 1) {
             var seat = effectiveSeat(seatsById[parseInt(buttons[i].getAttribute('data-seat-id'), 10)]);
             if (seat && seat.selectable === true) {
                 buttons[i].disabled = !enabled;
+            }
+        }
+        syncRovingStop();
+        if (enabled && focusWasInGrid) {
+            focusWasInGrid = false;
+            var now = document.activeElement;
+            // Chỉ trả focus khi người dùng chưa tự chuyển đi nơi khác (focus rơi về body, hoặc còn nằm trên nút đã khóa).
+            if (!now || now === document.body || now.disabled) {
+                var stop = document.querySelector('button[data-seat-id][tabindex="0"]:not([disabled])');
+                (stop || reloadButton).focus();
             }
         }
     }
@@ -871,6 +959,13 @@
     });
 
     document.addEventListener('keydown', onKeydown);
+    // Ghế vừa nhận focus (chuột, mũi tên) trở thành điểm dừng Tab mới của lưới.
+    document.addEventListener('focus', function (event) {
+        var target = event.target;
+        if (target && target.tagName === 'BUTTON' && target.hasAttribute('data-seat-id') && !target.disabled) {
+            setRovingStop(target);
+        }
+    }, true);
 
     renderSelection();
     if (holdEnabled) {
@@ -880,7 +975,7 @@
         // Hold sẵn có (tải lại trang khi đang giữ) phải biết TRƯỚC khi áp sơ đồ.
         loadCurrent(false)
             .catch(function () {
-                pendingNotice = { text: 'Chưa kiểm tra được ghế bạn đang giữ. Bấm "Tải lại trạng thái ghế" để thử lại.', variant: 'warning' };
+                pendingNotice = { text: t('Chưa kiểm tra được ghế bạn đang giữ. Bấm "Tải lại trạng thái ghế" để thử lại.'), variant: 'warning' };
             })
             .then(loadSeats);
     } else {

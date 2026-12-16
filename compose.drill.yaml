@@ -1,0 +1,60 @@
+# compose.drill.yaml — override cho stack DIỄN TẬP dùng một lần (M8b: khôi phục O01, đo p95 O04).
+# Dùng chung với compose.yaml và LUÔN kèm project, file env riêng:
+#
+#   docker compose --env-file <drill.env> -p cbm8bdrill -f compose.yaml -f compose.drill.yaml --profile dev <lệnh>
+#
+# Cô lập với dev: tên project mặc định riêng (quên `-p` cũng không trùng dev), không container_name, volume và
+# network tên riêng, không publish cổng. Source gắn chỉ đọc, `.env` bị che bằng /dev/null, `storage/` nằm trong
+# volume riêng, `vendor/` của dev chỉ đọc. `--env-file` thay `.env` cho biến của compose.
+# Trước mọi lệnh đổi trạng thái (`up`, `run`, `down -v`…): chạy scripts/drill/check.ps1.
+
+name: cbm8bdrill
+
+services:
+  app:
+    container_name: !reset null
+    ports: !reset []
+    volumes:
+      - ./:/var/www/html:ro
+      - /dev/null:/var/www/html/.env:ro
+      - cinema_booking_vendor:/var/www/html/vendor:ro
+      - drill_storage:/var/www/html/storage
+    environment:
+      CINEMA_DRILL_STACK: "1"
+
+  db:
+    container_name: !reset null
+
+  scheduler:
+    volumes:
+      - ./:/var/www/html:ro
+      - /dev/null:/var/www/html/.env:ro
+      - cinema_booking_vendor:/var/www/html/vendor:ro
+      - drill_storage:/var/www/html/storage
+    environment:
+      CINEMA_DRILL_STACK: "1"
+
+  mailpit:
+    ports: !reset []
+
+  worker:
+    volumes:
+      - ./:/var/www/html:ro
+      - /dev/null:/var/www/html/.env:ro
+      - cinema_booking_vendor:/var/www/html/vendor:ro
+      - drill_storage:/var/www/html/storage
+    environment:
+      CINEMA_DRILL_STACK: "1"
+
+volumes:
+  cinema_booking_mysql_data:
+    name: cbm8bdrill_mysql
+  cinema_booking_vendor:
+    name: cinema_booking_vendor
+    external: true
+  drill_storage:
+    name: cbm8bdrill_storage
+
+networks:
+  cinema_net:
+    name: cbm8bdrill_net

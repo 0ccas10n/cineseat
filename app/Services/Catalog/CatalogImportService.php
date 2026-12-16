@@ -26,8 +26,8 @@ final class CatalogImportService
 
     /** Cột nội dung lấy từ TMDB; tên khóa của `TmdbMovieReader` trùng tên cột. */
     private const CONTENT_COLUMNS = [
-        'title', 'original_title', 'overview', 'duration_minutes', 'release_date', 'age_rating', 'poster_path',
-        'backdrop_path', 'trailer_key',
+        'title', 'title_en', 'original_title', 'overview', 'overview_en', 'duration_minutes', 'release_date',
+        'age_rating', 'poster_path', 'poster_path_en', 'backdrop_path', 'trailer_key',
     ];
     private const MOVIE_COLUMNS = ['id', 'status', 'updated_at', 'metadata_synced_at', ...self::CONTENT_COLUMNS];
     private const MAX_SLUG_ATTEMPTS = 5;
@@ -188,14 +188,21 @@ final class CatalogImportService
             throw AdminWriteException::of(AdminWriteException::MOVIE_ARCHIVED);
         }
         $changes = [];
+        $kept = [];
         foreach (self::CONTENT_COLUMNS as $column) {
             $current = $column === 'duration_minutes' ? (int) $row->{$column} : $row->{$column};
+            // Giá trị bù từ bản tiếng Anh chỉ lấp cột còn trống; bản Việt đang có được giữ.
+            if (in_array($column, $tmdb['fallback_fields'], true) && $current !== null && trim((string) $current) !== '') {
+                $kept[] = $column;
+                continue;
+            }
             if ($tmdb[$column] !== null && $tmdb[$column] !== $current) {
                 $changes[$column] = $tmdb[$column];
             }
         }
-        $this->connection->table('movies')->where('id', $movieId)->update($changes + [
-            'metadata_locale' => $tmdb['metadata_locale'],
+        // `metadata_locale` là ngôn ngữ của `overview`: giữ mô tả cũ thì giữ luôn ngôn ngữ của nó.
+        $locale = in_array('overview', $kept, true) ? [] : ['metadata_locale' => $tmdb['metadata_locale']];
+        $this->connection->table('movies')->where('id', $movieId)->update($changes + $locale + [
             'metadata_synced_at' => $this->connection->raw('UTC_TIMESTAMP(6)'),
             'updated_at' => $this->connection->raw(self::NEXT_UPDATED_AT),
         ]);
@@ -208,7 +215,7 @@ final class CatalogImportService
      * Thể loại ghi theo `tmdb_id` tăng dần để hai lần nhập không khóa chéo. Chỉ thay liên kết của thể loại có
      * `tmdb_id`; thể loại tạo tay giữ nguyên. TMDB không trả thể loại nào thì giữ liên kết đang có.
      *
-     * @param list<array{tmdb_id:int,name:string}> $genres
+     * @param list<array{tmdb_id:int,name:string,name_en:?string}> $genres
      * @return bool danh sách thể loại TMDB của phim (kể cả tên) có đổi
      */
     private function syncGenres(int $movieId, array $genres): bool
@@ -223,7 +230,8 @@ final class CatalogImportService
             $this->connection->table('genres')->upsert(
                 [$genre + ['created_at' => $now, 'updated_at' => $now]],
                 ['tmdb_id'],
-                ['name', 'updated_at']
+                // Như cột phim: TMDB thiếu tên tiếng Anh thì giữ tên đang có.
+                ['name', 'updated_at', 'name_en' => $this->connection->raw('COALESCE(VALUES(`name_en`), `name_en`)')]
             );
             $wanted[] = (int) $this->connection->table('genres')->where('tmdb_id', $genre['tmdb_id'])->value('id');
         }
@@ -239,16 +247,17 @@ final class CatalogImportService
                 ->insert(['movie_id' => $movieId, 'genre_id' => $genreId, 'created_at' => $now]);
         }
 
-        return $before !== $genres;
+        return $before !== $this->linkedGenres($movieId);
     }
 
-    /** @return list<array{tmdb_id:int,name:string}> thể loại TMDB đang gắn với phim */
+    /** @return list<array{tmdb_id:int,name:string,name_en:?string}> thể loại TMDB đang gắn với phim */
     private function linkedGenres(int $movieId): array
     {
         return $this->connection->table('movie_genres as mg')->join('genres as g', 'g.id', '=', 'mg.genre_id')
             ->where('mg.movie_id', $movieId)->whereNotNull('g.tmdb_id')->orderBy('g.tmdb_id')
-            ->get(['g.tmdb_id', 'g.name'])
-            ->map(static fn (object $row): array => ['tmdb_id' => (int) $row->tmdb_id, 'name' => (string) $row->name])
+            ->get(['g.tmdb_id', 'g.name', 'g.name_en'])
+            ->map(static fn (object $row): array => ['tmdb_id' => (int) $row->tmdb_id, 'name' => (string) $row->name,
+                'name_en' => $row->name_en === null ? null : (string) $row->name_en])
             ->all();
     }
 

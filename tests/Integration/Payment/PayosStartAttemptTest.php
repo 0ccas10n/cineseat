@@ -41,6 +41,9 @@ final class PayosStartAttemptTest extends TestCase
     private array $customer;
     /** @var list<array<string,mixed>> body từng request gửi tới payOS giả */
     private array $sent = [];
+    /** Response tạo link giả có kèm thông tin chuyển khoản (bin, số tài khoản, QR…). */
+    private bool $withTransfer = false;
+    private ?PaymentService $service = null;
 
     protected function setUp(): void
     {
@@ -82,6 +85,32 @@ final class PayosStartAttemptTest extends TestCase
             substr((string) $this->bookingByCode($bookingCode)['expires_at'], 0, 19) . '.000000',
             $row['gateway_expires_at']
         );
+    }
+
+    /** Thông tin chuyển khoản lưu mã hóa cùng link; replay vẫn chỉ trả link, trang chờ đọc được QR. */
+    public function testTransferDetailsStoredEncryptedForOwnQrPage(): void
+    {
+        $this->withTransfer = true;
+        $bookingCode = $this->pendingBooking();
+
+        $view = $this->start($bookingCode, 'payos');
+
+        $this->assertSame(['pending', PayosGateway::CHECKOUT_PREFIX . 'abc123'], [$view['status'], $view['redirectUrl']]);
+        $row = $this->paymentByCode($view['paymentCode']);
+        $this->assertStringNotContainsString('VQRQ0001', $row['payment_url_ciphertext']);
+        $link = $this->service->openPaymentLink($this->customer['userId'], $this->customer['sessionId'], $bookingCode);
+        $this->assertSame([
+            'url' => PayosGateway::CHECKOUT_PREFIX . 'abc123',
+            'transfer' => [
+                'bin' => '970422', 'accountNumber' => 'VQRQ0001', 'accountName' => 'RAP DEMO',
+                'description' => $this->sent[0]['description'], 'qrCode' => '00020101021238570010A000000727',
+                'amount' => (int) $row['amount_vnd'],
+            ],
+        ], $link);
+        $replay = $this->service->replayAttempt($this->customer['userId'], $this->customer['sessionId'], (int) $row['id']);
+        $this->assertSame(PayosGateway::CHECKOUT_PREFIX . 'abc123', $replay['redirectUrl']);
+        // Khách khác (phiên khác) không đọc được QR của đơn.
+        $this->assertNull($this->service->openPaymentLink(null, $this->customer['sessionId'] + 100000, $bookingCode));
     }
 
     public function testReplayWithholdsLinkOfAnotherPayosChannel(): void
@@ -206,7 +235,9 @@ final class PayosStartAttemptTest extends TestCase
             $http
         );
 
-        return (new PaymentService(LaravelConnection::on($this->pdo), $registry, $this->tokenVault))->startAttempt(
+        $this->service = new PaymentService(LaravelConnection::on($this->pdo), $registry, $this->tokenVault);
+
+        return $this->service->startAttempt(
             $bookingCode,
             $provider,
             $this->customer['userId'],
@@ -221,8 +252,14 @@ final class PayosStartAttemptTest extends TestCase
             'amount' => $body['amount'], 'orderCode' => $body['orderCode'], 'status' => 'PENDING',
             'checkoutUrl' => PayosGateway::CHECKOUT_PREFIX . 'abc123', 'expiredAt' => $body['expiredAt'],
         ];
-        $canonical = "amount={$data['amount']}&checkoutUrl={$data['checkoutUrl']}&expiredAt={$data['expiredAt']}"
-            . "&orderCode={$data['orderCode']}&status=PENDING";
+        if ($this->withTransfer) {
+            $data += [
+                'bin' => '970422', 'accountNumber' => 'VQRQ0001', 'accountName' => 'RAP DEMO',
+                'description' => $body['description'], 'qrCode' => '00020101021238570010A000000727',
+            ];
+        }
+        ksort($data);
+        $canonical = implode('&', array_map(static fn ($k, $v): string => "{$k}={$v}", array_keys($data), $data));
 
         return ['code' => '00', 'data' => $data, 'signature' => hash_hmac('sha256', $canonical, self::CHECKSUM_KEY)];
     }

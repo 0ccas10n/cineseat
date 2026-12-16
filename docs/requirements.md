@@ -163,7 +163,7 @@ Giới hạn MVP được người dùng chấp nhận ngày 04/11/2026: API JSO
 
 ## 5. Thực thể (schema thật, migration 001–007)
 
-Nguồn sự thật: `docs/database-design.md` r2 (dictionary). 28 bảng nghiệp vụ, tên **số nhiều** đúng như migration đã áp:
+Nguồn sự thật: `docs/database-design.md` r2 (dictionary). 27 bảng nghiệp vụ, tên **số nhiều** đúng như migration đã áp:
 
 | Nhóm | Bảng |
 |---|---|
@@ -173,9 +173,9 @@ Nguồn sự thật: `docs/database-design.md` r2 (dictionary). 28 bảng nghi�
 | Giữ ghế & đặt vé | `seat_holds`, `bookings`, `booking_items` (1 hàng = 1 ghế), `concessions`, `booking_concessions` |
 | Thanh toán & hoàn tiền | `payment_transactions`, `payment_notifications`, `payment_reviews`, `refunds` |
 | Vé & truy cập | `tickets`, `booking_access_tokens` |
-| Vận hành | `outbox_messages`, `idempotency_keys`, `audit_logs` |
+| Vận hành | `idempotency_keys`, `audit_logs` |
 
-Bảng kỹ thuật ngoài 28 bảng nghiệp vụ: `schema_migrations` (migrator), `auth_rate_limits` (migration 005).
+Bảng kỹ thuật ngoài 27 bảng nghiệp vụ: `schema_migrations` (lịch sử migrator cũ, `cinema:baseline-mark` còn dùng) và bảng nền Laravel (`migrations`, `sessions`, `cache`, `cache_locks`, `jobs`, `failed_jobs`). Migration `2026_12_04_000005` đã xóa `outbox_messages` (thay bằng hàng đợi `jobs`), `auth_rate_limits` (thay bằng `RateLimiter` trên `cache`) và `job_batches` (không dùng).
 
 *Danh sách dự kiến Phiên 1 dùng tên `booking_seats` và `payments`; tên thật là `booking_items` và `payment_transactions` (ánh xạ chi tiết ở `TASKS.md` Giai đoạn 3). Sửa 04/11/2026.* Mọi thay đổi schema tiếp theo: sửa `database-design.md` trước, rồi migration `{up,down}.sql` có version (dự kiến 008 `idempotency_keys.lease_token`, 009 provider `fake` + `ck_refunds_provider` — mục 7 Q7).
 
@@ -198,7 +198,7 @@ Nguồn: `docs/plans/2026-11-04-full-project-completion-roadmap.md` mục 0 (com
 
 | # | Quyết định | Nội dung đã duyệt | Nếu đổi |
 |---|---|---|---|
-| Q1 | Định nghĩa "hoàn thành toàn bộ" | = `integration-plan.md` r2 bước 0–13 + mục 4 (ca A/D/U/H/B/P/R/E/T/O) + milestone nghiệm thu M9. Bước 14 (coupon, SSE, OAuth, sweet box, auto scheduling, refund API tự động, hủy vé paid) **ngoài phạm vi**. Danh sách "ngoài MVP" của mục 1 (thanh toán thật, VIP giá, combo, email) bị **thay thế**. | Giữ MVP nhỏ ⇒ dùng lại roadmap cũ, bỏ M3–M7 |
+| Q1 | Định nghĩa "hoàn thành toàn bộ" | = `integration-plan.md` r2 bước 0–13 + mục 4 (ca A/D/U/H/B/P/R/E/T/O) + milestone nghiệm thu M9. Bước 14 (coupon, SSE, OAuth *(Q21: đăng nhập Google vào phạm vi)*, sweet box, auto scheduling, refund API tự động, hủy vé paid) **ngoài phạm vi**. Danh sách "ngoài MVP" của mục 1 (thanh toán thật, VIP giá, combo, email) bị **thay thế**. | Giữ MVP nhỏ ⇒ dùng lại roadmap cũ, bỏ M3–M7 |
 | Q2 | D1 — mục tiêu nghiệm thu | Chỉ sandbox VNPay/MoMo; không nhận tiền thật; production chỉ là hướng dẫn tài liệu. *(Sửa bởi Q17 ngày 17/11/2026: MoMo hoãn; thêm payOS với ngoại lệ tiền thật số nhỏ. Q18 ngày 23/11/2026: mở lại MoMo sandbox.)* | Tiền thật cần merchant contract, quy trình đối soát có người phụ trách |
 | Q3 | D3 — tiền muộn/hoàn tiền/hủy vé | Strict deadline; tiền sau hạn ⇒ `late_capture` review + refund bù trừ thủ công có admin duyệt; không hủy vé paid, không hủy suất có vé paid | Grace period/refund API tự động = thiết kế + test mới |
 | Q4 | D4 — guest checkout | **Cho guest đặt vé** bằng session + họ tên/email/điện thoại; sau thanh toán gửi link xem đơn có hạn (`booking_access_tokens`, purpose `view_booking`). User đăng nhập thấy đơn trong "Vé của tôi". (Khác plan M1 nháp: bắt buộc login.) | Bắt buộc login ⇒ bỏ token view, M1/M5 nhỏ hơn |
@@ -218,6 +218,8 @@ Nguồn: `docs/plans/2026-11-04-full-project-completion-roadmap.md` mục 0 (com
 | Q18 | Đủ ba cổng thật (23/11/2026, sửa Q17; **bị Q20 sửa: MoMo hoãn**) | Nghiệm thu gồm **VNPay sandbox + payOS + MoMo sandbox**. Mở lại Task 9.7–9.8 thành **M4c–M4d** (MoMo One-Time/captureWallet sandbox, nội dung MoMo ở roadmap mục 6 M4). Thứ tự: M3 VNPay → M4a–M4b payOS → M4c–M4d MoMo; được đổi chỗ payOS ↔ MoMo khi một bên chờ credential/tài khoản (vẫn một writer). MoMo **chỉ sandbox**, không tiền thật (giữ Q2). Không cần migration provider: `'momo'` đã có trong `ck_payment_transactions_provider` và `ck_refunds_provider` (004/009). UI chọn cổng: M4b có VNPay/payOS, M4d thêm MoMo. Thiếu credential/tunnel ⇒ dừng ở golden vector, ghi rõ "chưa RUN MoMo sandbox" (Q9). | Hoãn lại MoMo ⇒ quay về Q17 |
 | Q19 | Chuyển sang Laravel đầy đủ (23/11/2026, thay mục 2 "Backend", mục 6 "Không dùng framework"; sửa Q8, Q10) | Plan `docs/plans/2026-11-23-laravel-full-migration-roadmap.md` (thay plan strangler "chỉ vỏ HTTP"). Người dùng chọn **Laravel thật** (Eloquent, Blade, Auth, CSRF, validation, queue, scheduler) và **chuyển ngay**: đóng băng M3–M9, chuyển P1–P11, rồi làm tiếp M3–M9 trên Laravel. Duyệt **E1–E10**: **E1** session `database` driver của Laravel, giữ `user_sessions` làm bảng visitor (Laravel session lưu `visitor_id`, FK `seat_holds`/`bookings` không đổi); **E2** CSRF của Laravel (`_token`, `X-CSRF-TOKEN`), IPN/webhook ngoài CSRF; **E3** Laravel Auth session guard, cột mật khẩu `password_hash` (bcrypt hiện có dùng được), giữ khóa tài khoản `users.status`; **E4** Gate/Policy + `can:` đọc `config/cinema/permissions.php`; **E5** `RateLimiter` + cache `database`, `auth_rate_limits` để nguyên, ngừng dùng; **E6** baseline `schema:dump` từ 001–009, thay đổi mới là migration Laravel; **E7** queue `database` thay `outbox_messages`, dispatch trong `DB::transaction` cùng connection, M7d dùng `failed_jobs` + `queue:retry`; **E8** Laravel HTTP client (Guzzle) cho VNPay/payOS/MoMo/TMDB; **E9** giữ `TokenVault`, `PaymentGateway` contract, `chillerlan/php-qrcode`, quy tắc pricing; **E10** port test theo module, giữ assertion, test race chạy process thật, không `RefreshDatabase`. Chỉ thêm bảng framework (`sessions`, `cache`, `cache_locks`, `jobs`, `job_batches`, `failed_jobs`, `migrations`), không đổi bảng hiện có | Quay về PHP thuần ⇒ revert docs nếu chưa làm P1; sau P4 thì quay lại rất tốn kém |
 | Q20 | Hoãn MoMo (29/11/2026, sửa Q18) | Nghiệm thu gồm **VNPay sandbox + payOS**. Task 9.7–9.8 (M4c–M4d) **hoãn**, không tính vào nghiệm thu cho tới khi người dùng mở lại; M4 còn M4a–M4b (payOS). Không đổi code hay migration: `'momo'` vẫn nằm trong hai CHECK provider và chưa có adapter. Các chỗ ghi "ba cổng" hoặc MoMo của Q18 hiểu theo Q20. | Mở lại MoMo ⇒ quay về Q18 |
+| Q21 | Đăng nhập bằng Google (07/12/2026, sửa Q1 phần OAuth) | Plan `docs/plans/2026-12-07-google-sign-in.md`, người dùng duyệt D1–D7. **D1** không thêm dependency: OAuth 2.0 authorization code + PKCE qua Laravel HTTP client, danh tính lấy từ endpoint `userinfo` của Google. **D2** email đã có tài khoản mật khẩu ⇒ không tự liên kết, báo đăng nhập bằng mật khẩu (đăng ký hiện không xác minh email, tự liên kết mở đường chiếm tài khoản trước). **D3** chỉ nhận `email_verified === true`; tài khoản mới có `email_verified_at`, `password_hash = NULL`, vai trò `customer`. **D4** admin/staff không đăng nhập bằng Google. **D5** đăng nhập mật khẩu vào tài khoản chỉ có Google ⇒ "Email hoặc mật khẩu không đúng." **D6** env `CINEMA_GOOGLE_CLIENT_ID`, `CINEMA_GOOGLE_CLIENT_SECRET`, redirect `CINEMA_APP_URL` + `/auth/google/callback`; chưa cấu hình ⇒ nút ẩn, route 404. **D7** callback dùng bucket giới hạn `login`. Thêm cột `users.google_sub` (unique) bằng migration Laravel. Ngoài phạm vi: liên kết/hủy liên kết trong trang tài khoản, đặt mật khẩu cho tài khoản Google, One Tap, provider khác. | `laravel/socialite` thay D1; tự liên kết khi email Google đã xác minh (kèm vô hiệu mật khẩu cũ) thay D2 |
+| Q22 | payOS ở production (11/12/2026, sửa Q17) | Người dùng chọn bật **payOS** trên web công khai cine-verse.app, thay cho đề xuất mở VNPay sandbox. Phải bật tay bằng `CINEMA_PAYOS_ALLOW_PRODUCTION=1`; vẫn giữ trần mỗi lượt; trang thanh toán báo rõ tiền thật và không có rạp thật. `fake` và `vnpay` vẫn bị chặn ở production. Hoàn tiền làm tay. | VNPay sandbox có công tắc demo (không mất tiền thật) |
 
 D2 (hold 5 phút, thanh toán tối đa 10 phút, trần 15 phút, tối đa 8 ghế, đổi tập không gia hạn, còn ≥ 120 giây mới mở cổng) đã chốt từ 03/11/2026; Q2/Q3/Q4 chốt D1/D3/D4 — ghi tương ứng ở `docs/architecture.md` mục 9.
 
@@ -230,7 +232,7 @@ Theo roadmap mục 1, dự án hoàn thành khi **tất cả** điều sau đún
 3. **Admin:** phim (tay + import TMDB preview), phòng/sơ đồ ghế, suất, giá theo loại ghế (VIP), combo, đơn, payment reviews, refund bù trừ có chứng từ, dashboard doanh thu trừ refund đã hoàn, audit log, hàng đợi mail chết + resend.
 4. **Đúng đắn:** mọi ca bắt buộc `integration-plan.md` mục 4 có test tự động (hoặc checklist thủ công có ghi kết quả với ca thuần UI/vận hành), chạy trên MySQL thật; full suite PHPUnit + jsdom pass.
 5. **Vận hành:** worker/scheduler chạy trong compose, restart không mất việc (H07, E01, E02), backup → restore chạy được (O01), O02/O03 đạt, O04 có số đo.
-6. **Tài liệu & demo:** README setup từ máy trắng, tài khoản demo đọc từ env, seed demo, kịch bản demo E2E, `THIRD-PARTY-NOTICES.md` đủ, `TASKS.md` không còn ⬜/🟡 không lý do.
+6. **Tài liệu & demo:** README setup từ máy trắng, tài khoản demo đọc từ env, seed demo, kịch bản demo E2E, `THIRD-PARTY-NOTICES.md` đủ, không còn task dở dang mà không có lý do.
 
 Ngoài phạm vi: bước 14 r2, voucher (trừ khi Q6 đổi và duyệt M10), tiền thật, triển khai VPS.
 
@@ -243,6 +245,8 @@ Ngoài phạm vi: bước 14 r2, voucher (trừ khi Q6 đổi và duyệt M10), 
 - Asset bên thứ ba duy nhất đã dự kiến là logo TMDB đã phê duyệt cho trang `/about` (Q15), ghi nguồn trong `THIRD-PARTY-NOTICES.md`.
 
 ### 7.4. Ánh xạ milestone → giai đoạn TASKS
+
+*Số giai đoạn/task ở đây và các chỗ ghi "TASKS" trong tài liệu là của danh sách công việc nội bộ (`TASKS.md`), không nằm trong repo.*
 
 | Milestone roadmap | Giai đoạn/Task trong `TASKS.md` |
 |---|---|

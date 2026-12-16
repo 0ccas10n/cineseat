@@ -84,6 +84,16 @@ Chạy SQL bằng lệnh dưới đây (dùng đúng tài khoản và database c
 docker compose exec db sh -c 'MYSQL_PWD="$MYSQL_PASSWORD" mysql -u"$MYSQL_USER" "$MYSQL_DATABASE"'
 ```
 
+Muốn xem bằng giao diện web, bật Adminer (profile `dbadmin`, cần cổng `8081` rảnh). Nó không khởi động lại `db`:
+
+```powershell
+docker compose --profile dbadmin up -d --no-deps adminer
+```
+
+Mở <http://localhost:8081>, chọn hệ MySQL, server `db`, đăng nhập bằng `CINEMA_DB_USER`/`CINEMA_DB_PASSWORD`
+trong `.env`. Sửa dữ liệu tay sẽ bỏ qua ràng buộc của ứng dụng (khóa ghế, trạng thái booking, soft delete), nên
+chủ yếu dùng để xem. Tắt bằng `docker compose --profile dbadmin stop adminer`.
+
 ### Database cũ đã đủ migration 001–009
 
 Database do công cụ `bin/migrate.php` cũ tạo, chưa có bảng `migrations`:
@@ -279,8 +289,10 @@ docker compose --profile dev build app
 ## Thanh toán payOS VietQR (tùy chọn, TIỀN THẬT)
 
 payOS **không có sandbox**: mọi giao dịch là chuyển khoản thật vào tài khoản đã liên kết với kênh thanh toán. Chỉ dùng
-để demo với số tiền nhỏ vào tài khoản của chính bạn; **tắt khi demo công khai hoặc cho người ngoài dùng**. Không bật được ở
-production.
+để demo với số tiền nhỏ vào tài khoản của chính bạn; **tắt khi demo công khai hoặc cho người ngoài dùng**.
+Production chỉ bật được khi đặt thêm `CINEMA_PAYOS_ALLOW_PRODUCTION=1` (Q22); thiếu công tắc mà vẫn khai `payos` thì cả
+ứng dụng trả 503. Trang thanh toán báo trước cho khách rằng đây là tiền thật và không có rạp thật. Tắt nhanh: để
+`CINEMA_PAYMENT_PROVIDERS=` rỗng rồi tạo lại `app` và `scheduler`.
 
 1. Trên my.payos.vn tạo kênh thanh toán, rồi tự ghi vào `.env`: `CINEMA_PAYOS_CLIENT_ID`, `CINEMA_PAYOS_API_KEY`,
    `CINEMA_PAYOS_CHECKSUM_KEY`. Không commit, không gửi qua chat; khóa lộ thì tạo lại.
@@ -335,6 +347,39 @@ Chỉ dùng cho mục đích **phi thương mại**. Bán vé thật cho khách 
   "Cần đồng bộ" sau 150 ngày, admin đồng bộ lại bằng tay.
 - Poster hiển thị thẳng từ máy chủ ảnh TMDB (không tải về). Trang `/about` (link ở chân trang) ghi công TMDB.
 - Không cấu hình token thì chỉ trang nhập báo lỗi; phần còn lại của ứng dụng chạy bình thường.
+
+## Đăng nhập bằng Google (tùy chọn)
+
+Khách bấm **Đăng nhập với Google** ở `/login` hoặc `/register`. Lần đầu hệ thống tự tạo tài khoản khách hàng (không
+mật khẩu); các lần sau nhận ra tài khoản theo định danh Google, kể cả khi email Google đổi.
+
+1. Vào [Google Cloud Console](https://console.cloud.google.com/), tạo project, cấu hình **OAuth consent screen**
+   (loại External; khi còn ở chế độ Testing thì thêm Gmail của người thử vào **Test users**).
+2. **Credentials → Create credentials → OAuth client ID**, loại **Web application**. Ở **Authorized redirect URIs**
+   ghi đúng `CINEMA_APP_URL` + `/auth/google/callback`; dev: `http://localhost:8080/auth/google/callback`.
+3. Ghi vào `.env`: `CINEMA_GOOGLE_CLIENT_ID=<client id>`, `CINEMA_GOOGLE_CLIENT_SECRET=<client secret>`. Không commit,
+   không gửi qua chat.
+4. Chạy migration thêm cột `users.google_sub` (một lần) và nạp biến vào container web:
+
+   ```powershell
+   docker compose exec app php artisan migrate
+   ```
+
+   ```powershell
+   docker compose up -d --no-deps app
+   ```
+
+- Email Google trùng một tài khoản đã đăng ký bằng mật khẩu thì **không** tự liên kết: khách được báo đăng nhập bằng
+  mật khẩu (đăng ký không xác minh email nên tự liên kết có thể bị lợi dụng chiếm tài khoản).
+- Chỉ nhận email Google đã xác minh. Tài khoản tạo qua Google luôn là khách hàng; admin/staff vẫn dùng mật khẩu.
+- Tài khoản tạo qua Google không đăng nhập được bằng form mật khẩu (báo "Email hoặc mật khẩu không đúng").
+- Không cấu hình thì nút ẩn và `/auth/google` trả 404; phần còn lại chạy bình thường.
+
+## Dữ liệu demo
+
+Lệnh `cinema:demo-seed` và `cinema:demo-scenarios` nạp phim, rạp, suất 7 ngày, tài khoản và vài đơn mẫu cho buổi demo
+(chỉ dev/test, phải truyền đúng tên database). Cần `CINEMA_DEMO_PASSWORD` trong `.env`. Hướng dẫn, danh sách tài khoản và
+giới hạn đã biết: [docs/acceptance/demo-guide.md](docs/acceptance/demo-guide.md).
 
 ## Lấy code mới
 

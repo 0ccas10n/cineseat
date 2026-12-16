@@ -1,0 +1,11 @@
+---
+description: Shared cinema_booking project instructions.
+globs:
+alwaysApply: true
+---
+
+# Shared project rules
+
+Read and follow `AGENTS.md` at the repository root. It is the single source of shared project rules for Cursor, Codex and Claude Code. Do not maintain a second copy of those rules here.
+
+For task-specific workflows, select only the relevant skill from `.agents/skills/` using the table in `AGENTS.md`; do not load all skills by default.

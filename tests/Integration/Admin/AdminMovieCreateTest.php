@@ -158,12 +158,15 @@ JSON;
             'tmdb_id' => null,
             'slug' => $payload['slug'],
             'title' => "Đất Rừng Phương Nam: Bản đặc biệt! {$tag}",
+            'title_en' => null,
             'original_title' => 'Song of the South',
             'overview' => "Dòng 1\nDòng 2 <b>đậm</b>",
+            'overview_en' => null,
             'duration_minutes' => 125,
             'release_date' => '2031-02-28',
             'age_rating' => 'T16',
             'poster_path' => 'https://image.example.com/posters/p.jpg',
+            'poster_path_en' => null,
             'backdrop_path' => null,
             'trailer_key' => null,
             'metadata_locale' => null,
@@ -172,21 +175,40 @@ JSON;
         ], array_diff_key($row, array_flip(['id', 'created_at', 'updated_at'])));
     }
 
+    public function test_create_stores_english_fields(): void
+    {
+        $auth = $this->authenticatedFixture('admin');
+
+        $response = $this->dispatch($this->post(self::PATH, $this->payload([
+            'title_en' => 'Song of the South <b>EN</b>',
+            'overview_en' => "Line 1\nLine 2",
+            'poster_path_en' => 'https://image.example.com/posters/en.jpg',
+        ]), $auth));
+
+        $row = $this->movieRow($this->createdPayload($response)['movie_id']);
+        $this->assertSame(['Song of the South <b>EN</b>', "Line 1\nLine 2", 'https://image.example.com/posters/en.jpg'],
+            [$row['title_en'], $row['overview_en'], $row['poster_path_en']]);
+    }
+
     public function testOptionalFieldsMayBeEmptyAndBecomeNull(): void
     {
         $auth = $this->authenticatedFixture('admin');
 
         $response = $this->dispatch($this->post(self::PATH, $this->payload([
+            'title_en' => ' ',
             'original_title' => '',
             'overview' => "  \n ",
+            'overview_en' => '',
             'release_date' => '',
             'age_rating' => '',
             'poster_path' => '',
+            'poster_path_en' => '',
             'status' => 'draft',
         ]), $auth));
 
         $row = $this->movieRow($this->createdPayload($response)['movie_id']);
-        foreach (['original_title', 'overview', 'release_date', 'age_rating', 'poster_path'] as $column) {
+        foreach (['title_en', 'original_title', 'overview', 'overview_en', 'release_date', 'age_rating', 'poster_path',
+            'poster_path_en'] as $column) {
             $this->assertNull($row[$column], "{$column} rỗng phải lưu NULL.");
         }
         $this->assertSame('draft', $row['status']);
@@ -228,7 +250,10 @@ JSON;
             'title newline' => ['title', "Phim\nmới"],
             'title invalid utf8' => ['title', "Phim \xC3\x28"],
             'original title too long' => ['original_title', str_repeat('a', 256)],
+            'english title over 200' => ['title_en', str_repeat('E', 201)],
+            'english title newline' => ['title_en', "Movie\nnew"],
             'overview control char' => ['overview', "Tóm tắt\x07"],
+            'english overview control char' => ['overview_en', "Overview\x07"],
             'duration zero' => ['duration_minutes', '0'],
             'duration negative' => ['duration_minutes', '-5'],
             'duration above smallint' => ['duration_minutes', '65536'],
@@ -250,6 +275,7 @@ JSON;
             'poster backslash' => ['poster_path', '/\\evil.example'],
             'poster relative without slash' => ['poster_path', 'assets/p.jpg'],
             'poster too long' => ['poster_path', '/' . str_repeat('p', 500)],
+            'english poster javascript' => ['poster_path_en', 'javascript:alert(1)'],
             'status archived' => ['status', 'archived'],
             'status unknown' => ['status', 'deleted'],
             'status empty' => ['status', ''],
@@ -422,12 +448,15 @@ JSON;
     {
         return [
             'title' => 'Phim tạo ' . bin2hex(random_bytes(4)),
+            'title_en' => '',
             'original_title' => 'Created Movie',
             'overview' => 'Tóm tắt',
+            'overview_en' => '',
             'duration_minutes' => '110',
             'release_date' => '2031-06-01',
             'age_rating' => 'P',
             'poster_path' => '/assets/img/created.jpg',
+            'poster_path_en' => '',
             'status' => 'draft',
         ];
     }

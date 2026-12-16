@@ -49,9 +49,9 @@ final class SchemaCoverageTest extends ModelTestCase
         'users' => Models\User::class,
     ];
 
-    private const RETIRED = ['auth_rate_limits', 'outbox_messages', 'schema_migrations'];
+    private const RETIRED = ['schema_migrations'];
     private const PIVOTS = ['movie_genres', 'user_roles'];
-    private const FRAMEWORK = ['migrations', 'sessions', 'cache', 'cache_locks', 'jobs', 'job_batches', 'failed_jobs'];
+    private const FRAMEWORK = ['migrations', 'sessions', 'cache', 'cache_locks', 'jobs', 'failed_jobs'];
     private const EXEMPT_FKS = ['fk_booking_items_showtime_seat'];
 
     public function test_every_business_table_has_exactly_one_model(): void

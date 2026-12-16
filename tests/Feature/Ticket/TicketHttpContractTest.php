@@ -63,7 +63,8 @@ final class TicketHttpContractTest extends TestCase
         $staffApi = '/api/staff/checkins';
         $listOk = ['status' => 200, 'type' => self::HTML, 'noStore' => true, 'referrer' => 'no-referrer',
             'contains' => 'Vé của tôi</h1>'];
-        $accountMissing = ['status' => 404, 'type' => self::HTML, 'noStore' => true, 'referrer' => null,
+        $accountMissing = ['status' => 404, 'type' => self::HTML, 'noStore' => true,
+            'referrer' => 'strict-origin-when-cross-origin',
             'contains' => '<nav'];
         $guestOk = ['status' => 200, 'type' => self::HTML, 'noStore' => true, 'referrer' => 'no-referrer',
             'contains' => 'data-view-api="/api/bookings/view"'];
@@ -253,7 +254,7 @@ final class TicketHttpContractTest extends TestCase
     public static function storageFailures(): iterable
     {
         $page = ['status' => 503, 'type' => self::HTML, 'noStore' => true, 'contains' => 'Service Unavailable'];
-        yield 'my bookings' => ['guest', 'GET', '/account/bookings', $page + ['referrer' => null]];
+        yield 'my bookings' => ['guest', 'GET', '/account/bookings', $page + ['referrer' => 'strict-origin-when-cross-origin']];
         yield 'guest page' => ['guest', 'GET', '/bookings/view', $page + ['referrer' => 'no-referrer']];
         yield 'guest api' => ['guest', 'POST', '/api/bookings/view', ['status' => 503, 'contains' => '<h1>503</h1>']];
         yield 'staff page' => ['staff', 'GET', '/staff/checkin', $page];
@@ -453,7 +454,7 @@ final class TicketHttpContractTest extends TestCase
             $config['password']
         );
         $this->assertSame(
-            ['cinema_booking_test', 'cinema_app@%', '8.4.11', getenv('CINEMA_VERIFY_SERVER_UUID')],
+            ['cinema_booking_test', 'cinema_app@%', '8.4.13', getenv('CINEMA_VERIFY_SERVER_UUID')],
             $pdo->query('SELECT DATABASE(), CURRENT_USER(), VERSION(), @@server_uuid')->fetch(PDO::FETCH_NUM)
         );
 

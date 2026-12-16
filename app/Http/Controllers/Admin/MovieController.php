@@ -8,6 +8,7 @@ use App\Support\ExceptionSummary;
 use App\Http\Requests\Admin\MovieArchiveRequest;
 use App\Http\Requests\Admin\MovieCreateRequest;
 use App\Http\Requests\Admin\MovieDetailRequest;
+use App\Http\Requests\Admin\MovieRestoreRequest;
 use App\Http\Requests\Admin\MovieUpdateRequest;
 use App\Http\Requests\Admin\PaginationRequest;
 use App\Http\Responses\AdminResponses;
@@ -142,6 +143,29 @@ final class MovieController
         ]);
     }
 
+    public function restore(MovieRestoreRequest $request): Response
+    {
+        $movieId = $request->movieId();
+        try {
+            $result = $this->service()->restore($movieId, $request->token());
+            $updatedAt = $this->utcDateTime($result['updatedAt']);
+        } catch (InvalidArgumentException) {
+            return AdminResponses::jsonError(400, 'invalid_request');
+        } catch (MovieException $e) {
+            return $this->serviceError('restore', $e, $movieId);
+        } catch (Throwable $e) {
+            return $this->unexpected('restore', $e);
+        }
+
+        return AdminResponses::json(200, [
+            'ok' => true,
+            'outcome' => $result['outcome'],
+            'movie_id' => $result['movieId'],
+            'status' => 'draft',
+            'updated_at' => $updatedAt,
+        ]);
+    }
+
     private function service(): AdminMovieService
     {
         return new AdminMovieService($this->connection);
@@ -160,6 +184,7 @@ final class MovieController
             MovieException::NOT_FOUND => AdminResponses::jsonError(404, 'movie_not_found'),
             MovieException::STALE => AdminResponses::jsonError(409, 'stale_movie'),
             MovieException::ARCHIVED => AdminResponses::jsonError(409, 'movie_archived'),
+            MovieException::NOT_ARCHIVED => AdminResponses::jsonError(409, 'movie_not_archived'),
             MovieException::HAS_ACTIVE_SHOWTIMES => AdminResponses::json(409, [
                 'ok' => false,
                 'error' => 'movie_has_active_showtimes',
@@ -214,12 +239,15 @@ final class MovieController
             'id' => (int) $row['id'],
             'slug' => (string) $row['slug'],
             'title' => (string) $row['title'],
+            'title_en' => $this->nullableString($row['title_en']),
             'original_title' => $this->nullableString($row['original_title']),
             'overview' => $this->nullableString($row['overview']),
+            'overview_en' => $this->nullableString($row['overview_en']),
             'duration_minutes' => (int) $row['duration_minutes'],
             'release_date' => $this->nullableDate($row['release_date']),
             'age_rating' => $this->nullableString($row['age_rating']),
             'poster_path' => $this->nullableString($row['poster_path']),
+            'poster_path_en' => $this->nullableString($row['poster_path_en']),
             'status' => (string) $row['status'],
             'created_at' => $this->nullableUtcDateTime($row['created_at']),
             'updated_at' => $this->nullableUtcDateTime($row['updated_at']),

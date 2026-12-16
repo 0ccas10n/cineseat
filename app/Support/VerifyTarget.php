@@ -13,7 +13,7 @@ final class VerifyTarget
 
     private const DATABASE = 'cinema_booking_test';
     private const ACCOUNT = 'cinema_app@%';
-    private const VERSION = '8.4.11';
+    private const VERSION = '8.4.13';
 
     /**
      * @param array<string, mixed> $identity một hàng của `QUERY`

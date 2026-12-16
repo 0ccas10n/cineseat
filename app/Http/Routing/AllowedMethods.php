@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Http\Routing;
 
+use App\Services\Payment\PaymentGatewayRegistry;
+
 /**
  * Path thô → method khai báo, để request sai method nhận 405 kèm `Allow`. Mỗi path liệt kê đủ method, GET trước
  * POST. Route đăng nhập (`/login`, `/register`, `/logout`) cố ý vắng mặt: sai method ở đó là 404.
@@ -15,9 +17,12 @@ final class AllowedMethods
         '/health' => ['GET'],
         '/' => ['GET'],
         '/about' => ['GET'],
+        '/privacy' => ['GET'],
         '/movies' => ['GET'],
         '/showtimes/seats' => ['GET'],
         '/checkout' => ['GET'],
+        '/auth/google' => ['GET'],
+        '/auth/google/callback' => ['GET'],
         '/api/showtime-seats' => ['GET'],
         '/api/concessions' => ['GET'],
         '/admin/movies' => ['GET'],
@@ -56,6 +61,7 @@ final class AllowedMethods
         '/api/admin/movies/detail' => ['GET'],
         '/api/admin/movies/update' => ['POST'],
         '/api/admin/movies/archive' => ['POST'],
+        '/api/admin/movies/restore' => ['POST'],
         '/api/admin/tmdb/search' => ['GET'],
         '/api/admin/tmdb/preview' => ['GET'],
         '/api/admin/tmdb/imported' => ['GET'],
@@ -71,6 +77,7 @@ final class AllowedMethods
         '/admin/showtimes/create' => ['GET'],
         '/api/admin/showtimes' => ['GET', 'POST'],
         '/api/admin/showtimes/detail' => ['GET'],
+        '/api/admin/showtimes/day' => ['GET'],
         '/api/admin/showtimes/publish' => ['POST'],
         '/api/admin/showtimes/update' => ['POST'],
         '/api/admin/showtimes/cancel' => ['POST'],
@@ -103,7 +110,7 @@ final class AllowedMethods
         '/api/payments/vnpay/ipn' => ['GET'],
     ];
 
-    /** Chỉ có khi payOS được bật ngoài production. */
+    /** Chỉ có khi payOS được bật; production còn cần `allow_production` (Q22). */
     private const PAYOS_ROUTES = [
         '/api/payments/payos/webhook' => ['POST'],
     ];
@@ -132,7 +139,11 @@ final class AllowedMethods
 
     public static function payosEnabled(): bool
     {
-        return self::sandboxProviderEnabled('payos');
+        return in_array('payos', (array) config('cinema.app.payment.enabled_providers'), true)
+            && PaymentGatewayRegistry::payosAllowed(
+                (string) config('cinema.app.app_env'),
+                (array) config('cinema.app.payment.payos')
+            );
     }
 
     private static function sandboxProviderEnabled(string $provider): bool

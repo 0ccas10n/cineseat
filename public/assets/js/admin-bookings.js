@@ -25,7 +25,7 @@
     const time = value => value ? clock.format(new Date(value)) : '—';
 
     const LABELS = {
-        booking: {pending_payment: 'Chờ thanh toán', confirmed: 'Đã phát vé', cancelled: 'Đã hủy', expired: 'Hết hạn'},
+        booking: {pending_payment: 'Chờ thanh toán', confirmed: 'Đã thanh toán', cancelled: 'Đã hủy', expired: 'Hết hạn'},
         attempt: {
             creating: 'Đang tạo', pending: 'Chờ cổng', unknown: 'Chưa rõ', succeeded: 'Đã thu',
             failed: 'Thất bại', expired: 'Hết hạn',
@@ -43,6 +43,7 @@
         },
     };
     const label = (kind, code) => LABELS[kind][code] ?? code ?? '—';
+    const TONE = {confirmed: 'success', pending_payment: 'warning', cancelled: 'danger'};
     const DENIED = 'Phiên làm việc hết hạn hoặc không có quyền. Vui lòng tải lại trang.';
 
     let filters = {};
@@ -104,17 +105,38 @@
         next.disabled = !pagination.has_more;
     }
 
+    function badge(item) {
+        const cell = element('td');
+        cell.append(element('span', label('booking', item.status), 'cb-badge cb-badge-' + (TONE[item.status] ?? 'neutral')));
+
+        return cell;
+    }
+
+    function stacked(top, bottom) {
+        const cell = element('td', undefined, 'text-break');
+        cell.append(element('div', top), element('div', bottom, 'small text-muted'));
+
+        return cell;
+    }
+
+    function sortable(text, value, className) {
+        const cell = element('td', text, className);
+        cell.dataset.sortValue = String(value);
+
+        return cell;
+    }
+
     function listRow(item) {
         const row = element('tr');
         const cells = [
-            [item.code, 'text-break'],
-            [label('booking', item.status), ''],
-            [`${item.customer_name} · ${item.customer_email}`, 'text-break'],
-            [`${item.showtime.movie_title} · ${time(item.showtime.starts_at)} · #${item.showtime.id}`, 'text-break'],
-            [String(item.seat_count), 'text-end'],
-            [vnd(item.total_vnd), 'text-end text-nowrap'],
-            [time(item.created_at), ''],
-        ].map(([text, className]) => element('td', text, className));
+            element('td', item.code, 'text-break font-monospace'),
+            badge(item),
+            stacked(item.customer_name, item.customer_email),
+            stacked(item.showtime.movie_title, `${time(item.showtime.starts_at)} · suất #${item.showtime.id}`),
+            sortable(String(item.seat_count), item.seat_count, 'text-end'),
+            sortable(vnd(item.total_vnd), item.total_vnd, 'text-end text-nowrap'),
+            sortable(time(item.created_at), item.created_at, 'text-nowrap'),
+        ];
         const open = element('button', 'Xem', 'btn btn-outline-primary btn-sm');
         open.type = 'button';
         open.dataset.open = item.code;
@@ -262,6 +284,24 @@
         loadList();
     });
     retry.addEventListener('click', loadList);
+    panel.querySelector('[data-drawer-close]').addEventListener('click', () => {
+        panel.hidden = true;
+    });
+
+    // Ô tìm kiếm ở header và link từ trang khác mở trang này kèm `?q=`/`?status=`/`?showtime_id=`.
+    const initial = new URLSearchParams(window.location.search);
+    const VALID = {
+        q: value => value.length <= 254,
+        status: value => Object.hasOwn(LABELS.booking, value),
+        showtime_id: value => /^[1-9]\d{0,18}$/.test(value),
+    };
+    Object.entries(VALID).forEach(([name, valid]) => {
+        const value = (initial.get(name) ?? '').trim();
+        if (value !== '' && valid(value)) {
+            filters[name] = value;
+            form.elements[name].value = value;
+        }
+    });
 
     loadList();
 })();

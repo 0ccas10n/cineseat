@@ -8,7 +8,6 @@ use App\Support\ExceptionSummary;
 use App\Http\Controllers\UnmatchedController;
 use App\Http\Requests\Admin\FormBody;
 use App\Http\Responses\PublicResponses;
-use App\Models\UserSession;
 use App\Services\AttemptLimiter;
 use App\Services\Auth\ServiceUnavailableException;
 use App\Services\Auth\TooManyRequestsException;
@@ -19,13 +18,14 @@ use Symfony\Component\HttpFoundation\Response;
 
 /**
  * Guard của API giữ ghế/đặt vé, theo thứ tự: đọc visitor (đã được
- * ValidateVisitorSession gia hạn) → POST thiếu visitor 401 → CSRF 403 → rate limit chỉ cho tạo hold.
+ * ValidateVisitorSession gia hạn) → POST thiếu visitor 401 → CSRF 403 → rate limit cho tạo hold và tạo đơn.
  * Không dùng CSRF của framework vì nó cho qua request `same-origin` không có token. GET không tạo
  * visitor ở đây. Lỗi lưu trữ khi đọc visitor nổi lên handler 503 chung.
  */
 final class VisitorApiGate
 {
-    private const RATE_LIMITED_PATH = '/api/holds';
+    /** Path → action trong `cinema.app.rate_limit`; đổi/bỏ giữ ghế, hủy đơn và xem đơn không tính. */
+    private const RATE_LIMITED = ['/api/holds' => 'hold', '/api/bookings' => 'booking_create'];
 
     public function __construct(
         private readonly VisitorService $visitors,
@@ -51,8 +51,9 @@ final class VisitorApiGate
         if (!self::hasValidToken($request)) {
             return $this->error(403, 'invalid_csrf');
         }
-        if (ExactPath::rawPath($request) === self::RATE_LIMITED_PATH) {
-            $limited = $this->limitHold($request, $visitor);
+        $action = self::RATE_LIMITED[ExactPath::rawPath($request)] ?? null;
+        if ($action !== null) {
+            $limited = self::limit($this->limiter, $request, (int) $visitor->id, $action);
             if ($limited !== null) {
                 return $limited;
             }
@@ -71,20 +72,20 @@ final class VisitorApiGate
         return is_string($expected) && $expected !== '' && is_string($token) && hash_equals($expected, $token);
     }
 
-    private function limitHold(Request $request, UserSession $visitor): ?Response
+    /**
+     * Tính một lượt của visitor cho `$action`; trả 429/503 JSON khi bị chặn, null khi được qua. Dùng chung với
+     * `PaymentController::pay` (route đó không qua middleware này).
+     */
+    public static function limit(AttemptLimiter $limiter, Request $request, int $visitorId, string $action): ?Response
     {
         $ip = $request->server('REMOTE_ADDR');
         try {
-            // Hạn mức hold không có bucket theo email.
-            $this->limiter->hit(
-                'hold',
-                AttemptLimiter::canonicalizeIp(is_string($ip) ? $ip : null) ?? '',
-                (int) $visitor->id,
-                null
-            );
+            // Các action này không có bucket theo email.
+            $limiter->hit($action, AttemptLimiter::canonicalizeIp(is_string($ip) ? $ip : null) ?? '', $visitorId, null);
         } catch (TooManyRequestsException $e) {
             return PublicResponses::json(['error' => 'too_many_requests', 'retry_after' => $e->retryAfter], 429, 0)
-                ->header('Retry-After', (string) $e->retryAfter);
+                ->header('Retry-After', (string) $e->retryAfter)
+                ->header('Cache-Control', 'no-store');
         } catch (ServiceUnavailableException $e) {
             // Trả 503 trực tiếp nên handler không report: ghi log đã che (A-03).
             error_log('[rate_limit] storage failure: ' . ExceptionSummary::of($e));

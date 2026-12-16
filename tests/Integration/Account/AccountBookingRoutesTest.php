@@ -8,6 +8,8 @@ use App\Tests\Support\TestRequest as Request;
 use App\Http\Controllers\Account\BookingController;
 use App\Tests\Support\TestResponse as Response;
 use App\Services\BookingService;
+use App\Services\Payment\PaymentGatewayRegistry;
+use App\Services\Payment\PaymentService;
 use App\Tests\Integration\Outbox\OutboxFixtureTrait;
 use App\Tests\Support\FaultInjectingPdo;
 use App\Tests\Support\LaravelConnection;
@@ -152,6 +154,8 @@ final class AccountBookingRoutesTest extends TestCase
         $response = $this->get(self::SHOW_PATH, ['code' => $booking['public_code']], $this->session((int) $booking['user_id']));
 
         $this->assertSuccessfulPage($response);
+        // Trang mang mã QR: không chạy script từ xa.
+        $this->assertStringContainsString("script-src 'self';", $response->getHeaders()['Content-Security-Policy'] ?? '');
         $body = $response->getBody();
         $this->assertSame(2, substr_count($body, '<img src="data:image/svg+xml;base64,'));
         foreach ($this->itemsOf((int) $booking['id']) as $seat) {
@@ -159,6 +163,41 @@ final class AccountBookingRoutesTest extends TestCase
         }
         $this->assertStringContainsString('Combo bắp &amp; nước', $body);
         $this->assertStringContainsString('190.000 đ', $body);
+        // Đơn đã xác nhận không còn nút quay lại thanh toán.
+        $this->assertStringNotContainsString('Tiếp tục thanh toán', $body);
+    }
+
+    /** Đơn chờ thanh toán có nút mở lại checkout; mã đơn chỉ đi trong fragment. */
+    public function testShowPendingBookingLinksBackToCheckout(): void
+    {
+        $session = $this->session($this->makeCustomer()['userId']);
+        $code = $this->pendingBooking($session)['code'];
+        $statement = $this->pdo->prepare('SELECT showtime_id FROM bookings WHERE public_code = ?');
+        $statement->execute([$code]);
+        $showtimeId = (int) $statement->fetchColumn();
+
+        $response = $this->get(self::SHOW_PATH, ['code' => $code], $session);
+
+        $this->assertSuccessfulPage($response);
+        $this->assertStringContainsString(
+            'href="/checkout?showtime_id=' . $showtimeId . '#booking=' . $code . '">Tiếp tục thanh toán</a>',
+            $response->getBody()
+        );
+
+        // Đã mở lượt thanh toán ⇒ nút về trang chờ của lượt đó (QR), không bắt chọn cổng lại.
+        (new PaymentService(
+            LaravelConnection::on($this->pdo),
+            PaymentGatewayRegistry::fromConfig(['enabled_providers' => ['fake'], 'fake' => ['secret' => 'm5a1-test']], 'test'),
+            $this->tokenVault
+        ))->startAttempt($code, 'fake', $session['userId'], $session['id']);
+
+        $resumed = $this->get(self::SHOW_PATH, ['code' => $code], $session);
+
+        $this->assertSuccessfulPage($resumed);
+        $this->assertStringContainsString(
+            'href="/payments/return?provider=fake&amp;code=' . $code . '">Tiếp tục thanh toán</a>',
+            $resumed->getBody()
+        );
     }
 
     public function testShowPageNeverContainsRawTicketToken(): void
@@ -436,7 +475,7 @@ final class AccountBookingRoutesTest extends TestCase
             $config['password']
         );
         $this->assertSame(
-            ['cinema_booking_test', 'cinema_app@%', '8.4.11', getenv('CINEMA_VERIFY_SERVER_UUID')],
+            ['cinema_booking_test', 'cinema_app@%', '8.4.13', getenv('CINEMA_VERIFY_SERVER_UUID')],
             $pdo->query('SELECT DATABASE(), CURRENT_USER(), VERSION(), @@server_uuid')->fetch(PDO::FETCH_NUM)
         );
         return $pdo;

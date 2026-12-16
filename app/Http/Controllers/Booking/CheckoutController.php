@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Booking;
 
 use App\Http\Requests\Public\ShowtimeIdRequest;
 use App\Http\Responses\PublicResponses;
+use App\Services\Catalog\MoviePresenter;
 use App\Services\Catalog\PublicCatalogService;
 use App\Services\Payment\PaymentGatewayRegistry;
 use DateTimeImmutable;
@@ -20,8 +21,10 @@ use Throwable;
  */
 final class CheckoutController
 {
-    public function __construct(private readonly PublicCatalogService $catalog)
-    {
+    public function __construct(
+        private readonly PublicCatalogService $catalog,
+        private readonly MoviePresenter $moviePresenter
+    ) {
     }
 
     public function show(ShowtimeIdRequest $request): Response
@@ -45,11 +48,32 @@ final class CheckoutController
         }
 
         return PublicResponses::html('booking.checkout', [
-            'page_title' => 'Xác nhận đặt vé — Cinema Booking',
+            'page_title' => 'Xác nhận đặt vé — CINEVERSE',
             'page_description' => 'Xác nhận ghế, chọn combo và thanh toán.',
-            'showtime' => $this->presentShowtime($showtime),
-            'payment_providers_json' => json_encode($registry->availableProviders(), JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
+            'showtime' => $this->presentShowtime($this->moviePresenter->localizeShowtime($showtime, app()->getLocale())),
+            'payment_providers_json' => json_encode($this->translatedProviders($registry), JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
         ]);
+    }
+
+    /**
+     * Nhãn cổng theo ngôn ngữ người xem. Nhãn payOS có hạn mức nên dịch từ mẫu, không dịch chuỗi đã ghép số.
+     *
+     * @return list<array<string,string>>
+     */
+    private function translatedProviders(PaymentGatewayRegistry $registry): array
+    {
+        $locale = app()->getLocale();
+
+        return array_map(static function (array $provider) use ($registry, $locale): array {
+            if ($provider['code'] !== 'payos') {
+                return array_replace($provider, ['label' => __($provider['label'])]);
+            }
+
+            return array_replace($provider, [
+                'label' => __(PaymentGatewayRegistry::PAYOS_LABEL, ['amount' => $registry->payosMaxAmountDisplay($locale)]),
+                'notice' => __(PaymentGatewayRegistry::PAYOS_NOTICE),
+            ]);
+        }, $registry->availableProviders());
     }
 
     /**
@@ -61,14 +85,15 @@ final class CheckoutController
      */
     private function presentShowtime(array $showtime): array
     {
+        $room = trim((string) ($showtime['room_code'] ?? ''));
         $parts = [
             $this->displayTime((string) ($showtime['starts_at'] ?? '')),
             (string) ($showtime['cinema_name'] ?? ''),
-            trim('Phòng ' . (string) ($showtime['room_code'] ?? '')),
+            $room === '' ? '' : __('Phòng :room', ['room' => $room]),
             (string) ($showtime['format'] ?? ''),
             (string) ($showtime['language'] ?? ''),
         ];
-        $parts = array_filter($parts, static fn (string $part): bool => $part !== '' && $part !== 'Phòng');
+        $parts = array_filter($parts, static fn (string $part): bool => $part !== '');
 
         return [
             'id' => (int) ($showtime['id'] ?? 0),

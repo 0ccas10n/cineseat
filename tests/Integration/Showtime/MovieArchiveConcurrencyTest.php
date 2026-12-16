@@ -140,8 +140,9 @@ final class MovieArchiveConcurrencyTest extends TestCase
         $title = "Phim tranh slug {$tag}";
         $slug = "phim-tranh-slug-{$tag}";
         $fields = [
-            'title' => $title, 'original_title' => '', 'overview' => '', 'duration_minutes' => '100',
-            'release_date' => '', 'age_rating' => '', 'poster_path' => '', 'status' => 'draft',
+            'title' => $title, 'title_en' => '', 'original_title' => '', 'overview' => '', 'overview_en' => '',
+            'duration_minutes' => '100', 'release_date' => '', 'age_rating' => '', 'poster_path' => '',
+            'poster_path_en' => '', 'status' => 'draft',
         ];
 
         // Sentinel cùng prefix slug, KHÔNG thuộc tập cleanup chung: chứng minh cleanup không quét theo prefix.

@@ -20,7 +20,11 @@ final class BaselineTest extends TestCase
         ['migration' => '2026_11_24_000002_create_cache_table', 'batch' => 2],
         ['migration' => '2026_11_24_000003_create_jobs_table', 'batch' => 2],
         ['migration' => '2026_11_29_000004_payment_provider_payos', 'batch' => 2],
+        ['migration' => '2026_12_04_000005_drop_retired_tables', 'batch' => 2],
     ];
+
+    /** Bảng migration 000005 xóa trên đường nâng cấp. */
+    private const DROPPED_TABLES = ['auth_rate_limits', 'outbox_messages', 'job_batches'];
 
     public function test_existing_db_marks_baseline_without_rerun(): void
     {
@@ -48,8 +52,12 @@ final class BaselineTest extends TestCase
 
         $migrateAfterMark = $this->artisan('migrate');
         $this->assertSame(0, $migrateAfterMark['exit'], $this->describe($migrateAfterMark));
-        $this->assertEqualsCanonicalizing([...$before, ...self::FRAMEWORK_TABLES], $this->tables());
-        // Thay đổi schema duy nhất của đường nâng cấp: hai CHECK provider nhận thêm payos.
+        $this->assertEqualsCanonicalizing(
+            array_values(array_diff([...$before, ...self::FRAMEWORK_TABLES], self::DROPPED_TABLES)),
+            $this->tables()
+        );
+        // Thay đổi schema của đường nâng cấp: hai CHECK provider nhận thêm payos và hai bảng cũ bị xóa.
+        unset($legacySchema['auth_rate_limits'], $legacySchema['outbox_messages']);
         foreach (['payment_transactions', 'refunds'] as $table) {
             $legacySchema[$table] = str_replace(
                 "_utf8mb4'fake'))",
@@ -182,8 +190,8 @@ final class BaselineTest extends TestCase
     {
         $run = $this->artisan('migrate');
         $this->assertSame(0, $run['exit'], $this->describe($run));
-        // Migration cuối là payos: gỡ để hai CHECK trở lại đúng như sau SQL 009.
-        $rollback = $this->artisan('migrate:rollback', ['--step=1', '--force']);
+        // Gỡ hai migration cuối (xóa bảng cũ, payos) để schema trở lại đúng như sau SQL 009.
+        $rollback = $this->artisan('migrate:rollback', ['--step=2', '--force']);
         $this->assertSame(0, $rollback['exit'], $this->describe($rollback));
         foreach (self::FRAMEWORK_TABLES as $table) {
             $this->pdo()->exec("DROP TABLE `{$table}`");

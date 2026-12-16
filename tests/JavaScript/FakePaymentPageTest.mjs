@@ -2,13 +2,14 @@
 import fs from 'node:fs';
 import {createRequire} from 'node:module';
 import {fileURLToPath} from 'node:url';
+import {inlineTranslations} from './support/blade-translations.mjs';
 const here=p=>fileURLToPath(new URL(p,import.meta.url));
 let checks=0,failures=0;
 function check(name,actual,expected){checks++;if(JSON.stringify(actual)!==JSON.stringify(expected)){failures++;console.log('FAIL '+name+' expected='+JSON.stringify(expected)+' actual='+JSON.stringify(actual));}else console.log('ok '+name);}
 const flush=async()=>{for(let i=0;i<20;i++)await Promise.resolve();};
 async function main(){
     const {JSDOM}=createRequire(import.meta.url)('jsdom');
-    let html=fs.readFileSync(here('../../resources/views/payments/fake.blade.php'),'utf8').match(/@section\('content'\)([\s\S]*?)@endsection/)[1];
+    let html=inlineTranslations(fs.readFileSync(here('../../resources/views/payments/fake.blade.php'),'utf8').match(/@section\('content'\)([\s\S]*?)@endsection/)[1]);
     const returnUrl='/payments/return?provider=fake&code='+'b'.repeat(48);
     html=html.replace(/\{\{ (.+?) \}\}/g,(_,key)=>{
         if(key==='$returnUrl')return returnUrl.replaceAll('&','&amp;');

@@ -143,6 +143,30 @@ const tests = {
         assert.equal($('#concession-name').value, 'Trùng');
     }),
 
+    // QA-06: món 0 đ vẫn được phép (nước lọc miễn phí) nhưng phải bấm lần hai để xác nhận.
+    zeroPriceNeedsSecondSubmit: () => scenario(async ({$, posts, body, respond, fill, submit}) => {
+        await respond(listing());
+        fill({sku: 'FREE-1', name: 'Nước lọc', price_vnd: '0'});
+        await submit();
+        assert.equal(posts().length, 0);
+        assert.match($('#concession-form-error').textContent, /miễn phí/);
+        await submit();
+        assert.equal(posts().length, 1);
+        assert.deepEqual(body(posts()[0]), {sku: 'FREE-1', name: 'Nước lọc', price_vnd: '0'});
+    }),
+
+    zeroWarningResetsWhenPriceChanges: () => scenario(async ({$, w, posts, respond, fill, submit}) => {
+        await respond(listing());
+        fill({sku: 'FREE-2', name: 'Nước', price_vnd: '0'});
+        await submit();
+        fill({price_vnd: '1000'});
+        $('#concession-price').dispatchEvent(new w.Event('input', {bubbles: true}));
+        fill({price_vnd: '0'});
+        $('#concession-price').dispatchEvent(new w.Event('input', {bubbles: true}));
+        await submit();
+        assert.equal(posts().length, 0, 'Đổi giá rồi về 0 phải hỏi lại.');
+    }),
+
     badPriceNotSent: () => scenario(async ({$, posts, respond, fill, submit}) => {
         await respond(listing());
         fill({sku: 'A', name: 'B', price_vnd: '20.000'});
@@ -170,6 +194,27 @@ const tests = {
         assert.equal($('#concession-sku').disabled, false);
         assert.equal($('#concession-name').value, '');
         assert.equal($('#concession-submit').textContent, 'Thêm');
+    }),
+
+    formLivesInDrawerOpenedByButtons: () => scenario(async ({$, respond, click, fill, submit}) => {
+        assert.ok($('#concession-drawer').hasAttribute('data-drawer'));
+        assert.equal($('#concession-drawer').hidden, true);
+        await respond(listing([item({name: 'Cũ'})]));
+        await click('#concession-new');
+        assert.equal($('#concession-drawer').hidden, false);
+        assert.equal($('#concession-form-title').textContent, 'Thêm món mới');
+        await click('#concession-cancel');
+        assert.equal($('#concession-drawer').hidden, true);
+        await click('[data-edit="5"]');
+        assert.equal($('#concession-drawer').hidden, false);
+        assert.equal($('#concession-cancel').hidden, false);
+        fill({price_vnd: 'x'});
+        await submit();
+        assert.equal($('#concession-drawer').hidden, false, 'Lỗi nhập giữ drawer mở.');
+        fill({price_vnd: '1000'});
+        await submit();
+        await respond({ok: true, outcome: 'updated'});
+        assert.equal($('#concession-drawer').hidden, true, 'Lưu xong thì đóng drawer để thấy thông báo.');
     }),
 
     failureOffersRetryAndDeniedExplains: () => scenario(async ({$, requests, respond, click}) => {

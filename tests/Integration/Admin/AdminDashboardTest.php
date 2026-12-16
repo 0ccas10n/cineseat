@@ -117,6 +117,56 @@ final class AdminDashboardTest extends TestCase
         $this->assertSame([1, 1, 75000, 0, 75000], $this->money($cinema, '2021-03-15'));
     }
 
+    public function testSummaryCountsShowtimesAndFillForTheCinemaDay(): void
+    {
+        $today = $this->confirmed();
+        $cinema = $this->cinemaOf($today);
+        // 16:59:59Z là 23:59:59 giờ rạp: vẫn thuộc ngày DAY.
+        $this->showtimeStartsAt($today, self::DAY . ' 16:59:59');
+        $this->pdo->prepare("UPDATE showtime_seats SET status = 'blocked' WHERE showtime_id = ? AND status = 'available'
+            ORDER BY seat_id LIMIT 1")->execute([$today['showtimeId']]);
+        $seats = $this->one("SELECT SUM(status <> 'blocked') AS capacity, SUM(status = 'sold') AS sold
+            FROM showtime_seats WHERE showtime_id = ?", $today['showtimeId']);
+        $this->assertGreaterThan(0, (int) $seats['sold']);
+
+        $summary = $this->summary($cinema, self::DAY);
+
+        $this->assertSame([1, (int) $seats['capacity'], (int) $seats['sold']],
+            [$summary['showtimes_count'], $summary['seats_capacity'], $summary['seats_sold']]);
+        $counts = fn (): array => array_values(array_intersect_key($this->summary($cinema, self::DAY),
+            array_flip(['showtimes_count', 'seats_capacity', 'seats_sold'])));
+        $this->showtimeStartsAt($today, self::DAY . ' 17:00:00');
+        $this->assertSame([0, 0, 0], $counts(), 'Suất bắt đầu sang ngày kế giờ rạp không tính.');
+        $this->showtimeStartsAt($today, self::DAY . ' 05:00:00');
+        $this->pdo->prepare("UPDATE showtimes SET status = 'cancelled' WHERE id = ?")->execute([$today['showtimeId']]);
+        $this->assertSame([0, 0, 0], $counts(), 'Suất đã hủy không tính.');
+    }
+
+    public function testTrendReturnsSevenDaysOldestFirstWithZeros(): void
+    {
+        $fx = $this->confirmed();
+        $this->happenedAt($fx, self::DAY . ' 05:00:00');
+
+        $trend = $this->ok($this->get(self::PATH, ['cinema_id' => (string) $this->cinemaOf($fx), 'date' => '2021-03-15']))['trend'];
+
+        $this->assertSame(['2021-03-09', '2021-03-10', '2021-03-11', '2021-03-12', '2021-03-13', '2021-03-14', '2021-03-15'],
+            array_column($trend, 'date'));
+        $this->assertSame([75000, 0, 0, 0, 0, 0, 0], array_column($trend, 'net_vnd'));
+        $this->assertSame([1, 0, 0, 0, 0, 0, 0], array_column($trend, 'tickets_sold'));
+    }
+
+    public function testTrendUsesCinemaLocalDayBoundary(): void
+    {
+        $fx = $this->confirmed();
+        // 16:59:59Z là 23:59:59 ngày 09 ở Asia/Ho_Chi_Minh.
+        $this->happenedAt($fx, self::DAY . ' 16:59:59.999999');
+
+        $trend = $this->ok($this->get(self::PATH, ['cinema_id' => (string) $this->cinemaOf($fx), 'date' => self::NEXT_DAY]))['trend'];
+
+        $this->assertSame([self::DAY => 75000, self::NEXT_DAY => 0],
+            array_slice(array_column($trend, 'net_vnd', 'date'), 5, 2, true));
+    }
+
     public function testOtherCinemaExcluded(): void
     {
         $mine = $this->confirmed();
@@ -160,7 +210,11 @@ final class AdminDashboardTest extends TestCase
         $this->assertContains(['id' => (int) $first['id'], 'name' => $first['name'], 'timezone' => $first['timezone']],
             $body['cinemas']);
         $this->assertSame(['bookings_confirmed', 'tickets_sold', 'gross_captured_vnd', 'refunded_vnd', 'net_vnd',
-            'open_reviews', 'attention_attempts', 'failed_mails'], array_keys($body['summary']));
+            'open_reviews', 'attention_attempts', 'failed_mails', 'showtimes_count', 'seats_capacity', 'seats_sold'],
+            array_keys($body['summary']));
+        $this->assertCount(7, $body['trend']);
+        $this->assertSame([$body['date'], $body['summary']['net_vnd'], $body['summary']['tickets_sold']],
+            array_values($body['trend'][6]), 'Cột cuối khớp đúng số của thẻ.');
     }
 
     #[DataProvider('badRequests')]
@@ -208,13 +262,18 @@ final class AdminDashboardTest extends TestCase
         $this->assertSame('/api/admin/dashboard',
             $xpath->query('//*[@id="admin-dashboard"]')->item(0)?->getAttribute('data-api'));
         $this->assertSame(1, $xpath->query('//script[@src="/assets/js/admin-dashboard.js"]')->length);
-        $this->assertSame(1, $xpath->query('//nav//a[@href="/admin"]')->length);
+        $this->assertSame('/api/admin/bookings?per_page=8',
+            $xpath->query('//*[@id="admin-dashboard"]')->item(0)?->getAttribute('data-recent-api'));
+        // Menu các trang nằm ở sidebar, trang tổng quan không lặp lại.
         $menu = [];
-        foreach ($xpath->query('//*[@id="admin-menu"]//a') as $link) {
+        foreach ($xpath->query('//nav[@aria-label="Menu quản trị"]//a') as $link) {
             $menu[] = $link->getAttribute('href');
         }
-        $this->assertSame(['/admin/bookings', '/admin/payments', '/admin/movies', '/admin/rooms', '/admin/showtimes',
-            '/admin/price-rules', '/admin/concessions', '/admin/audit-logs', '/admin/failed-mails'], $menu);
+        $this->assertSame(['/admin', '/admin/movies', '/admin/showtimes', '/admin/rooms', '/admin/bookings',
+            '/admin/payments', '/admin/price-rules', '/admin/concessions', '/staff/checkin', '/admin/failed-mails',
+            '/admin/audit-logs'], $menu);
+        $this->assertSame('page', $xpath->query('//nav//a[@href="/admin"]')->item(0)?->getAttribute('aria-current'));
+        $this->assertSame(0, $xpath->query('//*[@id="admin-menu"]')->length);
     }
 
     private function ledger(): RefundLedger
@@ -239,6 +298,14 @@ final class AdminDashboardTest extends TestCase
         $ledger->markProcessing($refundId, 2, $this->actor);
         $ledger->recordResult($refundId, 3, 'succeeded', 'FT-' . $refundId, 'sao kê ' . $refundId, $refundedAtUtc,
             $this->actor);
+    }
+
+    /** Dời suất của đơn sang mốc UTC khác, giữ khoảng cách các mốc liên quan. */
+    private function showtimeStartsAt(array $fx, string $utc): void
+    {
+        $this->pdo->prepare('UPDATE showtimes SET sales_open_at = DATE_SUB(?, INTERVAL 1 DAY), sales_close_at = ?,
+                starts_at = ?, ends_at = DATE_ADD(?, INTERVAL 2 HOUR), occupied_until = DATE_ADD(?, INTERVAL 150 MINUTE)
+            WHERE id = ?')->execute([$utc, $utc, $utc, $utc, $utc, $fx['showtimeId']]);
     }
 
     private function cinemaOf(array $fx): int

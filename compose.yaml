@@ -7,6 +7,7 @@
 #   - scheduler: cùng image app, chạy `artisan schedule:work` (job mỗi 30 s trong
 #                routes/console.php); healthcheck theo heartbeat.
 # Profile dev thêm Mailpit để nhận thư và worker chạy hàng đợi email (`queue:work`).
+# Profile dbadmin thêm Adminer (giao diện web quản lý database) ở localhost:8081.
 #
 # Quy tắc:
 # - Web chỉ bind localhost:8080 trên host (127.0.0.1:8080:80).
@@ -14,6 +15,9 @@
 # - App dùng user riêng (CINEMA_DB_USER) — không dùng root.
 # - Source code liên kết qua bind mount: thư mục dự án -> /var/www/html.
 #   Sửa file trên Windows thấy ngay trong container, không cần build lại.
+# - Riêng `vendor/` của ba service PHP nằm trong named volume cinema_booking_vendor (đọc qua bind
+#   mount Windows rất chậm). `composer install` trong `app` chỉ ghi vào volume, nên sau khi đổi
+#   composer.lock phải cài cả ở stack verify (README) để `vendor/` trên Windows không lệch.
 
 services:
   app:
@@ -32,6 +36,7 @@ services:
       # Bind mount: thư mục dự án vào /var/www/html.
       # Apache DocumentRoot bên trong container là /var/www/html/public.
       - ./:/var/www/html
+      - cinema_booking_vendor:/var/www/html/vendor
     environment:
       APP_KEY: ${APP_KEY:-}
       CINEMA_APP_ENV: ${CINEMA_APP_ENV:-development}
@@ -52,16 +57,22 @@ services:
       CINEMA_PAYOS_API_KEY: ${CINEMA_PAYOS_API_KEY:-}
       CINEMA_PAYOS_CHECKSUM_KEY: ${CINEMA_PAYOS_CHECKSUM_KEY:-}
       CINEMA_PAYOS_MAX_AMOUNT_VND: ${CINEMA_PAYOS_MAX_AMOUNT_VND:-10000}
+      CINEMA_PAYOS_ALLOW_PRODUCTION: ${CINEMA_PAYOS_ALLOW_PRODUCTION:-}
       CINEMA_APP_URL: ${CINEMA_APP_URL:-}
       # Chỉ web admin gọi TMDB nên chỉ `app` nhận token.
       CINEMA_TMDB_READ_TOKEN: ${CINEMA_TMDB_READ_TOKEN:-}
+      # Đăng nhập Google (Q21): chỉ web `app` dùng; trống thì nút Google ẩn.
+      CINEMA_GOOGLE_CLIENT_ID: ${CINEMA_GOOGLE_CLIENT_ID:-}
+      CINEMA_GOOGLE_CLIENT_SECRET: ${CINEMA_GOOGLE_CLIENT_SECRET:-}
+      # Mật khẩu chung (tối thiểu 12 ký tự) của tài khoản demo cho `cinema:demo-seed` (chỉ `app`, chỉ dev; để trống thì lệnh từ chối).
+      CINEMA_DEMO_PASSWORD: ${CINEMA_DEMO_PASSWORD:-}
       # Cache cấu hình riêng của container: bind mount chung không mang env của service này sang service khác.
       APP_CONFIG_CACHE: /tmp/cinema-config.php
     networks:
       - cinema_net
 
   db:
-    image: mysql:8.4.11
+    image: mysql:8.4.13
     container_name: cinema_booking_db
     restart: unless-stopped
     # KHÔNG publish cổng 3306 ra host. Chỉ truy cập từ compose network.
@@ -100,6 +111,7 @@ services:
         condition: service_healthy
     volumes:
       - ./:/var/www/html
+      - cinema_booking_vendor:/var/www/html/vendor
     environment:
       APP_KEY: ${APP_KEY:-}
       CINEMA_APP_ENV: ${CINEMA_APP_ENV:-development}
@@ -116,6 +128,7 @@ services:
       CINEMA_PAYOS_API_KEY: ${CINEMA_PAYOS_API_KEY:-}
       CINEMA_PAYOS_CHECKSUM_KEY: ${CINEMA_PAYOS_CHECKSUM_KEY:-}
       CINEMA_PAYOS_MAX_AMOUNT_VND: ${CINEMA_PAYOS_MAX_AMOUNT_VND:-10000}
+      CINEMA_PAYOS_ALLOW_PRODUCTION: ${CINEMA_PAYOS_ALLOW_PRODUCTION:-}
       CINEMA_APP_URL: ${CINEMA_APP_URL:-}
       APP_CONFIG_CACHE: /tmp/cinema-config.php
       # `schedule:run` chạm file này mỗi lượt; healthcheck chỉ đọc tuổi của nó.
@@ -134,9 +147,23 @@ services:
 
   mailpit:
     profiles: ["dev"]
-    image: axllent/mailpit:v1.33.0@sha256:9b3a463be15354c0f0eba91697d80e3e0d8a5623ef0e627cacc836bc17fd5231
+    image: axllent/mailpit:v1.34.1@sha256:1c0beb8db617aa61841cfcbb166529a6c246f606059038e3b0bf08d609fbfb3d
     ports:
       - "127.0.0.1:8025:8025"
+    networks:
+      - cinema_net
+
+  # Giao diện web xem/sửa database, chỉ chạy khi bật profile `dbadmin` và chỉ bind localhost;
+  # MySQL vẫn không publish cổng ra host. Đăng nhập bằng CINEMA_DB_USER/CINEMA_DB_PASSWORD.
+  adminer:
+    profiles: ["dbadmin"]
+    image: adminer:5.5.1@sha256:4612622919c7026538bb4cc87a10254f96d5a8c254dfcc4d8896064af06c5517
+    depends_on:
+      - db
+    ports:
+      - "127.0.0.1:8081:8080"
+    environment:
+      ADMINER_DEFAULT_SERVER: db
     networks:
       - cinema_net
 
@@ -153,6 +180,7 @@ services:
         condition: service_started
     volumes:
       - ./:/var/www/html
+      - cinema_booking_vendor:/var/www/html/vendor
     environment:
       APP_KEY: ${APP_KEY:-}
       CINEMA_APP_ENV: ${CINEMA_APP_ENV:-development}
@@ -182,6 +210,8 @@ services:
 volumes:
   cinema_booking_mysql_data:
     name: cinema_booking_mysql_data
+  cinema_booking_vendor:
+    name: cinema_booking_vendor
 
 networks:
   cinema_net:

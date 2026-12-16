@@ -64,6 +64,15 @@ final class StaffCheckinRoutesTest extends TestCase
                 '<script src="/assets/js/staff-checkin.js" defer></script>',
                 $response->getBody()
             );
+            // Admin giữ đủ menu quản trị trên trang check-in; staff chỉ thấy mục check-in.
+            $adminLinks = ['href="/admin/movies">Phim</a>', 'href="/admin/audit-logs">Nhật ký</a>'];
+            foreach ($adminLinks as $link) {
+                if ($role === 'admin') {
+                    $this->assertStringContainsString($link, $response->getBody());
+                } else {
+                    $this->assertStringNotContainsString($link, $response->getBody());
+                }
+            }
         }
     }
 
@@ -313,7 +322,7 @@ final class StaffCheckinRoutesTest extends TestCase
         );
         $identity = $pdo->query('SELECT DATABASE(), CURRENT_USER(), VERSION(), @@server_uuid')->fetch(PDO::FETCH_NUM);
         $this->assertSame(
-            ['cinema_booking_test', 'cinema_app@%', '8.4.11', getenv('CINEMA_VERIFY_SERVER_UUID')],
+            ['cinema_booking_test', 'cinema_app@%', '8.4.13', getenv('CINEMA_VERIFY_SERVER_UUID')],
             $identity
         );
 

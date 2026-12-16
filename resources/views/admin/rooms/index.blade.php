@@ -11,15 +11,11 @@
 @section('title', $page_title)
 
 @section('content')
-<nav aria-label="breadcrumb">
-    <ol class="breadcrumb">
-        <li class="breadcrumb-item">Quản trị</li>
-        <li class="breadcrumb-item active" aria-current="page">Phòng</li>
-    </ol>
-</nav>
-
-<div class="cb-admin-header">
-    <h1 class="h3">Phòng chiếu</h1>
+<div class="cb-page-head">
+    <div>
+        <h1 class="h4">Phòng chiếu</h1>
+        <p>Sơ đồ ghế đổi ở đây chỉ áp cho suất publish sau.</p>
+    </div>
     <button type="button" class="btn btn-primary btn-sm" id="admin-room-new"
             aria-controls="admin-room-form" aria-expanded="false" disabled>Thêm phòng</button>
 </div>
@@ -34,15 +30,19 @@
      data-seat-update-api="/api/admin/rooms/seats/update"
      data-csrf-token="{{ $csrf_token }}"
      data-csrf-header="{{ $csrf_header }}">
-    <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+    <div class="cb-list-status">
         <span class="text-muted small" id="admin-rooms-status" role="status" aria-live="polite">Đang tải danh sách…</span>
-        <button type="button" class="btn btn-outline-primary btn-sm" id="admin-rooms-retry" hidden>Thử lại</button>
+        <button type="button" class="btn btn-outline-secondary btn-sm" id="admin-rooms-retry" hidden>Thử lại</button>
     </div>
 
-    <div id="admin-rooms-message" class="mb-3" tabindex="-1"></div>
+    <div id="admin-rooms-message" class="mb-3" tabindex="-1" data-page-message></div>
 
-    <form id="admin-room-form" class="row g-3 cb-form-card mb-3" novalidate hidden>
-        <h2 class="h5 col-12 mb-0" id="admin-room-form-title" tabindex="-1">Thêm phòng</h2>
+    <form id="admin-room-form" data-drawer aria-labelledby="admin-room-form-title" novalidate hidden>
+        <div class="cb-drawer-head">
+            <h2 class="h5" id="admin-room-form-title" tabindex="-1">Thêm phòng</h2>
+        </div>
+        <fieldset class="cb-field-group row g-3">
+        <legend>Định danh</legend>
         <div class="col-md-4">
             <label for="rm-code" class="form-label">Mã phòng <span class="text-danger">*</span></label>
             <input type="text" class="form-control" id="rm-code" name="code" maxlength="32" required
@@ -53,7 +53,9 @@
             <label for="rm-name" class="form-label">Tên phòng <span class="text-danger">*</span></label>
             <input type="text" class="form-control" id="rm-name" name="name" maxlength="100" required>
         </div>
-        <div class="col-12" id="admin-room-create-only">
+        </fieldset>
+        <fieldset class="cb-field-group" id="admin-room-create-only">
+            <legend>Rạp và sơ đồ</legend>
             <div class="row g-3">
                 <div class="col-md-6">
                     <label for="rm-cinema" class="form-label">Rạp <span class="text-danger">*</span></label>
@@ -81,23 +83,24 @@
                 </div>
                 <p class="col-12 small text-muted mb-0" id="admin-room-seat-preview" aria-live="polite"></p>
             </div>
-        </div>
+        </fieldset>
         <p class="col-12 small text-muted mb-0" id="admin-room-edit-note" hidden>
             Chỉ sửa được mã và tên. Rạp, kích thước và sơ đồ ghế giữ nguyên.
         </p>
-        <div class="col-12">
-            <div class="d-flex flex-wrap gap-2">
-                <button type="submit" class="btn btn-primary btn-sm" id="admin-room-form-submit">Lưu</button>
-                <button type="button" class="btn btn-outline-secondary btn-sm" id="admin-room-form-close">Đóng</button>
-            </div>
+        <div class="cb-drawer-foot">
+            <button type="submit" class="btn btn-primary btn-sm" id="admin-room-form-submit">Lưu</button>
+            <button type="button" class="btn btn-outline-secondary btn-sm" id="admin-room-form-close" data-drawer-close>Đóng</button>
         </div>
     </form>
 
-    <section id="admin-room-detail-panel" class="border rounded p-3 mb-3" aria-labelledby="admin-room-detail-title" hidden>
-        <h2 class="h5" id="admin-room-detail-title" tabindex="-1">Chi tiết phòng</h2>
+    <section id="admin-room-detail-panel" data-drawer="wide" aria-labelledby="admin-room-detail-title" hidden>
+        <div class="cb-drawer-head">
+            <h2 class="h5" id="admin-room-detail-title" tabindex="-1">Chi tiết phòng</h2>
+            <button type="button" class="btn btn-outline-secondary btn-sm" id="admin-room-detail-close" data-drawer-close>Đóng chi tiết</button>
+        </div>
         <dl class="row mb-0" id="admin-room-detail"></dl>
         <div id="admin-room-actions" class="mt-3" hidden>
-            <button type="button" class="btn btn-outline-primary btn-sm" id="admin-room-edit"
+            <button type="button" class="btn btn-outline-secondary btn-sm" id="admin-room-edit"
                     aria-controls="admin-room-form" aria-expanded="false">Sửa mã/tên</button>
             <button type="button" class="btn btn-outline-secondary btn-sm" id="admin-room-seatmap-open"
                     aria-controls="admin-room-seatmap" aria-expanded="false">Xem sơ đồ ghế</button>
@@ -123,12 +126,11 @@
                 </div>
             </div>
         </section>
-        <button type="button" class="btn btn-link btn-sm px-0 mt-2" id="admin-room-detail-close">Đóng chi tiết</button>
     </section>
 
     <div id="admin-rooms-results" hidden>
         <div class="table-responsive position-relative">
-            <table class="table table-sm table-hover align-middle cb-table-actions">
+            <table class="table table-hover align-middle cb-table-actions">
                 <caption id="admin-rooms-caption" tabindex="-1">Danh sách phòng (mới tạo trước)</caption>
                 <thead>
                     <tr>

@@ -11,17 +11,13 @@
 @section('title', $page_title)
 
 @section('content')
-<nav aria-label="breadcrumb">
-    <ol class="breadcrumb">
-        <li class="breadcrumb-item">Quản trị</li>
-        <li class="breadcrumb-item active" aria-current="page">Phim</li>
-    </ol>
-</nav>
-
-<div class="cb-admin-header">
-    <h1 class="h3">Phim</h1>
+<div class="cb-page-head">
+    <div>
+        <h1 class="h4">Phim</h1>
+        <p>Phim ở trạng thái nháp chưa hiện với khách; lưu trữ thay cho xóa.</p>
+    </div>
     <div class="d-flex flex-wrap gap-2">
-        <a class="btn btn-outline-primary btn-sm" href="/admin/movies/import">Nhập từ TMDB</a>
+        <a class="btn btn-outline-secondary btn-sm" href="/admin/movies/import">Nhập từ TMDB</a>
         <button type="button" class="btn btn-primary btn-sm" id="admin-movie-new"
                 aria-controls="admin-movie-form" aria-expanded="false" disabled>Thêm phim</button>
     </div>
@@ -34,17 +30,22 @@
      data-create-api="/api/admin/movies"
      data-update-api="/api/admin/movies/update"
      data-archive-api="/api/admin/movies/archive"
+     data-restore-api="/api/admin/movies/restore"
      data-csrf-token="{{ $csrf_token }}"
      data-csrf-header="{{ $csrf_header }}">
-    <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+    <div class="cb-list-status">
         <span class="text-muted small" id="admin-movies-status" role="status" aria-live="polite">Đang tải danh sách…</span>
-        <button type="button" class="btn btn-outline-primary btn-sm" id="admin-movies-retry" hidden>Thử lại</button>
+        <button type="button" class="btn btn-outline-secondary btn-sm" id="admin-movies-retry" hidden>Thử lại</button>
     </div>
 
-    <div id="admin-movies-message" class="mb-3" tabindex="-1"></div>
+    <div id="admin-movies-message" class="mb-3" tabindex="-1" data-page-message></div>
 
-    <form id="admin-movie-form" class="row g-3 cb-form-card mb-3" novalidate hidden>
-        <h2 class="h5 col-12 mb-0" id="admin-movie-form-title" tabindex="-1">Thêm phim</h2>
+    <form id="admin-movie-form" data-drawer aria-labelledby="admin-movie-form-title" novalidate hidden>
+        <div class="cb-drawer-head">
+            <h2 class="h5" id="admin-movie-form-title" tabindex="-1">Thêm phim</h2>
+        </div>
+        <fieldset class="cb-field-group row g-3">
+        <legend>Thông tin chung</legend>
         <div class="col-md-8">
             <label for="mv-title" class="form-label">Tên phim <span class="text-danger">*</span></label>
             <input type="text" class="form-control" id="mv-title" name="title" maxlength="200" required>
@@ -62,6 +63,15 @@
             <input type="text" class="form-control" id="mv-original-title" name="original_title" maxlength="255">
         </div>
         <div class="col-md-4">
+            <label for="mv-title-en" class="form-label">Tên tiếng Anh</label>
+            <input type="text" class="form-control" id="mv-title-en" name="title_en" maxlength="200"
+                   aria-describedby="mv-title-en-help">
+            <div class="form-text" id="mv-title-en-help">Để trống thì trang tiếng Anh hiện tên tiếng Việt.</div>
+        </div>
+        </fieldset>
+        <fieldset class="cb-field-group row g-3">
+        <legend>Thời lượng và phát hành</legend>
+        <div class="col-md-4">
             <label for="mv-duration" class="form-label">Thời lượng (phút) <span class="text-danger">*</span></label>
             <input type="number" class="form-control" id="mv-duration" name="duration_minutes" min="1" max="65535" step="1" required>
         </div>
@@ -73,53 +83,70 @@
             <label for="mv-age-rating" class="form-label">Phân loại độ tuổi</label>
             <input type="text" class="form-control" id="mv-age-rating" name="age_rating" maxlength="16">
         </div>
-        <div class="col-md-4">
+        </fieldset>
+        <fieldset class="cb-field-group row g-3">
+        <legend>Hình ảnh và mô tả</legend>
+        <div class="col-12">
             <label for="mv-poster-path" class="form-label">Ảnh poster (đường dẫn/URL)</label>
             <input type="text" class="form-control" id="mv-poster-path" name="poster_path" maxlength="500"
                    placeholder="/assets/img/... hoặc https://...">
+        </div>
+        <div class="col-12">
+            <label for="mv-poster-path-en" class="form-label">Ảnh poster tiếng Anh (đường dẫn/URL)</label>
+            <input type="text" class="form-control" id="mv-poster-path-en" name="poster_path_en" maxlength="500"
+                   placeholder="/assets/img/... hoặc https://..." aria-describedby="mv-poster-path-en-help">
+            <div class="form-text" id="mv-poster-path-en-help">Để trống thì trang tiếng Anh dùng poster tiếng Việt.</div>
         </div>
         <div class="col-12">
             <label for="mv-overview" class="form-label">Tóm tắt</label>
             <textarea class="form-control" id="mv-overview" name="overview" rows="4"></textarea>
         </div>
         <div class="col-12">
-            <div class="d-flex flex-wrap gap-2">
-                <button type="submit" class="btn btn-primary btn-sm" id="admin-movie-form-submit">Lưu</button>
-                <button type="button" class="btn btn-outline-secondary btn-sm" id="admin-movie-form-close">Đóng</button>
-            </div>
+            <label for="mv-overview-en" class="form-label">Tóm tắt tiếng Anh</label>
+            <textarea class="form-control" id="mv-overview-en" name="overview_en" rows="4"></textarea>
+        </div>
+        </fieldset>
+        <div class="cb-drawer-foot">
+            <button type="submit" class="btn btn-primary btn-sm" id="admin-movie-form-submit">Lưu</button>
+            <button type="button" class="btn btn-outline-secondary btn-sm" id="admin-movie-form-close" data-drawer-close>Đóng</button>
         </div>
     </form>
 
-    <section id="admin-movie-detail-panel" class="border rounded p-3 mb-3" aria-labelledby="admin-movie-detail-title" hidden>
-        <h2 class="h5" id="admin-movie-detail-title" tabindex="-1">Chi tiết phim</h2>
+    <section id="admin-movie-detail-panel" data-drawer aria-labelledby="admin-movie-detail-title" hidden>
+        <div class="cb-drawer-head">
+            <h2 class="h5" id="admin-movie-detail-title" tabindex="-1">Chi tiết phim</h2>
+            <button type="button" class="btn btn-outline-secondary btn-sm" id="admin-movie-detail-close" data-drawer-close>Đóng chi tiết</button>
+        </div>
         <div class="row g-3">
-            <div class="col-md-3" id="admin-movie-poster"></div>
-            <div class="col-md-9">
+            <div class="col-4" id="admin-movie-poster"></div>
+            <div class="col-8">
                 <dl class="row mb-0" id="admin-movie-detail"></dl>
             </div>
         </div>
         <div id="admin-movie-actions" class="mt-3" hidden>
             <div class="d-flex flex-wrap gap-2">
-                <button type="button" class="btn btn-outline-primary btn-sm" id="admin-movie-edit"
+                <button type="button" class="btn btn-outline-secondary btn-sm" id="admin-movie-edit"
                         aria-controls="admin-movie-form" aria-expanded="false">Sửa</button>
                 <button type="button" class="btn btn-outline-danger btn-sm" id="admin-movie-archive"
                         aria-controls="admin-movie-archive-confirm" aria-expanded="false">Lưu trữ (xóa)</button>
             </div>
         </div>
-        <div id="admin-movie-archive-confirm" class="alert alert-warning mt-3 mb-0" role="alertdialog"
+        <div id="admin-movie-restore-actions" class="mt-3" hidden>
+            <button type="button" class="btn btn-outline-primary btn-sm" id="admin-movie-restore">Khôi phục về nháp</button>
+        </div>
+        <div id="admin-movie-archive-confirm" role="alertdialog"
              aria-labelledby="admin-movie-archive-question" hidden>
             <p class="mb-2" id="admin-movie-archive-question"></p>
             <div class="d-flex flex-wrap gap-2">
                 <button type="button" class="btn btn-danger btn-sm" id="admin-movie-archive-yes">Xác nhận lưu trữ</button>
-                <button type="button" class="btn btn-outline-secondary btn-sm" id="admin-movie-archive-no">Không</button>
+                <button type="button" class="btn btn-outline-secondary btn-sm" id="admin-movie-archive-no" data-confirm-no>Không</button>
             </div>
         </div>
-        <button type="button" class="btn btn-link btn-sm px-0 mt-2" id="admin-movie-detail-close">Đóng chi tiết</button>
     </section>
 
     <div id="admin-movies-results" hidden>
         <div class="table-responsive position-relative">
-            <table class="table table-sm table-hover align-middle cb-table-actions">
+            <table class="table table-hover align-middle cb-table-actions">
                 <caption id="admin-movies-caption" tabindex="-1">Danh sách phim (mới tạo trước)</caption>
                 <thead>
                     <tr>

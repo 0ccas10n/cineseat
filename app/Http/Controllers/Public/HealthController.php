@@ -25,7 +25,7 @@ final class HealthController
             }
 
             return response(view('health.index', [
-                'page_title' => 'Health — Cinema Booking',
+                'page_title' => 'Health — CINEVERSE',
                 'db_now' => (string) $row->now,
                 'nav_guest' => true,
             ])->render());

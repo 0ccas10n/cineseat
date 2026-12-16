@@ -45,7 +45,6 @@ trait HoldFixtureTrait
         'refunds' => 'id',
         'tickets' => 'id',
         'booking_access_tokens' => 'id',
-        'outbox_messages' => 'id',
         'jobs' => 'id',
         'failed_jobs' => 'id',
         'concessions' => 'id',
@@ -397,13 +396,7 @@ trait HoldFixtureTrait
             $this->deleteWhereIn($table, 'id', $this->ids[$table] ?? [], true);
             unset($this->ids[$table]);
         }
-        // Bucket rate limit theo scope session chỉ thuộc session do test sở hữu.
         if ($this->authSessionIds !== []) {
-            $keys = array_map('strval', $this->authSessionIds);
-            $this->pdo->prepare(
-                "DELETE FROM auth_rate_limits WHERE scope = 'session' AND scope_key IN ("
-                . implode(', ', array_fill(0, count($keys), '?')) . ')'
-            )->execute($keys);
             // Key idempotency chỉ thuộc actor scope `session:<id>` của session do test sở hữu.
             $scopes = array_map(
                 static fn (int $id): string => hash('sha256', 'session:' . $id, true),

@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Account;
 
 use App\Database\OwnedTransaction;
+use App\Http\Middleware\SecurityHeaders;
 use App\Http\Responses\AdminResponses;
 use App\Services\BookingQueries;
 use App\Services\Crypto\TokenVault;
 use App\Services\Crypto\TokenVaultException;
+use App\Services\Payment\PaymentQueries;
 use App\Services\Ticket\BookingTicketReadService;
 use App\Services\Ticket\TicketQrRenderer;
 use App\Services\Ticket\TicketQueries;
@@ -46,9 +48,13 @@ final class BookingController
         }
 
         $timezone = $this->displayTimezone();
+        $english = app()->getLocale() === 'en';
         $bookings = array_map(static fn (array $row): array => [
             'code' => $row['public_code'],
-            'movieTitle' => $row['movie_title'],
+            // Tên tiếng Anh chỉ để hiển thị; snapshot trong DB giữ nguyên.
+            'movieTitle' => ($english && trim((string) ($row['movie_title_en'] ?? '')) !== '')
+                ? $row['movie_title_en']
+                : $row['movie_title'],
             'startsAtLocal' => BookingTicketReadService::formatLocalTime($row['starts_at'], $timezone),
             'status' => $row['status'],
             'statusLabel' => BookingTicketReadService::BOOKING_STATUS_LABELS[$row['status']],
@@ -88,14 +94,36 @@ final class BookingController
                 $this->displayTimezone()
             );
             $details = $reader->forBooking($booking);
+            $details['resumeUrl'] = $this->resumeUrl($booking);
         } catch (PDOException | TokenVaultException | UnexpectedValueException) {
             return AdminResponses::unavailablePage();
         }
 
+        // Trang mang mã QR (view khai `local_scripts_only`).
         return $this->page('account.bookings.show', [
             'page_title' => 'Chi tiết đơn đặt vé',
             'booking' => $details,
-        ]);
+        ])->header('Content-Security-Policy', SecurityHeaders::contentSecurityPolicy(true));
+    }
+
+    /**
+     * Đích của nút "Tiếp tục thanh toán": đơn đã có lượt thanh toán đang xử lý thì về trang chờ của lượt đó (QR
+     * payOS), chưa có thì về checkout để chọn cổng. Mã đơn ở checkout đi trong fragment để không vào log server.
+     *
+     * @param array<string,mixed> $booking
+     */
+    private function resumeUrl(array $booking): ?string
+    {
+        if ($booking['status'] !== 'pending_payment') {
+            return null;
+        }
+        $code = (string) $booking['public_code'];
+        $active = OwnedTransaction::read(fn (): ?array => (new PaymentQueries($this->connection))->activeSnapshot($code));
+        if ($active !== null) {
+            return '/payments/return?' . http_build_query(['provider' => $active['provider'], 'code' => $code]);
+        }
+
+        return '/checkout?showtime_id=' . (int) $booking['showtime_id'] . '#booking=' . $code;
     }
 
     private function displayTimezone(): string

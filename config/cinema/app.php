@@ -5,7 +5,7 @@ return [
     'app_env'    => getenv('CINEMA_APP_ENV') ?: 'development',
     'debug'      => getenv('CINEMA_APP_ENV') !== 'production',
     'timezone'   => 'Asia/Ho_Chi_Minh',
-    'app_name'   => 'Cinema Booking',
+    'app_name'   => 'CINEVERSE',
     'app_url'    => getenv('CINEMA_APP_URL') ?: 'http://localhost:8080',
     // Khóa TokenVault "kid:base64[,…]", khóa đầu active (F1c). Bắt buộc ở production.
     'app_keys'   => getenv('CINEMA_APP_KEYS') ?: '',
@@ -42,6 +42,24 @@ return [
         // Request giữ ghế không có email nên scope email_ip không phát sinh.
         'hold' => [
             'window_seconds' => 900,    // 15 phút
+            'per_session'   => 20,
+            'per_ip'        => 200,
+        ],
+        // POST /api/bookings sau phiên và CSRF (M8a D6). Gửi lại cùng Idempotency-Key cũng được tính.
+        'booking_create' => [
+            'window_seconds' => 900,
+            'per_session'   => 10,
+            'per_ip'        => 100,
+        ],
+        // Thông báo IPN/webhook bị từ chối (sai chữ ký, body hỏng), theo IP và cổng (M8a D7). Thông báo đúng chữ ký
+        // không bao giờ bị tính hay chặn. Không có bucket phiên: route IPN không mở phiên.
+        'ipn_rejected' => [
+            'window_seconds' => 60,
+            'per_ip'        => 30,
+        ],
+        // POST /api/bookings/pay sau phiên, CSRF và kiểm input, trước claim key (M8a D6).
+        'payment_start' => [
+            'window_seconds' => 900,
             'per_session'   => 20,
             'per_ip'        => 200,
         ],

@@ -58,6 +58,21 @@ final class CheckoutPageTest extends TestCase
         }
     }
 
+    /** Khách phải thấy cảnh báo tiền thật trước khi chọn payOS (Q22). */
+    public function testPayosCarriesTheRealMoneyNotice(): void
+    {
+        $id = $this->createBookableShowtime();
+        $this->paymentConfig['enabled_providers'] = ['payos'];
+        $html = $this->dispatch('GET', '/checkout', ['showtime_id' => (string) $id])->getBody();
+        $this->assertSame(1, preg_match('/data-payment-providers="([^"]*)"/', $html, $match));
+        $providers = json_decode(html_entity_decode($match[1], ENT_QUOTES, 'UTF-8'), true, 512, JSON_THROW_ON_ERROR);
+        $this->assertSame(['payos'], array_column($providers, 'code'));
+        $this->assertStringContainsString('tiền thật', $providers[0]['notice']);
+        foreach (['page-client', 'page-api-key', 'page-checksum-key'] as $secret) {
+            $this->assertStringNotContainsString($secret, $html);
+        }
+    }
+
     protected function setUp(): void
     {
         $dsn = sprintf(
@@ -270,6 +285,9 @@ final class CheckoutPageTest extends TestCase
             'CINEMA_PAYMENT_FAKE_SECRET' => $this->paymentConfig['fake']['secret'],
             'CINEMA_VNPAY_TMN_CODE' => 'TESTTMN1',
             'CINEMA_VNPAY_HASH_SECRET' => 'page-vnpay-secret',
+            'CINEMA_PAYOS_CLIENT_ID' => 'page-client',
+            'CINEMA_PAYOS_API_KEY' => 'page-api-key',
+            'CINEMA_PAYOS_CHECKSUM_KEY' => 'page-checksum-key',
         ], fn (): Response => $this->dispatchLegacy(Request::forTest($method, $path, $query, [], [], $cookies), $this->pdo));
     }
 

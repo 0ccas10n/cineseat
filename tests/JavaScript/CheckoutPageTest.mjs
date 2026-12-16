@@ -18,6 +18,7 @@
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import {inlineTranslations} from './support/blade-translations.mjs';
 
 const here = (relative) => fileURLToPath(new URL(relative, import.meta.url));
 
@@ -43,7 +44,7 @@ function viewHtml(providers = [{code: 'fake', label: 'Thanh toán giả lập (d
     if (!section) {
         throw new Error('View không còn section content.');
     }
-    source = section[1];
+    source = inlineTranslations(section[1]);
     source = source.replace(/\{\{ \$payment_providers_json \}\}/g, JSON.stringify(providers).replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;'));
     const values = { title: 'Phim Test', info_line: '20:00 10/11/2030 · Rạp · Phòng R1', id: '1' };
     source = source.replace(/\{\{ \$showtime\['(\w+)'\] \}\}/g, (match, name) => {
@@ -110,13 +111,13 @@ async function main() {
      * `routes(call)` trả {status,payload}, một Promise (giữ request treo) hoặc ném (mất mạng).
      * `before(window)` chạy SAU khi gắn fetch giả nhưng TRƯỚC khi nạp script (để set sessionStorage).
      */
-    async function boot(routes, { before, providers } = {}) {
+    async function boot(routes, { before, providers, url = 'http://localhost/checkout?showtime_id=1' } = {}) {
         const errors = [];
         const virtualConsole = new VirtualConsole();
         virtualConsole.on('jsdomError', (error) => errors.push(String(error && error.message)));
         const dom = new JSDOM(`<!DOCTYPE html><html><body>${providers ? viewHtml(providers) : html}</body></html>`, {
             runScripts: 'outside-only',
-            url: 'http://localhost/checkout?showtime_id=1',
+            url,
             virtualConsole
         });
         const { window } = dom;
@@ -190,14 +191,14 @@ async function main() {
     ];
 
     /** Boot thẳng vào Phase A (review) với 2 ghế + 2 combo, sẵn sàng đặt vé. */
-    async function bootReview(extraOverrides = {}) {
+    async function bootReview({ before, ...extraOverrides } = {}) {
         const serverNow = Date.now();
         return boot(defaultRoutes({
             holdCurrent: () => holdCurrent(holdJson([11, 12], serverNow), serverNow),
             seats: () => seatsPayload(seats),
             concessions: () => concessionsPayload(combos),
             ...extraOverrides
-        }));
+        }), { before });
     }
 
     // ---------------------------------------------------------------
@@ -225,6 +226,7 @@ async function main() {
         check('review: hiện tên combo', [comboText.includes('Bắp rang'), comboText.includes('Nước ngọt')], [true, true]);
         check('review: nút đặt vé hiện', t.$('checkout-submit').hidden, false);
         check('review: nút hủy ẩn (chưa có đơn)', t.$('checkout-cancel').hidden, true);
+        check('review: thanh bước ở Bắp nước', [...t.doc.querySelectorAll('#checkout-steps li')].map(li => (li.getAttribute('aria-current') === 'step' ? 'current' : li.hasAttribute('data-step-done') ? 'done' : 'todo')), ['done', 'current', 'todo']);
         t.window.close();
     }
 
@@ -301,6 +303,37 @@ async function main() {
         check('422 email: focus vào input email', t.doc.activeElement === t.$('contact-email'), true);
         check('422 email: thông báo nhắc email', t.message().toLowerCase().includes('email'), true);
         check('422: không khoá vĩnh viễn, mở lại nút', t.$('checkout-submit').disabled, false);
+        check('422 email: ô email đánh dấu lỗi', [t.$('contact-email').classList.contains('is-invalid'), t.$('contact-email').getAttribute('aria-invalid')], [true, 'true']);
+        check('422 email: lỗi ngay dưới ô, nối bằng aria-describedby',
+            [t.$('contact-email').getAttribute('aria-describedby'), t.$('contact-email').nextElementSibling?.id, (t.$('contact-email-error')?.textContent || '').includes('email')],
+            ['contact-email-error', 'contact-email-error', true]);
+        t.$('contact-email').value = 'a@b.vn';
+        t.$('contact-email').dispatchEvent(new t.window.Event('input', { bubbles: true }));
+        check('422 email: gõ lại thì bỏ đánh dấu lỗi', [t.$('contact-email').classList.contains('is-invalid'), t.$('contact-email-error'), t.$('contact-email').hasAttribute('aria-describedby')], [false, null, false]);
+        check('422 email: gõ lại thì xóa luôn cảnh báo đầu trang', t.message(), '');
+        t.window.close();
+    }
+
+    // ---------------------------------------------------------------
+    // 7b. Gửi lại thành công sau lỗi 422: không còn thông báo lỗi cũ
+    // ---------------------------------------------------------------
+    {
+        let attempt = 0;
+        const t = await bootReview({
+            create: () => {
+                attempt += 1;
+                return attempt === 1
+                    ? { status: 422, payload: { ok: false, error: 'invalid_booking', field: 'name' } }
+                    : { status: 201, payload: { ok: true, outcome: 'created', booking: bookingJson(), server_now: iso(Date.now()) } };
+            }
+        });
+        t.$('checkout-submit').click();
+        await t.settle(80);
+        check('422 họ tên: có thông báo và ô bị đánh dấu', [t.message().includes('họ tên'), t.$('contact-name').classList.contains('is-invalid')], [true, true]);
+        t.$('checkout-submit').click();
+        await t.settle(80);
+        check('gửi lại thành công: hết thông báo lỗi cũ', t.message(), '');
+        check('gửi lại thành công: bỏ đánh dấu ô họ tên', [t.$('contact-name').classList.contains('is-invalid'), t.$('contact-name-error')], [false, null]);
         t.window.close();
     }
 
@@ -364,6 +397,28 @@ async function main() {
     }
 
     // ---------------------------------------------------------------
+    // 11b. Mở từ nút "Tiếp tục thanh toán" (`#booking=<mã>`) ở tab mới chưa có sessionStorage
+    // ---------------------------------------------------------------
+    {
+        const t = await boot(defaultRoutes({
+            holdCurrent: () => holdCurrent(null, Date.now()),
+            bookingCurrent: () => ({ status: 200, payload: { ok: true, booking: bookingJson(), server_now: iso(Date.now()) } })
+        }), { url: 'http://localhost/checkout?showtime_id=1#booking=' + BOOKING_CODE });
+        check('tiếp tục: xin tạo phiên khi tải hold', t.gets('/api/holds/current')[0]?.url.endsWith('&start=1'), true);
+        check('tiếp tục: đọc đúng đơn', t.gets('/api/bookings/current')[0]?.url.includes(BOOKING_CODE), true);
+        check('tiếp tục: hiện nút thanh toán của đơn', [t.$('checkout-cancel').hidden, t.$('checkout-submit').hidden], [false, true]);
+        check('tiếp tục: mã lưu vào sessionStorage', t.window.sessionStorage.getItem('checkout:booking:1'), BOOKING_CODE);
+        check('tiếp tục: fragment bị xóa khỏi URL', t.window.location.href, 'http://localhost/checkout?showtime_id=1');
+        t.window.close();
+    }
+    {
+        const t = await boot(defaultRoutes(), { url: 'http://localhost/checkout?showtime_id=1#booking=xyz' });
+        check('fragment sai dạng: không xin tạo phiên, không đọc đơn',
+            [t.gets('/api/holds/current')[0]?.url.includes('start=1'), t.gets('/api/bookings/current').length], [false, 0]);
+        t.window.close();
+    }
+
+    // ---------------------------------------------------------------
     // 12. Mã lưu đã cũ (404): xoá sessionStorage, rơi về Phase A
     // ---------------------------------------------------------------
     {
@@ -389,13 +444,81 @@ async function main() {
         });
         t.$('checkout-submit').click();
         await t.settle(80);
+        check('hủy: đang đếm ngược hạn thanh toán', t.$('checkout-countdown').hidden, false);
         t.$('checkout-cancel').click();
         await t.settle(80);
+        check('hủy: bấm Hủy chỉ mở hỏi lại, chưa gửi', [t.$('checkout-cancel-confirm').hidden, t.posts().filter((c) => c.url === '/api/bookings/cancel').length], [false, 0]);
+        check('hủy: nút Hủy báo đang mở hỏi lại', t.$('checkout-cancel').getAttribute('aria-expanded'), 'true');
+        t.$('checkout-cancel-yes').focus();
+        t.$('checkout-cancel-yes').click();
+        await t.settle(80);
+        check('hủy: focus về khung thông báo (nút Hủy đã ẩn)', t.doc.activeElement === t.$('checkout-message'), true);
+        check('hủy: đồng hồ hạn thanh toán ẩn sau khi hủy', t.$('checkout-countdown').hidden, true);
+        check('hủy: khung hỏi lại đóng', t.$('checkout-cancel-confirm').hidden, true);
         check('hủy: đúng 1 POST /cancel', t.posts().filter((c) => c.url === '/api/bookings/cancel').length, 1);
         check('hủy: báo đã hủy', t.$('checkout-status').textContent.includes('hủy'), true);
         check('hủy: nút hủy ẩn', t.$('checkout-cancel').hidden, true);
         check('hủy: sessionStorage đã xoá', t.window.sessionStorage.getItem('checkout:booking:1'), null);
         check('hủy: không có lỗi JS không bắt', t.errors, []);
+        t.window.close();
+    }
+
+    // ---------------------------------------------------------------
+    // 13b. Bấm Hủy rồi chọn Giữ đơn: không gửi hủy, nút Hủy lấy lại focus
+    // ---------------------------------------------------------------
+    {
+        const t = await bootReview({
+            create: () => ({ status: 201, payload: { ok: true, outcome: 'created', booking: bookingJson(), server_now: iso(Date.now()) } }),
+            cancel: () => ({ status: 200, payload: { ok: true, outcome: 'cancelled', booking: { code: BOOKING_CODE, status: 'cancelled' } } })
+        });
+        t.$('checkout-submit').click();
+        await t.settle(80);
+        t.$('checkout-cancel').click();
+        check('giữ đơn: focus vào nút Giữ đơn', t.doc.activeElement === t.$('checkout-cancel-no'), true);
+        t.$('checkout-cancel-no').click();
+        await t.settle(80);
+        check('giữ đơn: không gửi hủy', t.posts().filter((c) => c.url === '/api/bookings/cancel').length, 0);
+        check('giữ đơn: khung hỏi lại đóng, nút Hủy còn và có focus',
+            [t.$('checkout-cancel-confirm').hidden, t.$('checkout-cancel').hidden, t.doc.activeElement === t.$('checkout-cancel'), t.$('checkout-cancel').getAttribute('aria-expanded')],
+            [true, false, true, 'false']);
+        check('giữ đơn: đơn vẫn chờ thanh toán', t.$('checkout-countdown').hidden, false);
+        t.window.close();
+    }
+
+    // ---------------------------------------------------------------
+    // 13c. Hủy lỗi tạm thời (503): nút Hủy bật lại và lấy lại focus để thử lại
+    // ---------------------------------------------------------------
+    {
+        const t = await bootReview({
+            create: () => ({ status: 201, payload: { ok: true, outcome: 'created', booking: bookingJson(), server_now: iso(Date.now()) } }),
+            cancel: () => ({ status: 503, payload: { ok: false, error: 'service_unavailable' } })
+        });
+        t.$('checkout-submit').click();
+        await t.settle(80);
+        t.$('checkout-cancel').click();
+        t.$('checkout-cancel-yes').focus();
+        t.$('checkout-cancel-yes').click();
+        await t.settle(80);
+        check('hủy 503: báo chưa hủy được', t.message().includes('chưa hủy được'), true);
+        check('hủy 503: nút Hủy bật lại và có focus', [t.$('checkout-cancel').disabled, t.doc.activeElement === t.$('checkout-cancel')], [false, true]);
+        t.window.close();
+    }
+
+    // ---------------------------------------------------------------
+    // 13d. Trang thiếu khung xác nhận (HTML cũ): bấm Hủy không gửi gì, gợi ý tải lại
+    // ---------------------------------------------------------------
+    {
+        const t = await bootReview({
+            create: () => ({ status: 201, payload: { ok: true, outcome: 'created', booking: bookingJson(), server_now: iso(Date.now()) } }),
+            cancel: () => ({ status: 200, payload: { ok: true, outcome: 'cancelled', booking: { code: BOOKING_CODE, status: 'cancelled' } } }),
+            before: (window) => window.document.getElementById('checkout-cancel-confirm').remove()
+        });
+        t.$('checkout-submit').click();
+        await t.settle(80);
+        t.$('checkout-cancel').click();
+        await t.settle(80);
+        check('thiếu khung hỏi lại: không gửi hủy', t.posts().filter((c) => c.url === '/api/bookings/cancel').length, 0);
+        check('thiếu khung hỏi lại: gợi ý tải lại', t.message().toLowerCase().includes('tải lại'), true);
         t.window.close();
     }
 
@@ -411,6 +534,7 @@ async function main() {
         t.$('checkout-submit').click();
         await t.settle(80);
         t.$('checkout-cancel').click();
+        t.$('checkout-cancel-yes').click();
         await t.settle(80);
         check('hủy thất bại: gọi lại current đúng 1 lần', t.gets('/api/bookings/current').length, 1);
         check('hủy thất bại: hiện trạng thái thật (đã hủy)', t.$('checkout-status').textContent.includes('hủy'), true);
@@ -436,6 +560,30 @@ async function main() {
     }
 
     // ---------------------------------------------------------------
+    // 15b. Đồng hồ về 0 khi khung hỏi lại đang mở: đóng khung, khóa hủy trong lúc đọc lại đơn
+    // ---------------------------------------------------------------
+    {
+        const t = await bootReview({
+            create: () => ({ status: 201, payload: { ok: true, outcome: 'created', booking: bookingJson({ expires_at: iso(Date.now() + 1200) }), server_now: iso(Date.now()) } }),
+            cancel: () => ({ status: 200, payload: { ok: true, outcome: 'cancelled', booking: { code: BOOKING_CODE, status: 'cancelled' } } }),
+            bookingCurrent: () => new Promise(() => {})
+        });
+        t.$('checkout-submit').click();
+        await t.settle(80);
+        t.$('checkout-cancel').click();
+        t.$('checkout-cancel-no').focus();
+        await t.settle(2600);
+        check('hết giờ khi đang hỏi lại: khung đóng, nút Hủy bị khóa',
+            [t.$('checkout-cancel-confirm').hidden, t.$('checkout-cancel').disabled, t.$('checkout-cancel').getAttribute('aria-expanded')],
+            [true, true, 'false']);
+        check('hết giờ khi đang hỏi lại: focus không rơi về body', t.doc.activeElement === t.$('checkout-message'), true);
+        t.$('checkout-cancel-yes').click();
+        await t.settle(80);
+        check('hết giờ khi đang hỏi lại: bấm xác nhận cũng không gửi hủy', t.posts().filter((c) => c.url === '/api/bookings/cancel').length, 0);
+        t.window.close();
+    }
+
+    // ---------------------------------------------------------------
     // 16. Double-click hủy chỉ gửi một request
     // ---------------------------------------------------------------
     {
@@ -446,7 +594,9 @@ async function main() {
         t.$('checkout-submit').click();
         await t.settle(80);
         t.$('checkout-cancel').click();
+        t.$('checkout-cancel-yes').click();
         t.$('checkout-cancel').click();
+        t.$('checkout-cancel-yes').click();
         await t.settle(80);
         check('double-click hủy: chỉ 1 request', t.posts().filter((c) => c.url === '/api/bookings/cancel').length, 1);
         check('double-click hủy: nút bị khoá', t.$('checkout-cancel').disabled, true);
@@ -563,7 +713,14 @@ async function main() {
         const t = await bootPay({}, {providers: [{code: 'test-adapter', label: '<img src=x> Server label'}]});
         check('payUsesServerEnabledProvidersOnly', [...t.doc.querySelectorAll('[name="payment-provider"]')].map(r => r.value), ['test-adapter']);
         check('provider label escaped as text', t.$('checkout-providers').querySelector('img'), null);
+        check('no notice without server text', t.$('checkout-providers').querySelector('.alert'), null);
+        const warned = await bootPay({}, {providers: [{code: 'payos', label: 'payOS', notice: '<img src=x> tiền thật'}]});
+        const notice = warned.$('checkout-providers').querySelector('.alert');
+        check('notice shown as text', [notice?.textContent, warned.$('checkout-providers').querySelector('img')], ['<img src=x> tiền thật', null]);
+        check('notice linked to its radio', warned.doc.querySelector('[value="payos"]').getAttribute('aria-describedby'), notice?.id);
+        warned.window.close();
         check('payment button after recovery', t.$('checkout-pay').hidden, false);
+        check('created: thanh bước ở Thanh toán', [...t.doc.querySelectorAll('#checkout-steps li')].map(li => (li.getAttribute('aria-current') === 'step' ? 'current' : li.hasAttribute('data-step-done') ? 'done' : 'todo')), ['done', 'done', 'current']);
         t.window.close();
     }
     {
@@ -589,6 +746,14 @@ async function main() {
         t.$('checkout-pay').click(); await t.settle();
         check('pay409DoesNotOfferProviderSwitch', [...t.doc.querySelectorAll('[name="payment-provider"]')].every(r => r.disabled) && t.navigations.length === 0, true);
         t.window.close();
+        const limited = await bootPay({pay: () => ({status: 429, payload: {error: 'too_many_requests', retry_after: 30}})});
+        limited.$('checkout-pay').click(); await limited.settle();
+        check('pay429ShowsRateLimitMessage', limited.message().includes('quá nhiều lần') && limited.navigations.length === 0, true);
+        check('pay429LeavesPayButtonUsable', limited.$('checkout-pay').disabled, false);
+        const limitedKey = limited.posts()[0]?.headers['Idempotency-Key'];
+        limited.$('checkout-pay').click(); await limited.settle();
+        check('pay429RetryKeepsKey', typeof limitedKey === 'string' && limited.posts()[1]?.headers['Idempotency-Key'] === limitedKey, true);
+        limited.window.close();
         const empty = await bootPay({}, {providers: []});
         check('noProvidersShowsUnavailableWithoutFakeOption', empty.$('checkout-pay').hidden && empty.$('checkout-providers').children.length === 0 && empty.$('checkout-payment-message').textContent.includes('Chưa có cổng'), true);
         empty.window.close();

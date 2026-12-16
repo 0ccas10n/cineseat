@@ -25,9 +25,10 @@ use Illuminate\Database\Query\Builder;
 final class PublicCatalogService
 {
     private const MOVIE_COLUMNS = [
-        'movies.id', 'movies.slug', 'movies.title', 'movies.original_title', 'movies.overview',
+        'movies.id', 'movies.slug', 'movies.title', 'movies.title_en', 'movies.original_title', 'movies.overview',
+        'movies.overview_en',
         'movies.duration_minutes', 'movies.release_date', 'movies.age_rating',
-        'movies.poster_path', 'movies.backdrop_path', 'movies.trailer_key',
+        'movies.poster_path', 'movies.poster_path_en', 'movies.backdrop_path', 'movies.trailer_key',
     ];
 
     /**
@@ -50,6 +51,70 @@ final class PublicCatalogService
                 ->orderByDesc('movies.release_date')
                 ->orderBy('movies.id')
         );
+    }
+
+    /**
+     * Phim `published` chưa có suất đang bán nhưng sắp ra mắt: ngày phát hành sau `$today` (ngày theo múi giờ
+     * hiển thị) hoặc đã có suất `open` chưa bắt đầu mà cửa sổ bán chưa mở. Phim ra mắt sớm nhất đứng đầu.
+     *
+     * @return list<array<string,mixed>>
+     */
+    public function comingSoon(DateTimeImmutable $asOf, string $today, int $limit = 24): array
+    {
+        return self::rows(
+            Movie::query()
+                ->select(self::MOVIE_COLUMNS)
+                ->where('movies.status', 'published')
+                ->whereNotExists(static function (Builder $showtimes) use ($asOf): void {
+                    $showtimes->selectRaw('1')
+                        ->from('showtimes')
+                        ->whereColumn('showtimes.movie_id', 'movies.id');
+                    self::onSale($showtimes, $asOf);
+                })
+                ->where(static function (EloquentBuilder $upcoming) use ($asOf, $today): void {
+                    $upcoming->where('movies.release_date', '>', $today)
+                        ->orWhereExists(static function (Builder $showtimes) use ($asOf): void {
+                            $showtimes->selectRaw('1')
+                                ->from('showtimes')
+                                ->whereColumn('showtimes.movie_id', 'movies.id')
+                                ->where('showtimes.status', 'open')
+                                ->where('showtimes.starts_at', '>', $asOf)
+                                ->where('showtimes.sales_open_at', '>', $asOf);
+                        });
+                })
+                ->orderByRaw('movies.release_date IS NULL')
+                ->orderBy('movies.release_date')
+                ->orderBy('movies.id')
+                ->limit($limit)
+        );
+    }
+
+    /**
+     * Tên thể loại theo phim, xếp theo tên. `en`: tên tiếng Anh, thiếu thì dùng tên tiếng Việt.
+     *
+     * @param list<int> $movieIds
+     * @return array<int,list<string>>
+     */
+    public function genreNamesByMovie(array $movieIds, string $locale = 'vi'): array
+    {
+        if ($movieIds === []) {
+            return [];
+        }
+
+        // Biểu thức hằng, không chứa dữ liệu người dùng.
+        $name = $locale === 'en' ? "COALESCE(NULLIF(TRIM(genres.name_en), ''), genres.name)" : 'genres.name';
+        $names = [];
+        $rows = Movie::query()->getConnection()->table('movie_genres')
+            ->join('genres', 'genres.id', '=', 'movie_genres.genre_id')
+            ->whereIn('movie_genres.movie_id', $movieIds)
+            ->selectRaw("movie_genres.movie_id, {$name} AS name")
+            ->orderByRaw($name)
+            ->get();
+        foreach ($rows as $row) {
+            $names[(int) $row->movie_id][] = (string) $row->name;
+        }
+
+        return $names;
     }
 
     /** @return array<string,mixed>|null */
@@ -90,7 +155,7 @@ final class PublicCatalogService
         $query = self::withRoomAndCinema(Showtime::query())
             ->join('movies', 'movies.id', '=', 'showtimes.movie_id')
             ->select([
-                'showtimes.id', 'showtimes.movie_title_snapshot', 'showtimes.starts_at',
+                'showtimes.id', 'showtimes.movie_title_snapshot', 'movies.title_en as movie_title_en', 'showtimes.starts_at',
                 'showtimes.format', 'showtimes.language', 'showtimes.duration_minutes_snapshot',
                 'rooms.code as room_code', 'rooms.name as room_name',
                 'cinemas.name as cinema_name',

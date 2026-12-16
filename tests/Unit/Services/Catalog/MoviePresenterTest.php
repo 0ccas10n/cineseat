@@ -71,6 +71,47 @@ final class MoviePresenterTest extends TestCase
         $this->assertSame($expected, $this->presenter->safeSlug($input));
     }
 
+    public function test_localize_en_uses_english_title_overview_and_poster(): void
+    {
+        $row = ['title' => 'Ma Trận', 'title_en' => 'The Matrix', 'overview' => 'Mô tả', 'overview_en' => 'Overview',
+            'poster_path' => '/vi.jpg', 'poster_path_en' => '/en.jpg'];
+
+        $this->assertSame(['title' => 'The Matrix', 'title_en' => 'The Matrix', 'overview' => 'Overview',
+            'overview_en' => 'Overview', 'poster_path' => '/en.jpg', 'poster_path_en' => '/en.jpg'],
+            $this->presenter->localize($row, 'en'));
+    }
+
+    public function test_localize_en_falls_back_to_vietnamese_when_english_blank(): void
+    {
+        foreach ([null, '  '] as $blank) {
+            $row = ['title' => 'Ma Trận', 'title_en' => $blank, 'overview' => 'Mô tả', 'overview_en' => $blank,
+                'poster_path' => '/vi.jpg', 'poster_path_en' => $blank];
+
+            $this->assertSame($row, $this->presenter->localize($row, 'en'));
+        }
+        $this->assertSame(['title' => 'Ma Trận'], $this->presenter->localize(['title' => 'Ma Trận'], 'en'));
+    }
+
+    public function test_localize_vi_returns_row_unchanged(): void
+    {
+        $row = ['title' => 'Ma Trận', 'title_en' => 'The Matrix', 'overview' => 'Mô tả', 'overview_en' => 'Overview'];
+
+        $this->assertSame($row, $this->presenter->localize($row, 'vi'));
+    }
+
+    public function test_localize_showtime_uses_english_title_only_for_en(): void
+    {
+        $row = ['id' => 7, 'movie_title_snapshot' => 'Ma Trận', 'movie_title_en' => 'The Matrix'];
+
+        $this->assertSame('The Matrix', $this->presenter->localizeShowtime($row, 'en')['movie_title_snapshot']);
+        $this->assertSame($row, $this->presenter->localizeShowtime($row, 'vi'));
+        foreach ([null, '  '] as $blank) {
+            $blankRow = ['movie_title_snapshot' => 'Ma Trận', 'movie_title_en' => $blank];
+            $this->assertSame($blankRow, $this->presenter->localizeShowtime($blankRow, 'en'));
+        }
+        $this->assertSame(['movie_title_snapshot' => 'Ma Trận'], $this->presenter->localizeShowtime(['movie_title_snapshot' => 'Ma Trận'], 'en'));
+    }
+
     public function testCardKeepsOnlyDisplayedFields(): void
     {
         $card = $this->presenter->card([
@@ -80,7 +121,7 @@ final class MoviePresenterTest extends TestCase
 
         $this->assertSame([
             'title' => 'Phim A', 'duration_minutes' => 100, 'age_rating' => null,
-            'poster_url' => null, 'slug' => 'phim-a',
+            'poster_url' => null, 'slug' => 'phim-a', 'genres' => [],
         ], $card);
         $this->assertSame('T13', $this->presenter->card(['age_rating' => ' T13 '])['age_rating']);
     }
@@ -96,15 +137,15 @@ final class MoviePresenterTest extends TestCase
         $this->assertSame([
             'slug' => null, 'title' => 'Phim A', 'original_title' => null, 'overview' => null,
             'duration_minutes' => 90, 'release_date' => '2026-01-15', 'age_rating' => null,
-            'poster_url' => '/a.jpg',
+            'poster_url' => '/a.jpg', 'genres' => [], 'trailer_url' => null,
         ], $detail);
         // Giá trị không rỗng giữ nguyên, kể cả khoảng trắng hai đầu.
         $this->assertSame(' T13 ', $this->presenter->detail(['age_rating' => ' T13 '])['age_rating']);
     }
 
-    public function testHeroPicksFirstRowWithSafeBackdropAndSlug(): void
+    public function testHeroesSkipRowsWithoutSafeBackdropOrSlug(): void
     {
-        $hero = $this->presenter->hero([
+        $heroes = $this->presenter->heroes([
             ['title' => 'Không ảnh', 'slug' => 'khong-anh', 'backdrop_path' => null],
             ['title' => 'Ảnh xấu', 'slug' => 'anh-xau', 'backdrop_path' => '//evil.test/a.jpg'],
             ['title' => 'Slug xấu', 'slug' => 'Sai Slug', 'backdrop_path' => '/b.jpg'],
@@ -112,16 +153,62 @@ final class MoviePresenterTest extends TestCase
                 'overview' => ' ', 'duration_minutes' => '100', 'age_rating' => null],
         ]);
 
-        $this->assertSame([
+        $this->assertSame([[
             'title' => 'Phim B', 'slug' => 'phim-b', 'overview' => null, 'duration_minutes' => 100,
             'age_rating' => null, 'backdrop_url' => 'https://cdn.example.com/b.jpg',
-        ], $hero);
-        $this->assertNull($this->presenter->hero([]));
+            'poster_url' => null, 'genres' => [], 'trailer_url' => null,
+        ]], $heroes);
+        $this->assertSame([], $this->presenter->heroes([]));
+    }
+
+    public function testHeroesKeepOrderAndStopAtLimit(): void
+    {
+        $rows = array_map(
+            static fn (int $i): array => ['title' => "Phim $i", 'slug' => "phim-$i", 'backdrop_path' => "/$i.jpg"],
+            range(1, 7)
+        );
+
+        $this->assertSame(['Phim 1', 'Phim 2', 'Phim 3', 'Phim 4', 'Phim 5'], array_column($this->presenter->heroes($rows), 'title'));
+        $this->assertSame(['Phim 1', 'Phim 2'], array_column($this->presenter->heroes($rows, 2), 'title'));
+    }
+
+    public function testCardKeepsFirstThreeDistinctGenreNames(): void
+    {
+        $card = $this->presenter->card(['genres' => [' Hành động ', 'Hành động', '', 7, 'Hài', 'Kinh dị', 'Tâm lý']]);
+
+        $this->assertSame(['Hành động', 'Hài', 'Kinh dị'], $card['genres']);
+        $this->assertSame([], $this->presenter->card(['genres' => 'Hài'])['genres']);
+        $this->assertSame(
+            ['Hành động', 'Hài', 'Kinh dị', 'Tâm lý'],
+            $this->presenter->detail(['genres' => ['Hành động', 'Hài', 'Kinh dị', 'Tâm lý']])['genres']
+        );
+    }
+
+    public function testTrailerUrlOnlyAcceptsYoutubeKey(): void
+    {
+        $this->assertSame('https://www.youtube.com/watch?v=dQw4w9WgXcQ', $this->presenter->trailerUrl('dQw4w9WgXcQ'));
+        $this->assertNull($this->presenter->trailerUrl('https://evil.test/x'));
+        $this->assertNull($this->presenter->trailerUrl('a"onmouseover=x'));
+        $this->assertNull($this->presenter->trailerUrl("abc
+"));
+        $this->assertNull($this->presenter->trailerUrl(''));
+        $this->assertNull($this->presenter->trailerUrl(null));
+        $this->assertSame(
+            'https://www.youtube.com/watch?v=k-1_Z',
+            $this->presenter->heroes([['slug' => 'phim-t', 'backdrop_path' => '/t.jpg', 'trailer_key' => 'k-1_Z']])[0]['trailer_url']
+        );
+    }
+
+    public function testUpcomingCardAddsDisplayReleaseDate(): void
+    {
+        $this->assertSame('05/01/2027', $this->presenter->upcomingCard(['release_date' => '2027-01-05'])['release_date']);
+        $this->assertNull($this->presenter->upcomingCard(['release_date' => null])['release_date']);
+        $this->assertNull($this->presenter->upcomingCard(['release_date' => '05/01/2027'])['release_date']);
     }
 
     public function testHeroShortensLongOverview(): void
     {
-        $hero = $this->presenter->hero([
+        [$hero] = $this->presenter->heroes([
             ['slug' => 'phim-c', 'backdrop_path' => '/c.jpg', 'overview' => str_repeat('ạ', 300), 'age_rating' => ' T13 '],
         ]);
 
@@ -152,10 +239,10 @@ final class MoviePresenterTest extends TestCase
 
     public function testDetailTitleAndDescription(): void
     {
-        $this->assertSame('Phim A — Cinema Booking', $this->presenter->detailTitle(['title' => ' Phim A ']));
-        $this->assertSame('Chi tiết phim — Cinema Booking', $this->presenter->detailTitle(['title' => ' ']));
+        $this->assertSame('Phim A — CINEVERSE', $this->presenter->detailTitle(['title' => ' Phim A ']));
+        $this->assertSame('Chi tiết phim — CINEVERSE', $this->presenter->detailTitle(['title' => ' ']));
         $this->assertSame(
-            'Thông tin phim và lịch chiếu tại Cinema Booking.',
+            'Thông tin phim và lịch chiếu tại CINEVERSE.',
             $this->presenter->detailDescription(['overview' => null])
         );
         $this->assertSame('Ngắn', $this->presenter->detailDescription(['overview' => ' Ngắn ']));
