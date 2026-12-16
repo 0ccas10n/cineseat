@@ -378,8 +378,7 @@ mật khẩu); các lần sau nhận ra tài khoản theo định danh Google, k
 ## Dữ liệu demo
 
 Lệnh `cinema:demo-seed` và `cinema:demo-scenarios` nạp phim, rạp, suất 7 ngày, tài khoản và vài đơn mẫu cho buổi demo
-(chỉ dev/test, phải truyền đúng tên database). Cần `CINEMA_DEMO_PASSWORD` trong `.env`. Hướng dẫn, danh sách tài khoản và
-giới hạn đã biết: [docs/acceptance/demo-guide.md](docs/acceptance/demo-guide.md).
+(chỉ dev/test, phải truyền đúng tên database). Cần `CINEMA_DEMO_PASSWORD` trong `.env`.
 
 ## Lấy code mới
 
