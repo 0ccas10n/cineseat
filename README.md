@@ -3,6 +3,16 @@
 Web app bán vé xem phim: Laravel 13 (PHP 8.4, Blade), MySQL 8.4, Apache, Bootstrap 5 và jQuery. Toàn bộ PHP, Composer
 và MySQL chạy trong Docker.
 
+## Đọc theo thứ tự nào
+
+1. README này: cài, chạy, cấu hình, test.
+2. `docs/requirements.md`: phạm vi và các quyết định (mục 7 là bản hiện hành).
+3. `docs/architecture.md`: kiến trúc; `docs/database-design.md`: bảng và quan hệ.
+4. `docs/feature-mapping.md`: tính năng nào nằm ở đâu trong code; `tests/`: hành vi cụ thể.
+
+Các tài liệu có thể nhắc `docs/plans/...`, `TASKS.md`, `HANDOFF.md` hoặc `AGENTS.md`: đó là ghi chú làm việc nội bộ,
+không có trong repo công khai. Khi cần, hỏi người phụ trách; nội dung chính đã nằm trong các tài liệu liệt kê ở trên.
+
 ## Yêu cầu
 
 - Docker Desktop (Compose V2). Không cần PHP, Composer hay MySQL trên host.
@@ -378,8 +388,8 @@ mật khẩu); các lần sau nhận ra tài khoản theo định danh Google, k
 ## Dữ liệu demo
 
 Lệnh `cinema:demo-seed` và `cinema:demo-scenarios` nạp phim, rạp, suất 7 ngày, tài khoản và vài đơn mẫu cho buổi demo
-(chỉ dev/test, phải truyền đúng tên database). Cần `CINEMA_DEMO_PASSWORD` trong `.env`. Hướng dẫn, danh sách tài khoản và
-giới hạn đã biết: [docs/acceptance/demo-guide.md](docs/acceptance/demo-guide.md).
+(chỉ dev/test, phải truyền đúng tên database). Cần `CINEMA_DEMO_PASSWORD` trong `.env`. Tài khoản demo
+và mật khẩu lấy từ các lệnh này cùng `CINEMA_DEMO_PASSWORD`.
 
 ## Lấy code mới
 
