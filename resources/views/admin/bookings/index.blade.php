@@ -1,8 +1,8 @@
 {{--
-    Trang "Đơn đặt vé" của quản trị — `GET /admin/bookings`. Chỉ đọc.
+    Trang "Đơn đặt vé" của quản trị — `GET /admin/bookings`. Đọc, và gửi lại mail xác nhận của đơn đã thanh toán.
 
     - View KHÔNG chứa dữ liệu: `admin-bookings.js` đọc qua API và ghi DOM bằng `textContent`/`createElement`.
-    - Phần `content` không có biến, điều kiện hay vòng lặp Blade: `tests/JavaScript/AdminBookingsPageTest.mjs` đọc file này.
+    - Phần `content` chỉ có biến CSRF, không điều kiện hay vòng lặp Blade: `tests/JavaScript/AdminBookingsPageTest.mjs` đọc file này.
     - Khối có `hidden` không mang utility `d-flex` (`!important` sẽ đè `[hidden]`).
 --}}
 @extends('layouts.admin')
@@ -12,7 +12,10 @@
 @section('content')
 <section id="admin-bookings"
          data-list-api="/api/admin/bookings"
-         data-detail-api="/api/admin/bookings/detail">
+         data-detail-api="/api/admin/bookings/detail"
+         data-resend-api="/api/admin/bookings/resend-mail"
+         data-csrf-token="{{ $csrf_token }}"
+         data-csrf-header="{{ $csrf_header }}">
     <div class="cb-page-head">
         <div>
             <h1 class="h4">Đơn vé</h1>

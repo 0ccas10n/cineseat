@@ -7,6 +7,7 @@ declare(strict_types=1);
 use App\Http\Controllers\Admin\AuditLogController;
 use App\Http\Controllers\Admin\AuditLogPageController;
 use App\Http\Controllers\Admin\BookingController;
+use App\Http\Controllers\Admin\BookingMailController;
 use App\Http\Controllers\Admin\BookingPageController;
 use App\Http\Controllers\Admin\ConcessionController;
 use App\Http\Controllers\Admin\ConcessionPageController;
@@ -55,6 +56,7 @@ Route::get('/admin/bookings', [BookingPageController::class, 'index']);
 
 Route::get('/api/admin/bookings', [BookingController::class, 'index']);
 Route::get('/api/admin/bookings/detail', [BookingController::class, 'detail']);
+Route::post('/api/admin/bookings/resend-mail', [BookingMailController::class, 'resend']);
 
 Route::get('/admin/price-rules', [PriceRulePageController::class, 'index']);
 Route::get('/api/admin/price-rules', [PriceRuleController::class, 'index']);

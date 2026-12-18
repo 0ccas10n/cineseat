@@ -1,4 +1,4 @@
-// Trang "Đơn đặt vé" của quản trị: chỉ đọc. Dữ liệu động chỉ ghi bằng textContent.
+// Trang "Đơn đặt vé" của quản trị: đọc, và gửi lại mail xác nhận. Dữ liệu động chỉ ghi bằng textContent.
 (() => {
     'use strict';
 
@@ -192,11 +192,84 @@
         ];
     }
 
+    const RESEND_ERRORS = {
+        booking_not_confirmed: 'Đơn chưa thanh toán nên không có mail xác nhận.',
+        booking_not_found: 'Không tìm thấy đơn này.',
+    };
+
+    async function postResend(code) {
+        try {
+            const response = await fetch(root.dataset.resendApi, {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: {
+                    'Content-Type': 'application/x-www-form-urlencoded',
+                    Accept: 'application/json',
+                    [root.dataset.csrfHeader]: root.dataset.csrfToken,
+                },
+                body: new URLSearchParams({code}).toString(),
+            });
+
+            return {status: response.status, body: await response.json()};
+        } catch {
+            // Lỗi mạng hoặc phản hồi không phải JSON.
+            return null;
+        }
+    }
+
+    // Gửi lại mail xác nhận: xác nhận ngay trong trang (không dùng hộp thoại của trình duyệt).
+    function resendBlock(booking) {
+        const box = element('div', undefined, 'mb-3');
+        const result = element('div', undefined, 'small mt-2');
+        result.setAttribute('role', 'status');
+        const start = element('button', 'Gửi lại mail xác nhận', 'btn btn-outline-primary btn-sm');
+        start.type = 'button';
+        const ask = element('div', undefined, 'cb-confirm');
+        ask.hidden = true;
+        const question = element('p', `Gửi lại mail xác nhận tới ${booking.customer_email}? Khách vãng lai sẽ nhận link xem đơn mới.`,
+            'mb-2 text-break');
+        const yes = element('button', 'Gửi', 'btn btn-primary btn-sm me-2');
+        yes.type = 'button';
+        const no = element('button', 'Bỏ qua', 'btn btn-outline-secondary btn-sm');
+        no.type = 'button';
+        ask.append(question, yes, no);
+
+        start.addEventListener('click', () => {
+            result.textContent = '';
+            ask.hidden = false;
+            start.hidden = true;
+        });
+        no.addEventListener('click', () => {
+            ask.hidden = true;
+            start.hidden = false;
+        });
+        yes.addEventListener('click', async () => {
+            yes.disabled = true;
+            no.disabled = true;
+            const outcome = await postResend(booking.code);
+            yes.disabled = false;
+            no.disabled = false;
+            ask.hidden = true;
+            start.hidden = false;
+            if (outcome !== null && outcome.status === 200) {
+                result.textContent = 'Đã xếp mail vào hàng đợi; thư sẽ tới trong ít phút.';
+            } else if (outcome !== null && [401, 403].includes(outcome.status)) {
+                result.textContent = DENIED;
+            } else {
+                result.textContent = RESEND_ERRORS[outcome?.body?.error] ?? 'Không gửi lại được; thử lại sau.';
+            }
+        });
+        box.append(start, ask, result);
+
+        return box;
+    }
+
     function renderDetail(detail) {
         const booking = detail.booking;
         const show = booking.showtime;
         $('booking-detail-title').textContent = 'Đơn ' + booking.code;
         panelBody.replaceChildren(
+            ...(booking.status === 'confirmed' ? [resendBlock(booking)] : []),
             facts([
                 ['Trạng thái', label('booking', booking.status)],
                 ['Khách', [booking.customer_name, booking.customer_email, booking.customer_phone]

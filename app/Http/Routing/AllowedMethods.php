@@ -46,6 +46,7 @@ final class AllowedMethods
         '/admin/bookings' => ['GET'],
         '/api/admin/bookings' => ['GET'],
         '/api/admin/bookings/detail' => ['GET'],
+        '/api/admin/bookings/resend-mail' => ['POST'],
         '/admin/price-rules' => ['GET'],
         '/api/admin/price-rules' => ['GET', 'POST'],
         '/api/admin/price-rules/deactivate' => ['POST'],

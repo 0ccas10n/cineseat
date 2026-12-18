@@ -61,6 +61,7 @@ final class PermissionsTest extends TestCase
         'GET /admin/bookings' => 'bookings.view',
         'GET /api/admin/bookings' => 'bookings.view',
         'GET /api/admin/bookings/detail' => 'bookings.view',
+        'POST /api/admin/bookings/resend-mail' => 'outbox.resend',
         'GET /admin/price-rules' => 'catalog.manage',
         'GET /api/admin/price-rules' => 'catalog.manage',
         'POST /api/admin/price-rules' => 'catalog.manage',

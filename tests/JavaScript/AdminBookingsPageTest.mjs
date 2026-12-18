@@ -10,7 +10,10 @@ const code = 'a1b2c3';
 
 const {JSDOM} = createRequire(import.meta.url)('jsdom');
 const view = fs.existsSync(viewPath) ? fs.readFileSync(viewPath, 'utf8') : '';
-const html = view.match(/@section\('content'\)([\s\S]*?)@endsection/)?.[1] ?? '';
+const csrf = 'csrf-fixture';
+const html = (view.match(/@section\('content'\)([\s\S]*?)@endsection/)?.[1] ?? '')
+    .replace('{{ $csrf_token }}', csrf)
+    .replace('{{ $csrf_header }}', 'X-CSRF-Token');
 assert.ok(html !== '' && !/\{\{|\{!!|@\w+\(/.test(html), 'View phải render được trong jsdom.');
 const source = fs.existsSync(scriptPath) ? fs.readFileSync(scriptPath, 'utf8') : '';
 
@@ -149,6 +152,38 @@ const tests = {
         assert.equal(w.document.querySelectorAll('img, #booking-detail script').length, 0);
         const link = $('#booking-detail a');
         assert.equal(link.getAttribute('href'), '/admin/payments?attempt_id=7');
+    }),
+
+    resendMailNeedsConfirmThenPostsWithCsrf: () => scenario(async ({$, requests, respond, click}) => {
+        await respond(listing());
+        await click(`[data-open="${code}"]`);
+        await respond(detail());
+        const buttons = () => [...$('#booking-detail-body').querySelectorAll('button')];
+        const start = buttons().find(b => b.textContent === 'Gửi lại mail xác nhận');
+        assert.ok(start, 'Đơn đã thanh toán phải có nút gửi lại.');
+        const before = requests.length;
+        await click('#booking-detail-body button');
+        assert.equal(requests.length, before, 'Bấm lần đầu chỉ hỏi xác nhận, chưa gửi.');
+        buttons().find(b => b.textContent === 'Bỏ qua').dispatchEvent(new (start.ownerDocument.defaultView.MouseEvent)('click'));
+        assert.equal(start.hidden, false);
+        start.click();
+        buttons().find(b => b.textContent === 'Gửi').click();
+        await new Promise(resolve => setImmediate(resolve));
+        const post = requests.at(-1);
+        assert.equal(post.url, '/api/admin/bookings/resend-mail');
+        assert.equal(post.init.method, 'POST');
+        assert.equal(post.init.headers['X-CSRF-Token'], csrf);
+        assert.equal(post.init.body, 'code=' + code);
+        await respond({ok: true, outcome: 'queued'}, 200, post);
+        assert.match($('#booking-detail-body [role="status"]').textContent, /hàng đợi/);
+    }),
+
+    resendMailMissingForUnpaidBooking: () => scenario(async ({$, respond, click}) => {
+        await respond(listing([row({status: 'pending_payment'})]));
+        await click(`[data-open="${code}"]`);
+        await respond(detail({booking: {...detail().booking, status: 'pending_payment'}}));
+        const labels = [...$('#booking-detail-body').querySelectorAll('button')].map(b => b.textContent);
+        assert.ok(!labels.includes('Gửi lại mail xác nhận'));
     }),
 
     statusBadgesFollowStatus: () => scenario(async ({$, respond}) => {
