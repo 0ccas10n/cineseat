@@ -1,0 +1,65 @@
+# Tự deploy lên VM Azure mỗi khi push nhánh production, hoặc bấm tay trong tab Actions.
+# Làm đúng các bước deploy thủ công: git pull, dựng lại container, kiểm tra trạng thái.
+# KHÔNG chạy migration: đổi cấu trúc DB phải làm tay theo quy trình migration riêng (không đi qua workflow này).
+#
+# Secret cần tạo trong GitHub (Settings -> Secrets and variables -> Actions):
+#   VM_HOST         IP tĩnh của VM
+#   VM_USER         tên user SSH trên VM (azureuser)
+#   VM_SSH_KEY      PRIVATE key riêng cho deploy (không dùng lại file .pem quản trị)
+#   VM_KNOWN_HOSTS  dòng host key của VM, lấy bằng: ssh-keyscan -t ed25519 <IP>
+name: Deploy to VM
+
+on:
+  push:
+    branches: [feature/production-deploy]
+  workflow_dispatch:
+
+# Hai lần deploy không chạy chồng nhau; lần mới chờ lần cũ xong.
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Cấu hình SSH
+        env:
+          VM_SSH_KEY: ${{ secrets.VM_SSH_KEY }}
+          VM_KNOWN_HOSTS: ${{ secrets.VM_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$VM_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$VM_KNOWN_HOSTS" > ~/.ssh/known_hosts
+
+      - name: Deploy trên VM
+        env:
+          VM_HOST: ${{ secrets.VM_HOST }}
+          VM_USER: ${{ secrets.VM_USER }}
+        run: |
+          ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes "$VM_USER@$VM_HOST" 'bash -se' <<'REMOTE'
+          set -euo pipefail
+          cd ~/cinema_booking
+          # --ff-only: VM chỉ tiến theo GitHub; có sửa tay lệch nhánh thì dừng, không tự gộp.
+          git pull --ff-only
+          git log --oneline -1
+          COMPOSE="docker compose -f compose.yaml -f compose.prod.yaml"
+          $COMPOSE up -d --build
+          # Chờ worker và scheduler healthy (tối đa ~2 phút); không ra healthy thì deploy coi như lỗi.
+          for i in $(seq 1 24); do
+            bad=$($COMPOSE ps --format '{{.Service}} {{.Status}}' | grep -E '^(worker|scheduler) ' | grep -vc 'healthy' || true)
+            [ "$bad" = "0" ] && break
+            sleep 5
+          done
+          $COMPOSE ps
+          [ "$bad" = "0" ]
+          REMOTE
+
+      - name: Dọn khóa SSH
+        if: always()
+        run: rm -f ~/.ssh/deploy_key
