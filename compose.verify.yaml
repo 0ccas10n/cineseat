@@ -107,7 +107,7 @@ services:
     environment:
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?MYSQL_ROOT_PASSWORD is required}
       # MYSQL_DATABASE tạo sẵn `cinema_booking_test` + grant cho MYSQL_USER —
-      # tương đương `scripts/db_test_prepare.php`, KHÔNG cần root trong app.
+      # nên app không cần quyền root để chuẩn bị database test.
       MYSQL_DATABASE: cinema_booking_test
       MYSQL_USER: ${CINEMA_DB_USER:-cinema_app}
       MYSQL_PASSWORD: ${CINEMA_DB_PASSWORD:?CINEMA_DB_PASSWORD is required}
