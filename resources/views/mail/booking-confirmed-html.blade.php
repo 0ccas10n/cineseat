@@ -18,7 +18,7 @@
                 </tr>
                 <tr>
                     <td style="padding:28px 28px 8px;">
-                        <p style="margin:0 0 6px;font-size:13px;font-weight:bold;color:#1a8f5a;text-transform:uppercase;letter-spacing:1px;">Đặt vé thành công</p>
+                        <p style="margin:0 0 16px;font-size:13px;font-weight:bold;color:#1a8f5a;text-transform:uppercase;letter-spacing:1px;">Đặt vé thành công</p>
                         <p style="margin:0 0 12px;font-size:16px;">Xin chào {{ $customerName }},</p>
                         <p style="margin:0;font-size:15px;line-height:1.5;color:#4a5060;">Đơn đặt vé của bạn đã được xác nhận. Mã đơn:</p>
                         <p style="margin:10px 0 0;padding:10px 14px;background:#f1f3f7;border-radius:8px;font-family:Consolas,Menlo,monospace;font-size:13px;word-break:break-all;"><strong>{{ $bookingCode }}</strong></p>
