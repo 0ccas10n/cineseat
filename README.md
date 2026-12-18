@@ -498,5 +498,5 @@ trong `config/cinema/permissions.php`.
 
 ## Tài liệu liên quan
 
-- `docs/requirements.md`, `docs/architecture.md`, `docs/database-design.md`: quyết định và thiết kế.
+- `docs/requirements.md`, `docs/database-design.md`: quyết định và thiết kế.
 - `THIRD-PARTY-NOTICES.md`: giấy phép của phần mềm bên thứ ba.
